@@ -1345,3 +1345,145 @@ describe('latent relation logging', () => {
     expect(map.latentRelations).toHaveLength(0);
   });
 });
+
+describe('underMap Wave 1 economy & cap invariants', () => {
+  const {
+    clearBlockedPairs,
+    settleDailyStir,
+    FREEFORM_DESCENT_KEY,
+    FREEFORM_PROBE_BASE,
+  } = require('../../data/underMap');
+
+  test('capFragments protects latent thread endpoints and active dailyStir fragment from eviction', () => {
+    jest.spyOn(console, 'debug').mockImplementation(() => {});
+    let m = createBlankUnderMap();
+    m = addFragments(m, [
+      { label: 'Ancient Glyph', kind: FRAGMENT_KIND.SYMBOL },
+      { label: 'Stirred Relic', kind: FRAGMENT_KIND.PLACE },
+    ]);
+    m = addRelations(m, [
+      { aLabel: 'Ancient Glyph', bLabel: 'Unfound Key', revelation: 'The glyph awaits the key.' },
+    ], { caseNumber: '001A' });
+    m = {
+      ...m,
+      dailyStir: { date: '2026-12-26', fragmentId: fragmentId(FRAGMENT_KIND.PLACE, 'Stirred Relic'), resolved: false },
+    };
+
+    for (let i = 0; i < 150; i += 1) {
+      m = addFragments(m, [{ label: `Noise ${i}`, kind: FRAGMENT_KIND.PERSON }]);
+    }
+
+    const heldIds = new Set(m.fragments.map((f) => f.id));
+    expect(heldIds.has(fragmentId(FRAGMENT_KIND.SYMBOL, 'Ancient Glyph'))).toBe(true);
+    expect(heldIds.has(fragmentId(FRAGMENT_KIND.PLACE, 'Stirred Relic'))).toBe(true);
+
+    // When the missing endpoint arrives on a full board, Ancient Glyph is still held and promotes!
+    m = addFragments(m, [{ label: 'Unfound Key', kind: FRAGMENT_KIND.SYMBOL }]);
+    expect(m.relations).toHaveLength(1);
+    expect(m.latentRelations).toHaveLength(0);
+    jest.restoreAllMocks();
+  });
+
+  test('descentStateFor auto-refreshes legacy FREEFORM_DESCENT_KEY entries missing dayKey/chapter when probes are exhausted', () => {
+    const legacy = {
+      ...createBlankUnderMap(),
+      descents: {
+        [FREEFORM_DESCENT_KEY]: {
+          caseNumber: FREEFORM_DESCENT_KEY,
+          probesUsed: FREEFORM_PROBE_BASE,
+          probeBudget: FREEFORM_PROBE_BASE,
+          hadMisstep: true,
+          firstMissForgiven: false,
+          blockedPairs: ['a::b'],
+          dayKey: null,
+          chapter: null,
+        },
+      },
+    };
+    const refreshed = descentStateFor(legacy, FREEFORM_DESCENT_KEY, { dayKey: '2026-12-26', chapter: 2 });
+    expect(refreshed.probesUsed).toBe(0);
+    expect(refreshed.probeBudget).toBe(0);
+    expect(refreshed.blockedPairs).toEqual([]);
+    expect(refreshed.dayKey).toBe('2026-12-26');
+    expect(refreshed.chapter).toBe(2);
+  });
+
+  test('re-entering a started gated descent adds newly accrued pendingProbeBonus delta without double counting', () => {
+    let m = createBlankUnderMap();
+    m = addFragments(m, [
+      { label: 'Mark A', kind: FRAGMENT_KIND.SYMBOL },
+      { label: 'Mark B', kind: FRAGMENT_KIND.SYMBOL },
+    ]);
+    m = addRelations(m, [{ aLabel: 'Mark A', bLabel: 'Mark B', revelation: 'Truth.' }]);
+
+    // Enter 002A with pendingProbeBonus = 0 -> initial budget = 2
+    const initialBudget = probeBudgetFor(m);
+    expect(initialBudget).toBe(PROBE_BASE);
+    m = updateDescentState(m, '002A', { probesUsed: 1, probeBudget: initialBudget, hadMisstep: true });
+    expect(descentStateFor(m, '002A').probeBudget).toBe(initialBudget);
+
+    // Leave to settle daily stir -> pendingProbeBonus becomes 1
+    m = drawDailyStir(m, '2026-12-26T08:00:00Z', () => 0);
+    m = resolveDailyStir(m, '2026-12-26T08:05:00Z');
+    expect(pendingProbeBonus(m)).toBe(1);
+
+    // Re-enter 002A -> budget increases by +1 delta
+    const reentered = descentStateFor(m, '002A');
+    expect(reentered.probeBudget).toBe(initialBudget + 1);
+    expect(reentered.bonusIncluded).toBe(1);
+
+    // Persisting another probe does NOT double-count the bonus on subsequent re-entry
+    m = updateDescentState(m, '002A', { probesUsed: 2, probeBudget: reentered.probeBudget });
+    expect(descentStateFor(m, '002A').probeBudget).toBe(initialBudget + 1);
+  });
+
+  test('clearBlockedPairs clears blockedPairs for the requested descent while keeping probes and other descents intact', () => {
+    let m = createBlankUnderMap();
+    m = updateDescentState(m, '002A', { probesUsed: 1, probeBudget: 3, hadMisstep: true, blockedPairs: ['a::b'] });
+    m = updateDescentState(m, FREEFORM_DESCENT_KEY, { probesUsed: 2, probeBudget: 3, blockedPairs: ['c::d'] });
+
+    const clearedGate = clearBlockedPairs(m, '002A');
+    expect(descentStateFor(clearedGate, '002A').blockedPairs).toEqual([]);
+    expect(descentStateFor(clearedGate, '002A').probesUsed).toBe(1);
+    expect(descentStateFor(clearedGate, '002A').hadMisstep).toBe(true);
+    expect(descentStateFor(clearedGate, FREEFORM_DESCENT_KEY).blockedPairs).toEqual(['c::d']);
+
+    // Idempotent no-op returns same reference
+    expect(clearBlockedPairs(clearedGate, '002A')).toBe(clearedGate);
+
+    // Omitting key clears all remaining blockedPairs
+    const clearedAll = clearBlockedPairs(clearedGate);
+    expect(descentStateFor(clearedAll, FREEFORM_DESCENT_KEY).blockedPairs).toEqual([]);
+  });
+
+  test('settleDailyStir settles today stir when board is mapped clean (remaining === 0) and is idempotent', () => {
+    let m = createBlankUnderMap();
+    m = addFragments(m, [
+      { label: 'Silver Seal', kind: FRAGMENT_KIND.SYMBOL },
+      { label: 'Drowned Pier', kind: FRAGMENT_KIND.PLACE },
+    ]);
+    m = addRelations(m, [{ aLabel: 'Silver Seal', bLabel: 'Drowned Pier', revelation: 'Linked.' }]);
+
+    // While remaining > 0 and requireCleanBoard is true, settleDailyStir is a no-op
+    expect(settleDailyStir(m, '2026-12-26', { requireCleanBoard: true })).toBe(m);
+
+    // Connect the only relation so remaining === 0
+    m = connectFragments(m, fragmentId(FRAGMENT_KIND.SYMBOL, 'Silver Seal'), fragmentId(FRAGMENT_KIND.PLACE, 'Drowned Pier')).map;
+    expect(undiscoveredRelationCount(m)).toBe(0);
+
+    m = drawDailyStir(m, '2026-12-26T09:00:00Z', () => 0);
+    const stirredId = m.dailyStir.fragmentId;
+
+    // Wrong fragmentId does not settle
+    expect(settleDailyStir(m, '2026-12-26', { requireCleanBoard: true, fragmentId: 'wrong_id' })).toBe(m);
+
+    // Matching fragmentId settles +1 probe and streak
+    const settled = settleDailyStir(m, '2026-12-26', { requireCleanBoard: true, fragmentId: stirredId });
+    expect(settled.dailyStir.resolved).toBe(true);
+    expect(settled.pendingProbeBonus).toBe(1);
+    expect(settled.dailyStreak).toBe(1);
+
+    // Idempotent second call returns same reference
+    expect(settleDailyStir(settled, '2026-12-26', { requireCleanBoard: true, fragmentId: stirredId })).toBe(settled);
+  });
+});

@@ -1,0 +1,1282 @@
+import React from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+import { NavigationContext } from '@react-navigation/native';
+
+jest.mock('expo-image', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  return {
+    Image: (props) => ReactLib.createElement(RNView, { ...props, testID: props.testID || 'expo-image' }),
+  };
+});
+
+jest.mock('expo-linear-gradient', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  return {
+    LinearGradient: (props) => ReactLib.createElement(RNView, { ...props, testID: props.testID || 'linear-gradient' }),
+  };
+});
+
+jest.mock('react-native-svg', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  const Stub = (props) => ReactLib.createElement(RNView, props);
+  return {
+    __esModule: true,
+    default: Stub,
+    Svg: Stub,
+    Path: Stub,
+    Ellipse: Stub,
+    Defs: Stub,
+    LinearGradient: Stub,
+    Stop: Stub,
+    Circle: Stub,
+    Line: Stub,
+    G: Stub,
+    Text: Stub,
+  };
+});
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+  SafeAreaProvider: ({ children }) => children,
+}));
+
+jest.mock('react-native-view-shot', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  return ReactLib.forwardRef((props, ref) => {
+    ReactLib.useImperativeHandle(ref, () => ({ capture: jest.fn(async () => 'file:///mock-card.png') }));
+    return ReactLib.createElement(RNView, { ...props, testID: 'view-shot' });
+  });
+});
+
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: jest.fn(async () => true),
+  shareAsync: jest.fn(async () => {}),
+}));
+
+jest.mock('react-native-confetti-cannon', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  return (props) => ReactLib.createElement(RNView, { testID: 'confetti-cannon', ...props });
+});
+
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  return function MockMaterialCommunityIcons({ name, color, size }) {
+    return ReactLib.createElement(RNView, {
+      testID: 'mci-icon',
+      accessibilityLabel: `${name}:${color}:${size}`,
+    });
+  };
+});
+
+const mockShowAlert = jest.fn();
+const mockShowConfirm = jest.fn();
+jest.mock('../../utils/crossPlatformAlert', () => ({
+  showAlert: (...args) => mockShowAlert(...args),
+  showConfirm: (...args) => mockShowConfirm(...args),
+}));
+
+jest.mock('../../utils/haptics', () => ({
+  triggerLight: jest.fn(),
+  triggerMedium: jest.fn(),
+  triggerHeavy: jest.fn(),
+  triggerSuccess: jest.fn(),
+  triggerSelection: jest.fn(),
+  impactHaptic: jest.fn(),
+  notificationHaptic: jest.fn(),
+  selectionHaptic: jest.fn(),
+}));
+
+jest.mock('../../context/AudioContext', () => ({
+  useAudioOptional: () => ({
+    playSelect: jest.fn(),
+    playPageFlip: jest.fn(),
+    playStamp: jest.fn(),
+    playSuccess: jest.fn(),
+  }),
+}));
+
+const mockAddCaseClues = jest.fn();
+let mockGameState = {
+  progress: {
+    settings: { reducedMotion: true, dailyPacingEnabled: false },
+    storyCampaign: { underMap: null },
+  },
+  addCaseClues: (...args) => mockAddCaseClues(...args),
+};
+
+jest.mock('../../context/GameContext', () => ({
+  GAME_STATUS: {
+    LOADING: 'LOADING',
+    IN_PROGRESS: 'IN_PROGRESS',
+    SOLVED: 'SOLVED',
+    FAILED: 'FAILED',
+  },
+  useGame: () => mockGameState,
+  useGameStateOptional: () => mockGameState,
+}));
+
+import MenuScreen from '../MenuScreen';
+import CodexScreen from '../CodexScreen';
+import StatsScreen from '../StatsScreen';
+import ArchiveScreen from '../ArchiveScreen';
+import ChapterSelectScreen from '../ChapterSelectScreen';
+import StoryCampaignScreen from '../StoryCampaignScreen';
+import AchievementsScreen from '../AchievementsScreen';
+import EvidenceBoardScreen from '../EvidenceBoardScreen';
+import CaseSolvedScreen from '../CaseSolvedScreen';
+import ComicPanelCard from '../../components/ComicPanelCard';
+import ShareCard from '../../components/ShareCard';
+import SolvedStampAnimation from '../../components/SolvedStampAnimation';
+import { ACHIEVEMENTS_LIST, ACHIEVEMENT_COUNT } from '../../data/achievementsData';
+import { GAME_STATUS } from '../../context/GameContext';
+import { SEASON_ONE_CASES } from '../../data/cases';
+
+function getAllText(tree) {
+  return tree.root.findAllByType(Text).map((node) => {
+    const ch = node.props.children;
+    if (Array.isArray(ch)) {
+      return ch.map((part) => (part == null ? '' : typeof part === 'object' ? '' : String(part))).join('');
+    }
+    return ch == null ? '' : String(ch);
+  });
+}
+
+function isButtonNode(node) {
+  return (
+    node.props?.accessibilityRole === 'button' &&
+    typeof node.props?.onPress === 'function'
+  );
+}
+
+function findPressableByLabel(tree, label) {
+  return tree.root.find(
+    (node) => isButtonNode(node) && node.props?.accessibilityLabel === label,
+  );
+}
+
+function flattenStyle(style) {
+  const resolved = typeof style === 'function' ? style({ pressed: false }) : style;
+  return StyleSheet.flatten(resolved) || {};
+}
+
+function makeEvidenceBoardCase(overrides = {}) {
+  return {
+    id: 1,
+    caseNumber: '001A',
+    day: 1,
+    title: 'The Letter He Never Wrote',
+    attempts: 4,
+    mainTheme: { name: 'IMPOSSIBILITY', icon: '✉️' },
+    outlierTheme: { name: 'THE IMPOSSIBLE', icon: '🔮' },
+    briefing: {
+      summary: 'Examine the black envelope and cold wax seal.',
+      objectives: ['Trace Fulton Exchange'],
+    },
+    board: {
+      grid: [
+        ['LETTER', 'ENVELOPE', 'DOOR', 'THRESHOLD'],
+        ['TULLY', 'COYLE', 'INK', 'FULTON'],
+        ['SEAL', 'OFFICE', 'PHOTO', 'SILVER'],
+        ['MARGOT', 'EXCHANGE', 'HANDWRITING', 'GLYPH'],
+      ],
+      outlierWords: ['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH'],
+    },
+    clueSummaries: {
+      outliers: {
+        THRESHOLD: 'A seam beneath Marden.',
+        FULTON: 'Past the canneries.',
+        SILVER: 'Refuses photographs.',
+        GLYPH: 'Compass crossed with a closed eye.',
+      },
+    },
+    ...overrides,
+  };
+}
+
+describe('Meta Screens', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGameState = {
+      progress: {
+        settings: { reducedMotion: true, dailyPacingEnabled: false },
+        storyCampaign: { underMap: null },
+      },
+      addCaseClues: (...args) => mockAddCaseClues(...args),
+    };
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  describe('MenuScreen', () => {
+    test('renders Investigation Stats wired to onOpenStats and uses default achievement denominator of 20 (not 30)', () => {
+      const onOpenStats = jest.fn();
+      const onOpenAchievements = jest.fn();
+      const onOpenEndingGallery = jest.fn();
+      const onOpenChapterSelect = jest.fn();
+      const onReplayTutorial = jest.fn();
+      const onShare = jest.fn();
+      const onBack = jest.fn();
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <MenuScreen
+            onBack={onBack}
+            onOpenStats={onOpenStats}
+            onOpenAchievements={onOpenAchievements}
+            onOpenEndingGallery={onOpenEndingGallery}
+            onOpenChapterSelect={onOpenChapterSelect}
+            onReplayTutorial={onReplayTutorial}
+            onShare={onShare}
+            achievementsCount={5}
+            endingsCount={2}
+            hasCompletedStory={false}
+          />,
+        );
+      });
+
+      const texts = getAllText(tree);
+      expect(texts.some((t) => t.includes('5/20'))).toBe(true);
+      expect(texts.some((t) => t.includes('/30'))).toBe(false);
+
+      // Investigation Stats button triggers onOpenStats
+      act(() => {
+        findPressableByLabel(tree, 'Investigation Stats').props.onPress();
+      });
+      expect(onOpenStats).toHaveBeenCalledTimes(1);
+
+      // Chapter Select is disabled until story campaign is completed
+      const chapterBtn = findPressableByLabel(tree, 'Chapter Select 🔒');
+      expect(chapterBtn.props.disabled).toBe(true);
+
+      // Share, Tutorial, Ending Gallery, Achievements, Back callbacks
+      act(() => {
+        findPressableByLabel(tree, 'Ending Gallery (2)').props.onPress();
+        findPressableByLabel(tree, 'Achievements (5/20)').props.onPress();
+        findPressableByLabel(tree, 'Replay Tutorial').props.onPress();
+        findPressableByLabel(tree, 'Share the Game').props.onPress();
+        findPressableByLabel(tree, 'Back').props.onPress();
+      });
+      expect(onOpenEndingGallery).toHaveBeenCalledTimes(1);
+      expect(onOpenAchievements).toHaveBeenCalledTimes(1);
+      expect(onReplayTutorial).toHaveBeenCalledTimes(1);
+      expect(onShare).toHaveBeenCalledWith(expect.stringContaining('Marden'));
+      expect(onBack).toHaveBeenCalledTimes(1);
+
+      act(() => tree.unmount());
+    });
+
+    test('falls back to NavigationContext.navigate("Stats") when onOpenStats is not passed', () => {
+      const mockNav = { navigate: jest.fn() };
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <NavigationContext.Provider value={mockNav}>
+            <MenuScreen hasCompletedStory />
+          </NavigationContext.Provider>,
+        );
+      });
+
+      expect(findPressableByLabel(tree, 'Chapter Select').props.disabled).toBe(false);
+      act(() => {
+        findPressableByLabel(tree, 'Investigation Stats').props.onPress();
+      });
+      expect(mockNav.navigate).toHaveBeenCalledWith('Stats');
+
+      act(() => tree.unmount());
+    });
+  });
+
+  describe('CodexScreen', () => {
+    test('renders balanced 2x3 stat grid, >= 44px Close Codex & SHARE buttons, worldview & foil readout, and excludes foilClaimed nodes', () => {
+      const goBack = jest.fn();
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true },
+          storyCampaign: {
+            chapter: 4,
+            underMap: {
+              fragments: [
+                { id: 'f1', label: 'wrong rain', kind: 'phenomenon', seen: 3, chapters: [1, 2, 3] },
+                { id: 'f2', label: 'silver ink', kind: 'symbol', seen: 2, chapters: [1, 2] },
+                { id: 'f3', label: 'Fulton Exchange', kind: 'place', seen: 1, chapters: [1] },
+              ],
+              nodes: [
+                { id: 'n1', fragments: ['f1', 'f2'], revelation: 'The rain is drawing Marden from underneath.', scope: 'arc' },
+                { id: 'n2', fragments: ['f2', 'f3'], revelation: 'Claimed by rival reader.', foilClaimed: true },
+                { id: 'n3', fragments: ['f1', 'f3'], revelation: 'Still unresolved.', unresolvedReading: true },
+              ],
+              theories: [
+                { chapter: 1, interpretation: 'Marden is remembering an older blueprint.', correct: true, otherReader: 'Marden is erasing witnesses.' },
+                { chapter: 2, interpretation: 'The silver ink marks active thresholds.', correct: true, otherReader: 'The ink is a trap.' },
+              ],
+              foil: {
+                name: 'Mara',
+                belief: 'The city wants to be sealed shut.',
+                presence: 2,
+              },
+              bestDailyStreak: 3,
+            },
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(<CodexScreen navigation={{ goBack }} />);
+      });
+
+      const texts = getAllText(tree);
+      // Balanced 6-cell stat grid + full-width DAILY THREADS MAPPED bar
+      expect(texts).toContain('FRAGMENTS');
+      expect(texts).toContain('TRUTHS');
+      expect(texts).toContain('MOTIFS');
+      expect(texts).toContain('KEYSTONES');
+      expect(texts).toContain('ARC TRUTHS');
+      expect(texts).toContain('BEST STREAK');
+      expect(texts).toContain('DAILY THREADS MAPPED');
+      expect(texts).toContain('3 DAYS');
+
+      // Worldview & foil readout
+      expect(texts).toContain('Clear-eyed');
+      expect(texts.some((t) => t.includes('2 of 2 times') && t.includes('100% clarity'))).toBe(true);
+      expect(texts).toContain('◆ THE OTHER READER · MARA');
+      expect(texts).toContain('“The city wants to be sealed shut.”');
+
+      // Confirmed truth shown; foilClaimed & unresolvedReading excluded
+      expect(texts).toContain('The rain is drawing Marden from underneath.');
+      expect(texts).not.toContain('Claimed by rival reader.');
+      expect(texts).not.toContain('Still unresolved.');
+
+      // >= 44px touch targets on Close Codex (✕) and SHARE
+      const closeBtn = findPressableByLabel(tree, 'Close Codex');
+      const shareBtn = findPressableByLabel(tree, 'Share Under-Map codex card');
+      expect(flattenStyle(closeBtn.props.style).minWidth).toBeGreaterThanOrEqual(44);
+      expect(flattenStyle(closeBtn.props.style).minHeight).toBeGreaterThanOrEqual(44);
+      expect(flattenStyle(shareBtn.props.style).minWidth).toBeGreaterThanOrEqual(44);
+      expect(flattenStyle(shareBtn.props.style).minHeight).toBeGreaterThanOrEqual(44);
+
+      // Opening ShareCard modal & closing Codex
+      expect(tree.root.findByType(ShareCard).props.visible).toBe(false);
+      act(() => {
+        shareBtn.props.onPress();
+      });
+      expect(tree.root.findByType(ShareCard).props.visible).toBe(true);
+
+      act(() => {
+        closeBtn.props.onPress();
+      });
+      expect(goBack).toHaveBeenCalledTimes(1);
+
+      act(() => tree.unmount());
+    });
+
+    test('handles empty Under-Map state cleanly without SHARE button', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
+      });
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('Unproven');
+      expect(texts.some((t) => t.includes('Nothing mapped yet'))).toBe(true);
+      expect(
+        tree.root.findAll((n) => isButtonNode(n) && n.props?.accessibilityLabel === 'Share Under-Map codex card'),
+      ).toHaveLength(0);
+
+      act(() => tree.unmount());
+    });
+  });
+
+  describe('StatsScreen', () => {
+    test('counts confirmed revelations excluding foilClaimed and unresolvedReading nodes, and honors reducedMotion', () => {
+      const timingSpy = jest.spyOn(Animated, 'timing');
+      const onBack = jest.fn();
+
+      const progress = {
+        streak: 3,
+        bestStreak: 5,
+        solvedCaseIds: [1, 2, 3],
+        failedCaseIds: [4],
+        attemptsDistribution: { 1: 1, 2: 1, 3: 1, 4: 0, fail: 1 },
+        settings: { reducedMotion: true },
+        storyCampaign: {
+          startedAt: '2026-01-01T00:00:00Z',
+          completedCaseNumbers: ['001A', '001B', '001C', '002A'],
+          underMap: {
+            fragments: [
+              { id: 'f1', label: 'wax seal', kind: 'symbol', seen: 2, chapters: [1, 2] },
+              { id: 'f2', label: 'silver ink', kind: 'symbol', seen: 1, chapters: [1] },
+            ],
+            nodes: [
+              { id: 'n1', revelation: 'Confirmed truth 1' },
+              { id: 'n2', revelation: 'Confirmed truth 2' },
+              { id: 'n3', revelation: 'Taken by Other Reader', foilClaimed: true },
+              { id: 'n4', revelation: 'Unresolved reading', unresolvedReading: true },
+            ],
+            theories: [{ chapter: 1, interpretation: 'Test', correct: true }],
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(<StatsScreen progress={progress} onBack={onBack} />);
+      });
+
+      // Reduced motion prevents Animated.timing from launching for StatBars and Stagger
+      expect(timingSpy).not.toHaveBeenCalled();
+
+      // Verify "Truths drawn" row strictly equals 2 (excluding foilClaimed & unresolvedReading)
+      const rows = tree.root.findAllByType(View).filter((v) => {
+        const s = flattenStyle(v.props.style);
+        return s.flexDirection === 'row' && s.justifyContent === 'space-between';
+      });
+      const truthsRow = rows.find((row) =>
+        row.findAllByType(Text).some((t) => t.props.children === 'Truths drawn'),
+      );
+      expect(truthsRow).toBeTruthy();
+      const truthsValues = truthsRow.findAllByType(Text).map((t) => String(t.props.children));
+      expect(truthsValues).toContain('2');
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('The Under-Map');
+      expect(texts).toContain('Daily word puzzle');
+      expect(texts).toContain('75%'); // 3 solved / 4 attempted
+
+      act(() => {
+        findPressableByLabel(tree, 'Back').props.onPress();
+      });
+      expect(onBack).toHaveBeenCalledTimes(1);
+
+      act(() => tree.unmount());
+    });
+
+    test('handles empty/null progress safely without crashing', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(<StatsScreen progress={null} onBack={jest.fn()} />);
+      });
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('Nothing on record yet');
+      expect(texts).not.toContain('The Under-Map');
+      expect(texts).not.toContain('Daily word puzzle');
+
+      act(() => tree.unmount());
+    });
+  });
+
+  describe('ArchiveScreen', () => {
+    test('renders 4:3 comic card (not 16:9 crop) and lists Marden dossiers cleanly without retired whodunit labels', () => {
+      const onSelectCase = jest.fn();
+      const onBack = jest.fn();
+      const sampleCases = SEASON_ONE_CASES.slice(0, 3);
+      const progress = {
+        unlockedCaseIds: [1, 2],
+        solvedCaseIds: [1],
+        failedCaseIds: [2],
+        settings: { reducedMotion: true },
+        storyCampaign: {
+          activeCaseNumber: '001C',
+          completedCaseNumbers: ['001A'],
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ArchiveScreen
+            cases={sampleCases}
+            progress={progress}
+            onSelectCase={onSelectCase}
+            onBack={onBack}
+          />,
+        );
+      });
+
+      // ComicPanelCard uses 4:3 aspect ratio (never 16:9 or 9:16 portrait crop)
+      const comicCard = tree.root.findByType(ComicPanelCard);
+      expect(comicCard.props.aspectRatio).toBeCloseTo(4 / 3, 5);
+      expect(comicCard.props.aspectRatio).not.toBeCloseTo(16 / 9, 2);
+
+      const allTextJoined = getAllText(tree).join(' ');
+      expect(allTextJoined).toContain('MARDEN RECORDS ANNEX');
+      expect(allTextJoined).toContain('Season 1 · The Under-Map of Marden');
+      expect(allTextJoined).toContain('The Letter He Never Wrote');
+      expect(allTextJoined).toContain('1 of 36 subchapters filed in this playthrough');
+
+      // Zero retired whodunit / murder / FBI / Nadine Stroud terminology
+      expect(allTextJoined).not.toMatch(/Nadine Stroud|FBI|Murder|Whodunit|Suspect Alibi/i);
+
+      // Pressing Investigate on open Case 001C invokes onSelectCase(3)
+      const investigateBtn = findPressableByLabel(tree, 'Investigate');
+      act(() => {
+        investigateBtn.props.onPress();
+      });
+      expect(onSelectCase).toHaveBeenCalledWith(3);
+
+      act(() => tree.unmount());
+    });
+  });
+
+  describe('ChapterSelectScreen', () => {
+    test('displays Chapter 1 "The Letter He Never Wrote", vertical spine timeline, "Checkpoint" legend (no "Branch Point"), and invokes showAlert/showConfirm cleanly', () => {
+      const onSelectChapter = jest.fn();
+      const onBack = jest.fn();
+
+      // 1. Locked state -> tapping any chapter triggers showAlert
+      let lockedTree;
+      act(() => {
+        lockedTree = renderer.create(
+          <ChapterSelectScreen
+            storyCampaign={{ chapter: 1 }}
+            isUnlocked={false}
+            onSelectChapter={onSelectChapter}
+            onBack={onBack}
+          />,
+        );
+      });
+
+      const lockedTexts = getAllText(lockedTree);
+      expect(lockedTexts).toContain('The Letter He Never Wrote');
+      expect(lockedTexts).toContain('Checkpoint');
+      expect(lockedTexts).toContain('Completed');
+      expect(lockedTexts).toContain('Current');
+      expect(lockedTexts).toContain('Finale');
+      expect(lockedTexts.join(' ')).not.toContain('Branch Point');
+
+      // 12 vertical spine chapter buttons rendered
+      const chapterButtons = lockedTree.root.findAll(
+        (n) => isButtonNode(n) && typeof n.props?.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Chapter '),
+      );
+      expect(chapterButtons).toHaveLength(12);
+
+      act(() => {
+        chapterButtons[0].props.onPress();
+      });
+      expect(mockShowAlert).toHaveBeenCalledWith(
+        'Chapter Select Locked',
+        expect.stringContaining('12-chapter'),
+      );
+      act(() => lockedTree.unmount());
+
+      // 2. Unlocked state -> unreached chapter invokes showAlert, reached chapter invokes showConfirm
+      mockShowAlert.mockClear();
+      mockShowConfirm.mockClear();
+      let unlockedTree;
+      act(() => {
+        unlockedTree = renderer.create(
+          <ChapterSelectScreen
+            storyCampaign={{
+              chapter: 3,
+              completed: false,
+              underMap: {
+                theories: [{ chapter: 1, interpretation: 'Marden keeps two sets of books.' }],
+              },
+            }}
+            checkpoints={[{ chapter: 2, pathKey: 'A' }]}
+            isUnlocked
+            onSelectChapter={onSelectChapter}
+            onBack={onBack}
+          />,
+        );
+      });
+
+      expect(getAllText(unlockedTree).some((t) => t.includes('Marden keeps two sets of books.'))).toBe(true);
+
+      // Chapter 8 is unreached -> showAlert
+      const ch8Btn = findPressableByLabel(unlockedTree, 'Chapter 8: The Fractured Glass, Unreached');
+      act(() => {
+        ch8Btn.props.onPress();
+      });
+      expect(mockShowAlert).toHaveBeenCalledWith('Not Yet Reached', expect.any(String));
+
+      // Chapter 1 is completed -> showConfirm -> invoking confirm callback triggers onSelectChapter
+      const ch1Btn = findPressableByLabel(unlockedTree, 'Chapter 1: The Letter He Never Wrote, Completed');
+      act(() => {
+        ch1Btn.props.onPress();
+      });
+      expect(mockShowConfirm).toHaveBeenCalledWith(
+        'Start from Chapter 1: The Letter He Never Wrote?',
+        expect.any(String),
+        expect.any(Function),
+        expect.objectContaining({ confirmText: 'Start Here', cancelText: 'Cancel' }),
+      );
+
+      // Execute the confirm callback passed to showConfirm
+      const confirmCallback = mockShowConfirm.mock.calls[0][2];
+      act(() => {
+        confirmCallback();
+      });
+      expect(onSelectChapter).toHaveBeenCalledWith(expect.objectContaining({ chapter: 1, title: 'The Letter He Never Wrote' }));
+
+      act(() => unlockedTree.unmount());
+    });
+  });
+
+  describe('StoryCampaignScreen', () => {
+    test('renders a single "Desk" back button, respects hasFullUnlock, and displays Chapter 12 in Sealed Readings', () => {
+      const onBack = jest.fn();
+      const onContinueStory = jest.fn();
+      const onRestartStory = jest.fn();
+
+      // Case A: dailyPacingEnabled WITHOUT full unlock -> shows Unlock All ($6.99)
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true, dailyPacingEnabled: true },
+          fullUnlock: false,
+          premiumUnlocked: false,
+        },
+      };
+
+      const futureIso = new Date(Date.now() + 3600 * 1000).toISOString();
+      let treeLocked;
+      act(() => {
+        treeLocked = renderer.create(
+          <StoryCampaignScreen
+            storyCampaign={{
+              startedAt: '2026-01-01T00:00:00Z',
+              chapter: 2,
+              subchapter: 1,
+              nextStoryUnlockAt: futureIso,
+              choiceHistory: [],
+            }}
+            onBack={onBack}
+            onContinueStory={onContinueStory}
+            onRestartStory={onRestartStory}
+          />,
+        );
+      });
+
+      // Exactly ONE Desk back button (no duplicate back button)
+      const deskButtons = treeLocked.root.findAll(
+        (n) => isButtonNode(n) && (n.props?.accessibilityLabel === 'Desk' || n.props?.accessibilityLabel === 'Back'),
+      );
+      expect(deskButtons).toHaveLength(1);
+      expect(deskButtons[0].props.accessibilityLabel).toBe('Desk');
+
+      // Unlock All CTA visible when daily pacing is enabled and user lacks Full Season Key
+      expect(findPressableByLabel(treeLocked, 'Unlock All ($6.99)')).toBeTruthy();
+      act(() => {
+        deskButtons[0].props.onPress();
+      });
+      expect(onBack).toHaveBeenCalledTimes(1);
+      act(() => treeLocked.unmount());
+
+      // Case B: hasFullUnlock(progress) === true + Chapter 12 in choiceHistory
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true, dailyPacingEnabled: true },
+          fullUnlock: true,
+        },
+      };
+
+      let treeUnlocked;
+      act(() => {
+        treeUnlocked = renderer.create(
+          <StoryCampaignScreen
+            storyCampaign={{
+              startedAt: '2026-01-01T00:00:00Z',
+              chapter: 12,
+              subchapter: 3,
+              completed: true,
+              nextStoryUnlockAt: futureIso,
+              choiceHistory: [
+                {
+                  caseNumber: '001C',
+                  optionKey: 'A',
+                  optionTitle: 'Read the map by records',
+                  nextChapter: 2,
+                  selectedAt: '2026-01-02T00:00:00Z',
+                },
+                {
+                  caseNumber: '012C',
+                  optionKey: 'B',
+                  optionTitle: 'Leave Marden with both maps open',
+                  nextChapter: null,
+                  selectedAt: '2026-01-12T00:00:00Z',
+                },
+              ],
+            }}
+            onExitToDesk={onBack}
+            onRestartStory={onRestartStory}
+          />,
+        );
+      });
+
+      // Unlock All button hidden because hasFullUnlock is true
+      expect(
+        treeUnlocked.root.findAll((n) => isButtonNode(n) && n.props?.accessibilityLabel === 'Unlock All ($6.99)'),
+      ).toHaveLength(0);
+
+      // Chapter 12 appears in Sealed Readings even with nextChapter: null
+      const texts = getAllText(treeUnlocked);
+      expect(texts).toContain('Chapter 12 Threshold');
+      expect(texts).toContain('“Leave Marden with both maps open”');
+      expect(texts).toContain('Chapter 1 Threshold');
+
+      // Pressing Begin a New Reading prompts showConfirm for restart
+      act(() => {
+        findPressableByLabel(treeUnlocked, 'Begin a New Reading').props.onPress();
+      });
+      expect(mockShowConfirm).toHaveBeenCalledWith(
+        'Restart Story Campaign',
+        expect.any(String),
+        expect.any(Function),
+        expect.objectContaining({ confirmText: 'Restart', destructive: true }),
+      );
+
+      act(() => treeUnlocked.unmount());
+    });
+
+    test('handles Start Story, Continue Story, Unlock All purchase alert, and BribeModal flows cleanly', async () => {
+      jest.useFakeTimers();
+      const onStartStory = jest.fn();
+      const onContinueStory = jest.fn();
+      const onPurchaseFullUnlock = jest.fn(async () => true);
+      const onBribe = jest.fn(async () => true);
+
+      // Unstarted campaign -> Start Story
+      let startTree;
+      act(() => {
+        startTree = renderer.create(
+          <StoryCampaignScreen
+            storyCampaign={{ startedAt: null, choiceHistory: [] }}
+            onStartStory={onStartStory}
+            onBack={jest.fn()}
+          />,
+        );
+      });
+      act(() => {
+        findPressableByLabel(startTree, 'Start Story').props.onPress();
+      });
+      expect(onStartStory).toHaveBeenCalledTimes(1);
+      act(() => startTree.unmount());
+
+      // Active campaign with no lock -> Continue Story
+      let continueTree;
+      act(() => {
+        continueTree = renderer.create(
+          <StoryCampaignScreen
+            storyCampaign={{ startedAt: '2026-01-01T00:00:00Z', chapter: 3, subchapter: 2, choiceHistory: [] }}
+            onContinueStory={onContinueStory}
+            onBack={jest.fn()}
+          />,
+        );
+      });
+      act(() => {
+        findPressableByLabel(continueTree, 'Continue Story').props.onPress();
+      });
+      expect(onContinueStory).toHaveBeenCalledTimes(1);
+      act(() => continueTree.unmount());
+
+      // Daily-paced locked campaign -> Unlock All triggers alert, Resume opens BribeModal
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true, dailyPacingEnabled: true },
+          fullUnlock: false,
+        },
+      };
+      const futureIso = new Date(Date.now() + 7200 * 1000).toISOString();
+      let lockedTree;
+      act(() => {
+        lockedTree = renderer.create(
+          <StoryCampaignScreen
+            storyCampaign={{
+              startedAt: '2026-01-01T00:00:00Z',
+              chapter: 2,
+              subchapter: 1,
+              nextStoryUnlockAt: futureIso,
+              choiceHistory: [],
+            }}
+            onPurchaseFullUnlock={onPurchaseFullUnlock}
+            onBribe={onBribe}
+            onBack={jest.fn()}
+          />,
+        );
+      });
+
+      await act(async () => {
+        await findPressableByLabel(lockedTree, 'Unlock All ($6.99)').props.onPress();
+      });
+      expect(onPurchaseFullUnlock).toHaveBeenCalledTimes(1);
+      act(() => {
+        jest.advanceTimersByTime(400);
+      });
+      expect(mockShowAlert).toHaveBeenCalledWith('Access Granted', 'All chapters are now available.');
+
+      // Pressing Resume Story while countdown active opens BribeModal
+      act(() => {
+        findPressableByLabel(lockedTree, 'Resume Story').props.onPress();
+      });
+      const bribeModal = lockedTree.root.find((n) => typeof n.props?.onBribe === 'function' && n.props?.visible === true);
+      expect(bribeModal).toBeTruthy();
+
+      await act(async () => {
+        await bribeModal.props.onBribe();
+      });
+      expect(onBribe).toHaveBeenCalledTimes(1);
+      act(() => {
+        jest.advanceTimersByTime(400);
+      });
+      expect(mockShowAlert).toHaveBeenCalledWith('Clerk Bribed', 'The file is yours.');
+
+      // Failed bribe alerts cleanly
+      onBribe.mockResolvedValueOnce(false);
+      await act(async () => {
+        await bribeModal.props.onBribe();
+      });
+      expect(mockShowAlert).toHaveBeenCalledWith('Transaction Failed', 'The clerk refused your money.');
+
+      act(() => {
+        lockedTree.unmount();
+        jest.clearAllTimers();
+      });
+    });
+  });
+
+  describe('AchievementsScreen', () => {
+    test('renders categories with accessibilityState, displays 20 total achievements, masks locked hidden ones, and toggles collapse/expand', () => {
+      expect(ACHIEVEMENT_COUNT).toBe(20);
+      const onBack = jest.fn();
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <AchievementsScreen
+            unlockedAchievementIds={['THE_BEGINNING', 'FIRST_FRAGMENT']}
+            achievementDetails={{
+              THE_BEGINNING: { unlockedAt: '2026-02-01T12:00:00Z' },
+            }}
+            onBack={onBack}
+          />,
+        );
+      });
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('20'); // Total achievements
+      expect(texts).toContain('2'); // Unlocked count
+      expect(texts).toContain('The First Letter');
+      expect(texts).toContain('???'); // Locked hidden achievements masked
+
+      // Category headers expose accessibilityRole="button" & accessibilityState.expanded
+      const storyHeader = tree.root.find(
+        (n) =>
+          isButtonNode(n) &&
+          typeof n.props?.accessibilityLabel === 'string' &&
+          n.props.accessibilityLabel.startsWith('Story Achievements'),
+      );
+      expect(storyHeader.props.accessibilityRole).toBe('button');
+      expect(storyHeader.props.accessibilityState).toEqual({ expanded: true });
+
+      // Collapse Story category -> hides Story achievement titles & updates accessibilityState
+      act(() => {
+        storyHeader.props.onPress();
+      });
+      const collapsedHeader = tree.root.find(
+        (n) =>
+          isButtonNode(n) &&
+          typeof n.props?.accessibilityLabel === 'string' &&
+          n.props.accessibilityLabel.startsWith('Story Achievements'),
+      );
+      expect(collapsedHeader.props.accessibilityState).toEqual({ expanded: false });
+      expect(getAllText(tree)).not.toContain('The First Letter');
+
+      // Expand again
+      act(() => {
+        collapsedHeader.props.onPress();
+      });
+      expect(getAllText(tree)).toContain('The First Letter');
+
+      act(() => tree.unmount());
+    });
+
+    test('displays Platinum Detective completion banner when all 20 achievements are unlocked', () => {
+      const allIds = ACHIEVEMENTS_LIST.map((a) => a.id);
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <AchievementsScreen unlockedAchievementIds={allIds} onBack={jest.fn()} />,
+        );
+      });
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('100%');
+      expect(texts).toContain('Platinum Detective');
+      expect(texts).not.toContain('???');
+
+      act(() => tree.unmount());
+    });
+  });
+
+  describe('EvidenceBoardScreen', () => {
+    test('renders daily word grid, displays "Full Season Key" (not "Archive Key"), triggers Web-safe showAlert for hints, and honors reducedMotion', () => {
+      const loopSpy = jest.spyOn(Animated, 'loop');
+      const onToggleWord = jest.fn();
+      const onSubmitGuess = jest.fn();
+      const onBack = jest.fn();
+      const onSkipToResults = jest.fn();
+      const onBriefingSeen = jest.fn();
+      const activeCase = makeEvidenceBoardCase();
+
+      // 1. Hints locked -> displays "Full Season Key" (never "Archive Key")
+      let lockedTree;
+      act(() => {
+        lockedTree = renderer.create(
+          <EvidenceBoardScreen
+            activeCase={activeCase}
+            attemptsRemaining={4}
+            selectedWords={[]}
+            confirmedOutliers={[]}
+            lockedMainWords={[]}
+            status={GAME_STATUS.IN_PROGRESS}
+            hintsEnabled={false}
+            premiumUnlocked={false}
+            reducedMotion
+            briefingSeen
+            onToggleWord={onToggleWord}
+            onSubmitGuess={onSubmitGuess}
+            onBack={onBack}
+            onSkipToResults={onSkipToResults}
+            onBriefingSeen={onBriefingSeen}
+          />,
+        );
+      });
+
+      // Reduced motion suppresses Animated.loop (stringPulse & AtmosphereLayer)
+      expect(loopSpy).not.toHaveBeenCalled();
+
+      const lockedTexts = getAllText(lockedTree).join(' ');
+      expect(lockedTexts).toContain('Full Season Key');
+      expect(lockedTexts).not.toContain('Archive Key');
+      expect(lockedTexts).toContain('THRESHOLD');
+      expect(lockedTexts).toContain('LETTER');
+
+      // Pressing a word tile invokes onToggleWord
+      const thresholdTile = lockedTree.root.find(
+        (n) => isButtonNode(n) && typeof n.props?.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('THRESHOLD'),
+      );
+      act(() => {
+        thresholdTile.props.onPress();
+      });
+      expect(onToggleWord).toHaveBeenCalledWith('THRESHOLD');
+
+      // Long-press when hints locked does NOT alert
+      act(() => {
+        thresholdTile.props.onLongPress?.();
+      });
+      expect(mockShowAlert).not.toHaveBeenCalled();
+      act(() => lockedTree.unmount());
+
+      // 2. Hints enabled + premiumUnlocked -> long-press invokes Web-safe showAlert for outlier & main words
+      let hintTree;
+      act(() => {
+        hintTree = renderer.create(
+          <EvidenceBoardScreen
+            activeCase={activeCase}
+            attemptsRemaining={4}
+            selectedWords={['THRESHOLD']}
+            confirmedOutliers={[]}
+            lockedMainWords={[]}
+            status={GAME_STATUS.IN_PROGRESS}
+            hintsEnabled
+            premiumUnlocked
+            reducedMotion
+            briefingSeen
+            onToggleWord={onToggleWord}
+            onSubmitGuess={onSubmitGuess}
+            onBack={onBack}
+            onSkipToResults={onSkipToResults}
+          />,
+        );
+      });
+
+      expect(getAllText(hintTree)).toContain('Press and hold a card to reveal a hint.');
+      const outlierCard = hintTree.root.find(
+        (n) => isButtonNode(n) && typeof n.props?.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('THRESHOLD'),
+      );
+      const mainCard = hintTree.root.find(
+        (n) => isButtonNode(n) && typeof n.props?.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('LETTER'),
+      );
+      act(() => {
+        outlierCard.props.onLongPress();
+        mainCard.props.onLongPress();
+      });
+      expect(mockShowAlert).toHaveBeenCalledWith('Hint', 'THRESHOLD is an OUTLIER.');
+      expect(mockShowAlert).toHaveBeenCalledWith('Hint', 'LETTER belongs to the main theme.');
+
+      // 3. Solved with reducedMotion -> immediately marks stampReady and pins clues via addCaseClues
+      act(() => {
+        hintTree.update(
+          <EvidenceBoardScreen
+            activeCase={activeCase}
+            attemptsRemaining={3}
+            selectedWords={[]}
+            confirmedOutliers={['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH']}
+            lockedMainWords={[]}
+            status={GAME_STATUS.SOLVED}
+            hintsEnabled
+            premiumUnlocked
+            reducedMotion
+            briefingSeen
+            onToggleWord={onToggleWord}
+            onSubmitGuess={onSubmitGuess}
+            onBack={onBack}
+            onSkipToResults={onSkipToResults}
+          />,
+        );
+      });
+
+      expect(hintTree.root.findByType(SolvedStampAnimation).props.visible).toBe(true);
+      expect(mockAddCaseClues).toHaveBeenCalledTimes(1);
+      expect(mockAddCaseClues.mock.calls[0][0]).toHaveLength(4);
+
+      act(() => hintTree.unmount());
+    });
+
+    test('supports branching decision board (001C), briefing dismissal, previous case polaroids, and timed celebration when reducedMotion is false', () => {
+      jest.useFakeTimers();
+      mockGameState = {
+        ...mockGameState,
+        progress: { settings: { reducedMotion: false } },
+      };
+
+      const onBriefingSeen = jest.fn();
+      const prevCase = makeEvidenceBoardCase({
+        id: 2,
+        caseNumber: '001B',
+        title: 'The Paper Trail Breaks',
+        evidenceBoard: {
+          polaroids: [
+            { id: 'pol-1', imageKey: 'keeper', title: 'ARCHIVE SHEET', subtitle: 'MISSING PAGE' },
+          ],
+        },
+      });
+      const branchingCase = makeEvidenceBoardCase({
+        id: 3,
+        caseNumber: '001C',
+        title: 'The First Threshold',
+        storyDecision: {
+          options: [
+            { key: 'A', title: 'Follow City Records' },
+            { key: 'B', title: 'Walk Into Fulton' },
+          ],
+        },
+        board: {
+          grid: [
+            ['CAREFUL', 'RECORDS', 'VERIFY', 'SURVEY'],
+            ['DIRECT', 'DOORWAY', 'ACTION', 'VENTURE'],
+            ['RAIN', 'STREET', 'LAMP', 'BRICK'],
+            ['COYLE', 'TULLY', 'WAX', 'INK'],
+            ['MAP', 'PLAT', 'DEED', 'PORT'],
+          ],
+          outlierWords: ['CAREFUL', 'RECORDS', 'VERIFY', 'SURVEY', 'DIRECT', 'DOORWAY', 'ACTION', 'VENTURE'],
+          branchingOutlierSets: [
+            { optionKey: 'A', words: ['CAREFUL', 'RECORDS', 'VERIFY', 'SURVEY'], theme: { name: 'METHODICAL', icon: '🗺️' } },
+            { optionKey: 'B', words: ['DIRECT', 'DOORWAY', 'ACTION', 'VENTURE'], theme: { name: 'DIRECT', icon: '🕯️' } },
+          ],
+        },
+      });
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <EvidenceBoardScreen
+            activeCase={branchingCase}
+            cases={[prevCase, branchingCase]}
+            solvedCaseIds={[2]}
+            attemptsRemaining={5}
+            selectedWords={['CAREFUL']}
+            confirmedOutliers={['RECORDS']}
+            lockedMainWords={['RAIN']}
+            status={GAME_STATUS.IN_PROGRESS}
+            reducedMotion={false}
+            briefingSeen={false}
+            onBriefingSeen={onBriefingSeen}
+            onToggleWord={jest.fn()}
+            onSubmitGuess={jest.fn()}
+            onBack={jest.fn()}
+            onSkipToResults={jest.fn()}
+          />,
+        );
+      });
+
+      // Branching board shows dual-lead instruction & legend labels
+      const texts = getAllText(tree).join(' ');
+      expect(texts).toContain('FIND BOTH LEADS (8 words · 4 per path)');
+      expect(texts).toContain('Follow City Records');
+      expect(texts).toContain('Walk Into Fulton');
+
+      // Dismiss CaseBriefOverlay via ACCEPT ASSIGNMENT button triggers onBriefingSeen(3)
+      const dismissBriefBtn = findPressableByLabel(tree, 'ACCEPT ASSIGNMENT');
+      act(() => {
+        dismissBriefBtn.props.onPress();
+      });
+      expect(onBriefingSeen).toHaveBeenCalledWith(3);
+
+      // Transition to SOLVED with reducedMotion={false} delays SolvedStampAnimation until celebration finishes
+      act(() => {
+        tree.update(
+          <EvidenceBoardScreen
+            activeCase={branchingCase}
+            cases={[prevCase, branchingCase]}
+            solvedCaseIds={[2]}
+            attemptsRemaining={4}
+            selectedWords={[]}
+            confirmedOutliers={branchingCase.board.outlierWords}
+            lockedMainWords={[]}
+            status={GAME_STATUS.SOLVED}
+            reducedMotion={false}
+            briefingSeen
+            onBriefingSeen={onBriefingSeen}
+            onToggleWord={jest.fn()}
+            onSubmitGuess={jest.fn()}
+            onBack={jest.fn()}
+            onSkipToResults={jest.fn()}
+          />,
+        );
+      });
+      expect(tree.root.findByType(SolvedStampAnimation).props.visible).toBe(false);
+
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(tree.root.findByType(SolvedStampAnimation).props.visible).toBe(true);
+
+      act(() => {
+        tree.unmount();
+        jest.clearAllTimers();
+      });
+    });
+  });
+
+  describe('CaseSolvedScreen', () => {
+    test('renders cleanly with dark ink icons (#2a120c) and overflow: "visible" on stamp glow in both daily and story modes', () => {
+      const activeCase = makeEvidenceBoardCase();
+      const onReadCaseFile = jest.fn();
+      const onShare = jest.fn();
+      const onReturnHome = jest.fn();
+      const onAdvanceStory = jest.fn();
+
+      // Daily mode SOLVED
+      let dailyTree;
+      act(() => {
+        dailyTree = renderer.create(
+          <CaseSolvedScreen
+            activeCase={activeCase}
+            status={GAME_STATUS.SOLVED}
+            submissionHistory={[{ correctCount: 4, incorrectCount: 0 }]}
+            confirmedOutliers={['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH']}
+            onReadCaseFile={onReadCaseFile}
+            onShare={onShare}
+            onReturnHome={onReturnHome}
+            isStoryMode={false}
+          />,
+        );
+      });
+
+      const texts = getAllText(dailyTree);
+      expect(texts).toContain('CASE CLOSED');
+      expect(texts).toContain('SUCCESS: INTEL ACQUIRED');
+      expect(texts).toContain('The Letter He Never Wrote');
+
+      // Stamp glow text MUST declare overflow: 'visible' so RN 0.86 does not clip textShadow
+      const stampTextNode = dailyTree.root.findAllByType(Text).find((t) => t.props.children === 'CASE CLOSED');
+      expect(stampTextNode).toBeTruthy();
+      expect(flattenStyle(stampTextNode.props.style).overflow).toBe('visible');
+
+      // Case title also preserves overflow: 'visible' for shadow
+      const titleNode = dailyTree.root.findAllByType(Text).find((t) => t.props.children === 'The Letter He Never Wrote');
+      expect(flattenStyle(titleNode.props.style).overflow).toBe('visible');
+
+      // PrimaryButton icon uses dark ink #2a120c for high contrast on coral fill
+      const readFileIcon = dailyTree.root
+        .findAllByProps({ testID: 'mci-icon' })
+        .find((i) => i.props.accessibilityLabel.startsWith('folder-text:'));
+      expect(readFileIcon).toBeTruthy();
+      expect(readFileIcon.props.accessibilityLabel).toBe('folder-text:#2a120c:20');
+
+      act(() => {
+        findPressableByLabel(dailyTree, 'Read Case File').props.onPress();
+        findPressableByLabel(dailyTree, 'Share Results').props.onPress();
+      });
+      expect(onReadCaseFile).toHaveBeenCalledTimes(1);
+      expect(onShare).toHaveBeenCalledWith(expect.stringContaining('Case #001A'));
+      act(() => dailyTree.unmount());
+
+      // Story mode SOLVED + FAILED verification
+      let storySolvedTree;
+      act(() => {
+        storySolvedTree = renderer.create(
+          <CaseSolvedScreen
+            activeCase={activeCase}
+            status={GAME_STATUS.SOLVED}
+            submissionHistory={[{ correctCount: 4, incorrectCount: 0 }]}
+            confirmedOutliers={['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH']}
+            onReadCaseFile={onReadCaseFile}
+            onShare={onShare}
+            onReturnHome={onReturnHome}
+            onAdvanceStory={onAdvanceStory}
+            isStoryMode
+          />,
+        );
+      });
+
+      const continueIcon = storySolvedTree.root
+        .findAllByProps({ testID: 'mci-icon' })
+        .find((i) => i.props.accessibilityLabel.startsWith('arrow-right-bold:'));
+      expect(continueIcon.props.accessibilityLabel).toBe('arrow-right-bold:#2a120c:20');
+
+      act(() => {
+        findPressableByLabel(storySolvedTree, 'Continue Investigation').props.onPress();
+        findPressableByLabel(storySolvedTree, 'Return Home').props.onPress();
+      });
+      expect(onAdvanceStory).toHaveBeenCalledTimes(1);
+      expect(onReturnHome).toHaveBeenCalledTimes(1);
+      act(() => storySolvedTree.unmount());
+
+      // Story mode FAILED -> Out of Attempts stamp glow has overflow: 'visible' and Retry Case uses dark ink icon
+      let failedTree;
+      act(() => {
+        failedTree = renderer.create(
+          <CaseSolvedScreen
+            activeCase={activeCase}
+            status={GAME_STATUS.FAILED}
+            submissionHistory={[{ correctCount: 1, incorrectCount: 3 }]}
+            confirmedOutliers={['THRESHOLD']}
+            onReadCaseFile={onReadCaseFile}
+            onShare={onShare}
+            onReturnHome={onReturnHome}
+            isStoryMode
+          />,
+        );
+      });
+
+      const failedStampNode = failedTree.root.findAllByType(Text).find((t) => t.props.children === 'OUT OF ATTEMPTS');
+      expect(failedStampNode).toBeTruthy();
+      expect(flattenStyle(failedStampNode.props.style).overflow).toBe('visible');
+
+      const retryIcon = failedTree.root
+        .findAllByProps({ testID: 'mci-icon' })
+        .find((i) => i.props.accessibilityLabel.startsWith('replay:'));
+      expect(retryIcon.props.accessibilityLabel).toBe('replay:#2a120c:20');
+
+      act(() => failedTree.unmount());
+    });
+  });
+});

@@ -3,6 +3,7 @@ import { getPuzzleMode, getPuzzleRouteName } from '../utils/puzzleMode';
 import { Share } from 'react-native';
 import { purchaseService, hasFullUnlockEntitlement } from '../services/PurchaseService';
 import { isDynamicChapter, resolveStoryPathKey } from '../data/storyContent';
+import { STATUS, hasFullUnlock, normalizeStoryCampaignShape } from '../utils/gameLogic';
 
 // The Under-Map (CONNECT beat) gates advancing to the next scene, so it must be
 // entered with puzzle params. Other puzzle routes take no params.
@@ -36,6 +37,7 @@ export function useNavigationActions(navigation, game, audio) {
     ensureDailyStoryCase,
     ensureStoryContent,
     selectStoryDecision,
+    saveChapterCheckpoint,
     startFromChapter,
     purchaseFullUnlock,
   } = game;
@@ -96,20 +98,19 @@ export function useNavigationActions(navigation, game, audio) {
 
   const handleStartCase = useCallback(async () => {
     const bypassCompletedGuard = pendingDailyStoryAdvance;
+    const hasStoryProgress = storyCampaign?.chapter != null && storyCampaign?.activeCaseNumber;
+    const effectivelyStoryMode = isStoryMode || hasStoryProgress;
 
-    if (!bypassCompletedGuard) {
-      if (status === 'solved') {
+    if (!effectivelyStoryMode && !bypassCompletedGuard) {
+      if (status === STATUS.SOLVED) {
         navigation.navigate('CaseFile');
         return;
       }
-      if (status === 'failed') {
+      if (status === STATUS.FAILED) {
         navigation.navigate('Solved');
         return;
       }
     }
-
-    const hasStoryProgress = storyCampaign?.chapter != null && storyCampaign?.activeCaseNumber;
-    const effectivelyStoryMode = isStoryMode || hasStoryProgress;
 
     if (!effectivelyStoryMode) {
       const ensureResult = await ensureDailyStoryCase?.();
@@ -126,13 +127,21 @@ export function useNavigationActions(navigation, game, audio) {
       const targetCaseNumber = storyCampaign?.activeCaseNumber || activeCase?.caseNumber;
       const targetCaseObj = cases?.find((c) => c.caseNumber === targetCaseNumber) || activeCase;
 
+      // Ensure Chapter 1 has a saved starting checkpoint when entering 001A directly from Desk
+      if (targetCaseNumber === '001A') {
+        const curCheckpoints = progress?.chapterCheckpoints?.checkpoints || [];
+        if (!curCheckpoints.some((cp) => cp?.chapter === 1)) {
+          saveChapterCheckpoint?.(1, 1, 'ROOT');
+        }
+      }
+
       // CRITICAL: Hydrate dynamic chapters (001B..012C) from AsyncStorage/LLM BEFORE opening CaseFile
       // so cold-resuming on a dynamic chapter never shows a blank screen.
       if (targetCaseNumber && isDynamicChapter(targetCaseNumber) && ensureStoryContent) {
         const pathKey = resolveStoryPathKey(targetCaseNumber, storyCampaign);
         const ensured = await ensureStoryContent(targetCaseNumber, pathKey);
         if (ensured && !ensured.ok) {
-          return;
+          return ensured;
         }
       }
 
@@ -146,12 +155,15 @@ export function useNavigationActions(navigation, game, audio) {
         }
         navigation.navigate(routeName, puzzleNavParams(routeName, targetCaseNumber, targetCaseObj?.id));
       }
+      return { ok: true, caseNumber: targetCaseNumber };
     }
   }, [
     pendingDailyStoryAdvance,
     status,
     isStoryMode,
     storyCampaign,
+    progress?.chapterCheckpoints?.checkpoints,
+    saveChapterCheckpoint,
     cases,
     ensureDailyStoryCase,
     ensureStoryContent,
@@ -173,16 +185,25 @@ export function useNavigationActions(navigation, game, audio) {
       .filter((cp) => cp?.chapter === chapterNumber)
       .sort((a, b) => new Date(b.savedAt || 0).getTime() - new Date(a.savedAt || 0).getTime())[0];
     if (!checkpoint) return false;
-    const ok = startFromChapter?.(checkpoint);
-    if (ok) {
-      const targetCase = checkpoint.storyCampaignSnapshot?.activeCaseNumber;
-      if (targetCase && isDynamicChapter(targetCase) && ensureStoryContent) {
-        const pathKey = resolveStoryPathKey(targetCase, checkpoint.storyCampaignSnapshot);
-        await ensureStoryContent(targetCase, pathKey);
+    const snapshot = checkpoint.storyCampaignSnapshot;
+    const targetCase = snapshot?.activeCaseNumber;
+    if (targetCase && isDynamicChapter(targetCase) && ensureStoryContent) {
+      const pathKey = resolveStoryPathKey(targetCase, snapshot);
+      const ensured = await ensureStoryContent(
+        targetCase,
+        pathKey,
+        snapshot?.choiceHistory || [],
+        snapshot?.branchingChoices || [],
+      );
+      if (ensured && !ensured.ok) {
+        console.warn('[Navigation] handleChapterSelect failed to load chapter content:', ensured.reason || ensured.error);
+        return false;
       }
-      navigation.navigate('CaseFile', { caseNumber: targetCase });
     }
-    return !!ok;
+    const ok = startFromChapter?.(checkpoint);
+    if (!ok) return false;
+    navigation.navigate('CaseFile', { caseNumber: targetCase });
+    return true;
   }, [navigation, progress.chapterCheckpoints?.checkpoints, startFromChapter, ensureStoryContent]);
 
   const handleToggleWord = useCallback((word) => {
@@ -216,24 +237,39 @@ export function useNavigationActions(navigation, game, audio) {
 
   const handlePurchasePremium = useCallback(async () => {
     try {
+      if (hasFullUnlock(progress)) return true;
       return await purchaseFullUnlock?.();
     } catch (e) {
       console.warn('[Purchase] Full unlock failed:', e?.message || e);
       return false;
     }
-  }, [purchaseFullUnlock]);
+  }, [purchaseFullUnlock, progress]);
 
   const handleRestorePremium = useCallback(async () => {
     try {
       const customerInfo = await purchaseService.restorePurchases();
       const active = hasFullUnlockEntitlement(customerInfo);
-      if (active) setPremiumUnlocked(true);
+      if (active) {
+        // Sets premiumUnlocked, storyCampaign.fullUnlock = true, and clears nextStoryUnlockAt / nextUnlockAt
+        setPremiumUnlocked(true);
+        if (typeof game.updateProgress === 'function') {
+          game.updateProgress((prev) => ({
+            premiumUnlocked: true,
+            nextUnlockAt: null,
+            storyCampaign: {
+              ...normalizeStoryCampaignShape(prev?.storyCampaign),
+              fullUnlock: true,
+              nextStoryUnlockAt: null,
+            },
+          }));
+        }
+      }
       return active;
     } catch (e) {
       console.warn('[Purchase] Restore failed:', e?.message || e);
       return false;
     }
-  }, [setPremiumUnlocked]);
+  }, [setPremiumUnlocked, game]);
 
   const handleReplayTutorial = useCallback(() => {
     navigation.navigate('Tutorial');
@@ -245,7 +281,7 @@ export function useNavigationActions(navigation, game, audio) {
 
   const handleStoryStart = useCallback(async (reset = false) => {
     if (reset) {
-      enterStoryCampaign({ reset: true });
+      await enterStoryCampaign({ reset: true });
       navigation.replace('CaseFile', { caseNumber: '001A' });
       return;
     }
@@ -263,7 +299,7 @@ export function useNavigationActions(navigation, game, audio) {
   }, [enterStoryCampaign, navigation, storyCampaign?.activeCaseNumber, needsNarrativeFirst, activeCase?.id]);
 
   const handleStoryRestart = useCallback(() => {
-    handleStoryStart(true);
+    return handleStoryStart(true);
   }, [handleStoryStart]);
 
   // Free "pick up the trail now" — bypass the soft daily cadence and continue.

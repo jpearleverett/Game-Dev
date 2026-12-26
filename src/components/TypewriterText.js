@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Text, Pressable, View, StyleSheet } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { Text, Pressable } from 'react-native';
+import * as haptics from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 
 // Memoized to prevent expensive re-renders in FlatList
@@ -40,7 +40,7 @@ function buildSchedule(text, speed) {
 }
 
 function TypewriterText({
-  text,
+  text = '',
   style,
   speed = 25,
   delay = 0,
@@ -49,60 +49,83 @@ function TypewriterText({
   isFinished = false,
   inline = false,
   reducedMotion = false,
+  dropCap = false,
+  dropCapStyle,
 }) {
-  const [displayedText, setDisplayedText] = useState('');
+  const safeText = typeof text === 'string' ? text : '';
+  const [displayedText, setDisplayedText] = useState(
+    isFinished || (reducedMotion && isActive) ? safeText : '',
+  );
   const [cursorVisible, setCursorVisible] = useState(true);
 
-  const requestRef = useRef();
+  const requestRef = useRef(null);
+  const timeoutRef = useRef(null);
   const startTimeRef = useRef(null);
   const lastRenderedIndexRef = useRef(0);
+  const completedRef = useRef(false);
 
   // Refs to hold latest values of props to avoid effect re-runs
-  const textRef = useRef(text);
+  const textRef = useRef(safeText);
   const onCompleteRef = useRef(onComplete);
   const speedRef = useRef(speed);
 
   const hapticThrottleRef = useRef(0);
   const cursorTimerRef = useRef(null);
   const scheduleRef = useRef([]);
-  
+
   // Update refs when props change
   useEffect(() => {
-    textRef.current = text;
+    textRef.current = safeText;
     onCompleteRef.current = onComplete;
     speedRef.current = speed;
-  }, [text, onComplete, speed]);
+  }, [safeText, onComplete, speed]);
 
   // Main Typing Logic
   useEffect(() => {
+    const clearScheduled = () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      if (requestRef.current) {
+        cancelAnimationFrame(requestRef.current);
+        requestRef.current = null;
+      }
+    };
+
     // 1. If finished — or reduced motion is on — show full text immediately.
-    //    (Reduced motion still fires onComplete so the page is marked read.)
+    //    (Reduced motion still fires onComplete once so the page is marked read.)
     if (isFinished || (reducedMotion && isActive)) {
-      setDisplayedText(text);
-      lastRenderedIndexRef.current = text.length;
-      if (requestRef.current) cancelAnimationFrame(requestRef.current);
-      if (reducedMotion && !isFinished) onCompleteRef.current?.();
-      return;
+      clearScheduled();
+      setDisplayedText(safeText);
+      lastRenderedIndexRef.current = safeText.length;
+      if (reducedMotion && !isFinished && !completedRef.current) {
+        completedRef.current = true;
+        onCompleteRef.current?.();
+      }
+      return undefined;
     }
 
     // 2. If not active, clear and reset
     if (!isActive) {
+      clearScheduled();
+      completedRef.current = false;
       setDisplayedText('');
       startTimeRef.current = null;
       lastRenderedIndexRef.current = 0;
-      if (requestRef.current) cancelAnimationFrame(requestRef.current);
-      return;
+      return undefined;
     }
 
     // 3. Start typing sequence
+    clearScheduled();
+    completedRef.current = false;
     setDisplayedText('');
     lastRenderedIndexRef.current = 0;
     startTimeRef.current = null;
-    scheduleRef.current = buildSchedule(text, speedRef.current);
-
-    let timeoutId;
+    scheduleRef.current = buildSchedule(safeText, speedRef.current);
 
     const animate = () => {
+      if (completedRef.current) return;
       const now = Date.now();
       if (!startTimeRef.current) startTimeRef.current = now;
 
@@ -118,64 +141,57 @@ function TypewriterText({
 
       // Check for completion
       if (targetIndex >= fullText.length) {
-         setDisplayedText(fullText);
-         lastRenderedIndexRef.current = fullText.length;
-         onCompleteRef.current?.();
-         return; // Stop animation
+        completedRef.current = true;
+        requestRef.current = null;
+        setDisplayedText(fullText);
+        lastRenderedIndexRef.current = fullText.length;
+        onCompleteRef.current?.();
+        return; // Stop animation
       }
 
       // Only update if we advanced by at least one character
       if (targetIndex > lastRenderedIndexRef.current) {
-         setDisplayedText(fullText.slice(0, targetIndex));
+        setDisplayedText(fullText.slice(0, targetIndex));
 
-         // Haptic Feedback (Throttled & Batch Aware).
-         // Gated on reducedMotion, and thinned from a 70ms floor to 180ms: at
-         // 70ms a single page produced dozens of vibration pulses, each one a
-         // bridge call competing with the per-frame setDisplayedText that drives
-         // the typing itself.
-         const nowTime = Date.now();
-         if (!reducedMotion && nowTime - hapticThrottleRef.current > 180) {
-             let shouldHaptic = false;
-             // Check if any of the newly revealed characters trigger haptics
-             for (let i = lastRenderedIndexRef.current; i < targetIndex; i++) {
-                 const char = fullText[i];
-                 if (char === ' ' || i % 3 === 0) {
-                     shouldHaptic = true;
-                     break;
-                 }
-             }
+        // Haptic Feedback (Throttled & Batch Aware via src/utils/haptics.js).
+        const nowTime = Date.now();
+        if (!reducedMotion && nowTime - hapticThrottleRef.current > 180) {
+          let shouldHaptic = false;
+          for (let i = lastRenderedIndexRef.current; i < targetIndex; i++) {
+            const char = fullText[i];
+            if (char === ' ' || i % 3 === 0) {
+              shouldHaptic = true;
+              break;
+            }
+          }
 
-             if (shouldHaptic) {
-                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                 hapticThrottleRef.current = nowTime;
-             }
-         }
+          if (shouldHaptic) {
+            (haptics.triggerLight || haptics.impactHaptic)?.();
+            hapticThrottleRef.current = nowTime;
+          }
+        }
 
-         lastRenderedIndexRef.current = targetIndex;
+        lastRenderedIndexRef.current = targetIndex;
       }
 
       requestRef.current = requestAnimationFrame(animate);
     };
 
     // Initial delay before starting the loop
-    timeoutId = setTimeout(() => {
-      requestRef.current = requestAnimationFrame(animate);
+    timeoutRef.current = setTimeout(() => {
+      timeoutRef.current = null;
+      if (!completedRef.current) {
+        requestRef.current = requestAnimationFrame(animate);
+      }
     }, delay);
 
     return () => {
-      clearTimeout(timeoutId);
-      if (requestRef.current) cancelAnimationFrame(requestRef.current);
+      clearScheduled();
     };
-    // Dependencies:
-    // - text: if text changes, we want to restart.
-    // - isActive: if active status changes, restart/stop.
-    // - isFinished: if finished status changes, show full/reset.
-    // - delay: if delay changes, we restart (simplest safe behavior).
-    // NOT including onComplete or speed to prevent restarts on prop churn.
-  }, [text, delay, isActive, isFinished, reducedMotion]);
+  }, [safeText, delay, isActive, isFinished, reducedMotion]);
 
   // Track if typing is in progress
-  const isTyping = displayedText.length < text.length;
+  const isTyping = displayedText.length < safeText.length;
 
   // Cursor blink effect
   useEffect(() => {
@@ -185,7 +201,7 @@ function TypewriterText({
         cursorTimerRef.current = null;
       }
       setCursorVisible(true);
-      return;
+      return undefined;
     }
 
     cursorTimerRef.current = setInterval(() => {
@@ -201,20 +217,49 @@ function TypewriterText({
   }, [isActive, isFinished, isTyping]);
 
   const handlePress = () => {
-    if (isTyping) {
-        if (requestRef.current) cancelAnimationFrame(requestRef.current);
-        setDisplayedText(text);
-        lastRenderedIndexRef.current = text.length;
-        onCompleteRef.current?.();
+    if (!isTyping) return;
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    if (requestRef.current) {
+      cancelAnimationFrame(requestRef.current);
+      requestRef.current = null;
+    }
+    const fullText = textRef.current;
+    setDisplayedText(fullText);
+    lastRenderedIndexRef.current = fullText.length;
+    if (!completedRef.current) {
+      completedRef.current = true;
+      onCompleteRef.current?.();
     }
   };
 
   const showCursor = isTyping && cursorVisible && isActive && !isFinished;
 
+  const renderTextBody = () => {
+    if (dropCap && displayedText.length > 0) {
+      const ci = displayedText.search(/\S/);
+      if (ci !== -1) {
+        const pre = displayedText.slice(0, ci);
+        const cap = displayedText[ci];
+        const rest = displayedText.slice(ci + 1);
+        return (
+          <>
+            {pre ? <Text>{pre}</Text> : null}
+            <Text style={dropCapStyle}>{cap}</Text>
+            {rest}
+          </>
+        );
+      }
+    }
+    return displayedText;
+  };
+
   if (inline) {
     return (
       <Text style={style}>
-        {displayedText}
+        {renderTextBody()}
         {showCursor && (
           <Text style={{ color: COLORS.accentSecondary }}>_</Text>
         )}
@@ -224,12 +269,12 @@ function TypewriterText({
 
   return (
     <Pressable onPress={handlePress} disabled={!isTyping}>
-        <Text style={style}>
-          {displayedText}
-          {showCursor && (
-            <Text style={{ color: COLORS.accentSecondary }}>_</Text>
-          )}
-        </Text>
+      <Text style={style}>
+        {renderTextBody()}
+        {showCursor && (
+          <Text style={{ color: COLORS.accentSecondary }}>_</Text>
+        )}
+      </Text>
     </Pressable>
   );
 }
@@ -244,6 +289,8 @@ export default React.memo(TypewriterText, (prevProps, nextProps) => {
     prevProps.isFinished === nextProps.isFinished &&
     prevProps.inline === nextProps.inline &&
     prevProps.reducedMotion === nextProps.reducedMotion &&
+    prevProps.dropCap === nextProps.dropCap &&
+    prevProps.dropCapStyle === nextProps.dropCapStyle &&
     prevProps.style === nextProps.style
   );
 });

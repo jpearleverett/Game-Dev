@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
@@ -9,6 +9,8 @@ import Reveal from '../components/motion/Reveal';
 import { useGame } from '../context/GameContext';
 import { COLORS } from '../constants/colors';
 import { formatCountdown } from '../utils/caseFileHelpers';
+import { hasFullUnlock } from '../utils/gameLogic';
+import { showAlert, showConfirm } from '../utils/crossPlatformAlert';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
@@ -47,6 +49,20 @@ export default function StoryCampaignScreen({
   const reducedMotion = !!game?.progress?.settings?.reducedMotion;
 
   const [bribeModalVisible, setBribeModalVisible] = useState(false);
+  const timersRef = useRef([]);
+
+  useEffect(() => () => {
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+  }, []);
+
+  const scheduleAlert = (title, message, delay = 300) => {
+    const id = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      showAlert(title, message);
+    }, delay);
+    timersRef.current.push(id);
+  };
 
   const campaign = useMemo(
     () => ({
@@ -61,7 +77,7 @@ export default function StoryCampaignScreen({
   );
 
   const dailyPacingEnabled = Boolean(game?.progress?.settings?.dailyPacingEnabled);
-  const fullUnlockOwned = Boolean(premiumUnlocked || game?.progress?.fullUnlock);
+  const fullUnlockOwned = Boolean(premiumUnlocked || hasFullUnlock(game?.progress));
   const awaitingDecision = Boolean(campaign.awaitingDecision);
   const rawCountdown = useUnlockCountdown(campaign.nextStoryUnlockAt);
   const countdown = dailyPacingEnabled && !fullUnlockOwned ? rawCountdown : null;
@@ -84,49 +100,48 @@ export default function StoryCampaignScreen({
 
   const handleRestart = () => {
     if (!onRestartStory) return;
-    Alert.alert(
+    showConfirm(
       'Restart Story Campaign',
       'This will reset your story progress and take you back to Chapter 1. Are you sure?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Restart',
-          style: 'destructive',
-          onPress: () => onRestartStory?.(),
-        },
-      ],
+      () => onRestartStory?.(),
+      {
+        confirmText: 'Restart',
+        cancelText: 'Cancel',
+        destructive: true,
+      },
     );
   };
 
+  const handleReturnToDesk = onBack || onExitToDesk;
+
   return (
     <ScreenSurface variant="default">
-      <View style={[styles.headerRow, compact && styles.headerRowCompact]}>
-        <SecondaryButton label="Desk" arrow onPress={onBack} />
-        <SecondaryButton
-          label="Return to Desk"
-          icon={<MaterialCommunityIcons name="desk" size={18} color={COLORS.textSecondary} />}
-          onPress={onExitToDesk}
-        />
+      <View style={styles.headerRow}>
+        <SecondaryButton label="Desk" arrow onPress={handleReturnToDesk} />
       </View>
 
-      <Reveal reducedMotion={reducedMotion} distance={16} style={[styles.heroCard, compact && styles.heroCardCompact]}>
-        <Text style={styles.heroEyebrow}>THE FULL INVESTIGATION</Text>
-        <Text
-          style={[
-            styles.heroTitle,
-            { fontSize: moderateScale(compact ? 26 : 30), letterSpacing: compact ? 2.5 : 4 },
-          ]}
-        >
-          Story Campaign
-        </Text>
-        <Text
-          style={[
-            styles.heroSubtitle,
-            { fontSize: moderateScale(FONT_SIZES.md), letterSpacing: compact ? 1.2 : 2 },
-          ]}
-        >
-          Twelve chapters. Branching letters, impossible fragments, and beliefs Marden answers.
-        </Text>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { gap: scaleSpacing(SPACING.lg) }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Reveal reducedMotion={reducedMotion} distance={16} style={[styles.heroCard, compact && styles.heroCardCompact]}>
+          <Text style={styles.heroEyebrow}>THE FULL INVESTIGATION</Text>
+          <Text
+            style={[
+              styles.heroTitle,
+              { fontSize: moderateScale(compact ? 26 : 30), letterSpacing: compact ? 2.5 : 4 },
+            ]}
+          >
+            Story Campaign
+          </Text>
+          <Text
+            style={[
+              styles.heroSubtitle,
+              { fontSize: moderateScale(FONT_SIZES.md), letterSpacing: compact ? 1.2 : 2 },
+            ]}
+          >
+            Twelve chapters. Branching letters, impossible fragments, and beliefs Marden answers.
+          </Text>
           <Text
             style={[
               styles.heroStatus,
@@ -143,12 +158,12 @@ export default function StoryCampaignScreen({
             <PrimaryButton
               label={completed ? 'Begin a New Reading' : resumeAvailable ? 'Continue Story' : hasStarted ? 'Resume Story' : 'Start Story'}
               icon={completed
-                ? <MaterialCommunityIcons name="refresh" size={20} color={COLORS.textSecondary} />
+                ? <MaterialCommunityIcons name="refresh" size={20} color="#2a120c" />
                 : resumeAvailable
-                  ? <MaterialCommunityIcons name="play-circle-outline" size={20} color={COLORS.textSecondary} />
+                  ? <MaterialCommunityIcons name="play-circle-outline" size={20} color="#2a120c" />
                   : hasStarted
-                    ? <MaterialCommunityIcons name="play" size={20} color={COLORS.textSecondary} />
-                    : <MaterialCommunityIcons name="star" size={20} color={COLORS.textSecondary} />
+                    ? <MaterialCommunityIcons name="play" size={20} color="#2a120c" />
+                    : <MaterialCommunityIcons name="star" size={20} color="#2a120c" />
               }
               disabled={awaitingDecision}
               onPress={() => {
@@ -170,86 +185,82 @@ export default function StoryCampaignScreen({
               style={compact ? { alignSelf: 'stretch' } : null}
             />
             {!fullUnlockOwned && dailyPacingEnabled && (
-                 <SecondaryButton
-                    label="Unlock All ($6.99)"
-                    icon={<MaterialCommunityIcons name="lock-open-variant" size={20} color={COLORS.textSecondary} />}
-                    onPress={async () => {
-                        const success = await onPurchaseFullUnlock();
-                        if (success) {
-                            setTimeout(() => Alert.alert("Access Granted", "All chapters are now available."), 300);
-                        }
-                    }}
-                    style={compact ? { alignSelf: 'stretch' } : null}
-                 />
+              <SecondaryButton
+                label="Unlock All ($6.99)"
+                icon={<MaterialCommunityIcons name="lock-open-variant" size={20} color={COLORS.textSecondary} />}
+                onPress={async () => {
+                  const success = await onPurchaseFullUnlock?.();
+                  if (success) {
+                    scheduleAlert('Access Granted', 'All chapters are now available.');
+                  }
+                }}
+                style={compact ? { alignSelf: 'stretch' } : null}
+              />
             )}
           </View>
-      </Reveal>
+        </Reveal>
 
-        <ScrollView
-          contentContainerStyle={[styles.scroll, { gap: scaleSpacing(SPACING.lg) }]}
-          showsVerticalScrollIndicator={false}
+        <Text
+          style={[
+            styles.sectionTitle,
+            { fontSize: moderateScale(FONT_SIZES.lg), letterSpacing: compact ? 2.2 : 3 },
+          ]}
         >
-          <Text
-            style={[
-              styles.sectionTitle,
-              { fontSize: moderateScale(FONT_SIZES.lg), letterSpacing: compact ? 2.2 : 3 },
-            ]}
-          >
-            Sealed Readings
+          Sealed Readings
+        </Text>
+        {historyEntries.length ? (
+          historyEntries.map((entry, index) => {
+            if (!entry?.nextChapter && !entry?.caseNumber) return null;
+            const sealedChapter = parseInt(String(entry.caseNumber || '').slice(0, 3), 10) || Math.max(1, (entry.nextChapter || 2) - 1);
+            const timestamp = entry.selectedAt
+              ? new Date(entry.selectedAt).toLocaleString()
+              : 'Recently';
+            const beliefLine = entry.optionTitle || entry.optionFocus || `Choice ${entry.optionKey}`;
+            return (
+              <Reveal
+                key={`${entry.caseNumber}-${entry.optionKey}-${index}`}
+                index={Math.min(index, 8)}
+                reducedMotion={reducedMotion}
+                distance={12}
+                style={[
+                  styles.historyCard,
+                  {
+                    borderRadius: 16,
+                    padding: scaleSpacing(SPACING.md),
+                    borderColor: 'rgba(203,167,113,0.24)',
+                  },
+                ]}
+              >
+                <Text style={styles.historyChapter}>{`Chapter ${sealedChapter} Threshold`}</Text>
+                <Text style={styles.historyOption}>
+                  {`“${beliefLine}”`}
+                </Text>
+                <Text style={styles.historyTimestamp}>{timestamp}</Text>
+              </Reveal>
+            );
+          })
+        ) : (
+          <Text style={styles.historyEmpty}>
+            No threshold readings sealed yet. Finish Chapter 1 to begin the chronicle.
           </Text>
-          {historyEntries.length ? (
-            historyEntries.map((entry, index) => {
-              if (!entry?.nextChapter && !entry?.caseNumber) return null;
-              const sealedChapter = parseInt(String(entry.caseNumber || '').slice(0, 3), 10) || Math.max(1, (entry.nextChapter || 2) - 1);
-              const timestamp = entry.selectedAt
-                ? new Date(entry.selectedAt).toLocaleString()
-                : 'Recently';
-              const beliefLine = entry.optionTitle || entry.optionFocus || `Choice ${entry.optionKey}`;
-              return (
-                <Reveal
-                  key={`${entry.caseNumber}-${entry.optionKey}-${index}`}
-                  index={Math.min(index, 8)}
-                  reducedMotion={reducedMotion}
-                  distance={12}
-                  style={[
-                    styles.historyCard,
-                    {
-                      borderRadius: 16,
-                      padding: scaleSpacing(SPACING.md),
-                      borderColor: 'rgba(203,167,113,0.24)',
-                    },
-                  ]}
-                >
-                  <Text style={styles.historyChapter}>{`Chapter ${sealedChapter} Threshold`}</Text>
-                  <Text style={styles.historyOption}>
-                    {`“${beliefLine}”`}
-                  </Text>
-                  <Text style={styles.historyTimestamp}>{timestamp}</Text>
-                </Reveal>
-              );
-            })
-          ) : (
-            <Text style={styles.historyEmpty}>
-              No threshold readings sealed yet. Finish Chapter 1 to begin the chronicle.
-            </Text>
-          )}
-        </ScrollView>
-        
-        <BribeModal 
-            visible={bribeModalVisible} 
-            onClose={() => setBribeModalVisible(false)}
-            onBribe={async () => {
-                if (onBribe) {
-                    const success = await onBribe();
-                    if (success) {
-                        setBribeModalVisible(false);
-                        setTimeout(() => Alert.alert("Clerk Bribed", "The file is yours."), 300);
-                    } else {
-                        Alert.alert("Transaction Failed", "The clerk refused your money.");
-                    }
-                }
-            }}
-        />
+        )}
+      </ScrollView>
+
+      <BribeModal
+        visible={bribeModalVisible}
+        onClose={() => setBribeModalVisible(false)}
+        onBribe={async () => {
+          if (onBribe) {
+            const success = await onBribe();
+            if (success) {
+              setBribeModalVisible(false);
+              scheduleAlert('Clerk Bribed', 'The file is yours.');
+            } else {
+              showAlert('Transaction Failed', 'The clerk refused your money.');
+            }
+          }
+        }}
+      />
     </ScreenSurface>
   );
 }
@@ -257,14 +268,7 @@ export default function StoryCampaignScreen({
 const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: SPACING.lg,
-  },
-  headerRowCompact: {
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
     marginBottom: SPACING.md,
   },
   heroCard: {
@@ -276,12 +280,10 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(203,167,113,0.18)',
     borderLeftColor: COLORS.accentSecondary,
     gap: SPACING.md,
-    marginBottom: SPACING.lg,
   },
   heroCardCompact: {
     padding: SPACING.lg,
     gap: SPACING.sm,
-    marginBottom: SPACING.md,
   },
   heroEyebrow: {
     fontFamily: FONTS.monoBold,

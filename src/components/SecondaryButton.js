@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import * as haptics from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { RADIUS } from '../constants/layout';
@@ -15,6 +15,7 @@ export default function SecondaryButton({
   arrow = false,
   size = 'default',
   disabled = false,
+  fullWidth = false,
 }) {
   const { moderateScale, scaleRadius, sizeClass } = useResponsiveLayout();
   const audio = useAudioOptional();
@@ -26,16 +27,16 @@ export default function SecondaryButton({
 
   const handlePressIn = useCallback(() => {
     if (disabled) return;
-    Haptics.selectionAsync().catch(() => {});
+    (haptics.triggerSelection || haptics.selectionHaptic)?.();
     audio?.playSelect?.();
   }, [disabled, audio]);
 
   const responsiveStyles = useMemo(() => {
     const paddingVerticalBase =
-      sizeClass === 'xsmall' ? 8 : sizeClass === 'small' ? 10 : 12;
+      sizeClass === 'xsmall' ? 10 : sizeClass === 'small' ? 11 : 12;
     const paddingHorizontalBase =
-      sizeClass === 'xsmall' ? 14 : sizeClass === 'small' ? 18 : 20;
-    const letterSpacingBase = sizeClass === 'xsmall' ? 1.1 : 1.6;
+      sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 14 : 18;
+    const letterSpacingBase = sizeClass === 'xsmall' ? 1.0 : 1.4;
 
     const sizeFactor = size === 'compact' ? 0.85 : 1;
     const fontSize = moderateScale(FONT_SIZES.sm) * sizeFactor;
@@ -75,6 +76,7 @@ export default function SecondaryButton({
       style={({ pressed }) => [
         styles.wrapper,
         responsiveStyles.wrapper,
+        fullWidth && styles.wrapperFull,
         style,
         pressed && !disabled && styles.wrapperPressed,
         disabled && { opacity: 0.5 },
@@ -85,6 +87,7 @@ export default function SecondaryButton({
           style={[
             styles.inner,
             responsiveStyles.inner,
+            fullWidth && styles.innerFull,
             {
               backgroundColor: pressed && !disabled ? 'rgba(30, 33, 42, 0.9)' : 'rgba(21, 24, 32, 0.85)',
               borderColor: pressed && !disabled ? COLORS.panelOutline : COLORS.panelAperture,
@@ -111,9 +114,9 @@ export default function SecondaryButton({
             style={[styles.label, responsiveStyles.label]}
             adjustsFontSizeToFit
             numberOfLines={1}
-            minimumFontScale={0.75}
+            minimumFontScale={0.72}
           >
-            {label.toUpperCase()}
+            {String(label || '').toUpperCase()}
           </Text>
         </View>
       )}
@@ -126,6 +129,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     alignSelf: 'flex-start',
     overflow: 'hidden',
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 44,
+  },
+  wrapperFull: {
+    alignSelf: 'stretch',
+    width: '100%',
   },
   wrapperPressed: {
     transform: [{ translateY: 1 }],
@@ -136,14 +146,28 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(21, 24, 32, 0.85)',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    minWidth: 0,
     gap: 8,
+  },
+  innerFull: {
+    width: '100%',
+    justifyContent: 'center',
+  },
+  iconWrapper: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     fontFamily: FONTS.primarySemiBold,
     color: COLORS.textSecondary,
+    flexShrink: 1,
   },
   glyph: {
     fontFamily: FONTS.primaryBold,
     color: COLORS.textMuted,
+    flexShrink: 0,
   },
 });

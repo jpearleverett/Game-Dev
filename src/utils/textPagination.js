@@ -135,54 +135,131 @@ function removeDuplicateContent(text) {
 }
 
 /**
- * Splits text into sentences, preserving the sentence endings.
+ * Normalize an optional list of protected phrases (strings or { phrase } objects)
+ * into unique lowercase strings sorted longest-first.
  */
-function splitIntoSentences(text) {
+function normalizeProtectedPhrases(protectedPhrases) {
+  if (!Array.isArray(protectedPhrases) || protectedPhrases.length === 0) {
+    return [];
+  }
+  const seen = new Set();
+  const list = [];
+  for (const entry of protectedPhrases) {
+    const raw = typeof entry === 'string' ? entry : entry?.phrase;
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      list.push(lower);
+    }
+  }
+  return list.sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Find all [start, end) character intervals in `text` matched by any protected phrase.
+ */
+function findProtectedSpans(text, normalizedPhrases) {
+  if (!text || !normalizedPhrases || normalizedPhrases.length === 0) {
+    return [];
+  }
+  const lowerText = text.toLowerCase();
+  const spans = [];
+  for (const phrase of normalizedPhrases) {
+    let idx = 0;
+    while (idx < lowerText.length) {
+      const pos = lowerText.indexOf(phrase, idx);
+      if (pos === -1) break;
+      spans.push({ start: pos, end: pos + phrase.length });
+      idx = pos + 1;
+    }
+  }
+  if (spans.length <= 1) return spans;
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const merged = [spans[0]];
+  for (let i = 1; i < spans.length; i += 1) {
+    const prev = merged[merged.length - 1];
+    const curr = spans[i];
+    if (curr.start <= prev.end) {
+      prev.end = Math.max(prev.end, curr.end);
+    } else {
+      merged.push(curr);
+    }
+  }
+  return merged;
+}
+
+function enclosingProtectedSpan(index, spans) {
+  for (let i = 0; i < spans.length; i += 1) {
+    if (spans[i].start < index && index < spans[i].end) {
+      return spans[i];
+    }
+  }
+  return null;
+}
+
+/**
+ * Splits text into sentences, preserving sentence endings and never splitting
+ * inside a protected phrase (e.g. "St. Jude Pier").
+ */
+function splitIntoSentences(text, normalizedPhrases = []) {
   // First, remove any duplicate content that may have been introduced
   const cleanedText = removeDuplicateContent(text);
+  const protectedSpans = findProtectedSpans(cleanedText, normalizedPhrases);
 
-  // Match sentences ending with . ! ? followed by space or end of string
+  const sentences = [];
   const sentenceRegex = /[^.!?]*[.!?]+(?:\s+|$)/g;
-  const sentences = cleanedText.match(sentenceRegex);
+  let lastCut = 0;
+  let match;
 
-  if (!sentences) {
-    // No sentence endings found, return the whole text
-    return [cleanedText];
+  while ((match = sentenceRegex.exec(cleanedText)) !== null) {
+    const candidateEnd = match.index + match[0].length;
+    if (enclosingProtectedSpan(candidateEnd, protectedSpans)) {
+      continue;
+    }
+    const piece = cleanedText.slice(lastCut, candidateEnd).trim();
+    if (piece) sentences.push(piece);
+    lastCut = candidateEnd;
   }
 
-  // Check if there's remaining text after the last sentence
-  const matched = sentences.join('');
-  if (matched.length < cleanedText.length) {
-    const remainder = cleanedText.slice(matched.length).trim();
+  if (lastCut < cleanedText.length) {
+    const remainder = cleanedText.slice(lastCut).trim();
     if (remainder) {
       sentences.push(remainder);
     }
   }
 
-  return sentences.map(s => s.trim()).filter(Boolean);
+  return sentences.length > 0 ? sentences : [cleanedText];
 }
 
 /**
  * Paginates narrative segments by filling pages to FULL capacity.
  * Will split mid-paragraph and mid-sentence when needed to ensure
- * every page is filled to the bottom.
+ * every page is filled to the bottom, while keeping any `protectedPhrases`
+ * (such as verbatim EXAMINE anomaly spans) atomic on a single page.
  *
  * @param {string[]} segments - Array of narrative text segments
  * @param {Object} options - Pagination options
  * @param {number} options.maxLinesPerPage - Maximum visual lines per page
  * @param {number} options.charsPerLine - Estimated characters per line
+ * @param {Array<string|{phrase:string}>} [options.protectedPhrases] - Spans that must not break across pages
  * @returns {Array} Paginated pages array
  */
 export function paginateNarrativeSegments(
   segments,
-  { maxLinesPerPage = DEFAULT_MAX_LINES, charsPerLine = DEFAULT_CHARS_PER_LINE } = {},
+  {
+    maxLinesPerPage = DEFAULT_MAX_LINES,
+    charsPerLine = DEFAULT_CHARS_PER_LINE,
+    protectedPhrases = [],
+  } = {},
 ) {
   if (!Array.isArray(segments) || !segments.length) {
     return [];
   }
 
+  const normalizedPhrases = normalizeProtectedPhrases(protectedPhrases);
   const pages = [];
-  const maxCharsPerPage = charsPerLine * maxLinesPerPage;
 
   segments.forEach((rawSegment, segmentIndex) => {
     if (typeof rawSegment !== "string") {
@@ -204,7 +281,7 @@ export function paginateNarrativeSegments(
     // Build a list of "units" - sentences with paragraph break markers
     const units = [];
     paragraphs.forEach((para, paraIndex) => {
-      const sentences = splitIntoSentences(para);
+      const sentences = splitIntoSentences(para, normalizedPhrases);
       sentences.forEach((sentence, sentIndex) => {
         units.push({
           text: sentence,
@@ -243,10 +320,10 @@ export function paginateNarrativeSegments(
 
         if (remainingLines > 0 && remainingChars > 20) {
           // We have some space left - try to fill it
-          // Find a good break point in the unit text
-          let breakPoint = findBreakPoint(unitText, remainingChars);
+          // Find a good break point in the unit text that respects protected phrases
+          const breakPoint = findBreakPoint(unitText, remainingChars, normalizedPhrases);
 
-          if (breakPoint > 20) {
+          if (breakPoint > 20 && breakPoint < unitText.length) {
             // Add first part to current page
             const firstPart = unitText.slice(0, breakPoint).trim();
             if (currentPageText) {
@@ -262,18 +339,45 @@ export function paginateNarrativeSegments(
             currentPageText = remainder;
             currentPageLines = estimateLines(remainder, charsPerLine);
           } else {
-            // Not enough space for meaningful content - flush and start fresh
+            // Not enough safe space for meaningful content - flush and start fresh
             if (currentPageText) {
               segmentPages.push(currentPageText);
             }
-            currentPageText = unitText;
-            currentPageLines = unitLines;
+            currentPageText = '';
+            currentPageLines = 0;
+
+            if (unitLines > maxLinesPerPage) {
+              let remaining = unitText;
+              while (remaining.length > 0) {
+                const charsForPage = maxLinesPerPage * charsPerLine;
+                if (remaining.length <= charsForPage) {
+                  currentPageText = remaining;
+                  currentPageLines = estimateLines(remaining, charsPerLine);
+                  remaining = '';
+                } else {
+                  const bp = findBreakPoint(remaining, charsForPage, normalizedPhrases);
+                  if (bp <= 0 || bp >= remaining.length) {
+                    currentPageText = remaining;
+                    currentPageLines = estimateLines(remaining, charsPerLine);
+                    remaining = '';
+                  } else {
+                    segmentPages.push(remaining.slice(0, bp).trim());
+                    remaining = remaining.slice(bp).trim();
+                  }
+                }
+              }
+            } else {
+              currentPageText = unitText;
+              currentPageLines = unitLines;
+            }
           }
         } else {
           // No meaningful space left - flush and start fresh
           if (currentPageText) {
             segmentPages.push(currentPageText);
           }
+          currentPageText = '';
+          currentPageLines = 0;
 
           // Check if unit itself is too big for one page
           if (unitLines > maxLinesPerPage) {
@@ -286,9 +390,15 @@ export function paginateNarrativeSegments(
                 currentPageLines = estimateLines(remaining, charsPerLine);
                 remaining = '';
               } else {
-                const breakPoint = findBreakPoint(remaining, charsForPage);
-                segmentPages.push(remaining.slice(0, breakPoint).trim());
-                remaining = remaining.slice(breakPoint).trim();
+                const breakPoint = findBreakPoint(remaining, charsForPage, normalizedPhrases);
+                if (breakPoint <= 0 || breakPoint >= remaining.length) {
+                  currentPageText = remaining;
+                  currentPageLines = estimateLines(remaining, charsPerLine);
+                  remaining = '';
+                } else {
+                  segmentPages.push(remaining.slice(0, breakPoint).trim());
+                  remaining = remaining.slice(breakPoint).trim();
+                }
               }
             }
           } else {
@@ -322,46 +432,55 @@ export function paginateNarrativeSegments(
 /**
  * Finds a good break point in text near the target character count.
  * Prefers breaking at sentence boundaries, then word boundaries.
- * NEVER cuts in the middle of a word - will expand search range if needed.
+ * NEVER cuts in the middle of a word or inside a protected EXAMINE phrase.
  */
-function findBreakPoint(text, targetChars) {
+function findBreakPoint(text, targetChars, normalizedPhrases = []) {
   if (text.length <= targetChars) {
     return text.length;
   }
+
+  const protectedSpans = findProtectedSpans(text, normalizedPhrases);
+  const isSafeBreak = (pos) => !enclosingProtectedSpan(pos, protectedSpans);
 
   // Look for sentence break near target (70% to 100% of target)
   const searchStart = Math.floor(targetChars * 0.7);
   const searchEnd = Math.min(targetChars, text.length);
 
-  // First, try to find a sentence ending (. ! ?)
+  // First, try to find a sentence ending (. ! ?) outside protected spans
   for (let i = searchEnd; i >= searchStart; i--) {
     if ((text[i] === '.' || text[i] === '!' || text[i] === '?') &&
-        (i + 1 >= text.length || text[i + 1] === ' ')) {
+        (i + 1 >= text.length || text[i + 1] === ' ') &&
+        isSafeBreak(i + 1)) {
       return i + 1;
     }
   }
 
-  // No sentence break in preferred range - find a word boundary (space)
-  // First try within the preferred range
+  // No sentence break in preferred range - find a word boundary (space) outside protected spans
   for (let i = searchEnd; i >= searchStart; i--) {
-    if (text[i] === ' ') {
+    if (text[i] === ' ' && isSafeBreak(i)) {
       return i;
     }
   }
 
-  // No space in preferred range - expand search to find ANY word boundary
-  // Search backward from searchStart to find the nearest space
+  // Expand backward from searchStart to find the nearest safe word boundary
   for (let i = searchStart - 1; i >= 0; i--) {
-    if (text[i] === ' ') {
+    if (text[i] === ' ' && isSafeBreak(i)) {
       return i;
     }
   }
 
-  // Search forward from searchEnd to find the nearest space
+  // Expand forward from searchEnd to find the nearest safe word boundary
   for (let i = searchEnd + 1; i < text.length; i++) {
-    if (text[i] === ' ') {
+    if (text[i] === ' ' && isSafeBreak(i)) {
       return i;
     }
+  }
+
+  // If the target itself lies inside a protected span, snap cleanly around it
+  const enclosing = enclosingProtectedSpan(targetChars, protectedSpans);
+  if (enclosing) {
+    if (enclosing.start > 0) return enclosing.start;
+    return enclosing.end;
   }
 
   // Absolute last resort - cut at target (should rarely happen with normal text)

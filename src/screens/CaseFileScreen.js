@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -16,10 +17,9 @@ import {
   View,
   Image as RNImage,
 } from "react-native";
+import { NavigationContext } from "@react-navigation/native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import * as Haptics from "expo-haptics";
-import { createAudioPlayer } from 'expo-audio';
 
 import ScreenSurface from "../components/ScreenSurface";
 import SecondaryButton from "../components/SecondaryButton";
@@ -41,6 +41,7 @@ import { SPACING, RADIUS } from "../constants/layout";
 import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { createCasePalette } from "../theme/casePalette";
 import { getStoryEntry, ROOT_PATH_KEY, buildRealizedNarrative, fragmentsOnRealizedPath, getStoryEntryAsync, parseCaseNumber, computeBranchPathKey } from "../data/storyContent";
+import { confirmedNodes } from "../data/underMap";
 import { getPuzzleActionLabel, getPuzzleMode, PUZZLE_MODE } from "../utils/puzzleMode";
 import { resolveStoryDecision, decisionOptionsFrom, decisionIntroFrom } from "../utils/storyDecision";
 import { CHAPTER_UNLOCK_DELAY_MS, EARLY_CHAPTER_UNLOCK_DELAY_MS, LONG_GATE_CHAPTER } from "../utils/storyAdvance";
@@ -49,6 +50,8 @@ import {
   parseDailyIntro,
   splitSummaryLines,
 } from "../utils/caseFileHelpers";
+import { hasFullUnlock } from "../utils/gameLogic";
+import { triggerSelection, triggerSuccess, triggerWarning } from "../utils/haptics";
 import { paginateNarrativeSegments, calculatePaginationParams } from "../utils/textPagination";
 import { isLayer1Partial, secondChoiceResponsesNeeded } from "../services/storyGeneration/lazyBranching";
 
@@ -60,11 +63,7 @@ const BOARD_CORNER_BL = require("../../assets/images/ui/decorative/corner-orname
 const BOARD_CORNER_BR = require("../../assets/images/ui/decorative/corner-ornament-br.png");
 
 const FONT_TWEAK_FACTOR = 0.95;
-const shrinkFont = (value) => Math.max(10, Math.floor(value * FONT_TWEAK_FACTOR));
-
-// Ambient sound asset can fail to decode on some devices; log it once, not on
-// every mount, to keep the console readable.
-let ambientSoundWarned = false;
+const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
 
 export default function CaseFileScreen({
   activeCase,
@@ -94,50 +93,24 @@ export default function CaseFileScreen({
   const { width: screenWidth, sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
   const compact = sizeClass === "xsmall" || sizeClass === "small";
   const medium = sizeClass === "medium";
-  const { progress: gameProgress, markLessonSeen } = useGame();
+  const navigation = useContext(NavigationContext);
+  const { progress: gameProgress, markLessonSeen, clearUnderMapBlockedPairs } = useGame();
   const reducedMotion = !!gameProgress?.settings?.reducedMotion;
 
-  // Audio: Ambient Background
-  const ambienceVolume = gameProgress?.settings?.ambienceVolume;
+  // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
+  // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
+  useEffect(() => {
+    clearUnderMapBlockedPairs?.();
+  }, [activeCase?.caseNumber, clearUnderMapBlockedPairs]);
 
   useEffect(() => {
-    // This used to need a `cancelled` flag: expo-av's Audio.Sound.createAsync
-    // was async, so the cleanup could run before the handle existed, leaving a
-    // sound looping for the rest of the session with nothing holding it.
-    // expo-audio's createAudioPlayer is SYNCHRONOUS (it buffers in the
-    // background), so the handle exists before this effect can be torn down and
-    // the race is structurally gone. Do not reintroduce an async create here.
-    let soundObject = null;
-
-    try {
-      soundObject = createAudioPlayer(require("../../assets/audio/music/menu-ambient.mp3"));
-      soundObject.loop = true;
-      // Honours the player's ambience setting instead of a hardcoded 0.15,
-      // which meant the slider in Settings did nothing on this screen.
-      soundObject.volume = typeof ambienceVolume === 'number' ? ambienceVolume : 0.4;
-      soundObject.play();
-    } catch (error) {
-      soundObject = null;
-      if (!ambientSoundWarned) {
-        ambientSoundWarned = true;
-        console.warn("[CaseFile] Ambient sound failed to load (logged once):", error?.message || error);
-      }
+    if (!navigation?.addListener || typeof clearUnderMapBlockedPairs !== "function") {
+      return undefined;
     }
-
-    return () => {
-      const player = soundObject;
-      soundObject = null;
-      if (!player) return;
-      // remove() is registry bookkeeping only (AudioModule.kt: `players.remove(
-      // player.id)`) — it neither stops playback nor frees the native player.
-      // Without release() this looping ambient bed kept playing under every
-      // later screen, and since this effect is keyed on [ambienceVolume], every
-      // drag of the Settings slider leaked another copy on top.
-      try { player.pause(); } catch (e) { /* already gone */ }
-      try { player.remove(); } catch (e) { /* already gone */ }
-      try { player.release(); } catch (e) { /* already released */ }
-    };
-  }, [ambienceVolume]);
+    return navigation.addListener("focus", () => {
+      clearUnderMapBlockedPairs();
+    });
+  }, [navigation, clearUnderMapBlockedPairs]);
 
   const storyUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const unlockTarget = storyUnlockAt || nextUnlockAt;
@@ -364,7 +337,7 @@ export default function CaseFileScreen({
     () => (Array.isArray(storyMeta?.echoes) ? storyMeta.echoes.filter((e) => e && e.line) : []),
     [storyMeta?.echoes],
   );
-  const hasRevealedNodes = (storyCampaign?.underMap?.nodes?.length || 0) > 0;
+  const hasRevealedNodes = confirmedNodes(storyCampaign?.underMap).length > 0;
   const showEcho = isStoryMode && hasRevealedNodes && sceneEchoes.length > 0;
 
   // BELIEF RESOLUTION (Move 3): when a generated scene reports that a sealed
@@ -445,14 +418,15 @@ export default function CaseFileScreen({
   const stampedRef = useRef(false);
   useEffect(() => { stampedRef.current = false; }, [storyMeta?.caseNumber, activeCase?.caseNumber]);
   useEffect(() => {
-    if (!beliefVerdict || stampedRef.current) return;
+    if (!beliefVerdict || stampedRef.current) return undefined;
     stampedRef.current = true;
-    if (reducedMotion) { stampAnim.setValue(1); return; }
+    if (reducedMotion) { stampAnim.setValue(1); return undefined; }
     stampAnim.setValue(0);
-    Haptics.notificationAsync?.(
-      beliefVerdict.correct ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning,
-    ).catch?.(() => {});
-    Animated.timing(stampAnim, { toValue: 1, duration: 300, easing: Easing.out(Easing.back(2)), useNativeDriver: true }).start();
+    if (beliefVerdict.correct) triggerSuccess();
+    else triggerWarning();
+    const anim = Animated.timing(stampAnim, { toValue: 1, duration: 300, easing: Easing.out(Easing.back(2)), useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
   }, [beliefVerdict, reducedMotion, stampAnim]);
 
   // Build detail-shaped "examinables" from fragments that name a verbatim prose
@@ -462,7 +436,7 @@ export default function CaseFileScreen({
       .filter((f) => f && f.label && typeof f.phrase === "string" && f.phrase.trim())
       .map((f) => ({
         phrase: f.phrase.trim(),
-        note: (f.detail && f.detail.trim()) || `${f.label} — something here doesn't belong.`,
+        note: (f.detail && f.detail.trim()) || `${f.label}: something here doesn't belong.`,
         evidenceCard: f.label,
         kind: f.kind || "phenomenon",
         __fragment: true,
@@ -789,7 +763,7 @@ export default function CaseFileScreen({
         }
       })
       .catch((err) => {
-        setLazyError(err?.message || 'Could not reach the story engine. Check your connection and retry.');
+        setLazyError(err?.message || 'The line to Marden went quiet. Check your connection and try again.');
       })
       .finally(() => setLazyLoadingFor(null));
   }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, branchingPathKey]);
@@ -902,7 +876,7 @@ export default function CaseFileScreen({
   ]);
   const awaitingDecision = Boolean(storyDecision && storyCampaign?.awaitingDecision && storyCampaign?.pendingDecisionCase === caseNumber);
   const dailyPacingEnabled = Boolean(gameProgress?.settings?.dailyPacingEnabled);
-  const fullUnlockOwned = Boolean(gameProgress?.fullUnlock);
+  const fullUnlockOwned = hasFullUnlock(gameProgress);
   const unlockMs = storyUnlockAt ? new Date(storyUnlockAt).getTime() : 0;
   const storyLocked = Boolean(
     !awaitingDecision &&
@@ -913,7 +887,9 @@ export default function CaseFileScreen({
   );
   const storyActiveCaseNumber = storyCampaign?.activeCaseNumber;
   const completedCaseNumbers = storyCampaign?.completedCaseNumbers || [];
-  const isCaseSolved = completedCaseNumbers.includes(activeCase?.caseNumber) || solvedCaseIds.includes(activeCase?.id);
+  const isCaseSolved = isStoryMode
+    ? completedCaseNumbers.includes(activeCase?.caseNumber)
+    : (completedCaseNumbers.includes(activeCase?.caseNumber) || solvedCaseIds.includes(activeCase?.id));
 
   const pendingStoryAdvance = Boolean(!awaitingDecision && storyActiveCaseNumber && caseNumber && storyActiveCaseNumber !== caseNumber);
 
@@ -927,7 +903,7 @@ export default function CaseFileScreen({
   // NARRATIVE-FIRST FIX: Check if puzzle phase is active (narrative complete but puzzle not solved)
   // For A/B subchapters: puzzle is pending after narrative is read
   // For C subchapters: puzzle is pending after decision is made
-  const narrativeReadyForPuzzleCheck = narrativeComplete || existingBranchingChoice;
+  const narrativeReadyForPuzzleCheck = narrativeComplete || branchingChoiceComplete;
   const puzzlePhasePending = !isCaseSolved && (
     (isSubchapterC && hasPreDecision) ||
     (!isSubchapterC && narrativeReadyForPuzzleCheck)
@@ -935,7 +911,7 @@ export default function CaseFileScreen({
 
   // Check if narrative is currently in progress (not yet complete)
   const hasNarrative = hasBranchingNarrative || narrativePages.length > 0;
-  const narrativeInProgress = Boolean(hasNarrative && !narrativeComplete && !existingBranchingChoice);
+  const narrativeInProgress = Boolean(hasNarrative && !narrativeComplete && !branchingChoiceComplete);
   const hideContinueInvestigationCTA = narrativeInProgress || puzzlePhasePending;
 
   // Don't show "Continue Investigation" if:
@@ -990,7 +966,7 @@ export default function CaseFileScreen({
         scrollRef.current.scrollToEnd({ animated: true });
       }
     });
-    if (Haptics?.selectionAsync) Haptics.selectionAsync().catch(() => {});
+    triggerSelection();
   }, [decisionPanelRevealed, showDecision]);
 
   // Include pre-decision as a "locked" decision for display purposes
@@ -1061,31 +1037,34 @@ export default function CaseFileScreen({
         lockCelebrationOpacity.setValue(0);
         lockCelebrationScale.setValue(0.9);
       }
-      return;
+      return undefined;
     }
     const celebrationKey = `${lastDecision.caseNumber}-${lastDecision.optionKey}-${lastDecision.selectedAt || "recent"}`;
-    if (lockCelebrationKeyRef.current === celebrationKey) {
+    if (reducedMotion || lockCelebrationKeyRef.current === celebrationKey) {
+      lockCelebrationKeyRef.current = celebrationKey;
       lockCelebrationOpacity.setValue(1);
       lockCelebrationScale.setValue(1);
-      return;
+      return undefined;
     }
     lockCelebrationKeyRef.current = celebrationKey;
     lockCelebrationScale.setValue(0.85);
     lockCelebrationOpacity.setValue(0);
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.sequence([
         Animated.spring(lockCelebrationScale, { toValue: 1.08, friction: 6, tension: 120, useNativeDriver: true }),
         Animated.spring(lockCelebrationScale, { toValue: 1, friction: 7, tension: 80, useNativeDriver: true }),
       ]),
       Animated.timing(lockCelebrationOpacity, { toValue: 1, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-  }, [caseNumber, hasLockedDecision, lastDecision, lockCelebrationOpacity, lockCelebrationScale]);
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [caseNumber, hasLockedDecision, lastDecision, lockCelebrationOpacity, lockCelebrationScale, reducedMotion]);
 
   const choiceStatusText = awaitingDecision
     ? "Choose the reading that branches this subchapter."
     : resolvedSelectionKey
     ? "Branch locked."
-    : "Awaiting HQ update.";
+    : "Waiting on Marden.";
   const choiceStatusSubtext = awaitingDecision
     ? "Your selection rewrites the third subchapter."
     : summaryOptionDetails && resolvedSelectionKey
@@ -1098,7 +1077,7 @@ export default function CaseFileScreen({
     // NARRATIVE-FIRST FLOW: After narrative complete, show "Proceed to Evidence Board"
     // This gives the LLM time to generate next content while player solves the puzzle
     // Applies to ALL chapters (including Chapter 1 static content)
-    const narrativeReadyForPuzzle = narrativeComplete || existingBranchingChoice;
+    const narrativeReadyForPuzzle = narrativeComplete || branchingChoiceComplete;
 
     // For C subchapters: Only show "Solve Puzzle" AFTER decision is made (hasPreDecision)
     // For A/B subchapters: Show "Solve Puzzle" after narrative is complete
@@ -1111,15 +1090,15 @@ export default function CaseFileScreen({
           if (narrativeReadyForPuzzle) {
             return {
               title: "The Threshold",
-              body: "You've seen what this chapter had to show. Commit your theory of the Under-Map — the belief you stake decides what it reveals next.",
-              hint: "Connect what you've found into a reading of the hidden world.",
+              body: "You have seen what this chapter had to show. Commit your theory of the Under-Map; the belief you stake decides what it reveals next.",
+              hint: "Connect what you have found into a reading of the hidden world.",
               actionLabel: puzzleActionLabel,
               actionIcon: "🔮",
               // Pass the resolved belief options so the Theory climax presents them.
               onPress: () => onProceedToPuzzle(decisionOptions, decisionIntro),
             };
           }
-          // Still reading — no CTA yet.
+          // Still reading: no CTA yet.
         } else if (hasPreDecision) {
           // Legacy/non-theory C beat: decision already made on this screen.
           return {
@@ -1165,7 +1144,7 @@ export default function CaseFileScreen({
         onPress: typeof onContinueStory === "function" ? onContinueStory : null,
       };
     }
-    if (isThirdSubchapter && (storyLocked || hasLockedDecision)) {
+    if (isThirdSubchapter && storyLocked) {
       return {
         title: "Chapter Locked",
         body: "You've completed all three subchapters. The Under-Map needs time to answer.",
@@ -1176,7 +1155,7 @@ export default function CaseFileScreen({
       };
     }
     return null;
-  }, [countdown, isStoryMode, isThirdSubchapter, nextStoryLabel, onContinueStory, onReturnHome, pendingStoryAdvance, showNextBriefingCTA, storyLocked, hasLockedDecision, isSubchapterC, isTheoryClimax, decisionOptions, decisionIntro, narrativeComplete, existingBranchingChoice, isCaseSolved, onProceedToPuzzle, hasPreDecision, puzzleMode, puzzleActionLabel, hideContinueInvestigationCTA]);
+  }, [countdown, isStoryMode, isThirdSubchapter, nextStoryLabel, onContinueStory, onReturnHome, pendingStoryAdvance, showNextBriefingCTA, storyLocked, isSubchapterC, isTheoryClimax, decisionOptions, decisionIntro, narrativeComplete, branchingChoiceComplete, isCaseSolved, onProceedToPuzzle, hasPreDecision, puzzleMode, puzzleActionLabel, hideContinueInvestigationCTA]);
 
   const handleSelectOption = useCallback((option) => {
     if (!option) return;
@@ -1184,7 +1163,7 @@ export default function CaseFileScreen({
     const canSelect = awaitingDecision || (isStoryMode && isSubchapterC && !isCaseSolved && !hasPreDecision);
     if (!canSelect) return;
     setLocalSelection(option.key);
-    if (Haptics?.selectionAsync) Haptics.selectionAsync();
+    triggerSelection();
   }, [awaitingDecision, isStoryMode, isSubchapterC, isCaseSolved, hasPreDecision]);
 
   const handleConfirmOption = useCallback((optionKey) => {
@@ -1202,7 +1181,7 @@ export default function CaseFileScreen({
       // STALE STATE FIX: Pass caseNumber explicitly to avoid race conditions with storyCampaign state
       onSelectDecisionBeforePuzzle(optionKey, selectedOption || {}, caseNumber);
       setCelebrationActive(true);
-      if (Haptics?.notificationAsync) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      triggerSuccess();
       return;
     }
 
@@ -1210,7 +1189,7 @@ export default function CaseFileScreen({
     if (!awaitingDecision || !onSelectDecision) return;
     onSelectDecision(optionKey);
     setCelebrationActive(true);
-    if (Haptics?.notificationAsync) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerSuccess();
   }, [awaitingDecision, caseNumber, onSelectDecision, onSelectDecisionBeforePuzzle, isStoryMode, isSubchapterC, isCaseSolved, decisionOptions]);
 
   const lockedDecisionMeta = useMemo(() => {
@@ -1229,11 +1208,13 @@ export default function CaseFileScreen({
   }, [lockedDecisionMeta?.lockedAt]);
 
   const handleNextCaseRibbonPress = useCallback(() => {
-    if (Haptics?.selectionAsync) Haptics.selectionAsync().catch(() => {});
+    triggerSelection();
     onContinueStory?.();
   }, [onContinueStory]);
 
   const nextCaseButtonEnabled = Boolean(pendingStoryAdvance && !countdown && typeof onContinueStory === "function");
+  const showUnlockRibbon = !isStoryMode || storyLocked || nextCaseButtonEnabled;
+  const showFooterRow = !showNextBriefingCTA && (showUnlockRibbon || showGoHomeButton);
   
   const unlockLabel = countdown
     ? storyLocked ? 'Next chapter unlocks in' : 'Next case unlocks in'
@@ -1268,7 +1249,7 @@ export default function CaseFileScreen({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <SecondaryButton label="Menu" arrow onPress={onBack} style={styles.backButton} />
+        <SecondaryButton label={isStoryMode ? "Desk" : "Back"} arrow onPress={onBack} style={styles.backButton} />
 
         <View
           style={[
@@ -1370,7 +1351,7 @@ export default function CaseFileScreen({
                   </View>
                 )}
 
-                {/* BELIEF VERDICT — your sealed reading of the hidden world, borne out or
+                {/* BELIEF VERDICT: your sealed reading of the hidden world, borne out or
                     subverted. Stamps onto the page on arrival (see stampAnim). */}
                 {beliefVerdict && (
                   <Animated.View
@@ -1414,14 +1395,14 @@ export default function CaseFileScreen({
                       </Text>
                     ) : null}
                     {beliefVerdict.foilBelief ? (
-                      <Text style={[styles.verdictBelief, { color: COLORS.bloodRed, fontStyle: "italic", fontSize: slugSize }]} numberOfLines={3}>
-                        The Other Reader gains ground — “{beliefVerdict.foilBelief}”
+                      <Text style={[styles.verdictBelief, { color: COLORS.bloodRed, fontSize: slugSize }]} numberOfLines={3}>
+                        The Other Reader gains ground: “{beliefVerdict.foilBelief}”
                       </Text>
                     ) : null}
                   </Animated.View>
                 )}
 
-                {/* UNDER-MAP ECHO — the loop made visible: this scene follows from what you mapped */}
+                {/* UNDER-MAP ECHO: the loop made visible: this scene follows from what you mapped */}
                 {showEchoCard && (
                   <View
                     style={[
@@ -1561,9 +1542,7 @@ export default function CaseFileScreen({
                   resolvedSelectionKey={resolvedSelectionKey}
                   lockedDecisionMeta={lockedDecisionMeta}
                   summaryOptionDetails={summaryOptionDetails}
-                  choiceToast={null} // Passed choiceToast as null, relying on internal state of DecisionPanel if needed or lifting it up. 
-                  // The original had choiceToast state, but didn't see logic setting it other than initialization. 
-                  // Assuming not critical or can be re-added.
+                  choiceToast={null}
                   celebrationActive={celebrationActive}
                   setCelebrationActive={setCelebrationActive}
                   hasLockedDecision={hasLockedDecision}
@@ -1572,8 +1551,8 @@ export default function CaseFileScreen({
                   lockedDecisionTimestamp={lockedDecisionTimestamp}
                 />
 
-                {/* Footer */}
-                {!showNextBriefingCTA && (
+                {/* Footer (only shown when actually locked, advanceable, or Daily mode) */}
+                {showFooterRow && (
                   <View
                     style={[
                       styles.footerRow,
@@ -1581,30 +1560,32 @@ export default function CaseFileScreen({
                       showGoHomeButton && { gap: scaleSpacing(SPACING.md) },
                     ]}
                   >
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.footerRibbon,
-                        nextCaseButtonEnabled && styles.footerRibbonButton,
-                        footerRibbonStyle,
-                        showGoHomeButton && styles.footerRibbonGrow,
-                        pressed && nextCaseButtonEnabled && styles.footerRibbonPressed,
-                      ]}
-                      disabled={!nextCaseButtonEnabled}
-                      accessibilityRole="button"
-                      onPress={handleNextCaseRibbonPress}
-                    >
-                      <Text style={[styles.footerLabel, { fontSize: footerLabelSize, color: palette.badgeText }]}>
-                        {unlockLabel.toUpperCase()}
-                      </Text>
-                      <Text style={[styles.footerValue, { fontSize: footerValueSize, color: palette.accent }]}>
-                        {unlockValue}
-                      </Text>
-                      {nextCaseButtonEnabled && (
-                        <Text style={[styles.footerHint, { color: palette.badgeText, fontSize: slugSize }]}>
-                          Tap to review the next briefing
+                    {showUnlockRibbon && (
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.footerRibbon,
+                          nextCaseButtonEnabled && styles.footerRibbonButton,
+                          footerRibbonStyle,
+                          showGoHomeButton && styles.footerRibbonGrow,
+                          pressed && nextCaseButtonEnabled && styles.footerRibbonPressed,
+                        ]}
+                        disabled={!nextCaseButtonEnabled}
+                        accessibilityRole="button"
+                        onPress={handleNextCaseRibbonPress}
+                      >
+                        <Text style={[styles.footerLabel, { fontSize: footerLabelSize, color: palette.badgeText }]}>
+                          {unlockLabel.toUpperCase()}
                         </Text>
-                      )}
-                    </Pressable>
+                        <Text style={[styles.footerValue, { fontSize: footerValueSize, color: palette.accent }]}>
+                          {unlockValue}
+                        </Text>
+                        {nextCaseButtonEnabled && (
+                          <Text style={[styles.footerHint, { color: palette.badgeText, fontSize: slugSize }]}>
+                            Tap to review the next briefing
+                          </Text>
+                        )}
+                      </Pressable>
+                    )}
 
                     {showGoHomeButton && (
                       <SecondaryButton
@@ -1647,7 +1628,7 @@ const styles = StyleSheet.create({
   boardFrame: { flex: 1, width: "100%", position: "relative", overflow: "hidden", padding: 1 },
   boardSurface: { flex: 1, width: "100%", position: "relative", overflow: "hidden" },
   boardGlow: { position: "absolute", top: -120, left: -80, opacity: 0.5 },
-  boardNoise: { ...StyleSheet.absoluteFill, opacity: 0.08 },
+  boardNoise: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", opacity: 0.08 },
   boardCorner: { position: "absolute", width: 72, height: 72, opacity: 0.4 },
   boardCornerTl: { top: -4, left: -4 },
   boardCornerTr: { top: -4, right: -4, transform: [{ scaleX: -1 }] },
@@ -1696,17 +1677,17 @@ const styles = StyleSheet.create({
   heroDivider: { alignSelf: "stretch", borderRadius: 999 },
   choiceSignalCard: { borderWidth: 1 },
   choiceSignalLabel: { fontFamily: FONTS.monoBold, letterSpacing: 2, textTransform: "uppercase" },
-  choiceSignalBody: { fontFamily: FONTS.primary, fontStyle: "italic", letterSpacing: 0.6 },
+  choiceSignalBody: { fontFamily: FONTS.sansItalic || FONTS.primary, letterSpacing: 0.6 },
   narrativeSection: { position: "relative", overflow: "visible" },
   echoCard: { borderWidth: 1, backgroundColor: "rgba(20, 12, 4, 0.78)" },
   echoKicker: { fontFamily: FONTS.monoBold, letterSpacing: 1.6, textTransform: "uppercase" },
-  echoFrom: { fontFamily: FONTS.primary, fontStyle: "italic", letterSpacing: 0.4 },
+  echoFrom: { fontFamily: FONTS.sansItalic || FONTS.primary, letterSpacing: 0.4 },
   echoLine: { fontFamily: FONTS.primary, letterSpacing: 0.4 },
   verdictCard: { borderWidth: 1 },
   verdictTrue: { backgroundColor: "rgba(26, 18, 4, 0.82)", borderColor: "rgba(241, 197, 114, 0.45)" },
   verdictFalse: { backgroundColor: "rgba(26, 8, 6, 0.82)", borderColor: "rgba(200, 90, 80, 0.45)" },
   verdictKicker: { fontFamily: FONTS.monoBold, letterSpacing: 2, textTransform: "uppercase" },
-  verdictBelief: { fontFamily: FONTS.primary, fontStyle: "italic", letterSpacing: 0.4 },
+  verdictBelief: { fontFamily: FONTS.sansItalic || FONTS.primary, letterSpacing: 0.4 },
   verdictLine: { fontFamily: FONTS.primary, letterSpacing: 0.4 },
   storyPromptCard: { borderWidth: 1, backgroundColor: "rgba(8, 4, 2, 0.86)" },
   storyPromptLabel: { fontFamily: FONTS.monoBold, letterSpacing: 2, textTransform: "uppercase" },
@@ -1723,6 +1704,6 @@ const styles = StyleSheet.create({
   footerHint: { fontFamily: FONTS.primarySemiBold, textTransform: "uppercase", letterSpacing: 1.2 },
   goHomeButton: { flexShrink: 0, alignSelf: "flex-start" },
   goHomeButtonFullWidth: { alignSelf: "stretch", flexGrow: 1 },
-  generatingHint: { fontFamily: FONTS.mono, letterSpacing: 1.2, textAlign: "center", fontStyle: "italic" },
+  generatingHint: { fontFamily: FONTS.monoItalic || FONTS.mono, letterSpacing: 1.2, textAlign: "center" },
   errorHint: { fontFamily: FONTS.mono, letterSpacing: 1.2, textAlign: "center", fontWeight: "bold" },
 });

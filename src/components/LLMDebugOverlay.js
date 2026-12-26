@@ -12,6 +12,7 @@ import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 
 const MAX_VISIBLE_LOGS = 50;
+const MAX_ACTIVE_GENERATIONS = 30;
 
 export default function LLMDebugOverlay({ visible, onClose }) {
   const [logs, setLogs] = useState([]);
@@ -19,60 +20,94 @@ export default function LLMDebugOverlay({ visible, onClose }) {
   const [activeGenerations, setActiveGenerations] = useState(new Map());
   const scrollViewRef = useRef(null);
   const slideAnim = useRef(new Animated.Value(0)).current;
+  const timersRef = useRef(new Set());
+
+  const clearAllTimers = useCallback(() => {
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current.clear();
+  }, []);
+
+  useEffect(() => () => {
+    clearAllTimers();
+  }, [clearAllTimers]);
 
   // Track active generations for status display
   const updateActiveGenerations = useCallback((entry) => {
     if (entry.type === 'clear') {
+      clearAllTimers();
       setActiveGenerations(new Map());
       return;
     }
 
-    setActiveGenerations(prev => {
-      const next = new Map(prev);
-      const key = entry.data?.generationKey || entry.data?.caseNumber || entry.traceId;
+    const eventName = String(entry.event || '');
+    const key = entry.data?.generationKey || entry.data?.caseNumber || entry.traceId;
+    let scheduleErrorRemovalKey = null;
 
-      if (entry.event.includes('generation.start') || entry.event.includes('prefetch.branch.start')) {
+    setActiveGenerations((prev) => {
+      const next = new Map(prev);
+
+      if (eventName.includes('generation.start') || eventName.includes('prefetch.branch.start')) {
         next.set(key, {
           status: 'generating',
           startTime: Date.now(),
           caseNumber: entry.data?.caseNumber || entry.data?.nextCaseNumber,
-          event: entry.event,
+          event: eventName,
         });
-      } else if (entry.event.includes('generation.complete') || entry.event.includes('prefetch.branch.complete')) {
+      } else if (eventName.includes('generation.complete') || eventName.includes('prefetch.branch.complete')) {
         next.delete(key);
-      } else if (entry.event.includes('generation.error') || entry.event.includes('timeout')) {
+      } else if (eventName.includes('generation.error') || eventName.includes('timeout')) {
         next.set(key, {
           status: 'error',
           error: entry.data?.error || 'Failed',
           caseNumber: entry.data?.caseNumber,
         });
-        // Auto-remove errors after 5s
-        setTimeout(() => {
-          setActiveGenerations(current => {
-            const updated = new Map(current);
-            updated.delete(key);
-            return updated;
-          });
-        }, 5000);
-      } else if (entry.event.includes('llm.request') || entry.event.includes('llm.proxy')) {
-        if (entry.event.includes('start')) {
-          next.set(`llm_${entry.traceId}`, {
+        scheduleErrorRemovalKey = key;
+      } else if (eventName.includes('llm.request') || eventName.includes('llm.proxy') || eventName.includes('llm.response')) {
+        const llmKey = `llm_${entry.traceId}`;
+        if (eventName.includes('start') || eventName.endsWith('.send')) {
+          next.set(llmKey, {
             status: 'llm_request',
             startTime: Date.now(),
             model: entry.data?.model,
           });
-        } else if (entry.event.includes('complete') || entry.event.includes('success')) {
-          next.delete(`llm_${entry.traceId}`);
+        } else if (
+          eventName.includes('complete') ||
+          eventName.includes('success') ||
+          eventName.includes('response.ok') ||
+          eventName.includes('response.error') ||
+          eventName.includes('error') ||
+          eventName.includes('fail')
+        ) {
+          next.delete(llmKey);
         }
+      }
+
+      // Enforce hard upper bound so activeGenerations never leaks memory during long verbose sessions
+      while (next.size > MAX_ACTIVE_GENERATIONS) {
+        const oldestKey = next.keys().next().value;
+        next.delete(oldestKey);
       }
 
       return next;
     });
-  }, []);
+
+    if (scheduleErrorRemovalKey !== null) {
+      const timerId = setTimeout(() => {
+        timersRef.current.delete(timerId);
+        setActiveGenerations((current) => {
+          if (!current.has(scheduleErrorRemovalKey)) return current;
+          const updated = new Map(current);
+          updated.delete(scheduleErrorRemovalKey);
+          return updated;
+        });
+      }, 5000);
+      timersRef.current.add(timerId);
+    }
+  }, [clearAllTimers]);
 
   // Subscribe to log events
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) return undefined;
 
     setVerboseMode(true);
 
@@ -83,9 +118,8 @@ export default function LLMDebugOverlay({ visible, onClose }) {
         return;
       }
 
-      setLogs(prev => {
+      setLogs((prev) => {
         const next = [...prev, entry];
-        // Keep only recent logs
         while (next.length > MAX_VISIBLE_LOGS) {
           next.shift();
         }
@@ -97,9 +131,10 @@ export default function LLMDebugOverlay({ visible, onClose }) {
 
     return () => {
       unsubscribe();
+      clearAllTimers();
       setVerboseMode(false);
     };
-  }, [visible, updateActiveGenerations]);
+  }, [visible, updateActiveGenerations, clearAllTimers]);
 
   // Auto-scroll to bottom on new logs
   useEffect(() => {
@@ -110,11 +145,13 @@ export default function LLMDebugOverlay({ visible, onClose }) {
 
   // Animate expansion
   useEffect(() => {
-    Animated.timing(slideAnim, {
+    const anim = Animated.timing(slideAnim, {
       toValue: expanded ? 1 : 0,
       duration: 200,
       useNativeDriver: false,
-    }).start();
+    });
+    anim.start();
+    return () => anim.stop();
   }, [expanded, slideAnim]);
 
   if (!visible) return null;
@@ -127,11 +164,11 @@ export default function LLMDebugOverlay({ visible, onClose }) {
   // Get current status summary
   const getStatusSummary = () => {
     const active = Array.from(activeGenerations.values());
-    const generating = active.filter(g => g.status === 'generating' || g.status === 'llm_request');
-    const errors = active.filter(g => g.status === 'error');
+    const generating = active.filter((g) => g.status === 'generating' || g.status === 'llm_request');
+    const errors = active.filter((g) => g.status === 'error');
 
     if (errors.length > 0) {
-      return { text: `ERROR: ${errors[0].error}`, color: COLORS.failure };
+      return { text: `ERROR: ${errors[0].error}`, color: COLORS.bloodRed };
     }
     if (generating.length > 0) {
       const gen = generating[0];
@@ -144,7 +181,7 @@ export default function LLMDebugOverlay({ visible, onClose }) {
     if (logs.length === 0) {
       return { text: 'Waiting for LLM activity...', color: COLORS.textSecondary };
     }
-    return { text: 'Idle', color: COLORS.success };
+    return { text: 'Idle', color: COLORS.successGreen };
   };
 
   const status = getStatusSummary();
@@ -201,8 +238,8 @@ export default function LLMDebugOverlay({ visible, onClose }) {
 
 function LogEntry({ entry }) {
   const levelColor = {
-    error: COLORS.failure,
-    warn: COLORS.warning || '#FFA500',
+    error: COLORS.bloodRed,
+    warn: COLORS.amberLight,
     info: COLORS.textPrimary,
     debug: COLORS.textSecondary,
   }[entry.level] || COLORS.textSecondary;
@@ -255,23 +292,23 @@ const styles = StyleSheet.create({
   statusText: {
     flex: 1,
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.small,
+    fontSize: FONT_SIZES.xs,
     color: COLORS.textPrimary,
   },
   logCount: {
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.tiny,
+    fontSize: 11,
     color: COLORS.textSecondary,
   },
   expandIcon: {
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.small,
+    fontSize: FONT_SIZES.xs,
     color: COLORS.textSecondary,
     marginLeft: 4,
   },
   lastLogPreview: {
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.tiny,
+    fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 4,
   },
@@ -291,7 +328,7 @@ const styles = StyleSheet.create({
   },
   toolButtonText: {
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.tiny,
+    fontSize: 11,
     color: COLORS.accentPrimary,
   },
   scrollView: {
@@ -302,10 +339,9 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   emptyText: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.small,
+    fontFamily: FONTS.monoItalic,
+    fontSize: FONT_SIZES.xs,
     color: COLORS.textSecondary,
-    fontStyle: 'italic',
     textAlign: 'center',
     marginTop: 20,
   },
@@ -316,13 +352,13 @@ const styles = StyleSheet.create({
   },
   logTime: {
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.tiny,
+    fontSize: 11,
     color: COLORS.textSecondary,
     width: 60,
   },
   logSummary: {
     flex: 1,
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.tiny,
+    fontSize: 11,
   },
 });

@@ -193,6 +193,7 @@ async function resetGeneratedContent() {
   this.chapterStartCacheKeys?.clear?.();
   this.chapterStartCacheContent?.clear?.();
   this.staticCacheKeysBySignature?.clear?.();
+  this.pendingLayer2Generations?.clear?.();
 
   clearStoryPrefixCaches();
 
@@ -237,6 +238,7 @@ function destroy() {
   console.log('[StoryGenerationService] Destroying service and cleaning up resources...');
 
   this.pendingGenerations.clear();
+  this.pendingLayer2Generations?.clear?.();
   this.decisionConsequences.clear();
   this.characterStates.clear();
   this.threadAcknowledgmentCounts.clear();

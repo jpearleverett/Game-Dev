@@ -13,6 +13,11 @@ jest.mock('expo-constants', () => ({
   expoConfig: { extra: { geminiProxyUrl: 'https://example.test/proxy' } },
 }));
 
+jest.mock('react-native-sse', () => jest.fn(() => ({
+  addEventListener: jest.fn(),
+  close: jest.fn(),
+})));
+
 const mockStore = { value: null };
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async () => mockStore.value),
@@ -49,6 +54,14 @@ const bodyOfLastCall = () => {
   return JSON.parse(calls[calls.length - 1][1].body);
 };
 
+const loadLLMService = async (config = { proxyUrl: 'https://example.test/proxy' }) => {
+  const { llmService } = require('../LLMService');
+  llmService.minRequestInterval = 0;
+  await llmService.init();
+  await llmService.setConfig(config);
+  return llmService;
+};
+
 describe('gemini model contract', () => {
   beforeEach(() => {
     jest.resetModules();
@@ -57,9 +70,7 @@ describe('gemini model contract', () => {
   });
 
   test('the model id on the wire is the shared Helium constant, with no caller passing one', async () => {
-    const { llmService } = require('../LLMService');
-    await llmService.init();
-    await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
+    const llmService = await loadLLMService();
 
     await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 10 });
 
@@ -70,9 +81,7 @@ describe('gemini model contract', () => {
 
   test('a model id persisted by an older build does not outlive the upgrade', async () => {
     mockStore.value = JSON.stringify({ provider: 'gemini', model: 'gemini-3.8-flash' });
-    const { llmService } = require('../LLMService');
-    await llmService.init();
-    await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
+    const llmService = await loadLLMService();
 
     await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 10 });
 
@@ -83,9 +92,7 @@ describe('gemini model contract', () => {
     // init() enforced the pin against the save file, but setConfig would both
     // send and PERSIST any id handed to it, which is exactly how a stale one
     // survives the next upgrade.
-    const { llmService } = require('../LLMService');
-    await llmService.init();
-    await llmService.setConfig({ proxyUrl: 'https://example.test/proxy', model: 'gemini-3.5-flash' });
+    const llmService = await loadLLMService({ proxyUrl: 'https://example.test/proxy', model: 'gemini-3.5-flash' });
 
     expect(llmService.config.model).toBe(GEMINI_MODEL);
     await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 10 });
@@ -93,9 +100,7 @@ describe('gemini model contract', () => {
   });
 
   test('no deprecated sampling or thinking-budget parameter is ever sent', async () => {
-    const { llmService } = require('../LLMService');
-    await llmService.init();
-    await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
+    const llmService = await loadLLMService();
 
     await llmService.complete([{ role: 'user', content: 'hi' }], {
       maxTokens: 10,
@@ -114,9 +119,7 @@ describe('gemini model contract', () => {
   });
 
   test("'minimal' is natively supported by Gemini 4 Helium and sent verbatim", async () => {
-    const { llmService } = require('../LLMService');
-    await llmService.init();
-    await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
+    const llmService = await loadLLMService();
 
     await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 10, thinkingLevel: 'minimal' });
 
@@ -126,9 +129,7 @@ describe('gemini model contract', () => {
   });
 
   test('maxOutputTokens is omitted when unset and clamped to the model ceiling', async () => {
-    const { llmService } = require('../LLMService');
-    await llmService.init();
-    await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
+    const llmService = await loadLLMService();
 
     await llmService.complete([{ role: 'user', content: 'hi' }], {});
     expect(bodyOfLastCall().maxTokens).toBeUndefined();

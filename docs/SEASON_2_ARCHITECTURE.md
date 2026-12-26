@@ -19,7 +19,7 @@ beliefs, the foil, clarity, endings — is generated/derived at play time.
 
 1. **New story bible** (`storyBible.js` second registry, keyed by season):
    protagonist state post-S1, new antagonist/foil dynamics, new district of
-   Ashport or a second city on the Under-Map.
+   Marden or a second city on the Under-Map.
 2. **Season key in the campaign shape** (`storyCampaign.season`, default 1) +
    season-aware `SEASON_ONE_CASES` lookup. The advance math (`storyAdvance`),
    Under-Map, and puzzle routing need zero changes.
@@ -34,7 +34,7 @@ beliefs, the foil, clarity, endings — is generated/derived at play time.
 - **The Tide Ledger:** season 1's Under-Map was ONE reading. Season 2 opens with
   the map redrawing itself — the foil's worldview made manifest in the city.
   (Strongest if the player ended `deceived`.)
-- **The Second Reader:** Jack trains someone; the player reads through two sets
+- **The Second Reader:** Ray trains someone; the player reads through two sets
   of eyes; beliefs can now CONFLICT between them.
 - **The Unsent:** the dead letters were replies. Season 2 maps who was writing
   back.

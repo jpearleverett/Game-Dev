@@ -170,4 +170,40 @@ describe('and does not say the same thing twice', () => {
     expect(whole.indexOf('<continuity_anchors>')).toBeGreaterThan(whole.indexOf('PROSE-CH01-SUB1'));
     expect(whole.indexOf('<continuity_anchors>')).toBeGreaterThan(whole.indexOf('<under_map_state>'));
   });
+
+  test('chapter_plan and voice_dna precede mutable current_chapter for Helium implicit prefix caching across A -> B -> C', () => {
+    const ctx = seasonState();
+    ctx.previousChapters.push({
+      chapter: TOTAL,
+      subchapter: 1,
+      pathKey: 'A'.repeat(TOTAL - 1),
+      title: 'Chapter 12.1',
+      narrative: 'PROSE-CH12-SUB1. Fog pressed against the glass.',
+    });
+    const promptB = pa.buildHeliumPrompt(ctx, TOTAL, 2, false);
+    const planAt = promptB.indexOf('<chapter_plan>');
+    const voiceAt = promptB.indexOf('<voice_dna>');
+    const currentChAt = promptB.indexOf('<current_chapter>');
+    expect(planAt).toBeGreaterThan(-1);
+    expect(voiceAt).toBeGreaterThan(planAt);
+    expect(currentChAt).toBeGreaterThan(voiceAt);
+  });
+
+  test('Chapter 1B tags Chapter 1A as <current_chapter> rather than <story_so_far>', () => {
+    const ch1Ctx = {
+      foundation: {},
+      previousChapters: [
+        { chapter: 1, subchapter: 1, pathKey: 'ROOT', title: 'The Letter He Never Wrote', narrative: 'Ray broke the wax seal.' },
+      ],
+      playerChoices: [],
+      currentPosition: { chapter: 1, subchapter: 2, pathKey: 'ROOT' },
+      establishedFacts: [],
+      narrativeThreads: [],
+      decisionConsequences: [],
+      underMap: createBlankUnderMap(),
+    };
+    const prompt1B = pa.buildHeliumPrompt(ch1Ctx, 1, 2, false);
+    expect(prompt1B).toContain('<current_chapter>');
+    expect(prompt1B).not.toContain('<story_so_far>');
+  });
 });

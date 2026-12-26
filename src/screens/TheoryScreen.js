@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Animated } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Svg, { Line as SvgLine, Circle as SvgCircle } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
@@ -13,7 +13,8 @@ import PressableScale from '../components/PressableScale';
 import Reveal from '../components/motion/Reveal';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
-import { selectionHaptic, notificationHaptic, impactHaptic, Haptics } from '../utils/haptics';
+import { triggerSelection, triggerSuccess, triggerMedium } from '../utils/haptics';
+import { getCaseByNumber } from '../utils/gameLogic';
 import { normalizeUnderMap, FRAGMENT_KIND, isMotif, clarity, endingVariant, recordTheory as umRecordTheory } from '../data/underMap';
 import { selectEnding } from '../data/endings';
 import { TOTAL_CHAPTERS } from '../services/storyGeneration/constants';
@@ -74,7 +75,7 @@ function BeliefGlyph({ tone, on }) {
     { x: 26, y: 10 }, { x: 42, y: 34 }, { x: 10, y: 34 },
   ];
   return (
-    <Svg width={52} height={52}>
+    <Svg width={52} height={52} style={{ flexShrink: 0 }}>
       {pts.map((p, i) => {
         const q = pts[(i + 1) % pts.length];
         return <SvgLine key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={on ? 'rgba(220,225,255,0.6)' : 'rgba(160,160,180,0.3)'} strokeWidth="1" />;
@@ -104,7 +105,10 @@ export default function TheoryScreen({ navigation, route }) {
   const storyCampaign = progress?.storyCampaign || {};
   const caseNumber = route?.params?.caseNumber || storyCampaign.activeCaseNumber || null;
   const matchingActiveCase = game.activeCase?.caseNumber === caseNumber ? game.activeCase : null;
-  const caseId = route?.params?.caseId || matchingActiveCase?.id || null;
+  const caseId = route?.params?.caseId
+    || matchingActiveCase?.id
+    || (caseNumber ? getCaseByNumber(caseNumber)?.id : null)
+    || null;
   const chapter = (caseNumber ? parseCaseNumber(caseNumber).chapter : null) ?? storyCampaign.chapter ?? null;
   const isFinale = Boolean(chapter && chapter >= TOTAL_CHAPTERS);
 
@@ -166,7 +170,12 @@ export default function TheoryScreen({ navigation, route }) {
     [route?.params?.decisionIntro, resolvedDecision],
   );
 
-  const [beliefKey, setBeliefKey] = useState(null);
+  // Hydrate sealed/beliefKey from an existing preDecision for this case so
+  // hardware-Back and re-entry never corrupt prevFoil or fire stale prefetches.
+  const existingPre = storyCampaign.preDecision && storyCampaign.preDecision.caseNumber === caseNumber
+    ? storyCampaign.preDecision
+    : null;
+  const [beliefKey, setBeliefKey] = useState(() => existingPre?.optionKey || null);
   const [fieldNote, setFieldNote] = useState(null);
   useEffect(() => {
     if (!beliefs.some((b) => Array.isArray(b.evidence) && b.evidence.length)) return;
@@ -175,14 +184,20 @@ export default function TheoryScreen({ navigation, route }) {
     markLessonSeen?.(FIELD_NOTES.echoes.key);
   }, [beliefs, progress?.seenLessons, markLessonSeen]);
   const [expanded, setExpanded] = useState(() => new Set());
-  const [sealed, setSealed] = useState(false);
+  const [sealed, setSealed] = useState(() => Boolean(existingPre));
   const [continuing, setContinuing] = useState(false);
   const [genError, setGenError] = useState(null);
 
-  const sealAnim = useRef(new Animated.Value(0)).current;
-  const chosenBelief = beliefs.find((b) => b.key === beliefKey) || null;
+  const sealAnim = useRef(new Animated.Value(existingPre ? 1 : 0)).current;
+  const sealAnimRef = useRef(null);
+  useEffect(() => () => {
+    sealAnimRef.current?.stop?.();
+  }, []);
+
+  const chosenBelief = beliefs.find((b) => b.key === beliefKey)
+    || (existingPre ? { key: existingPre.optionKey, title: existingPre.optionTitle, focus: existingPre.optionFocus } : null);
   const prefetchKeyRef = useRef(null);
-  const sealedMapRef = useRef(null);
+  const sealedMapRef = useRef(existingPre ? map : null);
 
   const buildTheoryMapForBelief = useCallback((belief) => {
     if (!belief) return map;
@@ -231,7 +246,7 @@ export default function TheoryScreen({ navigation, route }) {
   }, [beliefs, buildTheoryMapForBelief, caseNumber, chapter, prefetchTheoryBranches, storyCampaign.branchingChoices, sealed]);
 
   const toggleExpand = useCallback((id) => {
-    selectionHaptic();
+    triggerSelection();
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
@@ -242,7 +257,7 @@ export default function TheoryScreen({ navigation, route }) {
   const sealTheory = useCallback(() => {
     if (sealed) return;
     if (beliefs.length && !chosenBelief) {
-      impactHaptic(Haptics.ImpactFeedbackStyle.Rigid);
+      triggerMedium();
       setGenError('Choose what you believe before you seal it.');
       return;
     }
@@ -268,17 +283,22 @@ export default function TheoryScreen({ navigation, route }) {
     recordUnderMapTheory?.({ chapter, fragmentIds, interpretation, rejected, grounded: chosenBelief?.grounded ?? null });
 
     setGenError(null);
-    notificationHaptic(Haptics.NotificationFeedbackType.Success);
-    audio?.playVictory?.();
+    triggerSuccess();
+    audio?.playReveal?.();
     setSealed(true);
+    sealAnimRef.current?.stop?.();
     sealAnim.setValue(0);
-    if (reducedMotion) { sealAnim.setValue(1); }
-    else { Animated.spring(sealAnim, { toValue: 1, friction: 5, tension: 60, useNativeDriver: true }).start(); }
+    if (reducedMotion) {
+      sealAnim.setValue(1);
+    } else {
+      sealAnimRef.current = Animated.spring(sealAnim, { toValue: 1, friction: 5, tension: 60, useNativeDriver: true });
+      sealAnimRef.current.start();
+    }
   }, [sealed, beliefs, chosenBelief, map, buildTheoryMapForBelief, selectDecisionBeforePuzzle, caseNumber, recordUnderMapTheory, chapter, audio, sealAnim, reducedMotion]);
 
   const handleReconsider = useCallback(() => {
     if (continuing) return;
-    selectionHaptic();
+    triggerSelection();
     retractUnderMapTheory?.(chapter);
     sealedMapRef.current = null;
     setSealed(false);
@@ -340,7 +360,8 @@ export default function TheoryScreen({ navigation, route }) {
     }
     analytics.logEvent('generation_wait', { where: 'cross-threshold', ms: Date.now() - waitStart });
 
-    completeLogicPuzzle?.({ caseId, caseNumber, mistakes: 0 });
+    const resolvedCaseId = caseId || (caseNumber ? getCaseByNumber(caseNumber)?.id : null);
+    completeLogicPuzzle?.({ caseId: resolvedCaseId, caseNumber, mistakes: 0 });
     navigation.replace('Sealed', {
       beliefTitle: chosenBelief?.title || (map.theories[0] && map.theories[0].interpretation) || null,
       chapter: sealedChapter,
@@ -366,8 +387,8 @@ export default function TheoryScreen({ navigation, route }) {
         <Text style={styles.title}>What do you believe?</Text>
         <Text style={styles.lede}>
           {isFinale
-            ? 'Choose what you believe is really happening beneath Marden. Nothing after this tests it — this final reading closes the case.'
-            : 'Choose what you believe is really happening beneath Marden. The chapter ahead bears your reading out — or subverts it — and steers where the story goes.'}
+            ? 'Choose what you believe is really happening beneath Marden. Nothing after this tests it; this final reading closes the case.'
+            : 'Choose what you believe is really happening beneath Marden. The chapter ahead bears your reading out, or subverts it, and steers where the story goes.'}
         </Text>
       </View>
 
@@ -408,7 +429,7 @@ export default function TheoryScreen({ navigation, route }) {
         {surfacedNodes.length > 0 ? (
           <>
             <Text style={styles.sectionLabel}>WHAT THE MAP HAS REVEALED</Text>
-            <Text style={styles.sectionHint}>The truths you've pulled from the Under-Map — what your reading rests on.</Text>
+            <Text style={styles.sectionHint}>The truths you have pulled from the Under-Map, and what your reading rests on.</Text>
             <View style={styles.nodeList}>
               {surfacedNodes.slice(0, 3).map((n) => (
                 <View key={n.id} style={styles.nodeRow}>
@@ -417,7 +438,7 @@ export default function TheoryScreen({ navigation, route }) {
                 </View>
               ))}
               {surfacedNodes.length > 3 ? (
-                <Text style={styles.nodeMore}>+{surfacedNodes.length - 3} more truth{surfacedNodes.length - 3 === 1 ? '' : 's'} you've uncovered</Text>
+                <Text style={styles.nodeMore}>+{surfacedNodes.length - 3} more truth{surfacedNodes.length - 3 === 1 ? '' : 's'} you have uncovered</Text>
               ) : null}
             </View>
           </>
@@ -425,10 +446,10 @@ export default function TheoryScreen({ navigation, route }) {
 
         <Text style={[styles.sectionLabel, { marginTop: surfacedNodes.length ? SPACING.lg : 0 }]}>YOUR EVIDENCE</Text>
         {map.fragments.length === 0 ? (
-          <Text style={styles.muted}>You collected no fragments this chapter — the map stays dark. You can still commit a read.</Text>
+          <Text style={styles.muted}>You collected no fragments this chapter, so the map stays dark. You can still commit a read.</Text>
         ) : (
           <>
-            <Text style={styles.sectionHint}>Everything you've gathered. Tap a fragment to re-read its clue, then choose your reading below.</Text>
+            <Text style={styles.sectionHint}>Everything you have gathered. Tap a fragment to re-read its clue, then choose your reading below.</Text>
             <View style={styles.fragWrap}>
               {map.fragments.map((f) => {
                 const m = metaFor(f.kind);
@@ -468,7 +489,7 @@ export default function TheoryScreen({ navigation, route }) {
           <Text style={styles.sectionHint}>
             {isFinale
               ? 'Your one real choice. Nothing after this tests it; this is the reading Ray walks out with.'
-              : 'Your one real choice. The chapter ahead bears it out — or subverts it.'}
+              : 'Your one real choice. The chapter ahead bears it out, or subverts it.'}
           </Text>
         ) : null}
         {beliefs.length === 0 && metaPending ? (
@@ -487,44 +508,44 @@ export default function TheoryScreen({ navigation, route }) {
               const body = b.focus || b.consequence;
               return (
                 <Reveal key={b.key} index={bi} reducedMotion={reducedMotion} distance={10}>
-                <PressableScale
-                  reducedMotion={reducedMotion}
-                  onPress={() => { if (!sealed) { setBeliefKey(b.key); setGenError(null); } }}
-                  disabled={sealed}
-                  style={[styles.beliefCard, active && { borderColor: tone, backgroundColor: `${tone}1f` }, sealed && !active && { opacity: 0.4 }]}
-                  accessibilityLabel={b.title || 'A reading of the hidden world'}
-                >
-                  <View style={styles.beliefTop}>
-                    <BeliefGlyph tone={tone} on={active} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.beliefTitle, active && { color: COLORS.offWhite }]}>{b.title || 'A reading of the hidden world'}</Text>
-                      {!active ? <Text style={styles.beliefHint}>TAP TO WEIGH THIS READING</Text> : null}
+                  <PressableScale
+                    reducedMotion={reducedMotion}
+                    onPress={() => { if (!sealed) { setBeliefKey(b.key); setGenError(null); } }}
+                    disabled={sealed}
+                    style={[styles.beliefCard, active && { borderColor: tone, backgroundColor: `${tone}1f` }, sealed && !active && { opacity: 0.4 }]}
+                    accessibilityLabel={b.title || 'A reading of the hidden world'}
+                  >
+                    <View style={styles.beliefTop}>
+                      <BeliefGlyph tone={tone} on={active} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.beliefTitle, active && { color: COLORS.offWhite }]}>{b.title || 'A reading of the hidden world'}</Text>
+                        {!active ? <Text style={styles.beliefHint}>TAP TO WEIGH THIS READING</Text> : null}
+                      </View>
+                      <Text style={[styles.beliefMark, { color: tone, textShadowColor: tone }]}>{active ? '◆' : '◇'}</Text>
                     </View>
-                    <Text style={[styles.beliefMark, { color: tone, textShadowColor: tone }]}>{active ? '◆' : '◇'}</Text>
-                  </View>
-                  {active && body ? (
-                    <Text style={styles.beliefBody}>{body}</Text>
-                  ) : null}
-                  {active && Array.isArray(b.evidence) && b.evidence.length ? (
-                    <View style={styles.evidenceWrap}>
-                      <Text style={styles.evidenceKicker}>WHAT THIS READING LEANS ON</Text>
-                      {b.evidence.slice(0, 2).map((ev, ei) => {
-                        const surfaced = evidenceSurfaced(ev);
-                        return (
-                          <View key={ei} style={styles.evidenceRow}>
-                            <Text style={[styles.evidenceMark, surfaced ? styles.evidenceMarkOn : styles.evidenceMarkOff]}>
-                              {surfaced ? '◆' : '◇'}
-                            </Text>
-                            <Text style={[styles.evidenceText, !surfaced && styles.evidenceTextOff]}>
-                              {ev}
-                              {surfaced ? '' : '  — you never surfaced this'}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                </PressableScale>
+                    {active && body ? (
+                      <Text style={styles.beliefBody}>{body}</Text>
+                    ) : null}
+                    {active && Array.isArray(b.evidence) && b.evidence.length ? (
+                      <View style={styles.evidenceWrap}>
+                        <Text style={styles.evidenceKicker}>WHAT THIS READING LEANS ON</Text>
+                        {b.evidence.slice(0, 2).map((ev, ei) => {
+                          const surfaced = evidenceSurfaced(ev);
+                          return (
+                            <View key={ei} style={styles.evidenceRow}>
+                              <Text style={[styles.evidenceMark, surfaced ? styles.evidenceMarkOn : styles.evidenceMarkOff]}>
+                                {surfaced ? '◆' : '◇'}
+                              </Text>
+                              <Text style={[styles.evidenceText, !surfaced && styles.evidenceTextOff]}>
+                                {ev}
+                                {surfaced ? '' : ' (not yet surfaced)'}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </PressableScale>
                 </Reveal>
               );
             })}
@@ -540,8 +561,8 @@ export default function TheoryScreen({ navigation, route }) {
             {chosenBelief?.title ? <Text style={styles.sealedBelief}>“{chosenBelief.title}”</Text> : null}
             <Text style={styles.sealedText}>
               {isFinale
-                ? 'Your final reading is sealed. Cross the threshold — Marden delivers its closing reckoning.'
-                : "You've committed your reading. Cross the threshold — the next chapter will answer it."}
+                ? 'Your final reading is sealed. Cross the threshold and Marden delivers its closing reckoning.'
+                : 'You have committed your reading. Cross the threshold and the next chapter will answer it.'}
             </Text>
           </Animated.View>
         ) : null}
@@ -551,22 +572,25 @@ export default function TheoryScreen({ navigation, route }) {
         <SecondaryButton
           label={sealed ? 'Reconsider' : 'Back'}
           size="compact"
+          style={styles.footerSecondary}
           onPress={sealed ? handleReconsider : () => navigation.goBack()}
           icon={<MaterialCommunityIcons name={sealed ? 'lock-open-variant-outline' : 'arrow-left'} size={16} color={COLORS.textSecondary} />}
         />
         {!sealed ? (
           <PrimaryButton
             label="Seal your theory"
+            style={styles.footerPrimary}
             onPress={sealTheory}
             disabled={beliefs.length === 0 || !chosenBelief}
-            icon={<MaterialCommunityIcons name="seal" size={18} color={COLORS.textSecondary} />}
+            icon={<MaterialCommunityIcons name="seal" size={18} color="#2a120c" />}
           />
         ) : (
           <PrimaryButton
             label={continuing ? 'Crossing…' : genError ? 'Retry' : 'Cross the threshold'}
+            style={styles.footerPrimary}
             onPress={crossThreshold}
             disabled={continuing}
-            icon={<MaterialCommunityIcons name="door-open" size={18} color={COLORS.textSecondary} />}
+            icon={<MaterialCommunityIcons name="door-open" size={18} color="#2a120c" />}
           />
         )}
       </View>
@@ -577,7 +601,7 @@ export default function TheoryScreen({ navigation, route }) {
       {/* One-time teaching card: what the evidence echoes mean. */}
       <FieldNoteCard note={fieldNote} visible={!!fieldNote} onDismiss={() => setFieldNote(null)} reducedMotion={reducedMotion} />
 
-      {/* Committing a belief is the chapter's weight-bearing moment — mark it. */}
+      {/* Committing a belief is the chapter's weight-bearing moment: mark it. */}
       <Celebration active={sealed} reducedMotion={reducedMotion} count={48} />
     </ScreenSurface>
   );
@@ -594,28 +618,27 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   body: { paddingVertical: SPACING.md, paddingBottom: SPACING.xl },
   sectionLabel: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.xs, letterSpacing: 3, color: COLORS.textSecondary, marginBottom: SPACING.sm },
-  sectionHint: { fontFamily: FONTS.primary, fontSize: 11.5, color: COLORS.textMuted, marginTop: -SPACING.xs, marginBottom: SPACING.sm, lineHeight: 16 },
+  sectionHint: { fontFamily: FONTS.primary, fontSize: 12, color: COLORS.textMuted, marginTop: -SPACING.xs, marginBottom: SPACING.sm, lineHeight: 17 },
   // The model's path-specific framing of the climax question: the scene's own
   // voice, so it reads as prose rather than as UI copy.
   beliefIntro: {
-    fontFamily: FONTS.secondary,
-    fontStyle: 'italic',
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
     lineHeight: LINE_HEIGHTS.cozy,
     marginTop: -SPACING.xs,
     marginBottom: SPACING.xs,
   },
-  nodeMore: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.textSubtle, marginTop: 2, marginLeft: 22 },
+  nodeMore: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.textMuted, marginTop: 2, marginLeft: 22 },
   // Clarity / belief resolution (Move 3)
   resolvedCard: { borderRadius: RADIUS.lg, borderWidth: 1, padding: SPACING.md, gap: SPACING.xs, marginBottom: SPACING.sm },
   resolvedTrue: { backgroundColor: 'rgba(241,197,114,0.07)', borderColor: COLORS.accentSoft },
   resolvedFalse: { backgroundColor: 'rgba(196,62,96,0.08)', borderColor: 'rgba(196,62,96,0.35)' },
   resolvedHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   resolvedKicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.xs, letterSpacing: 2, color: COLORS.textSecondary },
-  resolvedBelief: { fontFamily: FONTS.secondary, fontStyle: 'italic', fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.cozy },
+  resolvedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.cozy },
   clarityRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, marginBottom: SPACING.lg },
-  clarityText: { flex: 1, fontFamily: FONTS.primary, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, fontStyle: 'italic', lineHeight: LINE_HEIGHTS.cozy },
+  clarityText: { flex: 1, fontFamily: FONTS.sansItalic || FONTS.primary, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
   // Nodes
   nodeList: { gap: SPACING.sm },
   nodeRow: {
@@ -632,28 +655,28 @@ const styles = StyleSheet.create({
   beliefCardActive: { borderColor: COLORS.underViolet, backgroundColor: 'rgba(167,139,250,0.12)' },
   beliefTop: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   beliefTitle: { fontFamily: FONTS.secondaryBold, fontSize: 18, lineHeight: 21, color: COLORS.textPrimary },
-  beliefHint: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1.2, color: COLORS.textSubtle, textTransform: 'uppercase', marginTop: 4 },
+  beliefHint: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1, color: COLORS.textMuted, textTransform: 'uppercase', marginTop: 4 },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   beliefMark: { overflow: 'visible', fontSize: 16, marginLeft: 6, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 12 },
   beliefBody: { fontFamily: FONTS.primary, fontSize: 13.5, lineHeight: 22, color: COLORS.textSecondary, marginTop: 12 },
   // Evidence echoes: which surfaced truths a reading leans on (◆ mapped, ◇ never surfaced)
   evidenceWrap: { marginTop: 12, paddingTop: 11, borderTopWidth: 1, borderTopColor: 'rgba(167,139,250,0.18)', gap: 7 },
-  evidenceKicker: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 2, color: COLORS.textSubtle },
+  evidenceKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.6, color: COLORS.textMuted },
   evidenceRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   evidenceMark: { fontSize: 11, lineHeight: 17 },
   evidenceMarkOn: { color: COLORS.amberLight || COLORS.accentSecondary },
-  evidenceMarkOff: { color: COLORS.textSubtle },
+  evidenceMarkOff: { color: COLORS.textMuted },
   evidenceText: { flex: 1, fontFamily: FONTS.primary, fontSize: 12, lineHeight: 17, color: COLORS.textSecondary },
-  evidenceTextOff: { color: COLORS.textSubtle, fontStyle: 'italic' },
+  evidenceTextOff: { fontFamily: FONTS.sansItalic || FONTS.primary, color: COLORS.textMuted },
   // Crossing hold (diegetic wait while the next chapter takes shape)
   crossingOverlay: {
     ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: SPACING.sm,
     backgroundColor: 'rgba(8,6,16,0.88)', zIndex: 60, paddingHorizontal: 36,
   },
   crossingKicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.xs, letterSpacing: 3.4, color: COLORS.underViolet },
-  crossingLine: { fontFamily: FONTS.secondary, fontStyle: 'italic', fontSize: FONT_SIZES.md, lineHeight: LINE_HEIGHTS.relaxed, color: COLORS.offWhite, textAlign: 'center' },
-  lightShaft: { position: 'absolute', top: -60, alignSelf: 'center', width: 260, height: 360, borderRadius: 180, backgroundColor: 'rgba(167,139,250,0.08)' },
+  crossingLine: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.md, lineHeight: LINE_HEIGHTS.relaxed, color: COLORS.offWhite, textAlign: 'center' },
+  lightShaft: { position: 'absolute', top: -60, alignSelf: 'center', width: 260, height: 360, borderRadius: 180, backgroundColor: 'rgba(167,139,250,0.06)' },
   // Fragments
   fragWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   frag: {
@@ -661,8 +684,8 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderLeftWidth: 3, borderColor: COLORS.panelOutline, padding: SPACING.md, gap: 4,
   },
   fragTop: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  motifBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, backgroundColor: 'rgba(241,197,114,0.12)' },
-  motifText: { fontFamily: FONTS.monoBold, fontSize: 9, letterSpacing: 0.5, color: COLORS.amberLight || COLORS.accentSecondary },
+  motifBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 5, paddingVertical: 2, borderRadius: 4, backgroundColor: 'rgba(241,197,114,0.14)' },
+  motifText: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.amberLight || COLORS.accentSecondary },
   fragLabel: { fontFamily: FONTS.primarySemiBold, fontSize: FONT_SIZES.sm, color: COLORS.offWhite },
   fragDetail: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
   muted: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.sm, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
@@ -673,7 +696,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(241,197,114,0.07)', borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.accentSoft, padding: SPACING.lg,
   },
   sealedKicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.sm, letterSpacing: 3, color: COLORS.accentSecondary },
-  sealedBelief: { fontFamily: FONTS.secondary, fontStyle: 'italic', fontSize: FONT_SIZES.md, color: COLORS.offWhite, textAlign: 'center' },
+  sealedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.md, color: COLORS.offWhite, textAlign: 'center' },
   sealedText: { fontFamily: FONTS.secondary, fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.relaxed, textAlign: 'center' },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md, paddingTop: SPACING.sm, borderTopWidth: 1, borderTopColor: COLORS.panelOutline },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: SPACING.sm, borderTopWidth: 1, borderTopColor: COLORS.panelOutline },
+  footerSecondary: { flexShrink: 0 },
+  footerPrimary: { flex: 1, minWidth: 0 },
 });

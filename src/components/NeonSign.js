@@ -309,5 +309,8 @@ const styles = StyleSheet.create({
     letterSpacing: 8,
     textShadowColor: 'rgba(255, 64, 36, 0.95)',
     textShadowOffset: { width: 0, height: 0 },
+    // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
+    // which clips the neon textShadowRadius glow without explicit overflow:'visible'.
+    overflow: 'visible',
   },
 });

@@ -4,6 +4,23 @@ import { log } from '../../utils/llmTrace';
 // TOKEN USAGE TRACKING - Monitor costs and efficiency
 // ==========================================================================
 
+// Gemini 4 Helium pricing: $1.50/1M uncached input, $0.075/1M cached input (95% discount), $7.50/1M output
+const HELIUM_INPUT_RATE = 1.50 / 1_000_000;
+const HELIUM_CACHED_RATE = 0.075 / 1_000_000;
+const HELIUM_OUTPUT_RATE = 7.50 / 1_000_000;
+
+function computeHeliumCost(promptTokens, cachedTokens, completionTokens) {
+  const safePrompt = Math.max(0, Number(promptTokens) || 0);
+  const safeCached = Math.min(safePrompt, Math.max(0, Number(cachedTokens) || 0));
+  const uncachedPrompt = safePrompt - safeCached;
+  const safeCompletion = Math.max(0, Number(completionTokens) || 0);
+  return (
+    (uncachedPrompt * HELIUM_INPUT_RATE)
+    + (safeCached * HELIUM_CACHED_RATE)
+    + (safeCompletion * HELIUM_OUTPUT_RATE)
+  );
+}
+
 /**
  * Log and track token usage from an LLM response
  * Provides prominent console logging and cumulative tracking for cost visibility
@@ -28,20 +45,8 @@ function _trackTokenUsage(usage, context) {
   // Calculate cache efficiency (percentage of prompt tokens that were cached)
   const cacheEfficiency = promptTokens > 0 ? Math.round((cachedTokens / promptTokens) * 100) : 0;
 
-  // Estimate cost (Gemini 3 Flash pricing: $0.10/1M input, $0.40/1M output, 50% discount on cached)
-  // Source: https://ai.google.dev/pricing
-  const inputCost = ((promptTokens - cachedTokens) * 0.10 / 1000000) + (cachedTokens * 0.05 / 1000000);
-  const outputCost = completionTokens * 0.40 / 1000000;
-  const callCost = inputCost + outputCost;
-
-  // Cumulative cost
-  const cumulativeInputCost = ((this.tokenUsage.totalPromptTokens - this.tokenUsage.totalCachedTokens) * 0.10 / 1000000) +
-                              (this.tokenUsage.totalCachedTokens * 0.05 / 1000000);
-  const cumulativeOutputCost = this.tokenUsage.totalCompletionTokens * 0.40 / 1000000;
-  const cumulativeCost = cumulativeInputCost + cumulativeOutputCost;
-
-  // Session duration
-  const sessionMinutes = Math.round((Date.now() - this.tokenUsage.sessionStart) / 60000);
+  // Estimate cost using Gemini 4 Helium pricing ($1.50/1M input, $7.50/1M output, 95% cache read discount)
+  const callCost = computeHeliumCost(promptTokens, cachedTokens, completionTokens);
 
   // Token usage logging - only in verbose mode
   log.debug('StoryGen', `📊 ${context}: ${promptTokens.toLocaleString()} in (${cacheEfficiency}% cached), ${completionTokens.toLocaleString()} out, $${callCost.toFixed(4)}`);
@@ -52,14 +57,16 @@ function _trackTokenUsage(usage, context) {
  * @returns {Object} Token usage stats with cost estimates
  */
 function getTokenUsageStats() {
-  const cumulativeInputCost = ((this.tokenUsage.totalPromptTokens - this.tokenUsage.totalCachedTokens) * 0.10 / 1000000) +
-                              (this.tokenUsage.totalCachedTokens * 0.05 / 1000000);
-  const cumulativeOutputCost = this.tokenUsage.totalCompletionTokens * 0.40 / 1000000;
+  const estimatedCost = computeHeliumCost(
+    this.tokenUsage.totalPromptTokens,
+    this.tokenUsage.totalCachedTokens,
+    this.tokenUsage.totalCompletionTokens,
+  );
   const sessionMinutes = Math.round((Date.now() - this.tokenUsage.sessionStart) / 60000);
 
   return {
     ...this.tokenUsage,
-    estimatedCost: cumulativeInputCost + cumulativeOutputCost,
+    estimatedCost,
     cacheEfficiency: this.tokenUsage.totalPromptTokens > 0
       ? Math.round((this.tokenUsage.totalCachedTokens / this.tokenUsage.totalPromptTokens) * 100)
       : 0,

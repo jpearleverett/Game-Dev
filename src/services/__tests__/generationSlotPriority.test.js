@@ -151,4 +151,20 @@ describe('the source contracts these fixes depend on', () => {
   it('the wait queue is ordered by user-facing, not purely by arrival', () => {
     expect(GEN_SRC).toMatch(/findIndex\(\(w\) => w\.isUserFacing\)/);
   });
+
+  it('the A/B chain prefetch checks cached underMapSignature, dedupes in-flight work, and uses TASK_THINKING_LEVELS.narrative', () => {
+    const start = HOOK_SRC.indexOf('const triggerPrefetchAfterBranchingComplete =');
+    const body = HOOK_SRC.slice(start, start + 9000);
+    expect(body).toMatch(/existingEntry\?\.underMapSignature/);
+    expect(body).toMatch(/branchPrefetchInFlightRef\.current\.has\(inFlightKey\)/);
+    expect(body).toMatch(/thinkingLevel:\s*TASK_THINKING_LEVELS\.narrative/);
+  });
+
+  it('Layer-2 ensureSecondChoiceResponses deduplicates concurrent in-flight calls per (caseNumber, pathKey, afterChoice)', () => {
+    const start = HOOK_SRC.indexOf('const ensureSecondChoiceResponses =');
+    const body = HOOK_SRC.slice(start, start + 5000);
+    expect(body).toMatch(/secondChoiceInFlightRef\.current\.get\(dedupeKey\)/);
+    expect(body).toMatch(/secondChoiceInFlightRef\.current\.set\(dedupeKey/);
+    expect(body).toMatch(/secondChoiceInFlightRef\.current\.delete\(dedupeKey\)/);
+  });
 });

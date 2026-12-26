@@ -12,14 +12,15 @@ import {
   View,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { createAudioPlayer } from 'expo-audio';
 
 // Noir/Detective paper texture background
 const CASE_FILE_BG = require("../../assets/images/ui/backgrounds/case-file-bg.jpg");
 
 import TypewriterText from "./TypewriterText";
+import { FONTS } from "../constants/typography";
 import { SPACING, RADIUS } from "../constants/layout";
 import useResponsiveLayout from "../hooks/useResponsiveLayout";
+import { useAudioOptional } from "../context/AudioContext";
 
 // Noir aesthetic constants
 const NOIR_TYPOGRAPHY = {
@@ -40,17 +41,26 @@ const NOIR_PADDING = {
 };
 
 // Memoized to prevent recreating animation instances on parent re-renders
-const PulsingArrow = React.memo(function PulsingArrow() {
-  const opacity = useRef(new Animated.Value(0.2)).current;
+const PulsingArrow = React.memo(function PulsingArrow({ reducedMotion = false }) {
+  const opacity = useRef(new Animated.Value(reducedMotion ? 0.75 : 0.2)).current;
   const loopRef = useRef(null);
 
   useEffect(() => {
+    if (reducedMotion) {
+      if (loopRef.current) {
+        loopRef.current.stop();
+        loopRef.current = null;
+      }
+      opacity.setValue(0.75);
+      return undefined;
+    }
+
     // Store animation reference for cleanup
     loopRef.current = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.2, duration: 800, useNativeDriver: true })
-      ])
+        Animated.timing(opacity, { toValue: 0.2, duration: 800, useNativeDriver: true }),
+      ]),
     );
     loopRef.current.start();
 
@@ -59,7 +69,7 @@ const PulsingArrow = React.memo(function PulsingArrow() {
       if (loopRef.current) loopRef.current.stop();
       opacity.stopAnimation();
     };
-  }, [opacity]);
+  }, [opacity, reducedMotion]);
 
   return (
     <Animated.Text style={[styles.nextPageCue, { opacity }]}>
@@ -79,25 +89,24 @@ export default function NarrativePager({
 }) {
   const { sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
   const compact = sizeClass === "xsmall" || sizeClass === "small";
+  const audio = useAudioOptional?.();
 
   const [narrativeWidth, setNarrativeWidth] = useState(0);
   const [activePage, setActivePage] = useState(0);
   const [completedPages, setCompletedPages] = useState(new Set());
-  
+
   const listRef = useRef(null);
   const flipAnim = useRef(new Animated.Value(0)).current;
   const flipLockRef = useRef(false);
   const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 60 });
-  const soundRef = useRef(null);
-  const soundLoadAttempted = useRef(false);
 
   // Layout Constants
   const blockRadius = scaleRadius(RADIUS.lg);
   const sectionPaddingH = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
   const sectionPaddingV = scaleSpacing(compact ? SPACING.sm : SPACING.md);
   const pageGap = scaleSpacing(compact ? SPACING.sm : SPACING.md);
-  const arrowSize = Math.max(40, Math.round(scaleSpacing(compact ? SPACING.xl : SPACING.xxl)));
-  const arrowFontSize = Math.round(arrowSize * 0.48);
+  const arrowSize = Math.max(44, Math.round(scaleSpacing(compact ? SPACING.xl : SPACING.xxl)));
+  const arrowFontSize = Math.round(arrowSize * 0.44);
   const pageHeight = Math.round(moderateScale(compact ? 450 : 540));
 
   const handleLayout = useCallback((event) => {
@@ -125,61 +134,20 @@ export default function NarrativePager({
     }
   });
 
-  // Load the page flip sound once on mount
-  useEffect(() => {
-    if (soundLoadAttempted.current) return;
-    soundLoadAttempted.current = true;
-
-    try {
-      // expo-audio's createAudioPlayer is synchronous (it buffers in the
-      // background), so unlike expo-av's createAsync there is no window where
-      // the cleanup runs before the handle exists.
-      soundRef.current = createAudioPlayer(require('../../assets/audio/sfx/ui/page-flip.mp3'));
-    } catch {
-      // Sound file is missing or invalid - fail silently
-      soundRef.current = null;
-    }
-
-    return () => {
-      const player = soundRef.current;
-      soundRef.current = null;
-      if (!player) return;
-      // remove() only drops the module's registry entry; release() is what
-      // actually frees the native player. Both, in this order.
-      try { player.pause(); } catch { /* already gone */ }
-      try { player.remove(); } catch { /* already gone */ }
-      try { player.release(); } catch { /* already released */ }
-    };
-  }, []);
-
-  async function playPageFlipSound() {
-    const player = soundRef.current;
-    if (!player) return;
-    try {
-      // expo-audio has no replayAsync: seek to the start, then play, so a fast
-      // page flip retriggers instead of being swallowed by the still-playing one.
-      await player.seekTo(0);
-      if (soundRef.current !== player) return;
-      player.play();
-    } catch {
-      // Fail silently - sound is non-critical UI feedback
-    }
-  }
-
   const triggerPageFlip = useCallback(
     (direction) => {
       if (!direction || flipLockRef.current) return;
       const targetIndex = activePage + direction;
       if (targetIndex < 0 || targetIndex > pages.length - 1) return;
 
-      playPageFlipSound();
+      audio?.playPageFlip?.();
 
       if (reducedMotion) {
         flipAnim.setValue(0);
         if (listRef.current) {
           try {
             listRef.current.scrollToIndex({ index: targetIndex, animated: false });
-          } catch (e) {
+          } catch (_e) {
             if (pageWidth) {
               listRef.current.scrollToOffset({ offset: targetIndex * (pageWidth + pageGap), animated: false });
             }
@@ -211,17 +179,16 @@ export default function NarrativePager({
 
       if (listRef.current) {
         try {
-            listRef.current.scrollToIndex({ index: targetIndex, animated: true });
-        } catch (e) {
-             // Fallback if scrollToIndex fails (sometimes happens with layout issues)
-             if (pageWidth) {
-                listRef.current.scrollToOffset({ offset: targetIndex * (pageWidth + pageGap), animated: true });
-             }
+          listRef.current.scrollToIndex({ index: targetIndex, animated: true });
+        } catch (_e) {
+          if (pageWidth) {
+            listRef.current.scrollToOffset({ offset: targetIndex * (pageWidth + pageGap), animated: true });
+          }
         }
       }
       setActivePage(targetIndex);
     },
-    [activePage, pages.length, flipAnim, pageWidth, pageGap, reducedMotion]
+    [activePage, pages.length, flipAnim, pageWidth, pageGap, reducedMotion, audio],
   );
 
   const flipRotation = flipAnim.interpolate({
@@ -233,14 +200,13 @@ export default function NarrativePager({
 
   // Reset when pages change
   useEffect(() => {
-      setActivePage(0);
-      onCompleteCalledRef.current = false;
-      if (listRef.current) {
-          // Try/catch for safety on re-mounts
-          try {
-            listRef.current.scrollToOffset({ offset: 0, animated: false });
-          } catch(e) {}
-      }
+    setActivePage(0);
+    onCompleteCalledRef.current = false;
+    if (listRef.current) {
+      try {
+        listRef.current.scrollToOffset({ offset: 0, animated: false });
+      } catch (_e) { /* noop */ }
+    }
   }, [pages]);
 
   // NARRATIVE-FIRST FLOW: Call onComplete when user has read through the narrative
@@ -253,7 +219,6 @@ export default function NarrativePager({
       activePage === pages.length - 1
     ) {
       onCompleteCalledRef.current = true;
-      console.log('[NarrativePager] Narrative complete - reached last page');
       onComplete();
     }
   }, [activePage, pages.length, onComplete]);
@@ -265,7 +230,7 @@ export default function NarrativePager({
       item.totalPagesForSegment > 1
         ? `Journal Entry ${entryNumber} - Page ${String(item.pageIndex + 1).padStart(2, "0")}/${String(item.totalPagesForSegment).padStart(2, "0")}`
         : `Journal Entry ${entryNumber}`;
-    
+
     const showReveal = showDecisionPrompt && isLastPage;
 
     // Only render typewriter if this page is active or very close to active
@@ -303,21 +268,10 @@ export default function NarrativePager({
             pointerEvents="none"
           />
 
-          {/* Tap Zones */}
-          <Pressable
-            style={[styles.tapZone, styles.tapZoneLeft]}
-            disabled={index === 0}
-            onPress={() => triggerPageFlip(-1)}
-          />
-          <Pressable
-            style={[styles.tapZone, styles.tapZoneRight]}
-            disabled={isLastPage}
-            onPress={() => triggerPageFlip(1)}
-          />
-
           {/* Content with heavy noir padding */}
           <ScrollView
-            style={{ flex: 1 }}
+            style={{ flex: 1, zIndex: 11 }}
+            nestedScrollEnabled
             contentContainerStyle={{
               paddingHorizontal: NOIR_PADDING.horizontal,
               paddingVertical: NOIR_PADDING.vertical,
@@ -344,12 +298,12 @@ export default function NarrativePager({
               isActive={isActive}
               isFinished={completedPages.has(index)}
               reducedMotion={reducedMotion}
-              onComplete={() => setCompletedPages(prev => new Set(prev).add(index))}
+              onComplete={() => setCompletedPages((prev) => new Set(prev).add(index))}
               style={styles.noirText}
             />
             {completedPages.has(index) && !isLastPage && (
               <View style={styles.nextPageCueContainer}>
-                  <PulsingArrow />
+                <PulsingArrow reducedMotion={reducedMotion} />
               </View>
             )}
 
@@ -362,6 +316,8 @@ export default function NarrativePager({
                   pressed && styles.choiceButtonPressed,
                 ]}
                 onPress={onRevealDecision}
+                accessibilityRole="button"
+                accessibilityLabel="Seal your path"
               >
                 <Text style={styles.choiceButtonText}>
                   Seal Your Path
@@ -369,6 +325,22 @@ export default function NarrativePager({
               </Pressable>
             )}
           </ScrollView>
+
+          {/* Margin Tap Zones sit cleanly above ScrollView in outer margins only */}
+          <Pressable
+            style={[styles.tapZone, styles.tapZoneLeft]}
+            disabled={index === 0}
+            onPress={() => triggerPageFlip(-1)}
+            accessibilityRole="button"
+            accessibilityLabel="Previous page"
+          />
+          <Pressable
+            style={[styles.tapZone, styles.tapZoneRight]}
+            disabled={isLastPage}
+            onPress={() => triggerPageFlip(1)}
+            accessibilityRole="button"
+            accessibilityLabel="Next page"
+          />
 
           {/* Page Number */}
           <View style={styles.pageStamp} pointerEvents="none">
@@ -391,7 +363,8 @@ export default function NarrativePager({
     pages.length,
     triggerPageFlip,
     onRevealDecision,
-    pageHeight
+    pageHeight,
+    reducedMotion,
   ]);
 
   // Guarded AFTER the hooks: an early return above useCallback made this
@@ -444,36 +417,40 @@ export default function NarrativePager({
       {/* Navigation Arrows */}
       <Pressable
         style={[
-            styles.arrow, 
-            styles.arrowLeft, 
-            { 
-                width: arrowSize, 
-                height: arrowSize, 
-                borderRadius: arrowSize/2,
-                transform: [{ translateY: -arrowSize/2 }],
-            },
-            activePage === 0 && styles.arrowDisabled
+          styles.arrow,
+          styles.arrowLeft,
+          {
+            width: arrowSize,
+            height: arrowSize,
+            borderRadius: arrowSize / 2,
+            transform: [{ translateY: -arrowSize / 2 }],
+          },
+          activePage === 0 && styles.arrowDisabled,
         ]}
         onPress={() => triggerPageFlip(-1)}
         disabled={activePage === 0}
+        accessibilityRole="button"
+        accessibilityLabel="Previous page"
       >
         <Text style={[styles.arrowLabel, { fontSize: arrowFontSize }]}>{"<"}</Text>
       </Pressable>
 
       <Pressable
         style={[
-            styles.arrow, 
-            styles.arrowRight, 
-            { 
-                width: arrowSize, 
-                height: arrowSize, 
-                borderRadius: arrowSize/2,
-                transform: [{ translateY: -arrowSize/2 }],
-            },
-            activePage === pages.length - 1 && styles.arrowDisabled
+          styles.arrow,
+          styles.arrowRight,
+          {
+            width: arrowSize,
+            height: arrowSize,
+            borderRadius: arrowSize / 2,
+            transform: [{ translateY: -arrowSize / 2 }],
+          },
+          activePage === pages.length - 1 && styles.arrowDisabled,
         ]}
         onPress={() => triggerPageFlip(1)}
         disabled={activePage === pages.length - 1}
+        accessibilityRole="button"
+        accessibilityLabel="Next page"
       >
         <Text style={[styles.arrowLabel, { fontSize: arrowFontSize }]}>{">"}</Text>
       </Pressable>
@@ -512,8 +489,8 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     bottom: 0,
-    width: "20%",
-    zIndex: 10,
+    width: NOIR_PADDING.horizontal,
+    zIndex: 12,
   },
   tapZoneLeft: { left: 0 },
   tapZoneRight: { right: 0 },
@@ -569,8 +546,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#3a2515",
   },
-  arrowLeft: { left: -18 },
-  arrowRight: { right: -18 },
+  arrowLeft: { left: 4 },
+  arrowRight: { right: 4 },
   arrowDisabled: { opacity: 0 },
   arrowLabel: {
     color: "#f8d8a8",
@@ -613,9 +590,7 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   nextPageCue: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: 'bold',
-    fontStyle: 'italic',
+    fontFamily: FONTS.monoItalic,
     fontSize: 18,
     color: NOIR_TYPOGRAPHY.color,
     textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,

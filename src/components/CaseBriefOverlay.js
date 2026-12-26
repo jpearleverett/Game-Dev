@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { FONTS, FONT_SIZES } from '../constants/typography';
-import { SPACING, RADIUS } from '../constants/layout';
-import useResponsiveLayout from '../hooks/useResponsiveLayout';
+import { SPACING } from '../constants/layout';
 import PrimaryButton from './PrimaryButton';
 
 export default function CaseBriefOverlay({
@@ -19,35 +17,51 @@ export default function CaseBriefOverlay({
   useEffect(() => {
     if (visible) {
       setShouldRender(true);
-      Animated.parallel([
+      if (reducedMotion) {
+        fadeAnim.setValue(1);
+        slideAnim.setValue(0);
+        return undefined;
+      }
+      const anim = Animated.parallel([
         Animated.timing(fadeAnim, {
           toValue: 1,
-          duration: reducedMotion ? 0 : 300,
+          duration: 300,
           useNativeDriver: true,
         }),
         Animated.timing(slideAnim, {
           toValue: 0,
-          duration: reducedMotion ? 0 : 400,
+          duration: 400,
           useNativeDriver: true,
         }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 0,
-          duration: reducedMotion ? 0 : 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideAnim, {
-          toValue: 20,
-          duration: reducedMotion ? 0 : 200,
-          useNativeDriver: true,
-        }),
-      ]).start(() => setShouldRender(false));
+      ]);
+      anim.start();
+      return () => anim.stop();
     }
-  }, [visible, reducedMotion]);
 
-  const { moderateScale, scaleSpacing } = useResponsiveLayout();
+    if (reducedMotion) {
+      fadeAnim.setValue(0);
+      slideAnim.setValue(20);
+      setShouldRender(false);
+      return undefined;
+    }
+
+    const anim = Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 20,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start(({ finished }) => {
+      if (finished) setShouldRender(false);
+    });
+    return () => anim.stop();
+  }, [visible, reducedMotion, fadeAnim, slideAnim]);
 
   const content = useMemo(() => {
     if (!caseData) return null;
@@ -57,11 +71,11 @@ export default function CaseBriefOverlay({
     const storyMeta = caseData.storyMeta || caseData;
     const recapText = storyMeta.previously || caseData.dailyIntro || '';
     const cleanRecap = recapText
-        .replace(/PREVIOUSLY:/i, '')
-        .trim()
-        .split('\n')
-        .slice(0, 3) // Keep it short
-        .join('\n');
+      .replace(/PREVIOUSLY:/i, '')
+      .trim()
+      .split('\n')
+      .slice(0, 3) // Keep it short
+      .join('\n');
 
     // Objectives and summary - prefer generated briefing, fall back to static briefing
     const briefing = storyMeta.briefing || caseData.briefing || {};
@@ -84,14 +98,14 @@ export default function CaseBriefOverlay({
       <Animated.View style={[styles.backdrop, { opacity: fadeAnim }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
       </Animated.View>
-      
-      <Animated.View 
+
+      <Animated.View
         style={[
-          styles.container, 
-          { 
+          styles.container,
+          {
             opacity: fadeAnim,
-            transform: [{ translateY: slideAnim }] 
-          }
+            transform: [{ translateY: slideAnim }],
+          },
         ]}
       >
         <View style={styles.paperSheet}>
@@ -100,14 +114,14 @@ export default function CaseBriefOverlay({
             <Text style={styles.stampText}>CONFIDENTIAL</Text>
           </View>
 
-          <ScrollView 
+          <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.paperContent}
           >
             {/* Header */}
             <View style={styles.headerBlock}>
               <Text style={styles.label}>CASE FILE:</Text>
-              <Text style={styles.headerTitle}>{content.caseNumber} — {content.title.toUpperCase()}</Text>
+              <Text style={styles.headerTitle}>{content.caseNumber} · {content.title.toUpperCase()}</Text>
             </View>
 
             <View style={styles.divider} />
@@ -146,14 +160,11 @@ export default function CaseBriefOverlay({
             </View>
           </ScrollView>
 
-          {/* Action Button */}
+          {/* Action Button — PrimaryButton handles press-in haptic directly */}
           <View style={styles.actionContainer}>
-            <PrimaryButton 
-              label="ACCEPT ASSIGNMENT" 
-              onPress={() => {
-                Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Medium)?.catch?.(() => {});
-                onDismiss();
-              }} 
+            <PrimaryButton
+              label="ACCEPT ASSIGNMENT"
+              onPress={onDismiss}
               fullWidth
             />
           </View>
@@ -218,7 +229,7 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: FONTS.mono,
     fontSize: FONT_SIZES.xs,
-    color: '#888',
+    color: '#5c554c',
     marginBottom: 4,
     letterSpacing: 1,
   },
@@ -249,17 +260,16 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   bodyText: {
-    fontFamily: FONTS.primary, // Serif/Playfair
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.md,
     color: '#333',
     lineHeight: 24,
   },
   bodyTextHighlight: {
-    fontFamily: FONTS.primaryMedium,
+    fontFamily: FONTS.sansItalic,
     fontSize: FONT_SIZES.md + 1,
     color: '#111',
     lineHeight: 26,
-    fontStyle: 'italic',
   },
   objectiveRow: {
     flexDirection: 'row',

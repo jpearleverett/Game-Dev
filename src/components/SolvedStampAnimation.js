@@ -24,30 +24,18 @@ export default function SolvedStampAnimation({ visible, onContinue, reducedMotio
     }
 
     if (reducedMotion) {
-      // Simple fade-in for reduced motion
-      Animated.parallel([
-        Animated.timing(overlayOpacity, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.timing(stampOpacity, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.timing(tapPromptOpacity, {
-          toValue: 1,
-          duration: 300,
-          delay: 300,
-          useNativeDriver: true,
-        }),
-      ]).start();
-      return;
+      // Reduced motion: show the stamp immediately at full scale and full opacity.
+      stampScale.setValue(1);
+      stampRotation.setValue(1);
+      shakeAnim.setValue(0);
+      overlayOpacity.setValue(1);
+      stampOpacity.setValue(1);
+      tapPromptOpacity.setValue(1);
+      return undefined;
     }
 
     // Full animation sequence
-    Animated.sequence([
+    const entranceAnimation = Animated.sequence([
       // 1. Fade in overlay
       Animated.timing(overlayOpacity, {
         toValue: 1,
@@ -72,13 +60,13 @@ export default function SolvedStampAnimation({ visible, onContinue, reducedMotio
           }),
           // Trigger shake when scale hits 1 (approx)
           Animated.sequence([
-             Animated.timing(shakeAnim, { toValue: 10, duration: 50, useNativeDriver: true }),
-             Animated.timing(shakeAnim, { toValue: -8, duration: 50, useNativeDriver: true }),
-             Animated.timing(shakeAnim, { toValue: 6, duration: 50, useNativeDriver: true }),
-             Animated.timing(shakeAnim, { toValue: -4, duration: 50, useNativeDriver: true }),
-             Animated.timing(shakeAnim, { toValue: 2, duration: 50, useNativeDriver: true }),
-             Animated.timing(shakeAnim, { toValue: 0, duration: 50, useNativeDriver: true }),
-          ])
+            Animated.timing(shakeAnim, { toValue: 10, duration: 50, useNativeDriver: true }),
+            Animated.timing(shakeAnim, { toValue: -8, duration: 50, useNativeDriver: true }),
+            Animated.timing(shakeAnim, { toValue: 6, duration: 50, useNativeDriver: true }),
+            Animated.timing(shakeAnim, { toValue: -4, duration: 50, useNativeDriver: true }),
+            Animated.timing(shakeAnim, { toValue: 2, duration: 50, useNativeDriver: true }),
+            Animated.timing(shakeAnim, { toValue: 0, duration: 50, useNativeDriver: true }),
+          ]),
         ]),
         // Rotation: slight tilt
         Animated.spring(stampRotation, {
@@ -100,7 +88,8 @@ export default function SolvedStampAnimation({ visible, onContinue, reducedMotio
         duration: 400,
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    entranceAnimation.start();
 
     // Pulse animation for tap prompt
     const pulseAnimation = Animated.loop(
@@ -125,9 +114,10 @@ export default function SolvedStampAnimation({ visible, onContinue, reducedMotio
 
     return () => {
       clearTimeout(pulseTimer);
+      entranceAnimation.stop();
       pulseAnimation.stop();
     };
-  }, [visible, reducedMotion, overlayOpacity, stampScale, stampRotation, stampOpacity, tapPromptOpacity]);
+  }, [visible, reducedMotion, overlayOpacity, stampScale, stampRotation, stampOpacity, tapPromptOpacity, shakeAnim]);
 
   if (!visible) {
     return null;
@@ -139,7 +129,12 @@ export default function SolvedStampAnimation({ visible, onContinue, reducedMotio
   });
 
   return (
-    <Pressable style={styles.overlay} onPress={onContinue}>
+    <Pressable
+      style={styles.overlay}
+      onPress={onContinue}
+      accessibilityRole="button"
+      accessibilityLabel="Tap to continue"
+    >
       <Animated.View style={[styles.overlayBackground, { opacity: overlayOpacity }]} />
       
       <Animated.View style={[styles.contentContainer, { transform: [{ translateX: shakeAnim }] }]}>
@@ -255,6 +250,7 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(211, 47, 47, 0.3)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
+    overflow: 'visible',
   },
   intelNameText: {
     fontFamily: FONTS.monoBold,
@@ -267,6 +263,7 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 4,
+    overflow: 'visible',
   },
   inkTexture: {
     ...StyleSheet.absoluteFill,

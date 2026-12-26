@@ -1,26 +1,28 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, Animated, Modal, Dimensions } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, Pressable, Animated, Modal, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
-import { FONTS, FONT_SIZES } from '../../constants/typography';
-import * as Haptics from 'expo-haptics';
+import { FONTS } from '../../constants/typography';
+import * as haptics from '../../utils/haptics';
+import { useGameStateOptional } from '../../context/GameContext';
 
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const SCREEN_HEIGHT = Dimensions.get('window').height;
-
-export default function InteractivePolaroid({ 
-  entry, 
-  size, 
-  onLayoutEntry, 
+export default function InteractivePolaroid({
+  entry,
+  size,
+  onLayoutEntry,
   onOpen,
-  onClose 
+  onClose,
+  reducedMotion = false,
 }) {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
   const [expanded, setExpanded] = useState(false);
   const [flipped, setFlipped] = useState(false);
-  
+
   // Animation values - lazy initialization to prevent object creation on every render
   const expandAnim = useState(() => new Animated.Value(0))[0];
   const flipAnim = useState(() => new Animated.Value(0))[0];
-  
+
   const polaroidWidth = size;
   const polaroidHeight = size * 1.18;
 
@@ -33,7 +35,7 @@ export default function InteractivePolaroid({
     inputRange: [0, 180],
     outputRange: ['180deg', '360deg'],
   });
-  
+
   const frontOpacity = flipAnim.interpolate({
     inputRange: [89, 90],
     outputRange: [1, 0],
@@ -44,20 +46,34 @@ export default function InteractivePolaroid({
   });
 
   const handlePress = () => {
-    if (expanded) return; 
+    if (expanded) return;
     setExpanded(true);
     onOpen?.();
-    Haptics.selectionAsync();
-    
+    (haptics.triggerSelection || haptics.selectionHaptic)?.();
+
+    if (rm) {
+      expandAnim.setValue(1);
+      return;
+    }
+
     Animated.spring(expandAnim, {
       toValue: 1,
       useNativeDriver: true,
       friction: 7,
-      tension: 40
+      tension: 40,
     }).start();
   };
 
   const handleClose = () => {
+    if (rm) {
+      flipAnim.setValue(0);
+      expandAnim.setValue(0);
+      setFlipped(false);
+      setExpanded(false);
+      onClose?.();
+      return;
+    }
+
     // Flip back first if flipped
     if (flipped) {
       Animated.timing(flipAnim, {
@@ -79,9 +95,15 @@ export default function InteractivePolaroid({
 
   const handleFlip = () => {
     if (!expanded) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    (haptics.triggerLight || haptics.impactHaptic)?.();
     const toValue = flipped ? 0 : 180;
-    
+
+    if (rm) {
+      flipAnim.setValue(toValue);
+      setFlipped(!flipped);
+      return;
+    }
+
     Animated.spring(flipAnim, {
       toValue,
       friction: 8,
@@ -96,15 +118,15 @@ export default function InteractivePolaroid({
         onLayout={onLayoutEntry ? ({ nativeEvent: { layout } }) => onLayoutEntry(entry.id)(layout) : undefined}
         style={[styles.wrapper, entry.style, { width: polaroidWidth, height: polaroidHeight }]}
       >
-        <Pressable onPress={handlePress} style={{ flex: 1 }}>
+        <Pressable onPress={handlePress} style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel={entry.label}>
           <View style={[styles.polaroid, { transform: [{ rotate: `${entry.rotation}deg` }] }]}>
             <View style={styles.tapeTop} />
             <View style={styles.imageWrapper}>
-              <Image 
-                source={entry.image} 
-                style={styles.image} 
+              <Image
+                source={entry.image}
+                style={styles.image}
                 contentFit="cover"
-                transition={200}
+                transition={rm ? 0 : 200}
               />
             </View>
             <Text style={[styles.label, { fontSize: size * 0.075 }]} numberOfLines={2}>
@@ -113,27 +135,34 @@ export default function InteractivePolaroid({
           </View>
         </Pressable>
       </View>
-      
+
       <Modal transparent visible={expanded} onRequestClose={handleClose}>
         <View style={styles.modalOverlay}>
           <Pressable style={styles.backdrop} onPress={handleClose} />
-          
-          <Animated.View style={[styles.modalContent, {
-            transform: [{ scale: expandAnim }]
-          }]}>
+
+          <Animated.View
+            style={[
+              styles.modalContent,
+              {
+                width: Math.min(screenWidth * 0.85, 420),
+                height: Math.min(screenHeight * 0.6, 560),
+                transform: [{ scale: expandAnim }],
+              },
+            ]}
+          >
             <Pressable onPress={handleFlip} style={styles.modalCardContainer}>
               {/* Front Face */}
-              <Animated.View style={[styles.modalCard, styles.modalCardFront, { 
+              <Animated.View style={[styles.modalCard, styles.modalCardFront, {
                 transform: [{ rotateY: frontInterpolate }],
-                opacity: frontOpacity
+                opacity: frontOpacity,
               }]}>
                 <View style={styles.tapeTopModal} />
                 <View style={styles.imageWrapperModal}>
-                  <Image 
-                    source={entry.image} 
-                    style={styles.imageModal} 
+                  <Image
+                    source={entry.image}
+                    style={styles.imageModal}
                     contentFit="cover"
-                    transition={200}
+                    transition={rm ? 0 : 200}
                   />
                 </View>
                 <Text style={styles.labelModal}>{entry.label}</Text>
@@ -141,9 +170,9 @@ export default function InteractivePolaroid({
               </Animated.View>
 
               {/* Back Face */}
-              <Animated.View style={[styles.modalCard, styles.modalCardBack, { 
+              <Animated.View style={[styles.modalCard, styles.modalCardBack, {
                 transform: [{ rotateY: backInterpolate }],
-                opacity: backOpacity
+                opacity: backOpacity,
               }]}>
                 <Text style={styles.backTitle}>ARCHIVE NOTES</Text>
                 <View style={styles.divider} />
@@ -203,7 +232,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 12,
   },
-  
+
   // Modal Styles
   modalOverlay: {
     flex: 1,
@@ -215,8 +244,6 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
   modalContent: {
-    width: SCREEN_WIDTH * 0.85,
-    height: SCREEN_HEIGHT * 0.6,
     alignItems: 'center',
     justifyContent: 'center',
   },

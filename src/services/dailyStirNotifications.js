@@ -101,7 +101,8 @@ async function ensurePermission() {
   if (!Notifications) return false;
   try {
     const settings = await Notifications.getPermissionsAsync();
-    if (settings.granted || settings.ios?.status === Notifications.IosAuthorizationStatus?.PROVISIONAL) {
+    const provisional = Notifications.IosAuthorizationStatus?.PROVISIONAL;
+    if (settings.granted || (provisional !== undefined && settings.ios?.status === provisional)) {
       return true;
     }
     if (settings.canAskAgain === false) return false;
@@ -135,11 +136,11 @@ export async function scheduleDailyStirReminder({ hour = DEFAULT_HOUR, minute = 
         body: NOTIF_BODY,
         data: { kind: 'daily-stir' },
       },
-      ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes?.DAILY ?? 'daily',
         hour,
         minute,
+        ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       },
     });
     scheduledThisSession = true;
@@ -196,10 +197,10 @@ export async function scheduleUnlockNotification(unlockAtIso, beliefText = null)
           : 'The next chapter is open. Pick up the trail.',
         data: { kind: 'chapter-unlock' },
       },
-      ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes?.DATE ?? 'date',
         date: at,
+        ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       },
     });
     return true;

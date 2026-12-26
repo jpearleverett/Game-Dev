@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
@@ -45,10 +45,34 @@ export default function EndingScreen({ navigation, route }) {
   const [sharing, setSharing] = useState(false);
   const [inspectArt, setInspectArt] = useState(false);
 
+  // Account for grounded untested beliefs (half-votes in selectEnding) when displaying clarity.
+  const claritySummary = useMemo(() => {
+    if (!cl.resolved) return null;
+    const theories = Array.isArray(map?.theories) ? map.theories : [];
+    const untested = theories.filter((t) => t && t.correct == null && t.grounded != null);
+    if (untested.length > 0) {
+      const halfCorrect = untested.filter((t) => t.grounded).length * 0.5;
+      const denom = cl.resolved + untested.length * 0.5;
+      const effectivePct = denom > 0 ? Math.round(((cl.correct + halfCorrect) / denom) * 100) : Math.round(cl.ratio * 100);
+      return `You read the hidden world true ${cl.correct} of ${cl.resolved} tested times (${effectivePct}% effective clarity with ${untested.length} final ${untested.length === 1 ? 'reading' : 'readings'}).`;
+    }
+    return `You read the hidden world true ${cl.correct} of ${cl.resolved} times (${Math.round(cl.ratio * 100)}% clarity).`;
+  }, [cl.correct, cl.resolved, cl.ratio, map?.theories]);
+
   const endingArt = useMemo(() => getEndingArtAsset(ending?.id || ending?.variant), [ending?.id, ending?.variant]);
   const anomalyLevel = ENDING_ANOMALY[ending?.variant] || 'subtle';
 
+  const navState = navigation?.getState?.();
+  const prevRouteName = navState?.routes && navState.index > 0
+    ? navState.routes[navState.index - 1]?.name
+    : null;
+  const fromGallery = Boolean(route?.params?.fromGallery || prevRouteName === 'EndingGallery');
+
   const goHome = () => {
+    if (fromGallery && navigation?.canGoBack?.()) {
+      navigation.goBack();
+      return;
+    }
     navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
   };
 
@@ -70,7 +94,7 @@ export default function EndingScreen({ navigation, route }) {
         <ComicPanelCard
           source={endingArt}
           issueTag={`FINALE · ${(ending?.kicker || 'THE THRESHOLD').toUpperCase()}`}
-          caption={ending?.flavorLine || ending?.title || ''}
+          caption={ending?.title || 'The Threshold'}
           anomalyLevel={anomalyLevel}
           aspectRatio={4 / 3}
           showInspectHint
@@ -79,13 +103,11 @@ export default function EndingScreen({ navigation, route }) {
           style={{ marginTop: SPACING.lg }}
         />
 
-        {cl.resolved > 0 ? (
+        {claritySummary ? (
           <Reveal reducedMotion={reducedMotion} index={1} distance={12}>
             <View style={styles.clarityCard}>
               <MaterialCommunityIcons name="eye-outline" size={15} color={COLORS.accentSecondary} />
-              <Text style={styles.clarityText}>
-                You read the hidden world true {cl.correct} of {cl.resolved} times — {Math.round(cl.ratio * 100)}% clarity.
-              </Text>
+              <Text style={styles.clarityText}>{claritySummary}</Text>
             </View>
           </Reveal>
         ) : null}
@@ -116,13 +138,15 @@ export default function EndingScreen({ navigation, route }) {
         <SecondaryButton
           label="Share"
           size="compact"
+          style={styles.footerSecondary}
           onPress={() => setSharing(true)}
           icon={<MaterialCommunityIcons name="share-variant-outline" size={16} color={COLORS.textSecondary} />}
         />
         <PrimaryButton
-          label="Close the file"
+          label={fromGallery ? 'Back to Gallery' : 'Close the file'}
+          style={styles.footerPrimary}
           onPress={goHome}
-          icon={<MaterialCommunityIcons name="book-check-outline" size={18} color={COLORS.textSecondary} />}
+          icon={<MaterialCommunityIcons name={fromGallery ? 'arrow-left' : 'book-check-outline'} size={18} color="#2a120c" />}
         />
       </View>
 
@@ -138,7 +162,7 @@ export default function EndingScreen({ navigation, route }) {
         visible={inspectArt}
         source={endingArt}
         issueTag={`FINALE · ${(ending?.title || 'THE THRESHOLD').toUpperCase()}`}
-        caption={ending?.flavorLine || ''}
+        caption={ending?.flavorLine || ending?.title || ''}
         locationLabel="MARDEN · CLOSING PANEL"
         reducedMotion={reducedMotion}
         onClose={() => setInspectArt(false)}
@@ -159,9 +183,11 @@ const styles = StyleSheet.create({
   clarityText: { flex: 1, fontFamily: FONTS.primary, fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.cozy },
   prose: { marginTop: SPACING.xl, gap: SPACING.md },
   para: { fontFamily: FONTS.secondary, fontSize: FONT_SIZES.md, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.relaxed },
-  flavor: { fontFamily: FONTS.secondary, fontStyle: 'italic', fontSize: FONT_SIZES.md, color: COLORS.amberLight || COLORS.accentSecondary, lineHeight: LINE_HEIGHTS.relaxed, marginTop: SPACING.sm },
+  flavor: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.md, color: COLORS.amberLight || COLORS.accentSecondary, lineHeight: LINE_HEIGHTS.relaxed, marginTop: SPACING.sm },
   foilFlavor: { color: COLORS.bloodRed },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md, paddingTop: SPACING.md, paddingBottom: SPACING.sm, borderTopWidth: 1, borderTopColor: COLORS.panelOutline },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: SPACING.md, paddingBottom: SPACING.sm, borderTopWidth: 1, borderTopColor: COLORS.panelOutline },
+  footerSecondary: { flexShrink: 0 },
+  footerPrimary: { flex: 1, minWidth: 0 },
   report: {
     marginTop: SPACING.xl, padding: SPACING.lg, gap: SPACING.xs,
     borderRadius: RADIUS.lg, borderWidth: 1, borderColor: 'rgba(241,197,114,0.3)', backgroundColor: 'rgba(26,21,14,0.5)',

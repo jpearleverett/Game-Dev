@@ -1,7 +1,12 @@
 import { llmService } from '../LLMService';
 import { llmTrace, createTraceId } from '../../utils/llmTrace';
 import { formatCaseNumber } from '../../data/storyContent';
-import { buildMasterSystemPrompt, buildPathDecisionsSystemPrompt, PATHDECISIONS_PROMPT_TEMPLATE } from './prompts';
+import {
+  buildMasterSystemPrompt,
+  buildPathDecisionsSystemPrompt,
+  CURATED_STYLE_EXEMPLARS,
+  PATHDECISIONS_PROMPT_TEMPLATE,
+} from './prompts';
 import { fillTemplate } from './helpers';
 import {
   DECISION_CONTENT_SCHEMA,
@@ -579,7 +584,7 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
 
           const isFinale = chapter >= TOTAL_CHAPTERS;
           const finaleClause = isFinale
-            ? 'SEASON FINALE (CHAPTER 12): Frame both options as Ray Coyle\'s final decisive judgment on Marden\'s Under-Map and Margot Perrin — a permanent stance that closes the 12-day investigation rather than opening a next chapter.'
+            ? 'SEASON FINALE (CHAPTER 12): Frame both options as Ray Coyle\'s final decisive judgment on Marden\'s Under-Map and Margot Perrin, a permanent stance that closes the 12-day investigation rather than opening a next chapter.'
             : `CHAPTER ${chapter} BELIEF SEAL: Frame both options as rival declarative beliefs about what the hidden city beneath Marden actually is and demands; the chosen belief steers Chapter ${chapter + 1}.`;
 
           const pathDecisionsPrompt = fillTemplate(
@@ -608,15 +613,27 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
           const pdContext = [];
           const pdTheory = this._buildPlayerTheorySection?.(requestUnderMap, chapter, { mode: 'decisions' });
           if (pdTheory) {
-            pdContext.push(`<under_map_state>\n${pdTheory}\n</under_map_state>`);
+            pdContext.push(
+              pdTheory.includes('<under_map_state>')
+                ? pdTheory
+                : `<under_map_state>\n${pdTheory}\n</under_map_state>`,
+            );
           }
           const pdFoil = this._buildOtherReaderSection?.(requestUnderMap);
           if (pdFoil) {
-            pdContext.push(`<the_other_reader>\n${pdFoil}\n</the_other_reader>`);
+            pdContext.push(
+              pdFoil.includes('<the_other_reader>')
+                ? pdFoil
+                : `<the_other_reader>\n${pdFoil}\n</the_other_reader>`,
+            );
           }
           const pdAnchors = this._buildContinuityAnchorSection?.({ ...context, underMap: requestUnderMap }, chapter);
           if (pdAnchors) {
-            pdContext.push(`<continuity_anchors>\n${pdAnchors}\n</continuity_anchors>`);
+            pdContext.push(
+              pdAnchors.includes('<continuity_anchors>')
+                ? pdAnchors
+                : `<continuity_anchors>\n${pdAnchors}\n</continuity_anchors>`,
+            );
           }
 
           let basePathPrompt = pathDecisionsPrompt;
@@ -856,19 +873,42 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         echoes: generatedContent.echoes,
         beliefResolution: generatedContent.beliefResolution,
         foilName: generatedContent.foilName,
+        briefing: generatedContent.briefing,
+        narrativeThreads: generatedContent.narrativeThreads,
       };
       const originalBranchingNarrative = generatedContent.branchingNarrative;
+      const REPAIR_FIELD_ISSUE_PATTERNS = {
+        pathDecisions: /pathDecision/i,
+        fragments: /\bfragment/i,
+        relations: /\brelation/i,
+        echoes: /\becho/i,
+        beliefResolution: /beliefResolution|\bbelief\b/i,
+        foilName: /foilName|\bfoil\b/i,
+        briefing: /\bbriefing\b/i,
+        narrativeThreads: /\bthread/i,
+      };
+      const isNonEmptyField = (field, val) => {
+        if (val == null) return false;
+        if (Array.isArray(val)) return val.length > 0;
+        if (field === 'briefing') return Boolean(val.summary || (Array.isArray(val.objectives) && val.objectives.length > 0));
+        return true;
+      };
 
       while (!validationResult.valid && retries < MAX_RETRIES) {
-        console.warn(`Consistency check failed (Attempt ${retries + 1}/${MAX_RETRIES}). Issues:`, validationResult.issues);
+        const issuesForRepair = Array.isArray(validationResult.issues) ? validationResult.issues : [];
+        console.warn(`Consistency check failed (Attempt ${retries + 1}/${MAX_RETRIES}). Issues:`, issuesForRepair);
 
         try {
-          generatedContent = await this._fixContent(generatedContent, validationResult.issues, context, isDecisionPoint);
+          generatedContent = await this._fixContent(generatedContent, issuesForRepair, context, isDecisionPoint);
 
           for (const [field, value] of Object.entries(preservedAcrossRepair)) {
-            const repaired = generatedContent[field];
-            const repairedIsEmpty = repaired == null || (Array.isArray(repaired) && repaired.length === 0);
-            if (repairedIsEmpty && value != null) generatedContent[field] = value;
+            if (!isNonEmptyField(field, value)) continue;
+            const pattern = REPAIR_FIELD_ISSUE_PATTERNS[field];
+            const flaggedByValidation = pattern ? issuesForRepair.some((i) => pattern.test(String(i))) : false;
+            const repairedEmpty = !isNonEmptyField(field, generatedContent[field]);
+            if (!flaggedByValidation || repairedEmpty) {
+              generatedContent[field] = value;
+            }
           }
           if (generatedContent.branchingNarrative && originalBranchingNarrative && typeof this._mergePreservedVisualBeats === 'function') {
             generatedContent.branchingNarrative = this._mergePreservedVisualBeats(
@@ -879,6 +919,14 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
           ensureCanonicalNarrative(generatedContent);
 
           validationResult = this._validateConsistency(generatedContent, context);
+          const repairedUnderMapIssues = this._validateUnderMapPlayability(generatedContent, requestUnderMap);
+          if (repairedUnderMapIssues.length > 0) {
+            validationResult = {
+              ...validationResult,
+              valid: false,
+              issues: [...(validationResult.issues || []), ...repairedUnderMapIssues],
+            };
+          }
           retries++;
         } catch (error) {
           console.error('Error during content regeneration:', error);
@@ -1100,7 +1148,7 @@ async function generateChapter(chapter, pathKey, choiceHistory = []) {
 }
 
 /**
- * LAZY BRANCHING — Layer 2: generate the three second-choice response bodies
+ * LAZY BRANCHING - Layer 2: generate the three second-choice response bodies
  * AND visualBeat panel specs for one firstChoice, given a Layer-1 branching narrative.
  * Runs with user-facing slot priority so the live reader never stalls behind prefetches.
  */
@@ -1115,75 +1163,198 @@ async function generateSecondChoiceResponses(afterChoice, branchingNarrative, op
     throw new Error(`generateSecondChoiceResponses: no second-choice group for ${target}`);
   }
 
-  const firstOpt = (branchingNarrative.firstChoice?.options || []).find((o) => norm(o?.key) === target);
-  const opening = branchingNarrative.opening?.text || '';
-  const firstResponse = firstOpt?.response || '';
-  const endings = group.options.map((o) => `- ${o.key}: "${o.label}"${o.summary ? ` — ${o.summary}` : ''}`).join('\n');
-  const bannedSample = BANNED_AI_NAMES.slice(0, 30).join(', ');
+  // Dedupe concurrent in-flight Layer-2 requests for the exact same (caseNumber, pathKey, afterChoice)
+  const reqCase = options?.requestContext?.caseNumber;
+  const reqPath = options?.requestContext?.pathKey || 'ROOT';
+  const dedupeKey = reqCase ? `${reqCase}_${reqPath}_${target}` : null;
+  if (dedupeKey) {
+    if (!this.pendingLayer2Generations) {
+      this.pendingLayer2Generations = new Map();
+    }
+    if (this.pendingLayer2Generations.has(dedupeKey)) {
+      return this.pendingLayer2Generations.get(dedupeKey);
+    }
+  }
 
-  const userPrompt = [
-    '<task>',
-    `Write the THREE ending segments for path ${target} of this Marden scene (third-person limited close on Ray Coyle, past tense, ZERO em dashes). Each runs 380-420 words (never below 320) and concludes that branch with momentum. Do not use AI-cliché names (${bannedSample}, etc.).`,
-    '</task>',
-    '<scene_so_far>',
-    opening,
-    '',
-    firstResponse,
-    '</scene_so_far>',
-    '<endings_to_write>',
-    'Write exactly one ending per option below, matched by its key. Stay consistent with the scene above.',
-    endings,
-    'Each ending carries 1-2 tappable `details` (verbatim phrase, one-line note, 2-4 word evidenceCard, kind) AND a `visualBeat` comic panel spec (locationKey, camera, subject, action, lighting, anomalyLevel, characters, caption <= 80 chars, no text inside image).',
-    '</endings_to_write>',
-    '<output_contract>',
-    `Return ONLY JSON matching the schema for afterChoice "${target}" with exactly 3 responses. No commentary, no markdown.`,
-    '</output_contract>',
-  ].join('\n');
+  const runLayer2 = async () => {
+    const firstOpt = (branchingNarrative.firstChoice?.options || []).find((o) => norm(o?.key) === target);
+    const opening = branchingNarrative.opening?.text || '';
+    const firstResponse = firstOpt?.response || '';
+    const endings = group.options
+      .map((o) => `- ${o.key}: "${o.label}"${o.summary ? `: ${o.summary}` : ''}`)
+      .join('\n');
 
-  const slotKey = `l2_${target}_${options.traceId || 'anon'}`;
-  // CRITICAL: Layer-2 fires while the player is actively reading this scene — treat as user-facing!
-  await this._acquireGenerationSlot(slotKey, true);
-  let response;
-  try {
-    response = await llmService.complete(
-      [{ role: 'user', content: userPrompt }],
-      {
-        systemPrompt: buildMasterSystemPrompt(),
-        responseSchema: SECOND_CHOICE_RESPONSES_SCHEMA,
-        maxTokens: 16000,
-        thinkingLevel: TASK_THINKING_LEVELS.layer2 || 'low',
-        traceId: options.traceId || createTraceId(`scResp_${target}`),
-        requestContext: { secondChoiceResponsesFor: target, ...(options.requestContext || {}) },
-      },
+    const allBannedNames = Array.isArray(BANNED_AI_NAMES)
+      ? BANNED_AI_NAMES
+      : [
+          ...(BANNED_AI_NAMES?.firstNames || []),
+          ...(BANNED_AI_NAMES?.surnames || []),
+          ...(BANNED_AI_NAMES?.places || []),
+        ];
+    const bannedSample = allBannedNames.slice(0, 30).join(', ');
+
+    const underMap = options?.underMap || this.currentUnderMap || null;
+    const rawChapter = options?.chapter
+      ?? options?.requestContext?.chapter
+      ?? (reqCase && typeof this._extractChapterFromCase === 'function'
+        ? this._extractChapterFromCase(reqCase)
+        : null);
+    const chapterNum = Number.isFinite(Number(rawChapter)) && Number(rawChapter) > 0
+      ? Number(rawChapter)
+      : null;
+
+    // Share the stable Helium static prefix (<world_canon> + <style_exemplars>)
+    // with Layer-1 so Helium's implicit prefix cache (>= 4,096 tok) hits cleanly.
+    const promptSections = [];
+    const worldCanon = this._buildWorldCanonSection?.();
+    if (worldCanon) promptSections.push(worldCanon);
+    if (CURATED_STYLE_EXEMPLARS) promptSections.push(CURATED_STYLE_EXEMPLARS);
+
+    promptSections.push(
+      ['<scene_so_far>', opening, '', firstResponse, '</scene_so_far>'].join('\n'),
     );
-  } finally {
-    this._releaseGenerationSlot(slotKey);
-  }
 
-  let parsed;
-  try {
-    parsed = typeof response.content === 'string' ? JSON.parse(response.content) : response.content;
-  } catch (e) {
-    throw new Error(`generateSecondChoiceResponses: failed to parse response: ${e.message}`);
-  }
-  const rawResponses = Array.isArray(parsed?.responses) ? parsed.responses : [];
-  const responses = rawResponses.map((r) => ({
-    key: r?.key,
-    response: typeof r?.response === 'string' ? this._cleanBranchingProse(r.response) : '',
-    ...(Array.isArray(r?.details)
-      ? {
-        details: r.details.map((d) => (
-          d && typeof d.phrase === 'string'
-            ? { ...d, phrase: this._cleanBranchingProse(d.phrase) }
-            : d
-        )),
+    const underMapSection = this._buildPlayerTheorySection?.(underMap, chapterNum);
+    if (underMapSection) promptSections.push(underMapSection);
+
+    const otherReaderSection = this._buildOtherReaderSection?.(underMap);
+    if (otherReaderSection) promptSections.push(otherReaderSection);
+
+    const continuityAnchors = this._buildContinuityAnchorSection?.(
+      { ...(options?.context || {}), underMap },
+      chapterNum,
+    );
+    if (continuityAnchors) promptSections.push(continuityAnchors);
+
+    promptSections.push(
+      [
+        '<endings_to_write>',
+        'Write exactly one ending per option below, matched by its key. Stay consistent with the scene above and all established Marden canon.',
+        endings,
+        'Each ending carries 1-2 tappable `details` (verbatim phrase, one-line note, 2-4 word evidenceCard, kind) AND a `visualBeat` comic panel spec (locationKey, camera, subject, action, lighting, anomalyLevel, characters, caption <= 80 chars, no text inside image).',
+        '</endings_to_write>',
+      ].join('\n'),
+    );
+
+    promptSections.push(
+      [
+        '<task>',
+        `Write the THREE ending segments for path ${target} of this Marden scene (third-person limited close on Ray Coyle, past tense, ZERO em dashes). Each runs 380-420 words (never below 320) and concludes that branch with momentum. Do not use AI-cliché names (${bannedSample}, etc.).`,
+        '</task>',
+        '<output_contract>',
+        `Return ONLY JSON matching the schema for afterChoice "${target}" with exactly 3 responses. No commentary, no markdown.`,
+        '</output_contract>',
+      ].join('\n'),
+    );
+
+    const userPrompt = promptSections.filter(Boolean).join('\n\n');
+
+    const slotKey = `l2_${target}_${options.traceId || 'anon'}`;
+    // CRITICAL: Layer-2 fires while the player is actively reading this scene; treat as user-facing.
+    await this._acquireGenerationSlot(slotKey, true);
+    let response;
+    try {
+      response = await llmService.complete(
+        [{ role: 'user', content: userPrompt }],
+        {
+          systemPrompt: buildMasterSystemPrompt(),
+          responseSchema: SECOND_CHOICE_RESPONSES_SCHEMA,
+          maxTokens: 16000,
+          thinkingLevel: TASK_THINKING_LEVELS.layer2 || 'low',
+          traceId: options.traceId || createTraceId(`scResp_${target}`),
+          requestContext: { secondChoiceResponsesFor: target, ...(options.requestContext || {}) },
+        },
+      );
+    } finally {
+      this._releaseGenerationSlot(slotKey);
+    }
+
+    this._trackTokenUsage?.(response?.usage, `Layer-2 ${reqCase || 'scene'} (${target})`);
+
+    let parsed;
+    try {
+      parsed = typeof response.content === 'string' ? JSON.parse(response.content) : response.content;
+    } catch (e) {
+      throw new Error(`generateSecondChoiceResponses: failed to parse response: ${e.message}`);
+    }
+    const rawResponses = Array.isArray(parsed?.responses) ? parsed.responses : [];
+    const cleanText = (t) => (typeof this._cleanBranchingProse === 'function' ? this._cleanBranchingProse(t) : t);
+
+    let responses = rawResponses.map((r) => ({
+      key: r?.key,
+      response: typeof r?.response === 'string' ? cleanText(r.response) : '',
+      ...(Array.isArray(r?.details)
+        ? {
+          details: r.details.map((d) => (
+            d && typeof d.phrase === 'string'
+              ? { ...d, phrase: cleanText(d.phrase) }
+              : d
+          )),
+        }
+        : {}),
+      ...(r?.visualBeat && typeof r.visualBeat === 'object'
+        ? { visualBeat: normalizeVisualBeat(r.visualBeat) }
+        : {}),
+    }));
+
+    // Run local canonical-name typo fixes across Layer-2 prose
+    if (typeof this._fixTyposLocally === 'function') {
+      const fixedWrapper = this._fixTyposLocally({
+        branchingNarrative: {
+          secondChoices: [{ afterChoice: target, options: responses }],
+        },
+      });
+      const fixedOptions = fixedWrapper?.branchingNarrative?.secondChoices?.[0]?.options;
+      if (Array.isArray(fixedOptions) && fixedOptions.length === responses.length) {
+        responses = fixedOptions;
       }
-      : {}),
-    ...(r?.visualBeat && typeof r.visualBeat === 'object'
-      ? { visualBeat: normalizeVisualBeat(r.visualBeat) }
-      : {}),
-  }));
-  return { afterChoice: target, responses };
+    }
+
+    // Validate/repair Layer-2 detail & fragment phrases against their exact Layer-2 prose
+    if (typeof this._validateUnderMapPlayability === 'function') {
+      responses.forEach((opt) => {
+        if (!Array.isArray(opt.details) || opt.details.length === 0) return;
+        const fragmentBindings = opt.details
+          .filter((d) => d && typeof d.phrase === 'string' && d.phrase.trim())
+          .map((d) => ({
+            detail: d,
+            fragment: {
+              label: d.evidenceCard || d.phrase,
+              kind: d.kind || 'phenomenon',
+              phrase: d.phrase,
+            },
+          }));
+        if (fragmentBindings.length === 0) return;
+        this._validateUnderMapPlayability(
+          {
+            narrative: opt.response || '',
+            branchingNarrative: {
+              secondChoices: [{ afterChoice: target, options: [opt] }],
+            },
+            fragments: fragmentBindings.map((b) => b.fragment),
+            relations: [],
+          },
+          underMap,
+        );
+        fragmentBindings.forEach(({ detail, fragment }) => {
+          detail.phrase = fragment.phrase;
+        });
+      });
+    }
+
+    return { afterChoice: target, responses };
+  };
+
+  const promise = runLayer2();
+  if (dedupeKey) {
+    this.pendingLayer2Generations.set(dedupeKey, promise);
+    promise.finally(() => {
+      if (this.pendingLayer2Generations?.get(dedupeKey) === promise) {
+        this.pendingLayer2Generations.delete(dedupeKey);
+      }
+    });
+  }
+  return promise;
 }
 
 export const generationMethods = {

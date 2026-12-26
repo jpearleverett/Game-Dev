@@ -47,7 +47,7 @@ export const VISUAL_BEAT_SCHEMA = {
     },
     caption: {
       type: 'string',
-      description: 'Short noir comic caption rendered in React Native (3-8 words, uppercase-ready, e.g. "11:48 PM — CORLISS & NINTH"). NEVER rendered inside the AI image.',
+      description: 'Short noir comic caption rendered in React Native (3-8 words, uppercase-ready, e.g. "11:48 PM, CORLISS & NINTH"). NEVER rendered inside the AI image.',
     },
   },
   required: ['locationKey', 'camera', 'subject', 'action', 'lighting', 'anomalyLevel', 'characters', 'caption'],

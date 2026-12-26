@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import ScreenSurface from '../components/ScreenSurface';
 import ShareCard from '../components/ShareCard';
 import { FIELD_NOTE_LIST } from '../data/fieldNotes';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useGame } from '../context/GameContext';
 import {
   normalizeUnderMap,
@@ -42,7 +42,7 @@ const VARIANT = {
   unproven: {
     label: 'Unproven',
     color: COLORS.textMuted,
-    line: 'No reading has been tested yet. Seal a belief at a chapter’s end; the next chapter bears it out — or betrays it.',
+    line: 'No reading has been tested yet. Seal a belief at a chapter’s end; the next chapter bears it out, or betrays it.',
   },
   clear: {
     label: 'Clear-eyed',
@@ -85,7 +85,7 @@ export default function CodexScreen({ navigation }) {
   const flLine = flPresence >= 3 ? 'Ascendant. Their reading is becoming the truth of the hidden world.'
     : flPresence === 2 ? 'Walking Marden with a face now. The city is bending toward their reading.'
     : flPresence === 1 ? 'Glimpsed twice at the edges. Gaining ground each time you read wrong.'
-    : 'A rumor at the margins — the road you did not take, waiting.';
+    : 'A rumor at the margins: the road you did not take, waiting.';
   const depth = useMemo(() => mapDepth(map), [map]);
   const depthPct = Math.round(depth.ratio * 100);
   const v = VARIANT[variant] || VARIANT.unproven;
@@ -103,6 +103,7 @@ export default function CodexScreen({ navigation }) {
   }, [map.fragments]);
 
   const empty = map.fragments.length === 0 && theories.length === 0;
+  const daysMapped = Math.max(dailyStreak(map), map.bestDailyStreak || 0);
 
   return (
     <ScreenSurface variant="default" glow="violet" frameless contentStyle={styles.surface}>
@@ -111,11 +112,23 @@ export default function CodexScreen({ navigation }) {
           <Text style={styles.kicker}>◇ THE UNDER-MAP</Text>
           <View style={styles.headActions}>
             {map.fragments.length > 0 ? (
-              <Pressable onPress={() => setSharing(true)} hitSlop={10}>
+              <Pressable
+                onPress={() => setSharing(true)}
+                style={styles.headerActionBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Share Under-Map codex card"
+              >
                 <Text style={styles.shareLink}>SHARE</Text>
               </Pressable>
             ) : null}
-            <Pressable onPress={() => navigation.goBack()} hitSlop={10}><Text style={styles.close}>✕</Text></Pressable>
+            <Pressable
+              onPress={() => navigation.goBack()}
+              style={styles.headerActionBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close Codex"
+            >
+              <Text style={styles.close}>✕</Text>
+            </Pressable>
           </View>
         </View>
         <Text style={styles.title}>Your Reading of{'\n'}the Hidden World</Text>
@@ -144,7 +157,7 @@ export default function CodexScreen({ navigation }) {
           <Text style={styles.worldviewLine}>{v.line}</Text>
         </View>
 
-        {/* The Other Reader — the road not taken, given a face */}
+        {/* The Other Reader: the road not taken, given a face */}
         {fl ? (
           <View style={styles.foilCard}>
             {/* The name is pinned once the story gives them one; the ending prints
@@ -156,7 +169,7 @@ export default function CodexScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Stat strip */}
+        {/* Stat strip: balanced 2x3 grid + full-width days mapped strip (no orphan cell) */}
         <View style={styles.statStrip}>
           {[
             [map.fragments.length, 'FRAGMENTS'],
@@ -165,13 +178,16 @@ export default function CodexScreen({ navigation }) {
             [keystoneCount(map), 'KEYSTONES'],
             [arcNodeCount(map), 'ARC TRUTHS'],
             [bestFlawlessStreak(map), 'BEST STREAK'],
-            [Math.max(dailyStreak(map), map.bestDailyStreak || 0), 'DAYS MAPPED'],
           ].map(([n, l]) => (
             <View key={l} style={styles.stat}>
               <Text style={styles.statNum}>{n}</Text>
               <Text style={styles.statLabel}>{l}</Text>
             </View>
           ))}
+        </View>
+        <View style={styles.daysMappedBar}>
+          <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
+          <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
         </View>
 
         {/* Beliefs sealed */}
@@ -273,13 +289,14 @@ export default function CodexScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   surface: { paddingHorizontal: 0, paddingVertical: 0 },
-  header: { paddingHorizontal: 22, paddingTop: 30, paddingBottom: 14 },
+  header: { paddingHorizontal: 22, paddingTop: 22, paddingBottom: 14 },
   headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   kicker: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2.6, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
-  close: { fontFamily: FONTS.mono, fontSize: 18, color: COLORS.textMuted },
-  headActions: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  close: { fontFamily: FONTS.mono, fontSize: 18, color: COLORS.textSecondary },
+  headActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActionBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   shareLink: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 2, color: COLORS.underCyan },
   fieldNote: {
     borderRadius: 12, borderWidth: 1, borderColor: 'rgba(125,211,252,0.18)',
@@ -287,7 +304,7 @@ const styles = StyleSheet.create({
   },
   fieldNoteHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   fieldNoteTitle: { fontFamily: FONTS.primarySemiBold, fontSize: 13.5, color: COLORS.textPrimary },
-  fieldNoteBody: { fontFamily: FONTS.primary, fontSize: 12, lineHeight: 18, color: COLORS.textMuted },
+  fieldNoteBody: { fontFamily: FONTS.primary, fontSize: 12.5, lineHeight: 19, color: COLORS.textSecondary },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   title: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: 29, lineHeight: 32, color: '#f3eeff', textShadowColor: COLORS.underGlow, textShadowRadius: 26, textShadowOffset: { width: 0, height: 0 } },
@@ -295,26 +312,40 @@ const styles = StyleSheet.create({
   depthWrap: { marginTop: 16 },
   depthTrack: { height: 4, borderRadius: 3, backgroundColor: 'rgba(167,139,250,0.18)', overflow: 'hidden' },
   depthFill: { height: 4, borderRadius: 3, backgroundColor: COLORS.underViolet },
-  depthLabel: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.6, color: COLORS.textMuted, marginTop: 7 },
+  depthLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.6, color: COLORS.textMuted, marginTop: 7 },
 
   scroll: { flex: 1 },
-  scrollBody: { paddingHorizontal: 22, paddingTop: 6 },
+  scrollBody: { paddingHorizontal: 22, paddingTop: 6, paddingBottom: 44 },
   empty: { fontFamily: FONTS.primary, fontSize: 14, lineHeight: 22, color: COLORS.textMuted, marginVertical: 24 },
 
   worldview: { borderWidth: 1, borderRadius: 16, padding: 18, backgroundColor: 'rgba(20,16,30,0.6)', marginTop: 8 },
-  worldviewKicker: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 2.4, color: COLORS.textMuted },
+  worldviewKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.textMuted },
   worldviewLabel: { fontFamily: FONTS.secondaryBold, fontSize: 26, marginTop: 6 },
   worldviewClarity: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textSecondary, marginTop: 8 },
   worldviewLine: { fontFamily: FONTS.primary, fontSize: 13.5, lineHeight: 21, color: COLORS.textSecondary, marginTop: 10 },
   foilCard: { borderWidth: 1, borderColor: COLORS.bloodRed + '55', borderRadius: 16, padding: 18, backgroundColor: 'rgba(30,14,16,0.55)', marginTop: 12 },
-  foilKicker: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 2.4, color: COLORS.bloodRed },
+  foilKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.bloodRed },
   foilBelief: { fontFamily: FONTS.secondaryBold, fontSize: 17, lineHeight: 24, color: COLORS.textPrimary, marginTop: 8 },
   foilLine: { fontFamily: FONTS.primary, fontSize: 13, lineHeight: 20, color: COLORS.textSecondary, marginTop: 8 },
 
   statStrip: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 18, marginHorizontal: -6 },
   stat: { width: '33.33%', paddingHorizontal: 6, paddingVertical: 8, alignItems: 'center' },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 22, color: COLORS.underViolet },
-  statLabel: { fontFamily: FONTS.mono, fontSize: 8.5, letterSpacing: 1, color: COLORS.textSubtle, marginTop: 2 },
+  statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.textMuted, marginTop: 2, textAlign: 'center' },
+  daysMappedBar: {
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(167,139,250,0.2)',
+    backgroundColor: 'rgba(20,16,30,0.45)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  daysMappedLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textMuted },
+  daysMappedVal: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 1, color: COLORS.underCyan },
 
   section: { marginTop: 26 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
@@ -323,26 +354,26 @@ const styles = StyleSheet.create({
 
   belief: { borderLeftWidth: 2, borderLeftColor: 'rgba(167,139,250,0.4)', paddingLeft: 12, marginBottom: 14 },
   beliefHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
-  beliefChapter: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1.6, color: COLORS.textMuted },
-  beliefStatus: { fontFamily: FONTS.monoBold, fontSize: 9.5, letterSpacing: 1.6, color: COLORS.textSubtle },
-  beliefText: { fontFamily: FONTS.primary, fontStyle: 'italic', fontSize: 14.5, lineHeight: 21, color: COLORS.textPrimary },
+  beliefChapter: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textMuted },
+  beliefStatus: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textMuted },
+  beliefText: { fontFamily: FONTS.sansItalic || FONTS.primary, fontSize: 14.5, lineHeight: 21, color: COLORS.textPrimary },
 
   truth: { flexDirection: 'row', gap: 10, marginBottom: 13 },
   truthMark: { fontFamily: FONTS.mono, fontSize: 13, color: COLORS.underCyan, lineHeight: 21 },
   truthMarkArc: { color: COLORS.amberLight },
-  arcTag: { fontFamily: FONTS.monoBold, fontSize: 8.5, letterSpacing: 1.4, color: COLORS.amberLight, marginBottom: 3 },
+  arcTag: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1.1, color: COLORS.amberLight, marginBottom: 3 },
   truthText: { fontFamily: FONTS.primary, fontSize: 14, lineHeight: 21, color: COLORS.textSecondary },
 
   motifWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   motif: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.22)', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7 },
   motifKey: { borderColor: 'rgba(241,197,114,0.5)', backgroundColor: 'rgba(241,197,114,0.08)' },
   motifLabel: { fontFamily: FONTS.primary, fontSize: 12.5, color: COLORS.textPrimary },
-  motifSeen: { fontFamily: FONTS.mono, fontSize: 10, color: COLORS.textMuted },
+  motifSeen: { fontFamily: FONTS.mono, fontSize: 10.5, color: COLORS.textMuted },
 
   kindRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kindChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 6 },
   kindCount: { fontFamily: FONTS.secondaryBold, fontSize: 16, color: COLORS.textPrimary },
-  kindName: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.6, color: COLORS.textMuted },
+  kindName: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.6, color: COLORS.textMuted },
 
   kdot: { width: 8, height: 8, borderRadius: 4, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
 });

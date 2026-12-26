@@ -1,9 +1,19 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
 import AtmosphereLayer from './AtmosphereLayer';
 import { useGameStateOptional } from '../context/GameContext';
+
+function useSafeInsetsOptional() {
+  try {
+    return useSafeAreaInsets();
+  } catch (_e) {
+    return null;
+  }
+}
 
 /**
  * ScreenSurface — the shared frame every screen sits in. As of the Inkbleed Noir
@@ -29,6 +39,7 @@ export default function ScreenSurface({
   const sweepAnim = useRef(new Animated.Value(0)).current;
   const { containerPadding, surfacePadding, sizeClass, isLandscape } = useResponsiveLayout();
   const gameState = useGameStateOptional();
+  const insets = useSafeInsetsOptional();
   const rm = reducedMotion || !!gameState?.progress?.settings?.reducedMotion;
   const glowTone = glow || (variant === 'bright' ? 'amber' : 'amber');
 
@@ -53,18 +64,32 @@ export default function ScreenSurface({
   );
 
   const sweepTranslate = sweepAnim.interpolate({ inputRange: [0, 1], outputRange: [-220, 220] });
-  const sweepOpacity = sweepAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0.26, 0] });
+  const sweepOpacity = sweepAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0.12, 0] });
 
   const calculatedPaddingBottom = useMemo(() => {
     if (isLandscape && sizeClass !== 'xlarge') return Math.max(containerPadding, 20);
     return containerPadding + 8;
   }, [containerPadding, isLandscape, sizeClass]);
 
-  const safeTopInset = Platform.select({
-    ios: 12,
-    android: StatusBar.currentHeight ? StatusBar.currentHeight / 2 : 12,
+  const fallbackTopInset = Platform.select({
+    ios: 44,
+    android: StatusBar.currentHeight || 24,
     default: 12,
   });
+  const fallbackBottomInset = Platform.select({
+    ios: 20,
+    android: 12,
+    default: 8,
+  });
+
+  const safeTopInset = insets
+    ? Math.max(insets.top, Platform.OS === 'web' ? 12 : 8)
+    : fallbackTopInset;
+  const safeBottomInset = insets
+    ? Math.max(insets.bottom, 8)
+    : fallbackBottomInset;
+  const safeLeftInset = insets?.left || 0;
+  const safeRightInset = insets?.right || 0;
 
   return (
     <View style={[styles.root, style]}>
@@ -73,9 +98,10 @@ export default function ScreenSurface({
         style={[
           styles.frame,
           {
-            paddingHorizontal: containerPadding,
+            paddingLeft: containerPadding + safeLeftInset,
+            paddingRight: containerPadding + safeRightInset,
             paddingTop: containerPadding + safeTopInset,
-            paddingBottom: calculatedPaddingBottom,
+            paddingBottom: Math.max(calculatedPaddingBottom, containerPadding + safeBottomInset),
           },
         ]}
       >
@@ -84,12 +110,18 @@ export default function ScreenSurface({
           style={[
             styles.lightSweep,
             {
-              backgroundColor: highlightColor,
               opacity: sweepOpacity,
               transform: [{ translateX: sweepTranslate }, { rotate: '10deg' }],
             },
           ]}
-        />
+        >
+          <LinearGradient
+            colors={['transparent', highlightColor, 'transparent']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
         <View
           style={[
             styles.inner,
@@ -109,6 +141,7 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.ink,
+    overflow: 'hidden',
   },
   frame: {
     flex: 1,
@@ -122,12 +155,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: '-40%',
     bottom: '-40%',
-    width: 220,
-    borderRadius: 220,
+    width: 240,
     opacity: 0,
-    shadowColor: COLORS.accentSoft,
-    shadowOpacity: 0.75,
-    shadowRadius: 85,
-    shadowOffset: { width: 0, height: 0 },
   },
 });

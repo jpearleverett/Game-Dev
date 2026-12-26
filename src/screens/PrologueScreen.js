@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import ComicPanelCard from '../components/ComicPanelCard';
@@ -22,18 +22,31 @@ const PARAGRAPH_DELAY = 260;
 export default function PrologueScreen({ onBegin, reducedMotion = false }) {
   const timersRef = useRef([]);
   const [displayedParagraphs, setDisplayedParagraphs] = useState(() => (reducedMotion ? MESSAGE : MESSAGE.map(() => '')));
+  const [revealedAll, setRevealedAll] = useState(Boolean(reducedMotion));
+
+  const clearAllTimers = useCallback(() => {
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+  }, []);
+
+  const revealAll = useCallback(() => {
+    if (revealedAll) return;
+    clearAllTimers();
+    setDisplayedParagraphs(MESSAGE);
+    setRevealedAll(true);
+  }, [clearAllTimers, revealedAll]);
 
   useEffect(() => {
     setDisplayedParagraphs(reducedMotion ? MESSAGE : MESSAGE.map(() => ''));
+    setRevealedAll(Boolean(reducedMotion));
   }, [reducedMotion]);
 
   useEffect(() => {
     if (reducedMotion) {
-      return;
+      return undefined;
     }
 
-    timersRef.current.forEach(clearTimeout);
-    timersRef.current = [];
+    clearAllTimers();
 
     let paragraphIndex = 0;
     let charIndex = 0;
@@ -45,15 +58,17 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
 
     const typeNext = () => {
       if (paragraphIndex >= MESSAGE.length) {
+        setRevealedAll(true);
         return;
       }
 
-      const target = MESSAGE[paragraphIndex];
+      const currentIdx = paragraphIndex;
+      const target = MESSAGE[currentIdx];
 
       if (charIndex < target.length) {
         const nextSlice = target.slice(0, charIndex + 1);
         setDisplayedParagraphs((prev) =>
-          prev.map((p, idx) => (idx === paragraphIndex ? nextSlice : p))
+          prev.map((p, idx) => (idx === currentIdx ? nextSlice : p))
         );
         charIndex += 1;
         schedule(typeNext, TYPE_DELAY);
@@ -62,6 +77,8 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
         charIndex = 0;
         if (paragraphIndex < MESSAGE.length) {
           schedule(typeNext, PARAGRAPH_DELAY);
+        } else {
+          setRevealedAll(true);
         }
       }
     };
@@ -69,45 +86,61 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
     schedule(typeNext, 400);
 
     return () => {
-      timersRef.current.forEach(clearTimeout);
-      timersRef.current = [];
+      clearAllTimers();
     };
-  }, [reducedMotion]);
+  }, [reducedMotion, clearAllTimers]);
 
   return (
     <ScreenSurface variant="default" glow="violet">
-      <View style={styles.header}>
+      <Pressable
+        style={styles.header}
+        onPress={revealAll}
+        disabled={revealedAll}
+        accessibilityRole={revealedAll ? undefined : 'button'}
+        accessibilityLabel={revealedAll ? undefined : 'Tap to reveal full prologue'}
+      >
         <View style={styles.headerRow}>
-            <MaterialCommunityIcons name="email-alert-outline" size={24} color={COLORS.cigaretteSmoke} />
-            <Text style={styles.envelope}>NEW MESSAGE</Text>
+          <MaterialCommunityIcons name="email-alert-outline" size={24} color={COLORS.cigaretteSmoke} />
+          <Text style={styles.envelope}>NEW MESSAGE</Text>
         </View>
         <View style={styles.divider} />
         <Text style={styles.meta}>From: Unknown</Text>
         <Text style={styles.meta}>Subject: Remember?</Text>
-      </View>
+      </Pressable>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <ComicPanelCard
-          source={COMIC_SCREENS.prologue_letter}
-          issueTag="PROLOGUE · MARDEN"
-          caption="The heavy black envelope sat on the blotter before the rain even started."
-          anomalyLevel="subtle"
-          aspectRatio={4 / 3}
-          reducedMotion={reducedMotion}
-          style={{ marginBottom: SPACING.lg }}
-        />
-        {displayedParagraphs.map((paragraph, index) =>
-          paragraph ? (
-            <Text key={index} style={styles.paragraph}>
-              {paragraph}
-            </Text>
-          ) : null
-        )}
+        <Pressable
+          onPress={revealAll}
+          disabled={revealedAll}
+          style={styles.bodyTap}
+          accessibilityRole={revealedAll ? undefined : 'button'}
+          accessibilityLabel={revealedAll ? undefined : 'Tap to reveal all text'}
+        >
+          <ComicPanelCard
+            source={COMIC_SCREENS.prologue_letter}
+            issueTag="PROLOGUE · MARDEN"
+            caption="The black envelope waited before the rain began."
+            anomalyLevel="subtle"
+            aspectRatio={4 / 3}
+            reducedMotion={reducedMotion}
+            style={{ marginBottom: SPACING.lg }}
+          />
+          {displayedParagraphs.map((paragraph, index) =>
+            paragraph ? (
+              <Text key={index} style={styles.paragraph}>
+                {paragraph}
+              </Text>
+            ) : null
+          )}
+          {!revealedAll ? (
+            <Text style={styles.skipHint}>Tap anywhere to reveal</Text>
+          ) : null}
+        </Pressable>
       </ScrollView>
       <View style={styles.footer}>
-        <PrimaryButton 
-            label="Begin Investigation" 
-            onPress={onBegin} 
-            icon={<MaterialCommunityIcons name="arrow-right" size={20} color={COLORS.textSecondary} />} 
+        <PrimaryButton
+          label="Begin Investigation"
+          onPress={onBegin}
+          icon={<MaterialCommunityIcons name="arrow-right" size={20} color="#2a120c" />}
         />
       </View>
     </ScreenSurface>
@@ -145,12 +178,22 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingVertical: SPACING.lg,
   },
+  bodyTap: {
+    flexGrow: 1,
+  },
   paragraph: {
     fontFamily: FONTS.secondary,
     fontSize: FONT_SIZES.md,
     lineHeight: LINE_HEIGHTS.relaxed,
     color: COLORS.offWhite,
     marginBottom: SPACING.md,
+  },
+  skipHint: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    letterSpacing: 1.4,
+    color: COLORS.textMuted,
+    marginTop: SPACING.sm,
   },
   footer: {
     marginTop: SPACING.lg,

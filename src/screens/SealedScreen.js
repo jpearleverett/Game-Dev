@@ -11,6 +11,7 @@ import { normalizeUnderMap } from '../data/underMap';
 import { parseCaseNumber } from '../data/storyContent';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
+import { hasFullUnlock } from '../utils/gameLogic';
 
 const NOISE = require('../../assets/images/ui/backgrounds/noise-texture.png');
 
@@ -81,7 +82,7 @@ export default function SealedScreen({ navigation, route }) {
   const auraOpacity = aura.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] });
 
   const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
-  const fullUnlockOwned = Boolean(progress?.fullUnlock);
+  const fullUnlockOwned = hasFullUnlock(progress);
   const unlockAt = progress?.storyCampaign?.nextStoryUnlockAt;
   const unlockMs = unlockAt ? new Date(unlockAt).getTime() : 0;
   const gateHolds = Boolean(dailyPacingEnabled && !fullUnlockOwned && Number.isFinite(unlockMs) && unlockMs > Date.now());
@@ -176,10 +177,10 @@ const styles = StyleSheet.create({
     shadowColor: '#c44a32', shadowOpacity: 0.5, shadowRadius: 30, shadowOffset: { width: 0, height: 12 }, elevation: 14,
     alignItems: 'center', justifyContent: 'center',
   },
-  waxTex: { ...StyleSheet.absoluteFill, opacity: 0.18 },
+  waxTex: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.18 },
   waxHighlight: { position: 'absolute', top: 12, left: 18, width: 48, height: 34, borderRadius: 26, backgroundColor: 'rgba(255,190,160,0.35)' },
   emboss: { alignItems: 'center', justifyContent: 'center' },
-  sealCh: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 3.4, color: '#f7cab8', opacity: 0.85 },
+  sealCh: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3.4, color: '#f7cab8', opacity: 0.9 },
   sealNum: { fontFamily: FONTS.secondaryBold, fontSize: 40, lineHeight: 42, color: '#fbdccf' },
   sealStamp: {
     position: 'absolute', bottom: 4, right: -6, transform: [{ rotate: '-9deg' }],
@@ -197,7 +198,7 @@ const styles = StyleSheet.create({
   statRow: { flexDirection: 'row', gap: 22, marginVertical: 24 },
   stat: { alignItems: 'center' },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 22, color: COLORS.amberLight },
-  statLabel: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 1.2, color: COLORS.textSubtle, marginTop: 3 },
+  statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.2, color: COLORS.textMuted, marginTop: 3 },
 
   actions: { width: '100%', maxWidth: 320 },
 });

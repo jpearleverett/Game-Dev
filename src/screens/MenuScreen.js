@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import { StyleSheet, Text, View, ScrollView } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { NavigationContext } from '@react-navigation/native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
@@ -25,15 +26,32 @@ export default function MenuScreen({
   onOpenEndingGallery,
   onOpenAchievements,
   onOpenChapterSelect,
+  onOpenStats,
+  onOpenArchive,
   hasCompletedStory = false,
   endingsCount = 0,
   achievementsCount = 0,
-  totalAchievements = 30,
+  totalAchievements = 20,
 }) {
   const game = useGame();
+  const navigation = useContext(NavigationContext);
   const reducedMotion = !!game?.progress?.settings?.reducedMotion;
   const handleShare = () => {
     onShare?.(SHARE_MESSAGE);
+  };
+  const handleOpenStats = () => {
+    if (typeof onOpenStats === 'function') {
+      onOpenStats();
+      return;
+    }
+    navigation?.navigate?.('Stats');
+  };
+  const handleOpenArchive = () => {
+    if (typeof onOpenArchive === 'function') {
+      onOpenArchive();
+      return;
+    }
+    navigation?.navigate?.('Archive');
   };
 
   return (
@@ -67,6 +85,20 @@ export default function MenuScreen({
               label={`Achievements (${achievementsCount}/${totalAchievements})`}
               icon={<MaterialCommunityIcons name="medal" size={16} color={COLORS.textSecondary} />}
               onPress={onOpenAchievements}
+              style={styles.featureButton}
+            />
+
+            <SecondaryButton
+              label="Investigation Stats"
+              icon={<MaterialCommunityIcons name="chart-bar" size={16} color={COLORS.textSecondary} />}
+              onPress={handleOpenStats}
+              style={styles.featureButton}
+            />
+
+            <SecondaryButton
+              label="Daily Case Archive"
+              icon={<MaterialCommunityIcons name="archive-outline" size={16} color={COLORS.textSecondary} />}
+              onPress={handleOpenArchive}
               style={styles.featureButton}
             />
             
@@ -165,10 +197,9 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   hint: {
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic || FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: COLORS.textMuted,
-    fontStyle: 'italic',
     marginTop: SPACING.xs,
   },
 });

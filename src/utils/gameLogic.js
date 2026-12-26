@@ -19,6 +19,10 @@ export const STATUS = {
     FAILED: 'FAILED',
 };
 
+export const hasFullUnlock = (progress) => Boolean(
+    progress?.premiumUnlocked || progress?.storyCampaign?.fullUnlock || progress?.fullUnlock,
+);
+
 const CASE_NUMBER_TO_DATA = new Map();
 const CASE_NUMBER_TO_ID = new Map();
 const CASE_ID_TO_NUMBER = new Map();

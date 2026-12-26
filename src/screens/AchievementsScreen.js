@@ -7,7 +7,7 @@ import {
   Pressable,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
@@ -136,6 +136,9 @@ function CategoryHeader({ category, count, unlockedCount, expanded, onToggle }) 
         pressed && styles.categoryHeaderPressed,
       ]}
       onPress={onToggle}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${unlockedCount} of ${count} unlocked`}
+      accessibilityState={{ expanded }}
     >
       <View style={styles.categoryLeft}>
         <MaterialCommunityIcons name={icon} size={20} color={COLORS.amberLight} />
@@ -513,8 +516,8 @@ const styles = StyleSheet.create({
     lineHeight: LINE_HEIGHTS.tight,
   },
   achievementDescriptionLocked: {
+    fontFamily: FONTS.sansItalic || FONTS.primary,
     color: COLORS.textMuted,
-    fontStyle: 'italic',
   },
   achievementMeta: {
     alignItems: 'flex-end',
@@ -531,7 +534,7 @@ const styles = StyleSheet.create({
   },
   rarityText: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 10.5,
     letterSpacing: 0.5,
     textTransform: 'uppercase',
   },
@@ -545,10 +548,9 @@ const styles = StyleSheet.create({
   },
   hintText: {
     flex: 1,
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic || FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: COLORS.textMuted,
-    fontStyle: 'italic',
   },
   unlockedRow: {
     flexDirection: 'row',

@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from "../components/ScreenSurface";
 import PrimaryButton from "../components/PrimaryButton";
@@ -22,6 +22,7 @@ import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { GAME_STATUS, useGame } from "../context/GameContext";
 import { createCasePalette } from "../theme/casePalette";
 import { formatCaseOutlierThemes } from "../utils/themeDisplay";
+import { hasFullUnlock } from "../utils/gameLogic";
 
 const BOARD_NOISE_TEXTURE = require("../../assets/images/ui/backgrounds/noise-texture.png");
 const BOARD_CORNER_TL = require("../../assets/images/ui/decorative/corner-ornament-tl.png");
@@ -31,7 +32,7 @@ const BOARD_CORNER_BR = require("../../assets/images/ui/decorative/corner-orname
 
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) =>
-  Math.max(10, Math.floor(value * FONT_TWEAK_FACTOR));
+  Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
 const STAMP_COLOR = "#b51c1c";
 const createThumbtackMetrics = (size) => {
   const head = Math.max(12, size);
@@ -168,8 +169,16 @@ export default function CaseSolvedScreen({
       storyCampaign?.awaitingDecision &&
       storyCampaign?.pendingDecisionCase === caseNumber,
   );
+  const dailyPacingEnabled = Boolean(game?.progress?.settings?.dailyPacingEnabled);
+  const fullUnlockOwned = hasFullUnlock(game?.progress);
+  const unlockMs = storyCampaign?.nextStoryUnlockAt ? new Date(storyCampaign.nextStoryUnlockAt).getTime() : 0;
   const storyLocked = Boolean(
-    hasStoryCampaign && !awaitingDecision && storyCampaign?.nextStoryUnlockAt,
+    hasStoryCampaign &&
+      !awaitingDecision &&
+      dailyPacingEnabled &&
+      !fullUnlockOwned &&
+      Number.isFinite(unlockMs) &&
+      unlockMs > Date.now(),
   );
 
   const mainWords = useMemo(() => {
@@ -522,6 +531,7 @@ export default function CaseSolvedScreen({
                             textShadowColor: "rgba(0,0,0,0.25)",
                             textShadowOffset: { width: 0, height: 2 },
                             textShadowRadius: 4,
+                            overflow: "visible",
                           },
                         ]}
                       >
@@ -1016,8 +1026,8 @@ export default function CaseSolvedScreen({
                     onReadCaseFile?.();
                   }}
                   icon={initialSolvedRef.current
-                    ? <MaterialCommunityIcons name="arrow-right-bold" size={20} color={COLORS.textSecondary} />
-                    : <MaterialCommunityIcons name="replay" size={20} color={COLORS.textSecondary} />
+                    ? <MaterialCommunityIcons name="arrow-right-bold" size={20} color="#2a120c" />
+                    : <MaterialCommunityIcons name="replay" size={20} color="#2a120c" />
                   }
                   disabled={(storyLocked && initialSolvedRef.current) || advanceInFlight}
                 />
@@ -1042,7 +1052,7 @@ export default function CaseSolvedScreen({
                   <PrimaryButton
                     label="Read Case File"
                     onPress={() => onReadCaseFile?.()}
-                    icon={<MaterialCommunityIcons name="folder-text" size={20} color={COLORS.textSecondary} />}
+                    icon={<MaterialCommunityIcons name="folder-text" size={20} color="#2a120c" />}
                   />
                   <SecondaryButton
                     label="Share Results"
@@ -1117,6 +1127,8 @@ const styles = StyleSheet.create({
   },
   boardNoise: {
     ...StyleSheet.absoluteFill,
+    width: "100%",
+    height: "100%",
     opacity: 0.16,
   },
   boardCorner: {

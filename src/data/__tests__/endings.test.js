@@ -101,8 +101,30 @@ describe('revisiting the ending shows the one that was reached', () => {
     const revisited = selectEndingById(map, 'ending_clear');
     expect(revisited.variant).toBe('clear');
     expect(revisited.title).toBe('The Map Made Whole');
+    // Variant-matched copy: never leak 'deceived' flavorLine onto 'clear'.
+    expect(revisited.flavorLine).toContain('bore it out');
+    expect(revisited.flavorLine).not.toContain('shape it wanted');
     // The figures still come from the run itself.
     expect(revisited.clarity).toEqual({ resolved: 3, correct: 0, ratio: 0 });
+  });
+
+  test('revisiting another ending from the Gallery derives variant-appropriate foil and unproven copy', () => {
+    let deceivedMap = createBlankUnderMap();
+    deceivedMap = recordTheory(deceivedMap, { chapter: 1, fragmentIds: ['a'], interpretation: 'wrong 1', rejected: ['the city is watching'] });
+    deceivedMap = recordTheory(deceivedMap, { chapter: 2, fragmentIds: ['a'], interpretation: 'wrong 2', rejected: ['the city is watching'] });
+    deceivedMap = resolveTheory(deceivedMap, 1, false);
+    deceivedMap = resolveTheory(deceivedMap, 2, false);
+
+    const revisitedClear = selectEndingById(deceivedMap, 'ending_clear');
+    expect(revisitedClear.variant).toBe('clear');
+    expect(revisitedClear.flavorLine).toContain('bore it out');
+    expect(revisitedClear.foilLine).toContain('Where they were certain, you were right');
+    expect(revisitedClear.foilLine).not.toContain('already standing where you are');
+
+    const revisitedUnproven = selectEndingById(deceivedMap, 'ending_unproven');
+    expect(revisitedUnproven.variant).toBe('unproven');
+    expect(revisitedUnproven.flavorLine).toBeNull();
+    expect(revisitedUnproven.foilLine).toBeNull();
   });
 
   test('with no recorded id it falls back to the computation', () => {

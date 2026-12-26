@@ -187,4 +187,36 @@ describe('a campaign, played through the model', () => {
     // Revisiting the finished run still shows the ending it reached.
     expect(selectEndingById(m, 'ending_deceived').variant).toBe('deceived');
   });
+
+  test('Chapter 12 finale decision is appended to choiceHistory for Sealed Readings', () => {
+    const { advanceWithDecision } = require('../../utils/storyAdvance');
+    const prior = Array.from({ length: 11 }, (_, i) => ({
+      caseNumber: `${String(i + 1).padStart(3, '0')}C`,
+      optionKey: i % 2 === 0 ? 'A' : 'B',
+      optionTitle: `Belief ${i + 1}`,
+      timestamp: '2026-01-01T00:00:00.000Z',
+    }));
+    const current = {
+      chapter: 12,
+      subchapter: 3,
+      activeCaseNumber: '012C',
+      currentPathKey: 'AB',
+      choiceHistory: prior,
+      completedCaseNumbers: [],
+    };
+    const finished = advanceWithDecision(current, {
+      decisionCase: '012C',
+      optionKey: 'B',
+      optionTitle: 'The city remembers its readers',
+      optionFocus: 'acceptance',
+      timestamp: '2026-01-02T00:00:00.000Z',
+    });
+    expect(finished.completed).toBe(true);
+    expect(finished.choiceHistory).toHaveLength(12);
+    expect(finished.choiceHistory[11]).toMatchObject({
+      caseNumber: '012C',
+      optionKey: 'B',
+      optionTitle: 'The city remembers its readers',
+    });
+  });
 });

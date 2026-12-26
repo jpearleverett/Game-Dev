@@ -90,8 +90,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   summaryText: {
-    fontFamily: FONTS.primary,
-    fontStyle: "italic",
+    fontFamily: FONTS.sansItalic,
   },
   summaryFocusRow: {
     alignSelf: "flex-start",
@@ -100,11 +99,10 @@ const styles = StyleSheet.create({
   summaryFocusLabel: {
     fontFamily: FONTS.monoBold,
     letterSpacing: 1.6,
-    color: "rgba(66, 40, 18, 0.6)",
+    color: "rgba(66, 40, 18, 0.72)",
   },
   summaryFocus: {
-    fontFamily: FONTS.primarySemiBold,
-    fontStyle: "italic",
+    fontFamily: FONTS.sansItalic,
     letterSpacing: 1.4,
     color: "#3a2416",
     textTransform: "uppercase",

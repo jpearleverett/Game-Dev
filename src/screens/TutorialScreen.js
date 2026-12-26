@@ -1,12 +1,12 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Svg, { Path, Ellipse, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
 import DustLayer from '../components/DustLayer';
-import { selectionHaptic } from '../utils/haptics';
+import { triggerSelection } from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
@@ -14,15 +14,15 @@ import { SPACING, RADIUS } from '../constants/layout';
 // Self-contained Under-Map demo. It is not wired to real progress, so it can
 // teach EXAMINE -> CONNECT without touching the player's campaign state.
 const DEMO_FRAGMENTS = [
-  { id: 'rain', label: 'wrong rain', kind: 'phenomenon', x: 28, y: 24, color: COLORS.kindPhenomenon },
-  { id: 'map', label: 'silver map', kind: 'symbol', x: 72, y: 58, color: COLORS.kindSymbol },
-  { id: 'door', label: 'unmarked door', kind: 'place', x: 36, y: 78, color: COLORS.kindPlace },
+  { id: 'rain', label: 'wrong rain', kind: 'phenomenon', x: 28, y: 34, color: COLORS.kindPhenomenon },
+  { id: 'map', label: 'silver map', kind: 'symbol', x: 72, y: 54, color: COLORS.kindSymbol },
+  { id: 'door', label: 'unmarked door', kind: 'place', x: 36, y: 70, color: COLORS.kindPlace },
 ];
 
 const DEMO_STARFIELD = Array.from({ length: 28 }).map((_, i) => ({
   key: i,
   left: `${8 + ((i * 37) % 84)}%`,
-  top: `${7 + ((i * 53) % 82)}%`,
+  top: `${12 + ((i * 53) % 78)}%`,
   size: 1 + ((i * 7) % 12) / 10,
   opacity: 0.18 + ((i * 11) % 50) / 100,
 }));
@@ -45,7 +45,7 @@ const STEPS = [
     icon: 'map-search-outline',
     title: 'Welcome to the Under-Map',
     body:
-      'You are Ray Coyle, a private investigator in rain-soaked Marden. The real case is not who did it — it is what hidden reality is trying to show you.',
+      'You are Ray Coyle, a private investigator in rain-soaked Marden. The real case is not who did it. It is what hidden reality is trying to show you.',
   },
   {
     key: 'examine',
@@ -60,23 +60,68 @@ const STEPS = [
     icon: 'vector-line',
     title: 'Connect the Fragments',
     body:
-      'Tap two fragments that belong together. A true connection surfaces a hidden truth. Probes are scarce — but a miss always whispers back which fragment still hums with something unfound.',
+      'Tap two fragments that belong together. A true connection surfaces a hidden truth. Probes are scarce, but a miss always whispers back which fragment still hums with something unfound.',
   },
   {
     key: 'sense',
     icon: 'radar',
     title: 'Your Sense Sharpens',
     body:
-      'The more truths you draw, the better Ray reads the dark — held fragments glimmer toward their hidden partners, and the map learns to forgive. Mapping the daily thread banks an extra probe for your next descent.',
+      'The more truths you draw, the better Ray reads the dark. Held fragments glimmer toward their hidden partners, and the map learns to forgive. Mapping the daily thread banks an extra probe for your next descent.',
   },
   {
     key: 'ready',
     icon: 'eye-circle-outline',
     title: 'Seal What You Believe',
     body:
-      'Each chapter ends by committing a belief about the hidden world. Weigh which reading your own surfaced truths support — the next chapter bears it out, or proves how badly Marden can lie. And somewhere out there, someone is reading the same signs the other way.',
+      'Each chapter ends by committing a belief about the hidden world. Weigh which reading your own surfaced truths support. The next chapter bears it out, or proves how badly Marden can lie. And somewhere out there, someone is reading the same signs the other way.',
   },
 ];
+
+function ExamineDemo({ pinned, onPin }) {
+  const handleTap = useCallback(() => {
+    triggerSelection();
+    onPin?.();
+  }, [onPin]);
+
+  return (
+    <View style={styles.examineDemoWrap}>
+      <View style={styles.readerDemo}>
+        <Text style={styles.readerLine}>
+          Ray crossed the platform. The{' '}
+          <Text
+            onPress={handleTap}
+            accessibilityRole="button"
+            accessibilityLabel="Tap anomaly phrase wrong rain"
+            style={[styles.demoAnomaly, pinned && styles.demoAnomalyPinned]}
+          >
+            wrong rain
+          </Text>{' '}
+          fell upward through the lamps.
+        </Text>
+        <Pressable
+          onPress={handleTap}
+          style={({ pressed }) => [
+            styles.examinePill,
+            pinned && styles.examinePillPinned,
+            pressed && styles.cellPressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={pinned ? 'Fragment wrong rain pinned' : 'Pin anomaly phrase wrong rain'}
+        >
+          <MaterialCommunityIcons
+            name={pinned ? 'check-circle-outline' : 'gesture-tap'}
+            size={16}
+            color={pinned ? COLORS.underCyan : COLORS.kindPhenomenon}
+          />
+          <Text style={[styles.examinePillText, pinned && styles.examinePillTextPinned]}>
+            {pinned ? 'PINNED · WRONG RAIN (PHENOMENON)' : 'TAP "WRONG RAIN" TO PIN IT'}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
 
 function DemoUnderMap({ onSolved, solved }) {
   const [selected, setSelected] = useState([]);
@@ -84,7 +129,7 @@ function DemoUnderMap({ onSolved, solved }) {
 
   const toggle = useCallback((id) => {
     if (solved) return;
-    selectionHaptic();
+    triggerSelection();
     setMessage(null);
     setSelected((prev) => {
       if (prev.includes(id)) return prev.filter((w) => w !== id);
@@ -140,8 +185,8 @@ function DemoUnderMap({ onSolved, solved }) {
           />
         ))}
         <View style={styles.demoMapHeader} pointerEvents="none">
-          <Text style={styles.demoMapKicker}>◇ DESCENDED · TUTORIAL LAYER</Text>
-          <Text style={styles.demoMapProbe}>{selected.length}/2 FRAGMENTS HELD</Text>
+          <Text style={styles.demoMapKicker} numberOfLines={1}>◇ DESCENDED · TUTORIAL</Text>
+          <Text style={styles.demoMapProbe}>{selected.length}/2 HELD</Text>
         </View>
         <Svg width="100%" height="100%" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
           <Defs>
@@ -155,9 +200,9 @@ function DemoUnderMap({ onSolved, solved }) {
             <Ellipse
               key={i}
               cx="50"
-              cy="47"
+              cy="56"
               rx={r * 100}
-              ry={r * 72}
+              ry={r * 70}
               fill="none"
               stroke="rgba(167,139,250,0.18)"
               strokeWidth="0.6"
@@ -237,10 +282,12 @@ function DemoUnderMap({ onSolved, solved }) {
 
 export default function TutorialScreen({ onComplete, onSkip, reducedMotion = false }) {
   const [stepIndex, setStepIndex] = useState(0);
+  const [examinePinned, setExaminePinned] = useState(false);
   const [demoSolved, setDemoSolved] = useState(false);
 
   const step = STEPS[stepIndex];
   const isLast = stepIndex === STEPS.length - 1;
+  const isExamine = step.key === 'examine';
   const isDemo = step.key === 'demo';
   const handleSkip = onSkip || onComplete;
 
@@ -274,20 +321,32 @@ export default function TutorialScreen({ onComplete, onSkip, reducedMotion = fal
       ) : null}
       <View style={styles.topBar}>
         <Text style={styles.kicker}>HOW TO PLAY</Text>
-        <Pressable onPress={handleSkip} hitSlop={10} accessibilityRole="button">
+        <Pressable
+          onPress={handleSkip}
+          hitSlop={10}
+          style={styles.skipBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Skip tutorial"
+        >
           <Text style={styles.skip}>Skip</Text>
         </Pressable>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.body}
-        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.body, isDemo && styles.bodyDemo]}
+        showsVerticalScrollIndicator={isDemo}
       >
-        <View style={styles.iconBadge}>
-          <MaterialCommunityIcons name={step.icon} size={30} color={COLORS.accentSecondary} />
-        </View>
-        <Text style={styles.title}>{step.title}</Text>
-        <Text style={styles.bodyText}>{step.body}</Text>
+        {!isDemo ? (
+          <View style={styles.iconBadge}>
+            <MaterialCommunityIcons name={step.icon} size={30} color={COLORS.accentSecondary} />
+          </View>
+        ) : null}
+        <Text style={[styles.title, isDemo && styles.titleDemo]}>{step.title}</Text>
+        <Text style={[styles.bodyText, isDemo && styles.bodyTextDemo]}>{step.body}</Text>
+
+        {isExamine ? (
+          <ExamineDemo pinned={examinePinned} onPin={() => setExaminePinned(true)} />
+        ) : null}
 
         {isDemo ? (
           <DemoUnderMap solved={demoSolved} onSolved={() => setDemoSolved(true)} />
@@ -302,16 +361,16 @@ export default function TutorialScreen({ onComplete, onSkip, reducedMotion = fal
             label="Back"
             onPress={goBack}
             size="compact"
+            style={styles.footerSecondary}
             icon={<MaterialCommunityIcons name="arrow-left" size={18} color={COLORS.textSecondary} />}
           />
-        ) : (
-          <View style={styles.footerSpacer} />
-        )}
+        ) : null}
         <PrimaryButton
           label={primaryLabel}
           onPress={goNext}
           disabled={!canAdvance}
-          icon={<MaterialCommunityIcons name="arrow-right" size={20} color={COLORS.textSecondary} />}
+          style={styles.footerPrimary}
+          icon={<MaterialCommunityIcons name="arrow-right" size={20} color="#2a120c" />}
         />
       </View>
     </ScreenSurface>
@@ -323,7 +382,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.sm,
   },
   kicker: {
     fontFamily: FONTS.primaryBold,
@@ -331,16 +390,25 @@ const styles = StyleSheet.create({
     letterSpacing: 3,
     color: COLORS.fogGray,
   },
+  skipBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
   skip: {
     fontFamily: FONTS.primaryMedium,
     fontSize: FONT_SIZES.sm,
     letterSpacing: 1,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
   },
   body: {
     flexGrow: 1,
     paddingVertical: SPACING.lg,
     alignItems: 'center',
+  },
+  bodyDemo: {
+    paddingVertical: SPACING.xs,
   },
   iconBadge: {
     width: 64,
@@ -363,6 +431,10 @@ const styles = StyleSheet.create({
     maxWidth: 380,
     paddingHorizontal: SPACING.sm,
   },
+  titleDemo: {
+    fontSize: 24,
+    marginBottom: SPACING.xs,
+  },
   bodyText: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.md,
@@ -373,9 +445,45 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
   },
+  bodyTextDemo: {
+    fontSize: FONT_SIZES.sm,
+    lineHeight: 20,
+  },
+  examineDemoWrap: {
+    marginTop: SPACING.xl,
+    width: '100%',
+    alignItems: 'center',
+  },
+  examinePill: {
+    marginTop: SPACING.md,
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: 'rgba(167,139,250,0.42)',
+    backgroundColor: 'rgba(167,139,250,0.14)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+  },
+  examinePillPinned: {
+    borderColor: 'rgba(103,232,249,0.52)',
+    backgroundColor: 'rgba(103,232,249,0.16)',
+  },
+  examinePillText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.2,
+    color: COLORS.kindPhenomenon,
+  },
+  examinePillTextPinned: {
+    color: COLORS.underCyan,
+  },
   // Under-Map demo
   demoWrap: {
-    marginTop: SPACING.xl,
+    marginTop: SPACING.sm,
     width: '100%',
     alignItems: 'center',
   },
@@ -386,33 +494,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(167,139,250,0.28)',
     backgroundColor: 'rgba(20,16,32,0.55)',
-    padding: SPACING.md,
-    marginBottom: SPACING.lg,
+    padding: SPACING.sm + 4,
+    marginBottom: SPACING.sm,
   },
   readerLine: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
-    lineHeight: LINE_HEIGHTS.relaxed,
+    lineHeight: 21,
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
   demoAnomaly: {
     color: COLORS.kindPhenomenon,
-    backgroundColor: 'rgba(125,211,252,0.16)',
+    backgroundColor: 'rgba(167,139,250,0.22)',
     fontFamily: FONTS.primarySemiBold,
+  },
+  demoAnomalyPinned: {
+    color: COLORS.underCyan,
+    backgroundColor: 'rgba(103,232,249,0.2)',
   },
   readerHint: {
     fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 0.6,
+    fontSize: 11,
+    letterSpacing: 0.5,
     color: COLORS.textMuted,
     textAlign: 'center',
-    marginTop: SPACING.sm,
+    marginTop: SPACING.xs,
   },
   mapDemo: {
     width: '100%',
     maxWidth: 360,
-    height: 220,
+    height: 214,
     marginTop: SPACING.xs,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
@@ -438,8 +550,8 @@ const styles = StyleSheet.create({
   },
   demoMapKicker: {
     fontFamily: FONTS.mono,
-    fontSize: 8.5,
-    letterSpacing: 1.8,
+    fontSize: 10.5,
+    letterSpacing: 1.4,
     color: COLORS.underCyan,
     textShadowColor: COLORS.underCyanGlow,
     textShadowRadius: 8,
@@ -452,15 +564,15 @@ const styles = StyleSheet.create({
   },
   demoMapProbe: {
     fontFamily: FONTS.mono,
-    fontSize: 8,
-    letterSpacing: 1.2,
-    color: COLORS.textMuted,
+    fontSize: 10.5,
+    letterSpacing: 1,
+    color: COLORS.textSecondary,
   },
   demoStar: {
     position: 'absolute',
-    width: 92,
+    width: 96,
     minHeight: 64,
-    marginLeft: -46,
+    marginLeft: -48,
     marginTop: -30,
     alignItems: 'center',
     justifyContent: 'center',
@@ -502,11 +614,11 @@ const styles = StyleSheet.create({
   },
   demoMotifBadge: {
     position: 'absolute',
-    top: 2,
-    right: 2,
-    minWidth: 15,
-    height: 15,
-    borderRadius: 8,
+    top: 0,
+    right: 0,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     paddingHorizontal: 3,
     backgroundColor: 'rgba(167,139,250,0.92)',
     alignItems: 'center',
@@ -514,7 +626,7 @@ const styles = StyleSheet.create({
   },
   demoMotifText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 8,
+    fontSize: 10.5,
     color: '#120d0a',
   },
   cellPressed: {
@@ -522,8 +634,8 @@ const styles = StyleSheet.create({
   },
   starLabel: {
     fontFamily: FONTS.mono,
-    fontSize: 9.5,
-    color: COLORS.textMuted,
+    fontSize: 10.5,
+    color: COLORS.textSecondary,
     textAlign: 'center',
     letterSpacing: 0.4,
     textShadowColor: '#000',
@@ -578,8 +690,8 @@ const styles = StyleSheet.create({
   },
   demoSolvedTag: {
     fontFamily: FONTS.mono,
-    fontSize: 9,
-    letterSpacing: 3,
+    fontSize: 10.5,
+    letterSpacing: 2.6,
     color: COLORS.underCyan,
     textShadowColor: COLORS.underCyanGlow,
     textShadowRadius: 10,
@@ -621,7 +733,7 @@ const styles = StyleSheet.create({
   },
   demoNodeFragText: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 10.5,
     color: COLORS.textSecondary,
   },
   // Footer
@@ -647,9 +759,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.md,
+    gap: 10,
   },
-  footerSpacer: {
-    flex: 0,
+  footerSecondary: {
+    flexShrink: 0,
+  },
+  footerPrimary: {
+    flex: 1,
+    minWidth: 0,
   },
 });

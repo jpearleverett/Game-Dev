@@ -82,13 +82,18 @@ class MockPurchaseService {
 // "package not found", the throw was swallowed, and the player saw a purchase
 // that silently did nothing.
 const PLACEHOLDER_KEY = /^(apl|goog)_your_api_key_here$/;
-const API_KEYS = {
-  apple: Constants.expoConfig?.extra?.revenueCatAppleKey || null,
-  google: Constants.expoConfig?.extra?.revenueCatGoogleKey || null,
+
+const readExtra = () => {
+  try {
+    return (Constants?.expoConfig || Constants?.manifest || Constants?.manifest2?.extra?.expoClient || {})?.extra || {};
+  } catch (_e) {
+    return {};
+  }
 };
 
 const configuredKeyFor = (platform) => {
-  const raw = platform === 'ios' ? API_KEYS.apple : API_KEYS.google;
+  const extra = readExtra();
+  const raw = platform === 'ios' ? extra.revenueCatAppleKey : extra.revenueCatGoogleKey;
   // Must be a real string, not just truthy: an unset `extra` value used to
   // arrive as `{}` from the manifest, which is truthy, so this guard passed
   // and Purchases.configure was handed `{}` in a production build — the exact
@@ -116,9 +121,13 @@ const configuredKeyFor = (platform) => {
 let purchasesModule;
 const loadPurchases = () => {
   if (purchasesModule === undefined) {
-    // eslint-disable-next-line global-require
-    const mod = require('react-native-purchases');
-    purchasesModule = mod?.default || mod || null;
+    try {
+      // eslint-disable-next-line global-require
+      const mod = require('react-native-purchases');
+      purchasesModule = mod?.default || mod || null;
+    } catch (_e) {
+      purchasesModule = null;
+    }
   }
   return purchasesModule;
 };
@@ -142,50 +151,60 @@ export function isBribePurchaseVerified(result) {
   return Boolean(active.bribe_clerk?.isActive || active[BRIBE_PRODUCT_ID]?.isActive);
 }
 
-class PurchaseService {
+export class PurchaseService {
   constructor() {
     this.initialized = false;
     this.unavailable = false;
+    this._initPromise = null;
     this.backend = __DEV__ ? new MockPurchaseService() : null;
   }
 
   async init() {
     if (this.initialized) return;
+    if (this._initPromise) return this._initPromise;
 
-    if (Platform.OS === 'web' && !__DEV__) {
-      this.unavailable = true;
-      this.initialized = true;
-      return;
-    }
-
-    if (!this.backend?.isMock) {
-      const key = configuredKeyFor(Platform.OS);
-      if (!key) {
-        console.warn(
-          `[Purchase] No RevenueCat key configured for ${Platform.OS}. `
-          + 'Store purchases are unavailable in this build. '
-          + 'Set revenueCatAppleKey / revenueCatGoogleKey in EAS secrets.'
-        );
+    this._initPromise = (async () => {
+      if (Platform.OS === 'web' && !__DEV__) {
         this.unavailable = true;
         this.initialized = true;
         return;
       }
-    }
 
-    if (this.backend?.isMock) {
-      await this.backend.configure();
-      this.initialized = true;
-      return;
-    }
+      if (!this.backend?.isMock) {
+        const key = configuredKeyFor(Platform.OS);
+        if (!key) {
+          console.warn(
+            `[Purchase] No RevenueCat key configured for ${Platform.OS}. `
+            + 'Store purchases are unavailable in this build. '
+            + 'Set revenueCatAppleKey / revenueCatGoogleKey in EAS secrets.'
+          );
+          this.unavailable = true;
+          this.initialized = true;
+          return;
+        }
+      }
 
-    const Purchases = loadPurchases();
-    if (!Purchases?.configure) {
-      this.unavailable = true;
+      if (this.backend?.isMock) {
+        await this.backend.configure();
+        this.initialized = true;
+        return;
+      }
+
+      const Purchases = loadPurchases();
+      if (!Purchases?.configure) {
+        this.unavailable = true;
+        this.initialized = true;
+        return;
+      }
+      Purchases.configure({ apiKey: configuredKeyFor(Platform.OS) });
       this.initialized = true;
-      return;
+    })();
+
+    try {
+      await this._initPromise;
+    } finally {
+      this._initPromise = null;
     }
-    Purchases.configure({ apiKey: configuredKeyFor(Platform.OS) });
-    this.initialized = true;
   }
 
   async getOfferings() {

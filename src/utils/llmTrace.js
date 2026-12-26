@@ -90,6 +90,10 @@ export function createTraceId(prefix = 'trace') {
   return `${prefix}_${ts}_${rand}`;
 }
 
+function isDevRuntime() {
+  return typeof __DEV__ !== 'undefined' && !!__DEV__;
+}
+
 /**
  * Structured trace log.
  * @param {string} scope - subsystem name, e.g. "StoryGenerationService"
@@ -100,19 +104,21 @@ export function createTraceId(prefix = 'trace') {
  */
 export function llmTrace(scope, traceId, event, data = {}, level = 'info') {
   const timestamp = nowIso();
-  const prefix = `[LLMTRACE] [${scope}] [${traceId}] ${event}`;
-  const payload = data && Object.keys(data).length ? ` ${safeJson(data)}` : '';
-  const line = `${prefix} @ ${timestamp}${payload}`;
+  const shouldConsoleLog =
+    level === 'error' || level === 'warn' || isDevRuntime() || verboseModeEnabled;
 
-  // Always log to console
-  // eslint-disable-next-line no-console
-  if (level === 'error') console.error(line);
-  // eslint-disable-next-line no-console
-  else if (level === 'warn') console.warn(line);
-  // eslint-disable-next-line no-console
-  else if (level === 'debug') console.log(line);
-  // eslint-disable-next-line no-console
-  else console.log(line);
+  if (shouldConsoleLog) {
+    const prefix = `[LLMTRACE] [${scope}] [${traceId}] ${event}`;
+    const payload = data && Object.keys(data).length ? ` ${safeJson(data)}` : '';
+    const line = `${prefix} @ ${timestamp}${payload}`;
+
+    // eslint-disable-next-line no-console
+    if (level === 'error') console.error(line);
+    // eslint-disable-next-line no-console
+    else if (level === 'warn') console.warn(line);
+    // eslint-disable-next-line no-console
+    else console.log(line);
+  }
 
   // If verbose mode is enabled, also push to buffer and notify subscribers
   if (verboseModeEnabled) {
@@ -159,7 +165,7 @@ export function llmTrace(scope, traceId, event, data = {}, level = 'info') {
  *
  * - log.error(scope, message, data?) - Always logged (errors are always important)
  * - log.warn(scope, message, data?)  - Always logged (warnings are always important)
- * - log.info(scope, message, data?)  - Always logged (key milestones, state changes)
+ * - log.info(scope, message, data?)  - Logged in __DEV__ or when verbose mode is enabled
  * - log.debug(scope, message, data?) - Only logged when verbose mode is enabled
  *
  * Examples:
@@ -180,6 +186,7 @@ export const log = {
   },
 
   info: (scope, message, data = null) => {
+    if (!isDevRuntime() && !verboseModeEnabled) return;
     const prefix = `[${scope}]`;
     const payload = data ? ` ${safeJson(data)}` : '';
     console.log(`${prefix} ${message}${payload}`);

@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, Image as RNImage } from 'react-native';
 import { Image } from 'expo-image';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Line, Circle } from 'react-native-svg';
 
@@ -13,11 +12,12 @@ import Stagger from '../components/motion/Stagger';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
-import useResponsiveLayout from '../hooks/useResponsiveLayout';
 import { createCasePalette } from '../theme/casePalette';
 import { mapDepth, foilPresence, dailyStirFragment, dailyStreak } from '../data/underMap';
 // One implementation of the gate countdown, shared with the Case File.
 import { formatCountdown } from '../utils/caseFileHelpers';
+import { hasFullUnlock } from '../utils/gameLogic';
+import { triggerSelection } from '../utils/haptics';
 
 const NOISE = require('../../assets/images/ui/backgrounds/noise-texture.png');
 const DEAD_LETTERS_LOGO = require('../../assets/images/ui/branding/logo.png');
@@ -33,6 +33,7 @@ export default function DeskScreen({
   onOpenSettings,
   onOpenMenu,
   onOpenStoryCampaign,
+  onOpenChapterSelect,
   onOpenCaseBoard,
   onOpenCodex,
   onPickUpTrail,
@@ -40,7 +41,7 @@ export default function DeskScreen({
   onDrawDailyStir,
   onViewEnding,
 }) {
-  const storyCampaign = progress.storyCampaign || {};
+  const storyCampaign = progress?.storyCampaign || {};
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const underMap = storyCampaign?.underMap || {};
   const fragments = underMap?.fragments?.length || 0;
@@ -54,7 +55,7 @@ export default function DeskScreen({
   const stirFragment = dailyStirFragment(underMap);
   const mappingStreak = dailyStreak(underMap);
   const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
-  const fullUnlockOwned = Boolean(progress?.fullUnlock);
+  const fullUnlockOwned = hasFullUnlock(progress);
   const nextStoryUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const [countdown, setCountdown] = useState(formatCountdown(nextStoryUnlockAt));
 
@@ -73,7 +74,7 @@ export default function DeskScreen({
     return () => clearInterval(timer);
   }, [nextStoryUnlockAt, dailyPacingEnabled, fullUnlockOwned]);
 
-  const caseNumber = activeCase?.caseNumber || '001A';
+  const caseNumber = activeCase?.caseNumber || storyCampaign?.activeCaseNumber || '001A';
   const chapterStr = caseNumber.slice(0, 3);
   const letter = caseNumber.slice(3, 4) || 'A';
   const storyChapter = storyCampaign.chapter || 1;
@@ -104,11 +105,12 @@ export default function DeskScreen({
     done: caseRead && index < activeBeatIndex,
   }));
 
-  const solved = activeCase?.id ? progress.solvedCaseIds.includes(activeCase.id) : false;
+  // Story dossier completion comes strictly from storyCampaign, never from Daily solvedCaseIds.
+  const solved = caseCompleted;
   const campaignDone = Boolean(storyCampaign.completed);
   const latestTheory = Array.isArray(underMap?.theories) && underMap.theories.length ? underMap.theories[0] : null;
   const teaser = campaignDone
-    ? 'Twelve chapters mapped. The file is closed — but Marden keeps what you read into it, and the map remembers you.'
+    ? 'Twelve chapters mapped. The file is closed, yet Marden keeps what you read into it, and the map remembers you.'
     : storyLocked && latestTheory?.interpretation
       ? `Your reading is sealed: "${latestTheory.interpretation}". When the lock lifts, the city answers it.`
       : !caseRead
@@ -129,16 +131,32 @@ export default function DeskScreen({
             ? 'Seal your belief'
             : 'Descend into the Under-Map';
 
-  const tap = (cb) => () => { Haptics.selectionAsync().catch(() => {}); cb?.(); };
+  const tap = (cb) => () => { triggerSelection(); cb?.(); };
 
   const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState(null);
   const startingRef = useRef(false);
+
+  useEffect(() => {
+    setStartError(null);
+  }, [caseNumber]);
+
   const runPrimary = useCallback(async (cb) => {
     if (startingRef.current) return;
     startingRef.current = true;
     setStarting(true);
+    setStartError(null);
     try {
-      await cb?.();
+      const res = await cb?.();
+      if (res && res.ok === false) {
+        setStartError(
+          res.error || 'The line to Marden cut out before the next file arrived. Check your connection and try again.',
+        );
+      }
+    } catch (err) {
+      setStartError(
+        err?.message || 'The line to Marden cut out before the next file arrived. Check your connection and try again.',
+      );
     } finally {
       startingRef.current = false;
       setStarting(false);
@@ -149,8 +167,9 @@ export default function DeskScreen({
     : storyLocked && onPickUpTrail ? onPickUpTrail : onStartCase;
   const onDailyStirPress = tap(() => { onOpenCaseBoard?.(); });
 
-  useResponsiveLayout();
   const palette = useMemo(() => createCasePalette(activeCase), [activeCase]);
+  const dossierTitle = activeCase?.title || 'Untitled Case File';
+  const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
 
   return (
     <ScreenSurface variant="desk" glow="amber" frameless contentStyle={styles.surface} accentColor={palette.accent}>
@@ -177,11 +196,21 @@ export default function DeskScreen({
           <View style={styles.windowNeon} pointerEvents="none">
             <NeonSign logoSource={DEAD_LETTERS_LOGO} style={styles.neon} reducedMotion={reducedMotion} />
           </View>
-          <Pressable onPress={tap(onOpenSettings)} hitSlop={10} style={styles.settingsBtn}>
+          <Pressable
+            onPress={tap(onOpenSettings)}
+            style={styles.settingsBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+          >
             <MaterialCommunityIcons name="cog-outline" size={20} color={COLORS.accentCyan} />
           </Pressable>
           {onOpenMenu ? (
-            <Pressable onPress={tap(onOpenMenu)} hitSlop={10} style={styles.manualBtn}>
+            <Pressable
+              onPress={tap(onOpenMenu)}
+              style={styles.manualBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Field Manual"
+            >
               <MaterialCommunityIcons name="book-open-variant" size={20} color={COLORS.amberLight} />
             </Pressable>
           ) : null}
@@ -191,7 +220,7 @@ export default function DeskScreen({
         <Text style={styles.idStrip}>RAY COYLE · PRIVATE INVESTIGATOR</Text>
 
         <Stagger reducedMotion={reducedMotion} distance={16}>
-          {/* the case dossier — aged paper folder */}
+          {/* the case dossier: aged paper folder */}
           <View style={styles.folder}>
             <View style={styles.folderTab}><Text style={styles.folderTabText}>CASE {chapterStr} · {letter}</Text></View>
             <View style={styles.paper}>
@@ -199,7 +228,7 @@ export default function DeskScreen({
               <View style={styles.clip} pointerEvents="none" />
               <View style={styles.stampOpen}><Text style={styles.stampOpenText}>{solved || campaignDone ? 'CLOSED' : 'OPEN'}</Text></View>
               <Text style={styles.typed}>CURRENT CASE FILE</Text>
-              <Text style={styles.inkTitle}>{activeCase.title}</Text>
+              <Text style={styles.inkTitle}>{dossierTitle}</Text>
               <Text style={styles.teaser}>{teaser}</Text>
 
               <View style={styles.beatTrack}>
@@ -215,7 +244,7 @@ export default function DeskScreen({
               </View>
 
               <PressableScale
-                onPress={() => { Haptics.selectionAsync().catch(() => {}); runPrimary(onPrimary); }}
+                onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
                 disabled={starting}
                 reducedMotion={reducedMotion}
                 style={[styles.btnStamp, starting && { opacity: 0.6 }]}
@@ -224,13 +253,33 @@ export default function DeskScreen({
                 <Text style={styles.btnStampText}>{starting ? 'The city is answering…' : primaryLabel}</Text>
                 <Text style={styles.btnStampArrow}>{starting ? '·' : '▸'}</Text>
               </PressableScale>
+              {startError ? (
+                <View style={styles.errorBox}>
+                  <Text style={styles.errorText}>{startError}</Text>
+                  <Pressable
+                    onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
+                    style={styles.retryBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Retry opening case file"
+                  >
+                    <Text style={styles.retryBtnText}>RETRY</Text>
+                  </Pressable>
+                </View>
+              ) : null}
               {storyLocked && countdown ? (
                 <Text style={styles.lockNote}>
                   {latestTheory?.interpretation ? `The city answers in ${countdown}` : `Next chapter unlocks in ${countdown}`}
                 </Text>
               ) : null}
               {storyLocked && !fullUnlockOwned && onBribe ? (
-                <Pressable onPress={tap(onBribe)}><Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text></Pressable>
+                <Pressable
+                  onPress={tap(onBribe)}
+                  style={styles.bribeTouch}
+                  accessibilityRole="button"
+                  accessibilityLabel="Bribe the clerk to rush it for 99 cents"
+                >
+                  <Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text>
+                </Pressable>
               ) : null}
               {depth.total > 0 ? (
                 <Text style={styles.mapPulse}>
@@ -266,9 +315,15 @@ export default function DeskScreen({
           ) : null}
 
           {/* Under-Map descent aperture */}
-          <PressableScale onPress={tap(onOpenCaseBoard)} reducedMotion={reducedMotion} style={styles.aperture} containerStyle={styles.apertureWrap}>
+          <PressableScale
+            onPress={tap(onOpenCaseBoard)}
+            reducedMotion={reducedMotion}
+            style={styles.aperture}
+            containerStyle={styles.apertureWrap}
+            haptic={false}
+          >
             <View style={styles.apertureGlow} pointerEvents="none" />
-            <Svg width={60} height={50} style={{ flex: 0 }}>
+            <Svg width={60} height={50} style={{ flexShrink: 0 }}>
               <Line x1="12" y1="14" x2="42" y2="24" stroke={COLORS.underViolet} strokeWidth="1.4" opacity="0.8" />
               <Line x1="42" y1="24" x2="26" y2="40" stroke={COLORS.underCyan} strokeWidth="1.4" opacity="0.8" />
               <Circle cx="12" cy="14" r="3" fill={COLORS.kindSymbol} />
@@ -286,36 +341,61 @@ export default function DeskScreen({
             <Text style={styles.apertureArrow}>↓</Text>
           </PressableScale>
 
-          {/* Codex — your reading of the hidden world */}
+          {/* Codex: your reading of the hidden world */}
           {onOpenCodex ? (
-            <Pressable onPress={tap(onOpenCodex)} style={styles.codexLink}>
+            <Pressable
+              onPress={tap(onOpenCodex)}
+              style={styles.codexLink}
+              accessibilityRole="button"
+              accessibilityLabel="Open Codex Hidden World"
+            >
               <MaterialCommunityIcons name="book-open-variant" size={15} color={COLORS.underViolet} />
               <Text style={styles.codexLinkText}>CODEX · HIDDEN WORLD</Text>
               <Text style={styles.codexLinkArrow}>→</Text>
             </Pressable>
           ) : null}
 
-          {/* Story campaign — ghost entry */}
-          <Pressable onPress={tap(onOpenStoryCampaign)} style={styles.storyLink}>
+          {/* Story campaign: ghost entry */}
+          <Pressable
+            onPress={tap(onOpenStoryCampaign)}
+            style={styles.storyLink}
+            accessibilityRole="button"
+            accessibilityLabel="Open Story Campaign History"
+          >
             <MaterialCommunityIcons name="book-open-page-variant-outline" size={16} color={COLORS.coral} />
             <Text style={styles.storyLinkText}>HISTORY</Text>
             <Text style={styles.storyLinkArrow}>→</Text>
           </Pressable>
 
-          {/* stat tags — Fragments / Truths / Chapter (per the design); tappable for nav */}
+          {/* stat tags: Fragments (Under-Map) / Truths (Codex) / Chapter (Story Campaign) */}
           <View style={styles.statRow}>
-            <Pressable style={styles.statTag} onPress={tap(onOpenArchive)}>
+            <Pressable
+              style={styles.statTag}
+              onPress={tap(onOpenCaseBoard || onOpenArchive)}
+              accessibilityRole="button"
+              accessibilityLabel={`${fragments} fragments collected. Open Under-Map`}
+            >
               <Text style={styles.statNum}>{String(fragments).padStart(2, '0')}</Text>
               <Text style={styles.statLabel}>FRAGMENTS</Text>
             </Pressable>
-            <Pressable style={styles.statTag} onPress={tap(onOpenCodex || onOpenStats)}>
+            <Pressable
+              style={styles.statTag}
+              onPress={tap(onOpenCodex || onOpenStats)}
+              accessibilityRole="button"
+              accessibilityLabel={`${truths} truths surfaced. Open Codex`}
+            >
               <Text style={styles.statNum}>{String(truths).padStart(2, '0')}</Text>
               <Text style={styles.statLabel}>TRUTHS</Text>
             </Pressable>
-            <View style={styles.statTag}>
+            <Pressable
+              style={styles.statTag}
+              onPress={tap(chapterAction)}
+              accessibilityRole="button"
+              accessibilityLabel={`Chapter ${storyChapter}. Open campaign progress`}
+            >
               <Text style={styles.statNum}>{String(storyChapter).padStart(2, '0')}</Text>
               <Text style={styles.statLabel}>CHAPTER</Text>
-            </View>
+            </Pressable>
           </View>
         </Stagger>
       </ScrollView>
@@ -339,9 +419,9 @@ const styles = StyleSheet.create({
   },
   windowNeon: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   neon: { transform: [{ rotate: '-2deg' }] },
-  windowIdLeft: { position: 'absolute', top: 16, left: 16, fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1.6, color: COLORS.textMuted, zIndex: 5 },
-  settingsBtn: { position: 'absolute', top: 16, right: 16, padding: 6, zIndex: 5 },
-  manualBtn: { position: 'absolute', top: 16, right: 52, padding: 6, zIndex: 5 },
+  windowIdLeft: { position: 'absolute', top: 18, left: 16, fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textSecondary, zIndex: 5 },
+  settingsBtn: { position: 'absolute', top: 10, right: 10, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', zIndex: 5 },
+  manualBtn: { position: 'absolute', top: 10, right: 62, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', zIndex: 5 },
   windowSill: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 14, backgroundColor: '#1c150e' },
 
   idStrip: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 2.4, color: COLORS.textMuted, textAlign: 'center', paddingTop: 16, paddingHorizontal: 24 },
@@ -353,42 +433,76 @@ const styles = StyleSheet.create({
     backgroundColor: '#cdb988', paddingHorizontal: 18, paddingTop: 6, paddingBottom: 10,
     borderTopLeftRadius: 9, borderTopRightRadius: 9,
   },
-  folderTabText: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1.8, color: '#3a2c1c' },
+  folderTabText: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.6, color: '#2e2114' },
   paper: {
     position: 'relative', backgroundColor: PAPER, borderRadius: 4, padding: 24, overflow: 'hidden',
     shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 22, shadowOffset: { width: 0, height: 18 }, elevation: 14,
   },
-  paperGrain: { ...StyleSheet.absoluteFill, opacity: 0.10 },
+  paperGrain: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.10 },
   clip: {
-    position: 'absolute', top: 4, right: 28, width: 16, height: 44, zIndex: 3,
+    position: 'absolute', top: -6, right: 20, width: 16, height: 36, zIndex: 3,
     borderWidth: 3, borderBottomWidth: 0, borderColor: '#ad9472', borderTopLeftRadius: 9, borderTopRightRadius: 9,
   },
-  stampOpen: { position: 'absolute', top: 34, right: 18, zIndex: 3, transform: [{ rotate: '9deg' }], borderWidth: 2, borderColor: '#9a3b2e', borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3, opacity: 0.62 },
-  stampOpenText: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 2, color: '#9a3b2e' },
-  typed: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.6, color: '#9a3b2e' },
-  inkTitle: { fontFamily: FONTS.secondaryBold, fontSize: 28, lineHeight: 30, color: '#241a12', marginTop: 8, marginBottom: 10 },
-  teaser: { fontFamily: FONTS.primary, fontSize: 13.5, lineHeight: 21, color: '#4a3a28', marginBottom: 18 },
+  stampOpen: { position: 'absolute', top: 38, right: 16, zIndex: 3, transform: [{ rotate: '8deg' }], borderWidth: 2, borderColor: '#8c2f23', borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3, opacity: 0.72 },
+  stampOpenText: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 2, color: '#8c2f23' },
+  typed: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.6, color: '#8c2f23', paddingRight: 88 },
+  inkTitle: { fontFamily: FONTS.secondaryBold, fontSize: 28, lineHeight: 32, color: '#241a12', marginTop: 8, marginBottom: 10, paddingRight: 88 },
+  teaser: { fontFamily: FONTS.primary, fontSize: 13.5, lineHeight: 21, color: '#3b2d1f', marginBottom: 18 },
 
   beatTrack: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
   beatNode: { alignItems: 'center', gap: 6 },
-  beatDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#c4af86', borderWidth: 1, borderColor: '#9a8460' },
-  beatDotDone: { backgroundColor: '#6d7b62', borderColor: '#516447' },
-  beatDotOn: { backgroundColor: '#c0563f', borderColor: '#c0563f' },
-  beatName: { fontFamily: FONTS.mono, fontSize: 8.5, letterSpacing: 0.8, color: '#8a7656' },
-  beatNameDone: { color: '#587047' },
-  beatNameOn: { color: '#9a3b2e' },
-  beatLine: { flex: 1, height: 1, marginBottom: 14, marginHorizontal: 2, backgroundColor: 'rgba(169,144,102,0.5)' },
+  beatDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#c4af86', borderWidth: 1, borderColor: '#786446' },
+  beatDotDone: { backgroundColor: '#4c6340', borderColor: '#3b5031' },
+  beatDotOn: { backgroundColor: '#a83e2b', borderColor: '#a83e2b' },
+  beatName: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: '#5a4a33' },
+  beatNameDone: { color: '#3c5230', fontFamily: FONTS.monoBold },
+  beatNameOn: { color: '#8c2f23', fontFamily: FONTS.monoBold },
+  beatLine: { flex: 1, height: 1, marginBottom: 16, marginHorizontal: 2, backgroundColor: 'rgba(130,108,74,0.5)' },
 
   btnStamp: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    paddingVertical: 14, borderRadius: 10, backgroundColor: '#b14430',
+    minHeight: 48, paddingVertical: 14, borderRadius: 10, backgroundColor: '#a33926',
     shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 6 },
   },
   btnStampText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, letterSpacing: 0.3, color: '#fce7d9' },
   btnStampArrow: { fontFamily: FONTS.mono, fontSize: 14, color: '#fce7d9' },
-  lockNote: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1, color: '#7a5a3a', textAlign: 'center', marginTop: 10 },
-  bribeNote: { fontFamily: FONTS.mono, fontSize: 11, color: '#9a3b2e', textAlign: 'center', marginTop: 8, textDecorationLine: 'underline' },
-  mapPulse: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.8, color: '#6c4d85', textAlign: 'center', marginTop: 10 },
+  errorBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: 'rgba(140,47,35,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(140,47,35,0.45)',
+    alignItems: 'center',
+    gap: 8,
+  },
+  errorText: {
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: '#6e2017',
+    textAlign: 'center',
+  },
+  retryBtn: {
+    minHeight: 44,
+    paddingHorizontal: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#8c2f23',
+    backgroundColor: 'rgba(140,47,35,0.14)',
+  },
+  retryBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.6,
+    color: '#7a2419',
+  },
+  lockNote: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: '#5b4128', textAlign: 'center', marginTop: 10 },
+  bribeTouch: { minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
+  bribeNote: { fontFamily: FONTS.monoBold, fontSize: 11.5, color: '#8c2f23', textAlign: 'center', textDecorationLine: 'underline' },
+  mapPulse: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.6, color: '#523869', textAlign: 'center', marginTop: 10 },
 
   // Daily return hook
   dailyStirWrap: { paddingHorizontal: 20, marginTop: 14 },
@@ -398,7 +512,7 @@ const styles = StyleSheet.create({
   },
   dailyStirGlow: {
     position: 'absolute', right: -24, top: '50%', width: 130, height: 130, borderRadius: 130,
-    transform: [{ translateY: -65 }], backgroundColor: COLORS.underGlowSoft,
+    transform: [{ translateY: -65 }], backgroundColor: 'rgba(167, 139, 250, 0.08)',
   },
   dailyStirMark: {
     width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
@@ -406,12 +520,12 @@ const styles = StyleSheet.create({
   },
   dailyStirGlyph: { color: COLORS.underCyan, fontFamily: FONTS.monoBold, fontSize: 15 },
   dailyStirText: { flex: 1 },
-  dailyStirKicker: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 2.2, color: COLORS.underCyan },
+  dailyStirKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.8, color: COLORS.underCyan },
   dailyStirTitle: { fontFamily: FONTS.secondaryBold, fontSize: 17, lineHeight: 20, color: COLORS.textPrimary, marginTop: 3 },
-  dailyStirSub: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.6, color: COLORS.textMuted, marginTop: 5 },
+  dailyStirSub: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.textSecondary, marginTop: 5 },
   dailyStirArrow: { fontFamily: FONTS.mono, fontSize: 16, color: COLORS.underCyan },
   dailyStirResolved: { paddingHorizontal: 20, marginTop: 12, alignItems: 'center' },
-  dailyStirResolvedText: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.8, color: COLORS.textMuted },
+  dailyStirResolvedText: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.6, color: COLORS.textMuted },
 
   // Aperture
   apertureWrap: { paddingHorizontal: 20, marginTop: 18 },
@@ -421,28 +535,28 @@ const styles = StyleSheet.create({
   },
   apertureGlow: {
     position: 'absolute', right: -34, top: '50%', width: 170, height: 170, borderRadius: 170,
-    transform: [{ translateY: -85 }], backgroundColor: COLORS.underGlowSoft,
+    transform: [{ translateY: -85 }], backgroundColor: 'rgba(167, 139, 250, 0.08)',
   },
   apertureText: { flex: 1 },
   apertureKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3, color: COLORS.underViolet, marginBottom: 5 },
   apertureTitle: { fontFamily: FONTS.secondaryBold, fontSize: 19, color: COLORS.textPrimary },
-  apertureSub: { fontFamily: FONTS.mono, fontSize: 10.5, color: COLORS.textMuted, marginTop: 3 },
+  apertureSub: { fontFamily: FONTS.mono, fontSize: 10.5, color: COLORS.textSecondary, marginTop: 3 },
   apertureArrow: { color: COLORS.underViolet, fontSize: 20 },
 
-  storyLink: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 4, marginTop: 14 },
+  storyLink: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', paddingHorizontal: 20, minHeight: 44, marginTop: 4 },
   storyLinkText: { fontFamily: FONTS.mono, fontSize: 11, lineHeight: 16, letterSpacing: 2.4, color: COLORS.coral },
   storyLinkArrow: { fontFamily: FONTS.mono, fontSize: 13, color: COLORS.coral },
 
-  codexLink: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 5, marginTop: 16 },
+  codexLink: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', paddingHorizontal: 20, minHeight: 44, marginTop: 10 },
   codexLinkText: { fontFamily: FONTS.mono, fontSize: 10.5, lineHeight: 16, letterSpacing: 2, color: COLORS.underViolet },
   codexLinkArrow: { fontFamily: FONTS.mono, fontSize: 13, color: COLORS.underViolet },
 
   // Stat tags
-  statRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 18 },
+  statRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 14 },
   statTag: {
-    flex: 1, paddingVertical: 14, paddingHorizontal: 10, alignItems: 'center', borderRadius: 12,
+    flex: 1, minHeight: 68, paddingVertical: 14, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 12,
     backgroundColor: 'rgba(30,25,20,0.72)', borderWidth: 1, borderColor: COLORS.hair,
   },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 24, color: COLORS.amberLight },
-  statLabel: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 1.4, color: COLORS.textSubtle, marginTop: 2 },
+  statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.2, color: COLORS.textMuted, marginTop: 2 },
 });

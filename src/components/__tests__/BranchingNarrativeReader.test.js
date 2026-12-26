@@ -1,13 +1,5 @@
-/**
- * The first test that actually MOUNTS a screen component.
- *
- * Until the jest config grew a jest-expo project, nothing in src/components or
- * src/screens could be imported, let alone rendered — so the reader's page
- * index math, its EXAMINE plumbing and its choice gate were all unguarded,
- * despite being where several shipped bugs lived.
- */
-
 import React from 'react';
+import { ActivityIndicator, FlatList, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('expo-image', () => {
@@ -18,44 +10,78 @@ jest.mock('expo-image', () => {
   };
 });
 
+const mockGetInstantPanel = jest.fn(() => ({
+  source: 1,
+  caption: 'Mock panel',
+  isBundled: true,
+  isLive: true,
+  isFallback: false,
+}));
+const mockGetOrGeneratePanel = jest.fn(async () => ({
+  source: { uri: 'file:///cached/panel.jpg' },
+  visualBeat: { caption: 'Hydrated disk panel' },
+  isBundled: false,
+  isLive: true,
+  isFallback: false,
+}));
+
 jest.mock('../../services/ComicPanelService', () => ({
   comicPanelService: {
-    getInstantPanel: jest.fn(() => ({ source: 1, caption: 'Mock panel', isBundled: true, isLive: true, isFallback: false })),
-    getOrGeneratePanel: jest.fn(async () => ({ source: 1, caption: 'Mock panel', isBundled: true, isLive: true, isFallback: false })),
+    getInstantPanel: (...args) => mockGetInstantPanel(...args),
+    getOrGeneratePanel: (...args) => mockGetOrGeneratePanel(...args),
   },
 }));
 
-import BranchingNarrativeReader from '../BranchingNarrativeReader';
-
-// The reader reads only `progress.settings` off the game context; a provider
-// would drag the whole app graph in for no benefit here.
+let mockSettings = { reducedMotion: true, colorBlindMode: false, highContrast: false };
 jest.mock('../../context/GameContext', () => ({
-  useGame: () => ({ progress: { settings: { reducedMotion: true } } }),
+  useGame: () => ({ progress: { settings: mockSettings } }),
+  useGameStateOptional: () => ({ progress: { settings: mockSettings } }),
 }));
 
-jest.mock('expo-haptics', () => ({
-  impactAsync: jest.fn(async () => {}),
-  selectionAsync: jest.fn(async () => {}),
-  notificationAsync: jest.fn(async () => {}),
-  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy', Rigid: 'rigid', Soft: 'soft' },
-  NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+const mockPlayPageFlip = jest.fn();
+const mockPlaySelect = jest.fn();
+jest.mock('../../context/AudioContext', () => ({
+  useAudioOptional: () => ({
+    playPageFlip: mockPlayPageFlip,
+    playSelect: mockPlaySelect,
+  }),
 }));
 
-const para = (word) => Array.from({ length: 60 }, () => word).join(' ');
+jest.mock('../../utils/haptics', () => ({
+  triggerLight: jest.fn(),
+  triggerMedium: jest.fn(),
+  triggerHeavy: jest.fn(),
+  triggerSuccess: jest.fn(),
+  triggerSelection: jest.fn(),
+  impactHaptic: jest.fn(),
+  notificationHaptic: jest.fn(),
+  selectionHaptic: jest.fn(),
+}));
+
+import BranchingNarrativeReader from '../BranchingNarrativeReader';
+import TypewriterText from '../TypewriterText';
+
+const para = (word, count = 60) => Array.from({ length: count }, () => word).join(' ');
 
 const narrative = (endingResponse) => ({
   opening: {
-    text: `The Silver Staircase turned back on itself. ${para('rain')}`,
+    text: `The Silver Staircase turned back on itself. ${para('rain', 30)}`,
     details: [
-      { phrase: 'The Silver Staircase', note: 'It turns the wrong way.', evidenceCard: 'Silver Staircase', kind: 'place' },
+      {
+        phrase: 'The Silver Staircase',
+        note: 'It turns the wrong way.',
+        evidenceCard: 'Silver Staircase',
+        kind: 'place',
+        __fragment: true,
+      },
     ],
   },
   firstChoice: {
     prompt: 'How does Ray move?',
     options: [
-      { key: '1A', label: 'Follow it down', response: para('down') },
-      { key: '1B', label: 'Mark the wall', response: para('mark') },
-      { key: '1C', label: 'Walk away', response: para('away') },
+      { key: '1A', label: 'Follow it down into the flooded lower vault', response: para('down', 30) },
+      { key: '1B', label: 'Mark the damp limestone wall with chalk', response: para('mark', 30) },
+      { key: '1C', label: 'Walk away toward the river bridge', response: para('away', 30) },
     ],
   },
   secondChoices: [
@@ -76,8 +102,7 @@ const mount = (props = {}) => {
   act(() => {
     tree = renderer.create(
       <BranchingNarrativeReader
-        branchingNarrative={narrative(para('ending'))}
-        reducedMotion
+        branchingNarrative={narrative(para('ending', 30))}
         {...props}
       />,
     );
@@ -85,41 +110,210 @@ const mount = (props = {}) => {
   return tree;
 };
 
-// NOTE: react-test-renderer produces no layout, so the reader's pagination
-// (which is driven by the measured page width) yields no pages here. These
-// tests therefore assert the module graph, the mount, the effects and the
-// completion contract — not rendered page text.
+const unmountClean = (tree) => {
+  act(() => {
+    tree.unmount();
+    jest.runOnlyPendingTimers();
+  });
+};
 
-describe('BranchingNarrativeReader mounts', () => {
+const triggerLayout = (tree, width = 380) => {
+  const layoutHost = tree.root.findAll((node) => typeof node.props?.onLayout === 'function')[0];
+  act(() => {
+    layoutHost.props.onLayout({ nativeEvent: { layout: { width, height: 600 } } });
+    jest.runOnlyPendingTimers();
+  });
+};
+
+const findPressablesByLabel = (root, label) =>
+  root.findAll(
+    (node) =>
+      node.props?.accessibilityLabel === label &&
+      typeof node.props?.onPress === 'function',
+  );
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  mockSettings = { reducedMotion: true, colorBlindMode: false, highContrast: false };
+  mockGetInstantPanel.mockImplementation(() => ({
+    source: 1,
+    caption: 'Mock panel',
+    isBundled: true,
+    isLive: true,
+    isFallback: false,
+  }));
+});
+
+afterEach(() => {
+  jest.runOnlyPendingTimers();
+  jest.useRealTimers();
+});
+
+describe('BranchingNarrativeReader', () => {
   test('renders without throwing', () => {
     const tree = mount();
     expect(tree.toJSON()).toBeTruthy();
-    act(() => tree.unmount());
+    unmountClean(tree);
   });
 
-  test('renders with read-back history prepended', () => {
-    // History pages are prepended ahead of the live ones and every index
-    // calculation is relative to liveStartIndex; mounting with history at all
-    // was impossible to check before this suite could run.
+  test('renders with read-back history prepended and hydrates disk-cached panels cleanly', async () => {
+    mockGetInstantPanel.mockImplementation(({ caseNumber }) => {
+      if (caseNumber === '001B') {
+        return { source: 2, isBundled: false, isLive: false, isFallback: true };
+      }
+      return { source: 1, isBundled: true, isLive: true, isFallback: false };
+    });
+
     const tree = mount({
+      caseNumber: '002A',
+      foilPresence: 2,
       history: [
-        { caseNumber: '001A', chapter: 1, subchapter: 1, title: 'Earlier', narrative: para('earlier') },
+        { caseNumber: '001B', chapter: 1, letter: 'B', title: 'Earlier', text: para('earlier', 20) },
       ],
     });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockGetOrGeneratePanel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caseNumber: '001B',
+        foilPresence: 2,
+        allowGeneration: false,
+      }),
+    );
     expect(tree.toJSON()).toBeTruthy();
-    act(() => tree.unmount());
+    unmountClean(tree);
   });
 
-  test('a placeholder ending does not report the narrative complete', () => {
-    // The lazy-branching placeholder types in a few hundred ms; if it counted as
-    // the last page, completion fired against a scene with no ending.
+  test('a placeholder ending does not report the narrative complete and shows spinner while loading', () => {
     const onComplete = jest.fn();
     const tree = mount({
       branchingNarrative: narrative(''),
+      initialChoice: { firstChoice: '1A', secondChoice: '1A-2A' },
       secondChoiceLoading: true,
       onComplete,
     });
+    triggerLayout(tree, 380);
+
     expect(onComplete).not.toHaveBeenCalled();
-    act(() => tree.unmount());
+
+    const flatList = tree.root.findByType(FlatList);
+    const loadingIndex = flatList.props.data.findIndex((p) => p.key === 'ending-loading');
+    expect(loadingIndex).toBeGreaterThan(-1);
+
+    // Render the loading page element directly to verify ActivityIndicator is present
+    let pageTree;
+    act(() => {
+      pageTree = renderer.create(
+        flatList.props.renderItem({ item: flatList.props.data[loadingIndex], index: loadingIndex }),
+      );
+    });
+    expect(pageTree.root.findAllByType(ActivityIndicator).length).toBeGreaterThanOrEqual(1);
+    act(() => pageTree.unmount());
+    unmountClean(tree);
+  });
+
+  test('loading page always provides a retry button when not loading and ending is missing', () => {
+    const onRetrySecondChoice = jest.fn();
+    const tree = mount({
+      branchingNarrative: narrative(''),
+      initialChoice: { firstChoice: '1A', secondChoice: '1A-2A' },
+      secondChoiceLoading: false,
+      secondChoiceError: null,
+      onRetrySecondChoice,
+    });
+    triggerLayout(tree, 380);
+
+    const flatList = tree.root.findByType(FlatList);
+    const loadingIndex = flatList.props.data.findIndex((p) => p.key === 'ending-loading');
+    expect(loadingIndex).toBeGreaterThan(-1);
+
+    let pageTree;
+    act(() => {
+      pageTree = renderer.create(
+        flatList.props.renderItem({ item: flatList.props.data[loadingIndex], index: loadingIndex }),
+      );
+    });
+    const retryBtns = findPressablesByLabel(pageTree.root, 'Retry closing pages');
+    expect(retryBtns.length).toBeGreaterThanOrEqual(1);
+    act(() => {
+      retryBtns[0].props.onPress();
+    });
+    expect(onRetrySecondChoice).toHaveBeenCalledWith('1A');
+    act(() => pageTree.unmount());
+    unmountClean(tree);
+  });
+
+  test('plays page flip audio when turning pages', () => {
+    const tree = mount();
+    triggerLayout(tree, 380);
+
+    const nextButtons = findPressablesByLabel(tree.root, 'Next page').filter(
+      (p) => !p.props.disabled,
+    );
+    expect(nextButtons.length).toBeGreaterThanOrEqual(1);
+
+    act(() => {
+      nextButtons[0].props.onPress();
+    });
+    expect(mockPlayPageFlip).toHaveBeenCalled();
+    unmountClean(tree);
+  });
+
+  test('colorBlindMode adds distinct shape badges to EXAMINE fragment phrases', () => {
+    mockSettings = { reducedMotion: true, colorBlindMode: true, highContrast: true };
+    const tree = mount();
+    triggerLayout(tree, 380);
+
+    const examineTexts = tree.root.findAllByType(Text).filter(
+      (t) => String(t.props.accessibilityLabel || '').includes('The Silver Staircase'),
+    );
+    expect(examineTexts.length).toBeGreaterThanOrEqual(1);
+    const joined = examineTexts[0].props.children.join('');
+    expect(joined).toContain('◎');
+    expect(joined).toContain('The Silver Staircase');
+    unmountClean(tree);
+  });
+});
+
+describe('TypewriterText tap-skip safety', () => {
+  test('tapping to skip during initial delay clears timeout and calls onComplete exactly once', () => {
+    const onComplete = jest.fn();
+    let tree;
+    act(() => {
+      tree = renderer.create(
+        <TypewriterText
+          text="Marden never forgets a debt."
+          delay={200}
+          speed={10}
+          isActive
+          isFinished={false}
+          reducedMotion={false}
+          onComplete={onComplete}
+        />,
+      );
+    });
+
+    // Skip BEFORE the 200ms initial delay fires
+    const pressable = tree.root.find(
+      (node) => typeof node.props?.onPress === 'function' && node.props.disabled === false,
+    );
+    act(() => {
+      pressable.props.onPress();
+    });
+
+    // Advance well past initial delay to verify the cleared timer does NOT restart or double-fire
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    const renderedText = tree.root.findByType(Text).props.children;
+    const flat = Array.isArray(renderedText) ? renderedText.filter(Boolean).join('') : String(renderedText);
+    expect(flat).toContain('Marden never forgets a debt.');
+    unmountClean(tree);
   });
 });

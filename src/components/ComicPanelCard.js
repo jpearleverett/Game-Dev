@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Pressable,
@@ -70,6 +70,7 @@ function HalftoneCorner({ color, position }) {
  */
 export default function ComicPanelCard({
   source,
+  fallbackSource = null,
   caption = '',
   issueTag = '',
   anomalyLevel = 'none',
@@ -85,6 +86,21 @@ export default function ComicPanelCard({
 }) {
   const theme = ANOMALY_THEMES[anomalyLevel] || ANOMALY_THEMES.none;
   const pulse = useRef(new Animated.Value(0.55)).current;
+  const [primaryError, setPrimaryError] = useState(false);
+  const [fallbackError, setFallbackError] = useState(false);
+
+  const sourceKey = typeof source === 'object' && source !== null ? source.uri : source;
+  const fallbackKey = typeof fallbackSource === 'object' && fallbackSource !== null
+    ? fallbackSource.uri
+    : fallbackSource;
+
+  useEffect(() => {
+    setPrimaryError(false);
+  }, [sourceKey]);
+
+  useEffect(() => {
+    setFallbackError(false);
+  }, [fallbackKey]);
 
   useEffect(() => {
     if (!isInking || reducedMotion) {
@@ -101,6 +117,18 @@ export default function ComicPanelCard({
     return () => anim.stop();
   }, [isInking, reducedMotion, pulse]);
 
+  const activeSource = !primaryError && source
+    ? source
+    : (!fallbackError && fallbackSource ? fallbackSource : null);
+
+  const handleImageError = () => {
+    if (!primaryError && source) {
+      setPrimaryError(true);
+    } else if (!fallbackError && fallbackSource) {
+      setFallbackError(true);
+    }
+  };
+
   const frameStyle = [
     styles.outerFrame,
     {
@@ -108,23 +136,27 @@ export default function ComicPanelCard({
       shadowColor: theme.shadow,
     },
     compact && styles.outerFrameCompact,
-    style,
+    !onPress && style,
   ];
 
   const viewportStyle = imageHeight
     ? [styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
     : [styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
 
+  const hasRightBadge = Boolean(isInking || (showInspectHint && onPress));
+  const showTopRow = !compact && Boolean(issueTag || hasRightBadge);
+
   const content = (
     <View style={frameStyle}>
       <View style={viewportStyle}>
-        {source ? (
+        {activeSource ? (
           <Image
-            source={source}
+            source={activeSource}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             transition={reducedMotion ? 0 : 320}
             cachePolicy="memory-disk"
+            onError={handleImageError}
           />
         ) : (
           <LinearGradient
@@ -149,24 +181,32 @@ export default function ComicPanelCard({
         {!compact && <HalftoneCorner color={theme.dotColor} position="tl" />}
         {!compact && <HalftoneCorner color={theme.dotColor} position="br" />}
 
-        {issueTag ? (
-          <View style={[styles.issueTag, { borderColor: theme.border }]}>
-            <Text style={styles.issueTagText} numberOfLines={1}>
-              {issueTag}
-            </Text>
-          </View>
-        ) : null}
+        {showTopRow ? (
+          <View style={styles.topHeaderRow} pointerEvents="none">
+            {issueTag ? (
+              <View style={[styles.issueTag, { borderColor: theme.border }]}>
+                <Text style={styles.issueTagText} numberOfLines={1} ellipsizeMode="tail">
+                  {issueTag}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.topRowSpacer} />
+            )}
 
-        {isInking ? (
-          <Animated.View style={[styles.inkingBadge, { opacity: pulse, borderColor: theme.badgeAccent }]}>
-            <View style={[styles.inkingDot, { backgroundColor: theme.badgeAccent }]} />
-            <Text style={[styles.inkingText, { color: theme.badgeAccent }]}>
-              INKING PANEL...
-            </Text>
-          </Animated.View>
-        ) : showInspectHint && onPress ? (
-          <View style={styles.inspectHint}>
-            <Text style={styles.inspectHintText}>TAP TO INSPECT</Text>
+            {isInking ? (
+              <Animated.View style={[styles.inkingBadge, { opacity: pulse, borderColor: theme.badgeAccent }]}>
+                <View style={[styles.inkingDot, { backgroundColor: theme.badgeAccent }]} />
+                <Text style={[styles.inkingText, { color: theme.badgeAccent }]} numberOfLines={1}>
+                  INKING PANEL...
+                </Text>
+              </Animated.View>
+            ) : showInspectHint && onPress ? (
+              <View style={styles.inspectHint}>
+                <Text style={styles.inspectHintText} numberOfLines={1}>
+                  TAP TO INSPECT
+                </Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
 
@@ -189,7 +229,7 @@ export default function ComicPanelCard({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || caption || 'Inspect comic panel'}
-      style={({ pressed }) => [pressed && styles.pressed]}
+      style={({ pressed }) => [style, pressed && styles.pressed]}
     >
       {content}
     </Pressable>
@@ -234,34 +274,43 @@ const styles = StyleSheet.create({
     right: 2,
     transform: [{ rotate: '180deg' }],
   },
-  issueTag: {
+  topHeaderRow: {
     position: 'absolute',
     top: 10,
     left: 10,
-    backgroundColor: 'rgba(12, 10, 8, 0.84)',
+    right: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  topRowSpacer: {
+    flex: 1,
+  },
+  issueTag: {
+    flexShrink: 1,
+    minWidth: 0,
+    backgroundColor: 'rgba(12, 10, 8, 0.86)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
     borderRadius: 2,
-    maxWidth: '72%',
   },
   issueTagText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.3,
+    fontSize: 10.5,
+    letterSpacing: 1.1,
     color: COLORS.amberLight,
     textTransform: 'uppercase',
   },
   inkingBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: 'rgba(12, 10, 8, 0.88)',
     paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderWidth: 1,
     borderRadius: 2,
   },
@@ -272,24 +321,22 @@ const styles = StyleSheet.create({
   },
   inkingText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    fontSize: 10.5,
+    letterSpacing: 1.1,
   },
   inspectHint: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    backgroundColor: 'rgba(12, 10, 8, 0.72)',
+    flexShrink: 0,
+    backgroundColor: 'rgba(12, 10, 8, 0.78)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 2,
     borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.22)',
+    borderColor: 'rgba(245, 230, 205, 0.26)',
   },
   inspectHintText: {
     fontFamily: FONTS.mono,
-    fontSize: 9,
-    letterSpacing: 1.2,
+    fontSize: 10,
+    letterSpacing: 1,
     color: COLORS.fogGrayLight,
   },
   captionBar: {
@@ -314,11 +361,10 @@ const styles = StyleSheet.create({
   },
   captionText: {
     flex: 1,
-    fontFamily: FONTS.secondary,
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
     fontSize: FONT_SIZES.sm,
     lineHeight: 19,
     color: COLORS.offWhite,
-    fontStyle: 'italic',
   },
   pressed: {
     opacity: 0.92,

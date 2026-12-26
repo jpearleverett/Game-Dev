@@ -5,17 +5,14 @@ import {
   Text,
   View,
   Pressable,
-  Alert,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Svg, { Line, Circle, Path } from 'react-native-svg';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
-import PrimaryButton from '../components/PrimaryButton';
 import Stagger from '../components/motion/Stagger';
 import { useGame } from '../context/GameContext';
+import { showAlert, showConfirm } from '../utils/crossPlatformAlert';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
@@ -23,7 +20,7 @@ import useResponsiveLayout from '../hooks/useResponsiveLayout';
 
 // Twelve-chapter Under-Map season milestones
 const CHAPTERS = [
-  { chapter: 1, title: 'The Visitor', subtitle: 'A matte-black envelope crosses Ray Coyle’s desk in Marden.' },
+  { chapter: 1, title: 'The Letter He Never Wrote', subtitle: 'A matte-black envelope crosses Ray Coyle’s desk in Marden.' },
   { chapter: 2, title: 'The Second Map', subtitle: 'Streets on old municipal plats refuse to stay buried.' },
   { chapter: 3, title: 'Tully’s Ledger', subtitle: 'Neighbors remember corners that no longer stand.' },
   { chapter: 4, title: 'The Fulton Threshold', subtitle: 'Rain runs backward across the old exchange archway.' },
@@ -37,64 +34,10 @@ const CHAPTERS = [
   { chapter: 12, title: 'The Closing File', subtitle: 'One final reading decides what Ray Coyle walks out with.', isEnding: true },
 ];
 
-function TimelineNode({
+function ChapterTimelineRow({
   chapter,
-  isCompleted,
-  isCurrent,
-  isLocked,
-  hasCheckpoint,
-  onSelect,
-  compact,
-  nodeSize,
-}) {
-  const canJump = !isLocked && (isCompleted || isCurrent || hasCheckpoint);
-  const nodeColor = isCompleted
-    ? COLORS.successGreen
-    : isCurrent
-      ? COLORS.amberLight
-      : COLORS.fogGray;
-
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.node,
-        { width: nodeSize, height: nodeSize },
-        pressed && canJump && styles.nodePressed,
-        !canJump && styles.nodeLocked,
-      ]}
-      onPress={() => canJump && onSelect?.(chapter)}
-      disabled={!canJump}
-    >
-      <View
-        style={[
-          styles.nodeCircle,
-          {
-            width: nodeSize - 8,
-            height: nodeSize - 8,
-            borderRadius: (nodeSize - 8) / 2,
-            borderColor: nodeColor,
-            backgroundColor: isCompleted
-              ? `${nodeColor}30`
-              : isCurrent
-                ? `${nodeColor}20`
-                : 'transparent',
-          },
-        ]}
-      >
-        {isCompleted ? (
-          <MaterialCommunityIcons name="check" size={compact ? 14 : 18} color={nodeColor} />
-        ) : isCurrent ? (
-          <View style={[styles.currentDot, { backgroundColor: nodeColor }]} />
-        ) : (
-          <MaterialCommunityIcons name="lock" size={compact ? 12 : 14} color={COLORS.textMuted} />
-        )}
-      </View>
-    </Pressable>
-  );
-}
-
-function ChapterCard({
-  chapter,
+  isFirst,
+  isLast,
   isCompleted,
   isCurrent,
   isLocked,
@@ -110,50 +53,96 @@ function ChapterCard({
       : COLORS.textMuted;
 
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.chapterCard,
-        isCompleted && styles.chapterCardCompleted,
-        isCurrent && styles.chapterCardCurrent,
-        !canJump && styles.chapterCardLocked,
-        pressed && styles.chapterCardPressed,
-      ]}
-      onPress={() => onConfirmSelect(chapter, { isCompleted, isCurrent, isLocked, hasCheckpoint })}
-    >
-      <View style={styles.chapterHeader}>
-        <View style={styles.chapterNumberContainer}>
-          <Text style={[styles.chapterNumber, { color: statusColor }]}>
-            {chapter.chapter}
-          </Text>
+    <View style={styles.timelineRow}>
+      {/* Left vertical spine + status node */}
+      <View style={styles.spineRail}>
+        <View
+          style={[
+            styles.spineSegment,
+            styles.spineSegmentTop,
+            isFirst && styles.spineSegmentHidden,
+            isCompleted && styles.spineSegmentCompleted,
+          ]}
+        />
+        <View
+          style={[
+            styles.nodeCircle,
+            {
+              borderColor: statusColor,
+              backgroundColor: isCompleted
+                ? `${statusColor}28`
+                : isCurrent
+                  ? `${statusColor}22`
+                  : 'rgba(20,16,14,0.9)',
+            },
+          ]}
+        >
+          {isCompleted ? (
+            <MaterialCommunityIcons name="check" size={16} color={statusColor} />
+          ) : isCurrent ? (
+            <View style={[styles.currentDot, { backgroundColor: statusColor }]} />
+          ) : (
+            <MaterialCommunityIcons name="lock-outline" size={14} color={COLORS.textMuted} />
+          )}
         </View>
-        <View style={styles.chapterInfo}>
-          <Text style={styles.chapterTitle}>{chapter.title}</Text>
-          <Text style={[styles.chapterStatus, { color: statusColor }]}>
-            {isLocked ? 'Locked' : isCompleted ? 'Completed' : isCurrent ? 'Current' : hasCheckpoint ? 'Checkpoint Saved' : 'Unreached'}
-          </Text>
-        </View>
-        {hasCheckpoint && !chapter.isEnding ? (
-          <View style={styles.branchBadge}>
-            <MaterialCommunityIcons name="bookmark-check-outline" size={14} color={COLORS.underCyan} />
-          </View>
-        ) : null}
-        {chapter.isEnding ? (
-          <View style={[styles.branchBadge, styles.endingBadge]}>
-            <MaterialCommunityIcons name="flag-checkered" size={14} color={COLORS.amberLight} />
-          </View>
-        ) : null}
+        <View
+          style={[
+            styles.spineSegment,
+            styles.spineSegmentBottom,
+            isLast && styles.spineSegmentHidden,
+            isCompleted && styles.spineSegmentCompleted,
+          ]}
+        />
       </View>
 
-      <Text style={styles.pathLabel}>{chapter.subtitle}</Text>
-
-      {sealedBelief ? (
-        <View style={styles.superPathInfo}>
-          <Text style={styles.superPathText} numberOfLines={2}>
-            ◆ Sealed reading: “{sealedBelief}”
-          </Text>
+      {/* Right chapter dossier card */}
+      <Pressable
+        style={({ pressed }) => [
+          styles.chapterCard,
+          isCompleted && styles.chapterCardCompleted,
+          isCurrent && styles.chapterCardCurrent,
+          !canJump && styles.chapterCardLocked,
+          pressed && styles.chapterCardPressed,
+        ]}
+        onPress={() => onConfirmSelect(chapter, { isCompleted, isCurrent, isLocked, hasCheckpoint })}
+        accessibilityRole="button"
+        accessibilityLabel={`Chapter ${chapter.chapter}: ${chapter.title}, ${isLocked ? 'Locked' : isCompleted ? 'Completed' : isCurrent ? 'Current' : hasCheckpoint ? 'Checkpoint Saved' : 'Unreached'}`}
+      >
+        <View style={styles.chapterHeader}>
+          <View style={styles.chapterNumberContainer}>
+            <Text style={[styles.chapterNumber, { color: statusColor }]}>
+              {String(chapter.chapter).padStart(2, '0')}
+            </Text>
+          </View>
+          <View style={styles.chapterInfo}>
+            <Text style={styles.chapterTitle}>{chapter.title}</Text>
+            <Text style={[styles.chapterStatus, { color: statusColor }]}>
+              {isLocked ? 'Locked' : isCompleted ? 'Completed' : isCurrent ? 'Current' : hasCheckpoint ? 'Checkpoint Saved' : 'Unreached'}
+            </Text>
+          </View>
+          {hasCheckpoint && !chapter.isEnding ? (
+            <View style={styles.branchBadge}>
+              <MaterialCommunityIcons name="bookmark-check-outline" size={14} color={COLORS.underCyan} />
+            </View>
+          ) : null}
+          {chapter.isEnding ? (
+            <View style={[styles.branchBadge, styles.endingBadge]}>
+              <MaterialCommunityIcons name="flag-checkered" size={14} color={COLORS.amberLight} />
+            </View>
+          ) : null}
         </View>
-      ) : null}
-    </Pressable>
+
+        <Text style={styles.pathLabel}>{chapter.subtitle}</Text>
+
+        {sealedBelief ? (
+          <View style={styles.superPathInfo}>
+            <Text style={styles.superPathText} numberOfLines={2}>
+              ◆ Sealed reading: “{sealedBelief}”
+            </Text>
+          </View>
+        ) : null}
+      </Pressable>
+    </View>
   );
 }
 
@@ -211,32 +200,29 @@ export default function ChapterSelectScreen({
 
   const confirmJump = (chapter, { isCompleted, isCurrent, isLocked, hasCheckpoint }) => {
     if (isLocked) {
-      Alert.alert(
+      showAlert(
         'Chapter Select Locked',
         'Complete the 12-chapter story campaign once to unlock jumping back to any chapter.',
-        [{ text: 'OK' }],
       );
       return;
     }
     if (!isCompleted && !isCurrent && !hasCheckpoint) {
-      Alert.alert(
+      showAlert(
         'Not Yet Reached',
         "You haven't reached this chapter in your current playthrough yet.",
-        [{ text: 'OK' }],
       );
       return;
     }
-    Alert.alert(
+    showConfirm(
       `Start from Chapter ${chapter.chapter}: ${chapter.title}?`,
       'This reopens the investigation from this chapter checkpoint. Your unlocked endings remain preserved in the Ending Gallery.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Start Here', onPress: () => onSelectChapter?.(chapter) },
-      ],
+      () => onSelectChapter?.(chapter),
+      {
+        confirmText: 'Start Here',
+        cancelText: 'Cancel',
+      },
     );
   };
-
-  const nodeSize = compact ? 44 : 56;
 
   return (
     <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>
@@ -247,103 +233,76 @@ export default function ChapterSelectScreen({
         <SecondaryButton label="Back" arrow onPress={onBack} />
 
         <Stagger reducedMotion={reducedMotion} distance={14}>
-        <View style={styles.header}>
-          <Text style={styles.eyebrow}>MARDEN CHRONICLE</Text>
-          <Text style={[styles.title, { fontSize: moderateScale(compact ? FONT_SIZES.title : FONT_SIZES.display) }]}>
-            CHAPTER SELECT
-          </Text>
-          <Text style={[styles.subtitle, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
-            Revisit saved chapter checkpoints
-          </Text>
-        </View>
+          <View style={styles.header}>
+            <Text style={styles.eyebrow}>MARDEN CHRONICLE</Text>
+            <Text style={[styles.title, { fontSize: moderateScale(compact ? FONT_SIZES.title : FONT_SIZES.display) }]}>
+              CHAPTER SELECT
+            </Text>
+            <Text style={[styles.subtitle, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
+              Revisit saved chapter checkpoints
+            </Text>
+          </View>
 
-        {!isUnlocked && (
-          <View style={styles.lockedBanner}>
-            <MaterialCommunityIcons name="lock" size={24} color={COLORS.amberLight} />
-            <View style={styles.lockedBannerText}>
-              <Text style={styles.lockedTitle}>Chapter Select Locked</Text>
-              <Text style={styles.lockedDescription}>
-                Complete the 12-chapter story campaign once to unlock replaying from any saved chapter checkpoint.
-              </Text>
+          {!isUnlocked && (
+            <View style={styles.lockedBanner}>
+              <MaterialCommunityIcons name="lock" size={24} color={COLORS.amberLight} />
+              <View style={styles.lockedBannerText}>
+                <Text style={styles.lockedTitle}>Chapter Select Locked</Text>
+                <Text style={styles.lockedDescription}>
+                  Complete the 12-chapter story campaign once to unlock replaying from any saved chapter checkpoint.
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Legend */}
+          <View style={styles.legend}>
+            <Text style={styles.legendTitle}>Legend</Text>
+            <View style={styles.legendItems}>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: COLORS.successGreen }]} />
+                <Text style={styles.legendText}>Completed</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: COLORS.amberLight }]} />
+                <Text style={styles.legendText}>Current</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <MaterialCommunityIcons name="bookmark-check-outline" size={14} color={COLORS.underCyan} />
+                <Text style={styles.legendText}>Checkpoint</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <MaterialCommunityIcons name="flag-checkered" size={14} color={COLORS.amberLight} />
+                <Text style={styles.legendText}>Finale</Text>
+              </View>
             </View>
           </View>
-        )}
 
-        {/* Timeline Visualization */}
-        <View style={styles.timeline}>
-          <View style={styles.timelineLine} />
-          <View style={styles.timelineNodes}>
+          {/* Clean vertical spine + chapter cards */}
+          <View style={styles.chapterList}>
             {enrichedChapters.map((chapter, index) => (
-              <View key={chapter.chapter} style={styles.timelineNodeWrapper}>
-                <TimelineNode
-                  chapter={chapter}
-                  isCompleted={chapter.isCompleted}
-                  isCurrent={chapter.isCurrent}
-                  isLocked={chapter.isLocked}
-                  hasCheckpoint={chapter.hasCheckpoint}
-                  onSelect={(ch) => confirmJump(ch, chapter)}
-                  compact={compact}
-                  nodeSize={nodeSize}
-                />
-                {index < enrichedChapters.length - 1 && (
-                  <View
-                    style={[
-                      styles.timelineConnector,
-                      chapter.isCompleted && styles.timelineConnectorCompleted,
-                    ]}
-                  />
-                )}
-              </View>
+              <ChapterTimelineRow
+                key={chapter.chapter}
+                chapter={chapter}
+                isFirst={index === 0}
+                isLast={index === enrichedChapters.length - 1}
+                isCompleted={chapter.isCompleted}
+                isCurrent={chapter.isCurrent}
+                isLocked={chapter.isLocked}
+                hasCheckpoint={chapter.hasCheckpoint}
+                sealedBelief={chapter.sealedBelief}
+                onConfirmSelect={confirmJump}
+              />
             ))}
           </View>
-        </View>
 
-        {/* Chapter Cards */}
-        <View style={styles.chapterList}>
-          {enrichedChapters.map((chapter) => (
-            <ChapterCard
-              key={chapter.chapter}
-              chapter={chapter}
-              isCompleted={chapter.isCompleted}
-              isCurrent={chapter.isCurrent}
-              isLocked={chapter.isLocked}
-              hasCheckpoint={chapter.hasCheckpoint}
-              sealedBelief={chapter.sealedBelief}
-              onConfirmSelect={confirmJump}
-            />
-          ))}
-        </View>
-
-        {/* Legend */}
-        <View style={styles.legend}>
-          <Text style={styles.legendTitle}>Legend</Text>
-          <View style={styles.legendItems}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: COLORS.successGreen }]} />
-              <Text style={styles.legendText}>Completed</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: COLORS.amberLight }]} />
-              <Text style={styles.legendText}>Current</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <MaterialCommunityIcons name="source-branch" size={14} color={COLORS.rainBlue} />
-              <Text style={styles.legendText}>Branch Point</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <MaterialCommunityIcons name="flag-checkered" size={14} color={COLORS.amberLight} />
-              <Text style={styles.legendText}>Endings</Text>
-            </View>
+          {/* Warning */}
+          <View style={styles.warningBox}>
+            <MaterialCommunityIcons name="alert-outline" size={18} color={COLORS.amberLight} />
+            <Text style={styles.warningText}>
+              Starting from a previous chapter will create a new playthrough branch. Your original progress is preserved in the Ending Gallery.
+            </Text>
           </View>
-        </View>
-
-        {/* Warning */}
-        <View style={styles.warningBox}>
-          <MaterialCommunityIcons name="alert-outline" size={18} color={COLORS.amberLight} />
-          <Text style={styles.warningText}>
-            Starting from a previous chapter will create a new playthrough branch. Your original progress is preserved in the Ending Gallery.
-          </Text>
-        </View>
         </Stagger>
       </ScrollView>
     </ScreenSurface>
@@ -402,73 +361,52 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     lineHeight: LINE_HEIGHTS.cozy,
   },
-  timeline: {
-    position: 'relative',
-    paddingVertical: SPACING.md,
+  chapterList: {
+    gap: 0,
   },
-  timelineLine: {
-    position: 'absolute',
-    left: '50%',
-    top: 0,
-    bottom: 0,
-    width: 2,
-    backgroundColor: 'rgba(157, 150, 141, 0.3)',
-    marginLeft: -1,
-  },
-  timelineNodes: {
+  timelineRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: SPACING.xs,
+    alignItems: 'stretch',
+    gap: SPACING.sm,
   },
-  timelineNodeWrapper: {
+  spineRail: {
+    width: 34,
     alignItems: 'center',
   },
-  timelineConnector: {
-    width: 20,
-    height: 2,
-    backgroundColor: 'rgba(157, 150, 141, 0.3)',
-    marginTop: -20,
+  spineSegment: {
+    width: 2,
+    backgroundColor: 'rgba(157, 150, 141, 0.28)',
   },
-  timelineConnectorCompleted: {
-    backgroundColor: COLORS.successGreen + '60',
+  spineSegmentTop: {
+    height: 22,
   },
-  node: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  spineSegmentBottom: {
+    flex: 1,
+    minHeight: 16,
+  },
+  spineSegmentCompleted: {
+    backgroundColor: `${COLORS.successGreen}88`,
+  },
+  spineSegmentHidden: {
+    backgroundColor: 'transparent',
   },
   nodeCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  nodePressed: {
-    opacity: 0.7,
-    transform: [{ scale: 0.95 }],
-  },
-  nodeLocked: {
-    opacity: 0.5,
   },
   currentDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
   },
-  branchIndicator: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chapterList: {
-    gap: SPACING.md,
-  },
   chapterCard: {
-    padding: SPACING.lg,
+    flex: 1,
+    marginBottom: SPACING.md,
+    padding: SPACING.md + 2,
     backgroundColor: 'rgba(31, 27, 24, 0.9)',
     borderRadius: RADIUS.lg,
     borderWidth: 1,
@@ -483,7 +421,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(241, 197, 114, 0.05)',
   },
   chapterCardLocked: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
   chapterCardPressed: {
     opacity: 0.8,
@@ -492,19 +430,19 @@ const styles = StyleSheet.create({
   chapterHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm + 2,
   },
   chapterNumberContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(157, 150, 141, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   chapterNumber: {
     fontFamily: FONTS.monoBold,
-    fontSize: FONT_SIZES.lg,
+    fontSize: FONT_SIZES.sm,
   },
   chapterInfo: {
     flex: 1,
@@ -512,9 +450,9 @@ const styles = StyleSheet.create({
   },
   chapterTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.lg,
+    fontSize: FONT_SIZES.md,
     color: COLORS.textPrimary,
-    letterSpacing: 1,
+    letterSpacing: 0.6,
   },
   chapterStatus: {
     fontFamily: FONTS.mono,
@@ -528,45 +466,25 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.xs,
-    backgroundColor: 'rgba(111, 170, 213, 0.15)',
+    backgroundColor: 'rgba(103, 232, 249, 0.14)',
     borderRadius: RADIUS.sm,
   },
   endingBadge: {
     backgroundColor: 'rgba(241, 197, 114, 0.15)',
   },
-  branchCount: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.rainBlue,
-  },
-  pathRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
   pathLabel: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
-    color: COLORS.textMuted,
-  },
-  pathTag: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 2,
-    borderRadius: RADIUS.sm,
-  },
-  pathTagText: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 1,
+    color: COLORS.textSecondary,
+    lineHeight: 20,
   },
   superPathInfo: {
     paddingTop: SPACING.xs,
   },
   superPathText: {
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic || FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: COLORS.amberLight,
-    fontStyle: 'italic',
   },
   legend: {
     padding: SPACING.md,
@@ -615,7 +533,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     lineHeight: LINE_HEIGHTS.cozy,
   },
 });

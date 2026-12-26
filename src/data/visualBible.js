@@ -32,27 +32,30 @@ export const ANOMALY_LEVELS = [
 ];
 
 export const COMIC_STYLE_LOCK = [
-  'Classic 1940s-1950s hardboiled detective graphic novel illustration in the tradition of Will Eisner and David Mazzucchelli.',
+  'Pulp Noir Ink graphic novel illustration in the hand-inked tradition of Will Eisner and David Mazzucchelli, set in timeless rain-soaked contemporary-noir Marden.',
   'Hand-inked India ink linework with bold expressive brushwork, rich crosshatching, deep matte charcoal shadows, aged warm newsprint highlights, and rain-slick wet asphalt reflections.',
-  'Warm sodium-amber streetlamps and moody dim tungsten interiors contrasted against overcast rain-blue nocturnal shadows.',
+  'Warm sodium-amber streetlamps and moody dim tungsten interiors contrasted against overcast rain-blue nocturnal shadows. Keep props, vehicles, and clothing grounded in timeless contemporary noir rather than 1940s costume drama (never add random fedoras or period-piece vintage cars unless specifically requested by the scene).',
   'CRITICAL FRAMING RULE: Pure full-bleed borderless illustration filling the entire frame edge to edge. NO comic borders, NO white margins, NO speech bubbles, NO caption boxes, NO typography, NO readable letters, NO words, NO numbers, NO watermarks anywhere in the image.',
 ].join(' ');
+
+export const ANTI_LAYOUT_CLONE_RULE =
+  'Match ONLY the ink brushwork, hatching, shadows, and color palette of the style reference — NEVER copy its composition, street layout, figures, or vehicles. Match character likenesses and attire strictly from the attached character reference sheets.';
 
 export const VISUAL_CAST = {
   protagonist: {
     id: 'protagonist',
     name: 'Ray Coyle',
-    description: 'Ray Coyle, a lean weathered 35-year-old private investigator with tired shadowed eyes, light stubble, damp dark hair, wearing a rumpled charcoal trench coat over a loosened dark tie and carrying a battered pocket notebook.',
+    description: 'Ray Coyle, a lean weathered 35-year-old private investigator with tired shadowed eyes, light stubble, and damp tousled dark hair (bareheaded, never wearing a fedora or hat), wearing a rumpled weathered olive-brown/khaki trench coat over an off-white shirt and loosened dark tie, carrying a battered pocket notebook.',
   },
   antagonist: {
     id: 'antagonist',
     name: 'Margot Perrin',
-    description: 'Margot Perrin, a poised sharp-featured woman in her early 30s with sleek dark shoulder-length hair, high cheekbones, cool unreadable eyes, wearing a tailored long dark wool coat with structured collar, moving with deliberate stillness.',
+    description: 'Margot Perrin, a poised sharp-featured woman in her early 30s with sleek dark hair pinned neatly back in a low chignon/bun, high cheekbones, cool unreadable eyes, wearing a tailored long dark wool coat with a high structured collar, moving with deliberate stillness.',
   },
   other_reader: {
     id: 'other_reader',
     name: 'The Other Reader',
-    description: 'An uncanny mirrored figure in a dark rain-slick coat whose face stays hidden behind wet glass, shadow, or turned collar, traced by thin hairline crimson fractures in the reflection.',
+    description: 'The Other Reader, an uncanny mirrored figure in a dark rain-slick coat whose face stays hidden behind wet glass, deep shadow, or a turned collar, traced by thin hairline crimson and electric cyan fractures in the reflection.',
   },
 };
 
@@ -185,10 +188,11 @@ export function selectReferenceSheetKeys(visualBeat) {
   if (chars.has('antagonist')) refs.push('antagonist');
 
   const motifText = `${beat.subject} ${beat.action} ${beat.lighting}`.toLowerCase();
-  const needsMotifs = beat.anomalyLevel === 'bleed'
+  const needsMotifs = chars.has('other_reader')
+    || beat.anomalyLevel === 'bleed'
     || beat.anomalyLevel === 'fracture'
     || /\b(seal|wax|glyph|symbol|ink|envelope|map|threshold|mirror|reflection|silver|door)\b/.test(motifText);
-  if (needsMotifs) refs.push('motifs');
+  if (needsMotifs && !refs.includes('motifs')) refs.push('motifs');
 
   return refs;
 }
@@ -203,16 +207,20 @@ export function buildComicPanelPrompt(visualBeat, { chapter = 1, foilPresence = 
     ? 'fracture'
     : beat.anomalyLevel;
 
+  const chars = new Set(beat.characters || []);
   const castLines = (beat.characters || [])
     .map((c) => VISUAL_CAST[c]?.description)
     .filter(Boolean);
 
   const sections = [
     COMIC_STYLE_LOCK,
-    'Match the exact ink weight, brushwork texture, color palette, and character likenesses of the attached reference sheets.',
+    ANTI_LAYOUT_CLONE_RULE,
     `SHOT & FRAMING: ${CAMERA_DIRECTIVES[beat.camera] || CAMERA_DIRECTIVES.medium}`,
     `SETTING (${location.label}): ${location.setting}`,
     castLines.length > 0 ? `CHARACTERS IN FRAME: ${castLines.join(' ')}` : 'CHARACTERS IN FRAME: Environmental still-life or atmospheric empty scene with no close-up faces.',
+    chars.has('other_reader')
+      ? 'THE OTHER READER RULE: Keep The Other Reader obscured behind rain-streaked glass, turned coat collar, or split reflection with hairline crimson-cyan fractures — never depict a clear unobstructed face.'
+      : null,
     `SUBJECT: ${beat.subject}.`,
     `ACTION / MOMENT: ${beat.action}.`,
     `LIGHTING: ${beat.lighting}.`,
@@ -231,6 +239,7 @@ export default {
   CAMERA_SHOTS,
   ANOMALY_LEVELS,
   COMIC_STYLE_LOCK,
+  ANTI_LAYOUT_CLONE_RULE,
   VISUAL_CAST,
   LOCATION_ANCHORS,
   ANOMALY_BLEED_MODIFIERS,

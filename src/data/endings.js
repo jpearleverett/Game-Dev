@@ -60,6 +60,39 @@ const ENDINGS = {
   },
 };
 
+function buildFlavorLine(variant, { lastBelief, finalIsUnresolved = false, lastGrounded = null } = {}) {
+  if (!lastBelief || variant === ENDING_VARIANTS.UNPROVEN) return null;
+  if (finalIsUnresolved) {
+    return lastGrounded
+      ? `You walked out on one reading, "${lastBelief}", and everything you had surfaced stood behind it.`
+      : `You walked out on one reading, "${lastBelief}", against everything you had surfaced.`;
+  }
+  if (variant === ENDING_VARIANTS.CLEAR) {
+    return `You staked everything on one reading, "${lastBelief}", and the Under-Map bore it out.`;
+  }
+  if (variant === ENDING_VARIANTS.HALF) {
+    return `Your last reading, "${lastBelief}", was part of the truth, and part of the dark talking.`;
+  }
+  if (variant === ENDING_VARIANTS.DECEIVED) {
+    return `Your last reading, "${lastBelief}", was the shape it wanted you to settle on.`;
+  }
+  return null;
+}
+
+function buildFoilLine(variant, fl, presence) {
+  if (!fl || !fl.belief || presence < 2 || variant === ENDING_VARIANTS.UNPROVEN) return null;
+  if (variant === ENDING_VARIANTS.DECEIVED) {
+    return `And the one who read it the other way, "${fl.belief}", is already standing where you are only now arriving.`;
+  }
+  if (variant === ENDING_VARIANTS.HALF) {
+    return `The other reader, who held to "${fl.belief}", kept the half of it you let go.`;
+  }
+  if (variant === ENDING_VARIANTS.CLEAR) {
+    return `The one who read it as "${fl.belief}" is nowhere to be found now. Where they were certain, you were right.`;
+  }
+  return null;
+}
+
 /**
  * Choose the ending for a finished campaign.
  * @returns {{ id, variant, title, kicker, body: string[], flavorLine: string|null,
@@ -86,24 +119,14 @@ export function selectEnding(map) {
   }
   const base = ENDINGS[variant] || ENDINGS.unproven;
 
-  let flavorLine = null;
-  if (lastBelief && finalIsUnresolved) {
-    flavorLine = last.grounded
-      ? `You walked out on one reading — "${lastBelief}" — and everything you had surfaced stood behind it.`
-      : `You walked out on one reading — "${lastBelief}" — against everything you had surfaced.`;
-  } else if (lastBelief) {
-    if (variant === 'clear') flavorLine = `You staked everything on one reading — "${lastBelief}" — and the Under-Map bore it out.`;
-    else if (variant === 'half') flavorLine = `Your last reading — "${lastBelief}" — was part of the truth, and part of the dark talking.`;
-    else if (variant === 'deceived') flavorLine = `Your last reading — "${lastBelief}" — was the shape it wanted you to settle on.`;
-  }
+  const flavorLine = buildFlavorLine(variant, {
+    lastBelief,
+    finalIsUnresolved,
+    lastGrounded: last?.grounded ?? null,
+  });
 
   const fl = foil(map);
-  let foilLine = null;
-  if (fl && fl.belief && foilPresence(map) >= 2) {
-    if (variant === 'deceived') foilLine = `And the one who read it the other way — "${fl.belief}" — is already standing where you are only now arriving.`;
-    else if (variant === 'half') foilLine = `The other reader, who held to "${fl.belief}", kept the half of it you let go.`;
-    else if (variant === 'clear') foilLine = `The one who read it as "${fl.belief}" is nowhere to be found now. Where they were certain, you were right.`;
-  }
+  const foilLine = buildFoilLine(variant, fl, foilPresence(map));
 
   return { ...base, flavorLine, foilLine, clarity: cl };
 }
@@ -114,11 +137,22 @@ export function selectEndingById(map, endingId) {
     : null;
   const computed = selectEnding(map);
   if (!base || base.variant === computed.variant) return computed;
-  return { ...computed, ...base, clarity: computed.clarity };
+
+  const theories = Array.isArray(map?.theories) ? map.theories : [];
+  const last = theories.length ? theories[0] : null;
+  const lastBelief = last ? last.interpretation : null;
+  const fl = foil(map);
+
+  return {
+    ...base,
+    flavorLine: buildFlavorLine(base.variant, { lastBelief, finalIsUnresolved: false }),
+    foilLine: buildFoilLine(base.variant, fl, foilPresence(map)),
+    clarity: computed.clarity,
+  };
 }
 
 /**
- * The CLOSING REPORT — the case file's last page, composed deterministically
+ * The CLOSING REPORT: the case file's last page, composed deterministically
  * from the player's actual run, in the register of a report Ray types up at the end.
  */
 export function closingReport(map, ending = null) {
@@ -134,7 +168,7 @@ export function closingReport(map, ending = null) {
       : t.grounded === true ? 'UNTESTED · THE TRUTHS BACKED IT'
       : t.grounded === false ? 'UNTESTED · THE TRUTHS DID NOT'
       : 'UNANSWERED';
-    lines.push(`CH ${String(t.chapter ?? '?').padStart(2, '0')} — "${t.interpretation}" · ${verdict}`);
+    lines.push(`CH ${String(t.chapter ?? '?').padStart(2, '0')}: "${t.interpretation}" · ${verdict}`);
   });
 
   const motifs = fragments.filter((f) => (f.seen || 1) > 1).sort((a, b) => (b.seen || 1) - (a.seen || 1));
@@ -156,8 +190,8 @@ export function closingReport(map, ending = null) {
   }
 
   return {
-    title: ending?.variant === 'clear' ? 'CASE CLOSED — READ TRUE'
-      : ending?.variant === 'deceived' ? 'CASE CLOSED — MISREAD'
+    title: ending?.variant === 'clear' ? 'CASE CLOSED · READ TRUE'
+      : ending?.variant === 'deceived' ? 'CASE CLOSED · MISREAD'
       : 'CASE CLOSED',
     lines,
   };

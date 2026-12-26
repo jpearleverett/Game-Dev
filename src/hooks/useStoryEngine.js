@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { normalizeStoryCampaignShape, computeStoryUnlockAt, formatCaseNumber } from '../utils/gameLogic';
+import { normalizeStoryCampaignShape, computeStoryUnlockAt, formatCaseNumber, hasFullUnlock } from '../utils/gameLogic';
 import { resolveStoryPathKey, getStoryEntry, computeBranchPathKey } from '../data/storyContent';
 import { advanceWithDecision, caseOrder, CHAPTER_UNLOCK_DELAY_MS, FIRST_GATED_CHAPTER } from '../utils/storyAdvance';
 import { log } from '../utils/llmTrace';
@@ -35,7 +35,7 @@ export function useStoryEngine(progress, updateProgress) {
         optionFocus: selectedOption.focus || null,
         timestamp: decisionTime,
         dailyPacingEnabled: !!prev.settings?.dailyPacingEnabled,
-        fullUnlock: !!(prev.premiumUnlocked || current.fullUnlock),
+        fullUnlock: hasFullUnlock({ ...prev, storyCampaign: current }),
       });
       return { storyCampaign: updatedStory, nextUnlockAt: updatedStory.nextStoryUnlockAt };
     });
@@ -86,7 +86,7 @@ export function useStoryEngine(progress, updateProgress) {
         optionFocus: preDecision.optionFocus || null,
         timestamp: preDecision.timestamp,
         dailyPacingEnabled: !!prev.settings?.dailyPacingEnabled,
-        fullUnlock: !!(prev.premiumUnlocked || current.fullUnlock),
+        fullUnlock: hasFullUnlock({ ...prev, storyCampaign: current }),
       });
       log.debug('useStoryEngine', `Applied pre-decision for ${preDecision.caseNumber}: advancing to Chapter ${updatedStory.chapter}`);
       return { storyCampaign: updatedStory, nextUnlockAt: updatedStory.nextStoryUnlockAt };
@@ -169,8 +169,7 @@ export function useStoryEngine(progress, updateProgress) {
       if (!caseNumber) return { ok: false, reason: 'missing-case' };
 
       const pacingActive = !!progress?.settings?.dailyPacingEnabled
-        && !progress?.premiumUnlocked
-        && !storyCampaign.fullUnlock;
+        && !hasFullUnlock({ ...progress, storyCampaign });
 
       if (!skipLock) {
           if (storyCampaign.awaitingDecision) {
@@ -186,7 +185,7 @@ export function useStoryEngine(progress, updateProgress) {
       }
 
       return { ok: true, caseNumber };
-  }, [storyCampaign, progress?.settings?.dailyPacingEnabled, progress?.premiumUnlocked]);
+  }, [storyCampaign, progress?.settings?.dailyPacingEnabled, progress?.premiumUnlocked, progress?.fullUnlock]);
 
   return {
       storyCampaign,

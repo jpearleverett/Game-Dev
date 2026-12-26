@@ -1,38 +1,89 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 
+function useSafeInsetsOptional() {
+  try {
+    return useSafeAreaInsets();
+  } catch (_e) {
+    return { top: 0, right: 0, bottom: 0, left: 0 };
+  }
+}
+
 export default function AchievementToast({ toast, onDismiss, reducedMotion = false }) {
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 40)).current;
+  const insets = useSafeInsetsOptional();
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -40)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
     if (!toast) return undefined;
-    translateY.setValue(reducedMotion ? 0 : 40);
-    opacity.setValue(reducedMotion ? 1 : 0);
-    Animated.parallel([
-      Animated.timing(translateY, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: true }),
-    ]).start();
+    let cancelled = false;
+    let enterAnim = null;
+    let exitAnim = null;
+
+    if (reducedMotion) {
+      translateY.setValue(0);
+      opacity.setValue(1);
+    } else {
+      translateY.setValue(-40);
+      opacity.setValue(0);
+      enterAnim = Animated.parallel([
+        Animated.timing(translateY, { toValue: 0, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+      ]);
+      enterAnim.start();
+    }
+
     const timer = setTimeout(() => {
-      Animated.parallel([
-        Animated.timing(translateY, { toValue: 24, duration: 180, useNativeDriver: true }),
+      if (cancelled) return;
+      if (reducedMotion) {
+        onDismiss?.();
+        return;
+      }
+      exitAnim = Animated.parallel([
+        Animated.timing(translateY, { toValue: -24, duration: 180, useNativeDriver: true }),
         Animated.timing(opacity, { toValue: 0, duration: 160, useNativeDriver: true }),
-      ]).start(onDismiss);
+      ]);
+      exitAnim.start(({ finished }) => {
+        if (!cancelled && finished) {
+          onDismiss?.();
+        }
+      });
     }, 3200);
-    return () => clearTimeout(timer);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      enterAnim?.stop();
+      exitAnim?.stop();
+      translateY.stopAnimation();
+      opacity.stopAnimation();
+    };
   }, [toast, onDismiss, opacity, reducedMotion, translateY]);
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
+  const topOffset = Math.max(12, (insets?.top || 0) + 8);
 
   return (
-    <Animated.View pointerEvents="box-none" style={[styles.wrap, { opacity, transform: [{ translateY }] }]}>
-      <Pressable onPress={onDismiss} style={styles.card}>
+    <Animated.View
+      pointerEvents="box-none"
+      style={[
+        styles.wrap,
+        { top: topOffset, opacity, transform: [{ translateY }] },
+      ]}
+    >
+      <Pressable
+        onPress={onDismiss}
+        style={styles.card}
+        accessibilityRole="button"
+        accessibilityLabel={`Achievement unlocked: ${achievement.title}. Tap to dismiss.`}
+      >
         <View style={styles.iconWrap}>
           <Text style={styles.icon}>{achievement.icon}</Text>
         </View>
@@ -41,7 +92,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
           <Text style={styles.title} numberOfLines={1}>{achievement.title}</Text>
           <Text style={styles.desc} numberOfLines={2}>{achievement.description}</Text>
         </View>
-        <MaterialCommunityIcons name="chevron-down" size={20} color={COLORS.textMuted} />
+        <MaterialCommunityIcons name="chevron-up" size={20} color={COLORS.textMuted} />
       </Pressable>
     </Animated.View>
   );
@@ -52,7 +103,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 14,
     right: 14,
-    bottom: 24,
     zIndex: 100,
   },
   card: {

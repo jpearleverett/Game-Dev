@@ -7,8 +7,8 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, Animated } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { selectionHaptic } from '../utils/haptics';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import * as haptics from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
@@ -24,7 +24,10 @@ export default function FieldNoteCard({ note, visible, onDismiss, reducedMotion 
 
   if (!visible || !note) return null;
 
-  const handleDismiss = () => { selectionHaptic(); onDismiss?.(); };
+  const handleDismiss = () => {
+    (haptics.triggerSelection || haptics.selectionHaptic)?.();
+    onDismiss?.();
+  };
 
   return (
     <View style={styles.overlay}>
@@ -66,9 +69,9 @@ const styles = StyleSheet.create({
   title: { fontFamily: FONTS.secondaryBold, fontSize: 22, lineHeight: 26, color: '#f3eeff', marginTop: 2 },
   body: { fontFamily: FONTS.primary, fontSize: 14.5, lineHeight: 23, color: COLORS.textSecondary },
   btn: {
-    marginTop: 8, paddingVertical: 14, borderRadius: 12, alignItems: 'center',
+    marginTop: 8, minHeight: 44, justifyContent: 'center', paddingVertical: 14, borderRadius: 12, alignItems: 'center',
     backgroundColor: COLORS.underViolet,
   },
   btnText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#15101f' },
-  hint: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 1, color: COLORS.textSubtle, textAlign: 'center' },
+  hint: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1, color: COLORS.textSubtle, textAlign: 'center' },
 });

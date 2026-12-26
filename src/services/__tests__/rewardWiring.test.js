@@ -50,14 +50,16 @@ describe("today's stir is paid for by mapping, not by tapping", () => {
     expect(fn).toMatch(/settles \? umResolveStir/);
   });
 
-  test('the prefetch is signed for the map the player will actually carry', () => {
-    // Prefetching against the pre-stir map produces a scene signed for a map
-    // that no longer exists, which the gate then throws away.
+  test('freeform daily stir reveals do not burn a prefetch on an unread subchapter, while gated reveals prefetch with result.map', () => {
+    // Freeform Desk reveals (`settlesDailyStir: true`) may happen before the
+    // player reads the current subchapter, so prefetching there would burn a
+    // generation without the current subchapter's branching choices.
     const fn = gameContext.slice(
       gameContext.indexOf('const resolveUnderMapReading'),
       gameContext.indexOf('const markLessonSeen'),
     );
-    expect(fn).toMatch(/prefetchAfterUnderMapReveal[\s\S]{0,200}settles \? umResolveStir\(result\.map\) : result\.map/);
+    expect(fn).toMatch(/if\s*\(\s*mappedTruth\s*&&\s*!settlesDailyStir\s*\)/);
+    expect(fn).toMatch(/prefetchAfterUnderMapReveal\?\.\([\s\S]{0,120}result\.map/);
   });
 
   test('solving the daily word puzzle still settles it', () => {

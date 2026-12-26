@@ -59,12 +59,28 @@ export function advanceWithDecision(
   const { chapter } = parseCaseNumber(decisionCase);
 
   if (chapter >= TOTAL_CHAPTERS) {
+    const existingHistory = Array.isArray(current.choiceHistory) ? current.choiceHistory : [];
+    const alreadyRecorded = existingHistory.some((entry) => entry?.caseNumber === decisionCase);
+    const nextChoiceHistory = alreadyRecorded
+      ? existingHistory
+      : [
+          ...existingHistory,
+          {
+            caseNumber: decisionCase,
+            optionKey,
+            optionTitle,
+            optionFocus,
+            timestamp,
+            nextPathKey: current.currentPathKey || null,
+          },
+        ];
     return {
       ...current,
       completedCaseNumbers: Array.from(new Set([...(current.completedCaseNumbers || []), decisionCase])),
       preDecision: null,
       awaitingDecision: false,
       pendingDecisionCase: null,
+      choiceHistory: nextChoiceHistory,
       lastDecision: { caseNumber: decisionCase, selectedAt: timestamp, optionKey, nextChapter: null, nextPathKey: current.currentPathKey || null },
       completed: true,
       completedAt: current.completedAt || timestamp,

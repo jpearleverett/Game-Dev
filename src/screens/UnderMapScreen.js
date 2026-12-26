@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Animated, Easing, Modal, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path, Ellipse, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
+import Svg, { Path, Ellipse, Circle, Polygon, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
-import { selectionHaptic, impactHaptic, notificationHaptic, Haptics } from '../utils/haptics';
+import { triggerSelection, triggerLight, triggerMedium, triggerSuccess } from '../utils/haptics';
+import { getCaseByNumber } from '../utils/gameLogic';
 import {
   normalizeUnderMap,
   undiscoveredRelationCount,
@@ -48,6 +49,35 @@ const KIND_COLOR = {
 };
 const colorFor = (k) => KIND_COLOR[k] || COLORS.underViolet;
 
+/** Geometric kind marker mirroring UnderMapConstellation when colorBlindMode is on. */
+function ColorBlindStarCore({ kind, color, selected, inert }) {
+  const stroke = selected ? 'rgba(255,255,255,0.95)' : 'rgba(18,13,10,0.85)';
+  const strokeWidth = selected ? 2.2 : 1.2;
+  const opacity = inert ? 0.55 : 1;
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24" pointerEvents="none">
+      {kind === FRAGMENT_KIND.SYMBOL ? (
+        <Polygon points="12,3 21,12 12,21 3,12" fill={color} opacity={opacity} stroke={stroke} strokeWidth={strokeWidth} />
+      ) : kind === FRAGMENT_KIND.PERSON ? (
+        <Polygon points="12,3 21,19.5 3,19.5" fill={color} opacity={opacity} stroke={stroke} strokeWidth={strokeWidth} />
+      ) : kind === FRAGMENT_KIND.PLACE ? (
+        <>
+          <Circle cx={12} cy={12} r={9.5} fill="none" stroke={color} strokeWidth={1.6} opacity={opacity} />
+          <Circle cx={12} cy={12} r={5.5} fill={color} opacity={opacity} stroke={stroke} strokeWidth={strokeWidth} />
+        </>
+      ) : (
+        <Polygon
+          points="12,2.5 14.8,9.2 21.5,12 14.8,14.8 12,21.5 9.2,14.8 2.5,12 9.2,9.2"
+          fill={color}
+          opacity={opacity}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+        />
+      )}
+    </Svg>
+  );
+}
+
 const hash01 = (str, salt = 0) => {
   let h = (2166136261 ^ salt) >>> 0;
   const s = String(str);
@@ -56,7 +86,7 @@ const hash01 = (str, salt = 0) => {
 };
 const fragNorm = (f) => {
   if (f?.pos && Number.isFinite(f.pos.nx) && Number.isFinite(f.pos.ny)) return { nx: f.pos.nx, ny: f.pos.ny };
-  return { nx: 0.12 + hash01(f.id, 1) * 0.76, ny: 0.12 + hash01(f.id, 2) * 0.76 };
+  return { nx: 0.14 + hash01(f.id, 1) * 0.72, ny: 0.14 + hash01(f.id, 2) * 0.72 };
 };
 
 /** Twinkling starfield backdrop. */
@@ -122,7 +152,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const audio = useAudio();
   const {
     progress, senseUnderMap, resolveUnderMapReading, recordUnderMapDescent, updateUnderMapDescent, touchUnderMap,
-    drawUnderMapDailyStir, prefetchAfterUnderMapReveal, claimUnderMapByFoil, markLessonSeen, checkNightReaderAchievement,
+    drawUnderMapDailyStir, settleUnderMapDailyStir, prefetchAfterUnderMapReveal, claimUnderMapByFoil, markLessonSeen, checkNightReaderAchievement,
   } = game;
 
   const [fieldNote, setFieldNote] = useState(null);
@@ -136,6 +166,9 @@ export default function UnderMapScreen({ navigation, route }) {
     return true;
   }, [markLessonSeen]);
   const reducedMotion = !!progress?.settings?.reducedMotion;
+  const colorBlindMode = Boolean(
+    progress?.settings?.colorBlindMode || progress?.settings?.colorblindMode,
+  );
 
   const asPuzzle = !!route?.params?.asPuzzle;
   const gateCaseNumber = route?.params?.caseNumber || progress?.storyCampaign?.activeCaseNumber || null;
@@ -149,15 +182,29 @@ export default function UnderMapScreen({ navigation, route }) {
     const GA = Math.PI * (3 - Math.sqrt(5));
     const byId = {};
     frags.forEach((f, i) => {
-      const r = Math.sqrt((i + 0.5) / N) * (N <= 1 ? 0 : 0.42);
+      const r = Math.sqrt((i + 0.5) / N) * (N <= 1 ? 0 : 0.38);
       const th = i * GA;
       byId[f.id] = {
-        nx: Math.min(0.9, Math.max(0.1, 0.5 + r * Math.cos(th))),
-        ny: Math.min(0.9, Math.max(0.12, 0.46 + r * Math.sin(th))),
+        nx: Math.min(0.86, Math.max(0.14, 0.5 + r * Math.cos(th))),
+        ny: Math.min(0.86, Math.max(0.14, 0.46 + r * Math.sin(th))),
       };
     });
     return byId;
   }, [map.fragments]);
+
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+  const mountedRef = useRef(true);
+
+  const showToast = useCallback((msg) => {
+    if (!mountedRef.current) return;
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    // Whisper toasts carry real information: give them 4.5s to be read cleanly.
+    toastTimer.current = setTimeout(() => {
+      if (mountedRef.current) setToast(null);
+    }, 4500);
+  }, []);
 
   useEffect(() => {
     touchUnderMap?.();
@@ -175,19 +222,12 @@ export default function UnderMapScreen({ navigation, route }) {
     const { chapter } = parseCaseNumber(gateCaseNumber);
     const claimed = claimUnderMapByFoil(chapter);
     if (claimed) {
-      impactHaptic(Haptics.ImpactFeedbackStyle.Rigid);
+      triggerMedium();
       if (!maybeNote('incursion')) {
-        showToast('The Other Reader got here first — one thread is drawn in their ink.');
+        showToast('The Other Reader got here first. One thread is drawn in their ink.');
       }
     }
   }, [asPuzzle, gateCaseNumber]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const stir = map?.dailyStir;
-    if (!asPuzzle && stir && !stir.resolved && maybeNote('dailyThread')) return;
-    if (latentCount > 0 && maybeNote('latent')) return;
-    if (tier >= 1) maybeNote('sense');
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [field, setField] = useState({ w: 0, h: 0 });
   const [selected, setSelected] = useState([]);
@@ -201,27 +241,23 @@ export default function UnderMapScreen({ navigation, route }) {
   const currentChapter = progress?.storyCampaign?.chapter || 1;
   const persistedDescent = useMemo(
     () => umDescentStateFor(map, descentKey, { dayKey: currentDayKey, chapter: currentChapter }),
-    // Intentionally seeded once per gate/day/chapter, not per map write.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [descentKey, currentDayKey, currentChapter],
+    [map, descentKey, currentDayKey, currentChapter],
   );
-  const [probeBudget] = useState(() => (
-    persistedDescent.probeBudget || (asPuzzle ? probeBudgetFor(map) : FREEFORM_PROBE_BASE)
-  ));
-  const [probeBonus] = useState(() => (asPuzzle ? pendingProbeBonus(map) : 0));
+  const probeBudget = persistedDescent.probeBudget || (asPuzzle ? probeBudgetFor(map) : FREEFORM_PROBE_BASE);
+  const probeBonus = asPuzzle ? pendingProbeBonus(map) : 0;
   const [probesUsed, setProbesUsed] = useState(() => persistedDescent.probesUsed);
+  useEffect(() => {
+    setProbesUsed(persistedDescent.probesUsed);
+  }, [descentKey, persistedDescent.probesUsed]);
   const probesLeft = Math.max(0, probeBudget - probesUsed);
-  const [toast, setToast] = useState(null);
   const [revealsThisVisit, setRevealsThisVisit] = useState(0);
   const [continuing, setContinuing] = useState(false);
   const [genError, setGenError] = useState(null);
   const hadMisstepRef = useRef(persistedDescent.hadMisstep);
   const descentRecordedRef = useRef(false);
   const lockRef = useRef(false);
-  // Both deferred steps of a probe (the 300ms hold before evaluating, the 480ms
-  // beat before the reveal card) used to fire into an unmounted screen.
   const pendingTimerRef = useRef(null);
-  const toastTimer = useRef(null);
+  const bloomAnimRef = useRef(null);
 
   const shake = useRef(new Animated.Value(0)).current;
   const bloom = useRef(new Animated.Value(0)).current;
@@ -244,8 +280,7 @@ export default function UnderMapScreen({ navigation, route }) {
     const ids = new Set();
     sensedRelations(map).forEach((r) => { if (r.a) ids.add(r.a); if (r.b) ids.add(r.b); });
     // A pair whose meaning the player blurred is CONNECTED, so sensedRelations
-    // drops it and both its fragments dimmed to "inert" — the game hid the one
-    // thing it was asking them to come back and finish.
+    // drops it and both its fragments dimmed to "inert". Keep blurred/foil pairs vivid.
     (Array.isArray(map.connections) ? map.connections : []).forEach((c) => {
       if (c && (c.unresolvedReading || c.foilClaimed)) { if (c.a) ids.add(c.a); if (c.b) ids.add(c.b); }
     });
@@ -254,30 +289,40 @@ export default function UnderMapScreen({ navigation, route }) {
   const depth = mapDepth(map);
   const streak = flawlessStreak(map);
   const beat = gateCaseNumber ? gateCaseNumber.slice(3, 4) : 'A';
-  // SENSE TIERS: Jack's earned feel for the map (see underMap.SENSE_TIER_THRESHOLDS).
+  // SENSE TIERS: Ray's earned feel for the map (see underMap.SENSE_TIER_THRESHOLDS).
   const tier = senseTier(map);
   // THE OTHER READER's pressure: hidden threads the rival is ahead by.
   const foilAhead = foilThreadsAhead(map);
   // DEEPSIGHT (tier 3): the first missed probe of each descent is forgiven.
   const firstMissForgivenRef = useRef(persistedDescent.firstMissForgiven);
-  // RE-READ GATE: pairs whose meaning the player blurred THIS visit stay locked
-  // until they leave to re-read the scene (unmount clears the set).
+  // RE-READ GATE: pairs blurred this visit stay locked until the player leaves
+  // to re-read the scene (CaseFileScreen clears blockedPairs for that descent).
   const blockedPairsRef = useRef(new Set(persistedDescent.blockedPairs));
+  useEffect(() => {
+    blockedPairsRef.current = new Set(persistedDescent.blockedPairs);
+  }, [descentKey, persistedDescent.blockedPairs]);
   const pairKeyOf = (a, b) => [a, b].sort().join('::');
-  // DANGLING THREADS: held fragments whose authored thread dives deeper — its
+  // DANGLING THREADS: held fragments whose authored thread dives deeper; its
   // other end hasn't been collected yet. Drawn trailing off into the dark.
   const latentIds = useMemo(() => latentFragmentIds(map), [map]);
   const latentCount = latentThreadCount(map);
-  // Readings the player got wrong: connected, still unknown, and previously
-  // invisible anywhere in the UI.
   const blurredCount = unresolvedReadingCount(map);
+
+  const dailyStir = map?.dailyStir || null;
+  const dailyStirActive = Boolean(!asPuzzle && dailyStir && !dailyStir.resolved && dailyStir.fragmentId);
+  const canAcknowledgeCleanStir = dailyStirActive && remaining === 0;
+
+  // Fire just-in-time field notes after dailyStir/latent/tier hydrate from state.
+  useEffect(() => {
+    if (!asPuzzle && dailyStir && !dailyStir.resolved && maybeNote('dailyThread')) return;
+    if (latentCount > 0 && maybeNote('latent')) return;
+    if (tier >= 1) maybeNote('sense');
+  }, [asPuzzle, dailyStir, latentCount, tier, maybeNote]);
 
   const fragById = useCallback((id) => map.fragments.find((f) => f.id === id) || null, [map.fragments]);
 
   // ATTUNED (tier 1+): while one fragment is held, the threads that answer it
-  // glimmer. A SUPERSET, narrowing as the sense is earned — naming the exact
-  // partners made the board answer itself, since holding a fragment is free and
-  // the probe is only charged on the second tap.
+  // glimmer as a superset that narrows as the sense is earned.
   const attunedIds = useMemo(() => {
     if (tier < 1 || selected.length !== 1) return new Set();
     return new Set(attunedGlimmer(map, selected[0], tier));
@@ -289,10 +334,10 @@ export default function UnderMapScreen({ navigation, route }) {
     const { aLive, bLive } = missWhisper(map, aId, bId);
     const a = fragById(aId)?.label || 'The first';
     const b = fragById(bId)?.label || 'the second';
-    if (aLive && bLive) return 'No thread between these two — yet each still hums with something unfound.';
+    if (aLive && bLive) return 'No thread between these two, yet each still hums with something unfound.';
     if (aLive) return `“${a}” still hums with an unfound thread. “${b}” lies quiet.`;
     if (bLive) return `“${b}” still hums with an unfound thread. “${a}” lies quiet.`;
-    return 'Both lie quiet — their threads are already drawn.';
+    return 'Both lie quiet. Their threads are already drawn.';
   }, [map, fragById]);
   const posPx = useCallback((id) => {
     const p = placed[id];
@@ -310,15 +355,11 @@ export default function UnderMapScreen({ navigation, route }) {
     return `M ${a.x} ${a.y} Q ${mx + nx * bow} ${my + ny * bow} ${b.x} ${b.y}`;
   }, [posPx]);
 
-  const showToast = useCallback((msg) => {
-    setToast(msg);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    // Whisper toasts carry real information — give them time to be read.
-    toastTimer.current = setTimeout(() => setToast(null), 2600);
-  }, []);
   useEffect(() => () => {
+    mountedRef.current = false;
     if (toastTimer.current) clearTimeout(toastTimer.current);
     if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    bloomAnimRef.current?.stop?.();
   }, []);
 
   const doShake = useCallback(() => {
@@ -334,43 +375,59 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const triggerBloom = useCallback((aId, bId) => {
     const a = posPx(aId); const b = posPx(bId);
+    if (!mountedRef.current) return;
     setBloomAt({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    bloomAnimRef.current?.stop?.();
     bloom.setValue(0);
     if (reducedMotion) { setBloomAt(null); return; }
-    Animated.timing(bloom, { toValue: 1, duration: 760, easing: Easing.out(Easing.cubic), useNativeDriver: true })
-      .start(() => setBloomAt(null));
+    bloomAnimRef.current = Animated.timing(bloom, {
+      toValue: 1,
+      duration: 760,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    bloomAnimRef.current.start(() => {
+      if (mountedRef.current) setBloomAt(null);
+    });
   }, [posPx, bloom, reducedMotion]);
+
+  const handleAcknowledgeDailyStir = useCallback(() => {
+    if (!canAcknowledgeCleanStir) return;
+    settleUnderMapDailyStir?.();
+    triggerSuccess();
+    audio?.playReveal?.();
+    showToast('Drift acknowledged. +1 probe banked for your next descent.');
+  }, [canAcknowledgeCleanStir, settleUnderMapDailyStir, audio, showToast]);
 
   const evaluate = useCallback((pair) => {
     const sensed = senseUnderMap?.(pair[0], pair[1]);
     if (sensed?.valid && sensed.alreadyConnected && !sensed.unresolvedReading) {
-      showToast('Already mapped — this truth is known.');
+      showToast('Already mapped. This truth is known.');
       setSelected([]); lockRef.current = false;
       return;
     }
-    // RE-READ GATE: a meaning the player just blurred won't settle by force —
+    // RE-READ GATE: a meaning the player just blurred won't settle by force;
     // they must leave and re-read the scene before trying this pair again.
     if (sensed?.valid && sensed.unresolvedReading && blockedPairsRef.current.has(pairKeyOf(pair[0], pair[1]))) {
-      impactHaptic(Haptics.ImpactFeedbackStyle.Soft || Haptics.ImpactFeedbackStyle.Light);
+      triggerLight();
+      audio?.playFailure?.();
       showToast('The meaning won’t settle by force. Re-read the scene, then return.');
       setSelected([]); lockRef.current = false;
       return;
     }
     if (sensed?.valid && sensed.readings) {
-      selectionHaptic();
+      triggerSelection();
       const options = readingChoices(sensed.readings);
       if (options.length < 2) {
-        // No decoys → reveal directly (matches the design's tap-connect-reveal).
+        // No decoys -> reveal directly (matches the design's tap-connect-reveal).
         const res = resolveUnderMapReading?.(pair[0], pair[1], sensed.readings.correct, { settlesDailyStir: !asPuzzle });
         triggerBloom(pair[0], pair[1]);
-        notificationHaptic(Haptics.NotificationFeedbackType.Success);
-        audio?.playVictory?.();
+        triggerSuccess();
+        audio?.playReveal?.();
         setRevealsThisVisit((n) => n + 1);
-        // Mirror chooseReading: a pair with no decoys can still be a thread
-        // reclaimed from The Other Reader, and this path was dropping both the
-        // RECLAIMED card and the node_revealed event entirely.
         analytics.logEvent('node_revealed', { reclaimed: !!res?.reclaimed, upgraded: !!res?.upgraded });
         pendingTimerRef.current = setTimeout(() => {
+          if (!mountedRef.current) return;
           setNode({
             aId: pair[0],
             bId: pair[1],
@@ -395,15 +452,12 @@ export default function UnderMapScreen({ navigation, route }) {
       lockRef.current = false;
       return;
     }
-    // No resonance. In the gated descent a wrong probe costs one from the budget;
-    // in freeform review (from the Desk) connecting is unmetered. Either way the
-    // miss TEACHES: the whisper says which of the pair still hums (honest sonar).
+    // No resonance: spend probe (unless forgiven) and whisper honest sonar.
     hadMisstepRef.current = true;
-    impactHaptic(Haptics.ImpactFeedbackStyle.Rigid);
+    triggerMedium();
+    audio?.playFailure?.();
     doShake();
     const whisper = whisperFor(pair[0], pair[1]);
-    // Both boards are metered now, so there is no unmetered branch left: the
-    // Desk's board draws into the same map and was brute-forceable without one.
     {
       // Earned forgiveness: tier 2 shields misses that involve a motif ("the map
       // remembers"); tier 3 forgives the first misstep of each descent.
@@ -423,7 +477,7 @@ export default function UnderMapScreen({ navigation, route }) {
       });
       const left = Math.max(0, probeBudget - (probesUsed + (spend ? 1 : 0)));
       const grace = motifShield
-        ? 'The map remembers this one — no probe spent.'
+        ? 'The map remembers this one: no probe spent.'
         : firstFree
           ? 'The map forgives the first misstep.'
           : null;
@@ -432,7 +486,7 @@ export default function UnderMapScreen({ navigation, route }) {
         ? `${whisper} ${grace}`
         : left > 0
           ? `${whisper} ${left} probe${left === 1 ? '' : 's'} left.`
-          : `${whisper} ${asPuzzle ? 'The dark falls silent — continue the descent.' : 'The dark falls silent. Come back tomorrow, or descend from the case file.'}`);
+          : `${whisper} ${asPuzzle ? 'The dark falls silent. Continue the descent.' : 'The dark falls silent. Come back tomorrow, or descend from the case file.'}`);
     }
     maybeNote('whisper');
     setSelected([]); lockRef.current = false;
@@ -440,13 +494,20 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const handleTapStar = useCallback((id) => {
     if (node || lockRef.current) return;
+    // On a clean-mapped Freeform board with an active Daily Stir, tapping the
+    // stirred fragment acknowledges the drift and banks the daily reward.
+    if (canAcknowledgeCleanStir && dailyStir?.fragmentId === id) {
+      handleAcknowledgeDailyStir();
+      return;
+    }
     const sel = selectedRef.current;
     if (sel.includes(id)) { setSelected(sel.filter((s) => s !== id)); return; }
     if (sel.length >= 2) return;
     if (sel.length === 1 && probesLeft <= 0) {
+      audio?.playFailure?.();
       showToast(asPuzzle
-        ? 'Out of probes. The rest stays sensed — continue the descent.'
-        : 'Out of probes here. The rest stays sensed — the chapter\u2019s own descent has its own.');
+        ? 'Out of probes. The rest stays sensed. Continue the descent.'
+        : 'Out of probes here. The rest stays sensed; the chapter\u2019s own descent has its own.');
       return;
     }
     const next = [...sel, id];
@@ -455,24 +516,25 @@ export default function UnderMapScreen({ navigation, route }) {
       lockRef.current = true;
       pendingTimerRef.current = setTimeout(() => evaluate(next), 300);
     } else {
-      selectionHaptic();
+      triggerSelection();
     }
-  }, [node, evaluate, probesLeft, showToast, asPuzzle]);
+  }, [node, canAcknowledgeCleanStir, dailyStir?.fragmentId, handleAcknowledgeDailyStir, evaluate, probesLeft, showToast, asPuzzle, audio]);
 
   const chooseReading = useCallback((opt) => {
     if (!node) return;
     const res = resolveUnderMapReading?.(node.aId, node.bId, opt, { settlesDailyStir: !asPuzzle });
     if (res?.correctReading) {
       triggerBloom(node.aId, node.bId);
-      notificationHaptic(Haptics.NotificationFeedbackType.Success);
-      audio?.playVictory?.();
+      triggerSuccess();
+      audio?.playReveal?.();
       blockedPairsRef.current.delete(pairKeyOf(node.aId, node.bId));
       if (!res.alreadyConnected || res.upgraded) setRevealsThisVisit((n) => n + 1);
       analytics.logEvent('node_revealed', { reclaimed: !!res.reclaimed, upgraded: !!res.upgraded });
       setNode((nd) => ({ ...nd, mode: 'revealed', revelation: res.node?.revelation || '', scope: res.node?.scope || null, reclaimed: !!res.reclaimed }));
     } else {
       hadMisstepRef.current = true;
-      impactHaptic(Haptics.ImpactFeedbackStyle.Soft || Haptics.ImpactFeedbackStyle.Light);
+      triggerLight();
+      audio?.playFailure?.();
       blockedPairsRef.current.add(pairKeyOf(node.aId, node.bId));
       updateUnderMapDescent?.(descentKey, {
         probeBudget,
@@ -490,21 +552,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const handleContinue = useCallback(async () => {
     if (continuing || !asPuzzle || !gateCaseNumber) return;
     setContinuing(true); setGenError(null);
-    if (!descentRecordedRef.current) {
-      descentRecordedRef.current = true;
-      recordUnderMapDescent?.({
-        caseNumber: descentKey,
-        hadMisstep: hadMisstepRef.current,
-        used: hadMisstepRef.current || revealsThisVisit > 0,
-      });
-    }
-    analytics.logEvent('descent_complete', {
-      caseNumber: gateCaseNumber,
-      reveals: revealsThisVisit,
-      probesUsed,
-      remaining,
-      flawless: !hadMisstepRef.current && revealsThisVisit > 0,
-    });
+
     const { chapter, subchapter } = parseCaseNumber(gateCaseNumber);
     const nextCase = subchapter >= 3 ? null : formatCaseNumber(chapter, subchapter + 1);
     const nextPathKey = progress?.storyCampaign?.currentPathKey || 'ROOT';
@@ -527,8 +575,32 @@ export default function UnderMapScreen({ navigation, route }) {
       setGenError('The descent stalled before the next scene took shape. Tap to try again.');
       return;
     }
+
+    // Record descent ONLY AFTER next scene generation succeeds so a generation
+    // failure never wipes descent state or banked daily bonus probes.
+    // Preserve flawless-streak if player revealed cleanly before leaving to re-read.
+    const confirmedInChapter = (Array.isArray(map.nodes) ? map.nodes : [])
+      .some((n) => n && !n.unresolvedReading && !n.foilClaimed && (n.chapter == null || n.chapter === chapter));
+    const hadEffectiveReveal = revealsThisVisit > 0 || (remaining === 0 && confirmedInChapter);
+    if (!descentRecordedRef.current) {
+      descentRecordedRef.current = true;
+      recordUnderMapDescent?.({
+        caseNumber: descentKey,
+        hadMisstep: hadMisstepRef.current,
+        used: hadMisstepRef.current || hadEffectiveReveal,
+      });
+    }
+    analytics.logEvent('descent_complete', {
+      caseNumber: gateCaseNumber,
+      reveals: revealsThisVisit,
+      probesUsed,
+      remaining,
+      flawless: !hadMisstepRef.current && hadEffectiveReveal,
+    });
     analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
-    game.completeLogicPuzzle?.({ caseId: gateCaseId || game.activeCase?.id, caseNumber: gateCaseNumber, mistakes: 0 });
+
+    const resolvedCaseId = gateCaseId || game.activeCase?.id || getCaseByNumber(gateCaseNumber)?.id || null;
+    game.completeLogicPuzzle?.({ caseId: resolvedCaseId, caseNumber: gateCaseNumber, mistakes: probesUsed });
     navigation.replace('CaseFile', nextCase ? { caseNumber: nextCase } : undefined);
   }, [continuing, asPuzzle, gateCaseNumber, gateCaseId, revealsThisVisit, probesUsed, remaining, recordUnderMapDescent, descentKey, progress?.storyCampaign?.currentPathKey, game, navigation, map]);
 
@@ -562,12 +634,16 @@ export default function UnderMapScreen({ navigation, route }) {
           pointerEvents="none"
         />
         <View style={styles.headRow}>
-          <Text style={styles.kickerCyan}>◇ DESCENDED · THE LAYER BENEATH</Text>
-          <Text style={styles.kicker}>{(gateCaseNumber || '001A').slice(0, 3)} · {beat}</Text>
+          <Text style={styles.kickerCyan} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+            ◇ DESCENDED · THE LAYER BENEATH
+          </Text>
+          <Text style={styles.kicker} numberOfLines={1}>
+            {(gateCaseNumber || '001A').slice(0, 3)} · {beat}
+          </Text>
         </View>
         <Text style={styles.umTitle}>The Under-Map</Text>
         <Text style={styles.umInstr}>
-          Trace a line between two fragments that belong together. A true pair surfaces a <Text style={{ color: COLORS.underCyan }}>node</Text> — a truth that does not want to be seen. <Text style={styles.umInstrHold}>Hold a fragment to read its clue.</Text>
+          Trace a line between two fragments that belong together. A true pair surfaces a <Text style={{ color: COLORS.underCyan }}>node</Text>: a truth that does not want to be seen. <Text style={styles.umInstrHold}>Hold a fragment to read its clue.</Text>
         </Text>
         {map.fragments.length > 0 ? (
           <View style={styles.probeRow}>
@@ -575,17 +651,17 @@ export default function UnderMapScreen({ navigation, route }) {
             <Text style={styles.probeLabel}>
               {probesLeft === 0
                 ? 'no probes · the rest stays sensed'
-                : `${probesLeft} probe${probesLeft === 1 ? '' : 's'} — a wrong link costs one${probeBonus > 0 ? ` · +${probeBonus} from the daily thread` : ''}`}
+                : `${probesLeft} probe${probesLeft === 1 ? '' : 's'} · a wrong link costs one${probeBonus > 0 ? ` · +${probeBonus} from the daily thread` : ''}`}
             </Text>
           </View>
         ) : null}
         {tier > 0 ? (
           <Text style={styles.senseLine}>
             {tier >= 3
-              ? '◆◆◆ SENSE · DEEPSIGHT — the first misstep of each descent is forgiven'
+              ? '◆◆◆ SENSE · DEEPSIGHT: the first misstep of each descent is forgiven'
               : tier === 2
-                ? '◆◆ SENSE · THE MAP REMEMBERS — a missed probe on a motif costs nothing'
-                : '◆ SENSE · ATTUNED — a held fragment makes its hidden partners glimmer'}
+                ? '◆◆ SENSE · THE MAP REMEMBERS: a missed probe on a motif costs nothing'
+                : '◆ SENSE · ATTUNED: a held fragment makes its hidden partners glimmer'}
           </Text>
         ) : null}
       </View>
@@ -641,7 +717,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 <Path d={selArc} fill="none" stroke="rgba(245,235,255,0.85)" strokeWidth="1.6" strokeDasharray="3 6" strokeLinecap="round" />
               </React.Fragment>
             ) : null}
-            {/* DANGLING THREADS: a fragment whose authored thread dives deeper —
+            {/* DANGLING THREADS: a fragment whose authored thread dives deeper;
                 its other end isn't on the board yet. A stub trails into the dark. */}
             {[...latentIds].map((id) => {
               const p = posPx(id);
@@ -669,32 +745,29 @@ export default function UnderMapScreen({ navigation, route }) {
           const x = p.nx * field.w; const y = p.ny * field.h;
           const kc = colorFor(f.kind);
           const isSel = selected.includes(f.id);
+          const isStirred = canAcknowledgeCleanStir && dailyStir?.fragmentId === f.id;
           const mapped = connectionList.some((c) => c.a === f.id || c.b === f.id);
           // Inert = no remaining unfound relation touches this fragment (and we have
           // live info to go on). These recede into the background of the map.
-          const inert = liveFragmentIds.size > 0 && !liveFragmentIds.has(f.id) && !isSel;
+          const inert = liveFragmentIds.size > 0 && !liveFragmentIds.has(f.id) && !isSel && !isStirred;
           // ATTUNED (earned at sense tier 1): a hidden partner of the held fragment.
-          const attuned = !isSel && attunedIds.has(f.id);
+          const attuned = (!isSel && attunedIds.has(f.id)) || isStirred;
           const motif = isMotif(f);
           const keystone = isKeystone(f);
           return (
-            // The touch target is the CORE, not the whole 90px box. The box
-            // includes a two-line label, so neighbouring stars' boxes overlap on
-            // a crowded board and a tap meant for one star landed on whichever
-            // rendered last — a mis-tap that costs a probe and teaches nothing.
             <View
               key={f.id}
               pointerEvents="box-none"
-              style={[styles.star, { left: x - 45, top: y - 23 }, inert && !attuned && styles.starInert]}
+              style={[styles.star, { left: x - 48, top: y - 23 }, inert && !attuned && styles.starInert]}
             >
               <Pressable
                 onPress={() => handleTapStar(f.id)}
-                onLongPress={() => { if (!node) { selectionHaptic(); setInspect(f); } }}
+                onLongPress={() => { if (!node) { triggerSelection(); setInspect(f); } }}
                 delayLongPress={240}
                 style={styles.coreWrap}
                 accessibilityRole="button"
                 accessibilityLabel={f.label}
-                accessibilityHint="Tap to connect, hold to read the clue"
+                accessibilityHint={isStirred ? 'Tap to acknowledge today’s drift and bank a probe' : 'Tap to connect, hold to read the clue'}
               >
                 {!reducedMotion ? (
                   <Animated.View pointerEvents="none" style={[styles.starRing, { borderColor: kc, opacity: ringOpacity, transform: [{ scale: ringScale }] }]} />
@@ -702,7 +775,11 @@ export default function UnderMapScreen({ navigation, route }) {
                 {keystone ? <View pointerEvents="none" style={styles.keystoneRing} /> : null}
                 {attuned ? <View pointerEvents="none" style={styles.attunedRing} /> : null}
                 <View style={[styles.starGlow, { backgroundColor: kc, opacity: isSel ? 0.95 : attuned ? 0.85 : inert ? 0.14 : mapped ? 0.65 : 0.42, transform: [{ scale: isSel ? 1.2 : attuned ? 1.12 : inert ? 0.6 : mapped ? 1 : 0.82 }] }]} />
-                <View style={[styles.starCore, { backgroundColor: kc, shadowColor: kc }, isSel && styles.starCoreSel, mapped && { shadowRadius: 16 }, inert && !attuned && styles.starCoreInert]} />
+                {colorBlindMode ? (
+                  <ColorBlindStarCore kind={f.kind} color={kc} selected={isSel} inert={inert && !attuned} />
+                ) : (
+                  <View style={[styles.starCore, { backgroundColor: kc, shadowColor: kc }, isSel && styles.starCoreSel, mapped && { shadowRadius: 16 }, inert && !attuned && styles.starCoreInert]} />
+                )}
                 {motif ? <View style={styles.motifBadge}><Text style={styles.motifBadgeText}>×{f.seen}</Text></View> : null}
               </Pressable>
               <Text
@@ -717,7 +794,7 @@ export default function UnderMapScreen({ navigation, route }) {
         })}
 
         {map.fragments.length === 0 ? (
-          <View style={styles.empty}><Text style={styles.emptyText}>No fragments yet. Examine the scenes — the things that don’t belong are the threads into the Under-Map.</Text></View>
+          <View style={styles.empty}><Text style={styles.emptyText}>No fragments yet. Examine the scenes; the things that don’t belong are the threads into the Under-Map.</Text></View>
         ) : null}
       </Animated.View>
 
@@ -736,12 +813,12 @@ export default function UnderMapScreen({ navigation, route }) {
           ) : null}
           {blurredCount > 0 ? (
             <Text style={styles.blurredLabel}>
-              {blurredCount} reading{blurredCount === 1 ? '' : 's'} still blurred — re-read the scene, then settle {blurredCount === 1 ? 'it' : 'them'}
+              {blurredCount} reading{blurredCount === 1 ? '' : 's'} still blurred. Re-read the scene, then settle {blurredCount === 1 ? 'it' : 'them'}.
             </Text>
           ) : null}
           {latentCount > 0 ? (
             <Text style={styles.latentLabel}>
-              {latentCount} thread{latentCount === 1 ? ' dives' : 's dive'} deeper — the other end isn’t here yet
+              {latentCount} thread{latentCount === 1 ? ' dives' : 's dive'} deeper; the other end isn’t here yet.
             </Text>
           ) : null}
           {foilAhead > 0 ? (
@@ -750,13 +827,19 @@ export default function UnderMapScreen({ navigation, route }) {
             </Text>
           ) : null}
         </View>
+        {canAcknowledgeCleanStir ? (
+          <Pressable
+            onPress={handleAcknowledgeDailyStir}
+            style={styles.stirSettleBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Acknowledge today's drift and bank one probe"
+          >
+            <Text style={styles.stirSettleText}>◆ Acknowledge Drift (+1 Probe)</Text>
+          </Pressable>
+        ) : null}
         {asPuzzle && canContinue ? (
           <>
             <View style={[styles.visitWin, mappedClean && styles.visitWinClean]}>
-              {/* Keyed on what is LEFT, not on this visit's reveals. A player who
-                  drew the last thread on an earlier visit came back to "THREADS
-                  STILL SENSED · unfinished relations stay on the map" over a
-                  board with nothing left on it. */}
               <Text style={[styles.visitWinKicker, mappedClean && styles.visitWinKickerClean]}>
                 {mappedClean
                   ? '✦ CHAPTER MAPPED CLEAN'
@@ -787,10 +870,16 @@ export default function UnderMapScreen({ navigation, route }) {
           </>
         ) : (
           <View style={styles.bench}>
-            {selected.length === 0 && <Text style={styles.benchText}>Tap a fragment to begin a connection.</Text>}
+            {selected.length === 0 && (
+              <Text style={styles.benchText}>
+                {canAcknowledgeCleanStir
+                  ? 'Every known thread is drawn. Tap the glowing drift fragment or Acknowledge Drift above.'
+                  : 'Tap a fragment to begin a connection.'}
+              </Text>
+            )}
             {selected.length === 1 && (
               <Text style={styles.benchText}>
-                Holding <Text style={styles.benchStrong}>{fragById(selected[0])?.label}</Text> — choose its pair.
+                Holding <Text style={styles.benchStrong}>{fragById(selected[0])?.label}</Text>. Choose its pair.
                 {attunedIds.size > 0 ? ' Something on the board answers it.' : ''}
               </Text>
             )}
@@ -798,9 +887,23 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         )}
         {asPuzzle ? (
-          <Pressable onPress={() => navigation.goBack()} style={styles.reread}><Text style={styles.rereadText}>‹ Re-read the scene</Text></Pressable>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.reread}
+            accessibilityRole="button"
+            accessibilityLabel="Re-read the scene"
+          >
+            <Text style={styles.rereadText}>‹ Re-read the scene</Text>
+          </Pressable>
         ) : (
-          <Pressable onPress={() => navigation.goBack()} style={styles.reread}><Text style={styles.rereadText}>‹ Close</Text></Pressable>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.reread}
+            accessibilityRole="button"
+            accessibilityLabel="Close Under-Map"
+          >
+            <Text style={styles.rereadText}>‹ Close</Text>
+          </Pressable>
         )}
       </View>
 
@@ -814,137 +917,176 @@ export default function UnderMapScreen({ navigation, route }) {
       {/* One-time just-in-time teaching card (whisper / sense / latent / incursion). */}
       <FieldNoteCard note={fieldNote} visible={!!fieldNote} onDismiss={() => setFieldNote(null)} reducedMotion={reducedMotion} />
 
-      {/* Clue inspector — read the full fragment the player collected */}
-      {inspect ? (
+      {/* Clue inspector Modal: handles Android Back cleanly & scrolls long clues */}
+      <Modal
+        visible={Boolean(inspect)}
+        transparent
+        animationType={reducedMotion ? 'none' : 'fade'}
+        onRequestClose={() => setInspect(null)}
+      >
         <Pressable style={styles.nodeOverlay} onPress={() => setInspect(null)}>
-          <View
-            style={styles.nodeCard}
-            onStartShouldSetResponder={() => true}
-            accessibilityViewIsModal
-            accessibilityRole="alert"
-          >
-            <View style={styles.nodeSheen} />
-            <View style={styles.inspectHead}>
-              <View style={[styles.kdot, { backgroundColor: colorFor(inspect.kind), shadowColor: colorFor(inspect.kind) }]} />
-              <Text style={[styles.inspectTag, { color: colorFor(inspect.kind) }]}>
-                {String(inspect.kind || 'anomaly').toUpperCase()}{inspect.anomalous ? ' · ANOMALY' : ''}
-              </Text>
+          {inspect ? (
+            <View
+              style={styles.nodeCard}
+              onStartShouldSetResponder={() => true}
+              accessibilityViewIsModal
+              accessibilityRole="alert"
+            >
+              <View style={styles.nodeSheen} />
+              <ScrollView style={styles.nodeScroll} showsVerticalScrollIndicator={false}>
+                <View style={styles.inspectHead}>
+                  <View style={[styles.kdot, { backgroundColor: colorFor(inspect.kind), shadowColor: colorFor(inspect.kind) }]} />
+                  <Text style={[styles.inspectTag, { color: colorFor(inspect.kind) }]}>
+                    {String(inspect.kind || 'anomaly').toUpperCase()}{inspect.anomalous ? ' · ANOMALY' : ''}
+                  </Text>
+                </View>
+                <Text style={styles.nodeTitle}>{inspect.label}</Text>
+                {inspect.detail ? (
+                  <Text style={styles.inspectDetail}>{inspect.detail}</Text>
+                ) : (
+                  <Text style={[styles.inspectDetail, { color: COLORS.textMuted }]}>An anomaly Ray collected. Its meaning surfaces when you pair it with another fragment.</Text>
+                )}
+                {inspect.phrase ? (
+                  <Text style={styles.inspectPhrase}>Spotted in the scene: “{inspect.phrase}”</Text>
+                ) : null}
+              </ScrollView>
+              <Pressable
+                style={styles.ghostBtn}
+                onPress={() => setInspect(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close clue inspector"
+              >
+                <Text style={styles.ghostText}>Close</Text>
+              </Pressable>
             </View>
-            <Text style={styles.nodeTitle}>{inspect.label}</Text>
-            {inspect.detail ? (
-              <Text style={styles.inspectDetail}>{inspect.detail}</Text>
-            ) : (
-              <Text style={[styles.inspectDetail, { color: COLORS.textMuted }]}>An anomaly Ray collected. Its meaning surfaces when you pair it with another fragment.</Text>
-            )}
-            {inspect.phrase ? (
-              <Text style={styles.inspectPhrase}>Spotted in the scene: “{inspect.phrase}”</Text>
-            ) : null}
-            <Pressable style={styles.ghostBtn} onPress={() => setInspect(null)}><Text style={styles.ghostText}>Close</Text></Pressable>
-          </View>
+          ) : null}
         </Pressable>
-      ) : null}
+      </Modal>
 
-      {/* Node card overlay (choose-the-truth → revelation) */}
-      {node ? (
-        <Pressable style={styles.nodeOverlay} onPress={node.mode === 'choose' ? undefined : closeNode}>
-          <View
-            style={styles.nodeCard}
-            onStartShouldSetResponder={() => true}
-            accessibilityViewIsModal
-            accessibilityRole="alert"
-          >
-            <View style={styles.nodeSheen} />
-            {node.mode === 'choose' ? (
-              <>
-                <Text style={[styles.nodeTag, node.foilClaimed && styles.nodeTagReclaim]}>
-                  {node.foilClaimed ? '◆ THE OTHER READER’S THREAD' : '◆ A NODE STIRS'}
-                </Text>
-                <Text style={styles.nodeTitle}>
-                  {node.foilClaimed
-                    ? 'They drew this one first. Read it true and take it back.'
-                    : node.unresolved ? 'Read it again — what does it mean?' : 'What does this connection mean?'}
-                </Text>
-                {node.foilClaimed && node.foilReading ? (
-                  <Text style={styles.reclaimSub}>They read it as: “{node.foilReading}”</Text>
-                ) : null}
-                <View style={{ gap: 10, marginTop: 6 }}>
-                  {node.options.map((opt, i) => (
+      {/* Node card Modal (choose-the-truth -> revelation): handles Android Back & scrolls long prose */}
+      <Modal
+        visible={Boolean(node)}
+        transparent
+        animationType={reducedMotion ? 'none' : 'fade'}
+        onRequestClose={closeNode}
+      >
+        <Pressable style={styles.nodeOverlay} onPress={node?.mode === 'choose' ? undefined : closeNode}>
+          {node ? (
+            <View
+              style={styles.nodeCard}
+              onStartShouldSetResponder={() => true}
+              accessibilityViewIsModal
+              accessibilityRole="alert"
+            >
+              <View style={styles.nodeSheen} />
+              <ScrollView style={styles.nodeScroll} showsVerticalScrollIndicator={false}>
+                {node.mode === 'choose' ? (
+                  <>
+                    <Text style={[styles.nodeTag, node.foilClaimed && styles.nodeTagReclaim]}>
+                      {node.foilClaimed ? '◆ THE OTHER READER’S THREAD' : '◆ A NODE STIRS'}
+                    </Text>
+                    <Text style={styles.nodeTitle}>
+                      {node.foilClaimed
+                        ? 'They drew this one first. Read it true and take it back.'
+                        : node.unresolved ? 'Read it again. What does it mean?' : 'What does this connection mean?'}
+                    </Text>
+                    {node.foilClaimed && node.foilReading ? (
+                      <Text style={styles.reclaimSub}>They read it as: “{node.foilReading}”</Text>
+                    ) : null}
+                    <View style={{ gap: 10, marginTop: 10 }}>
+                      {node.options.map((opt, i) => (
+                        <Pressable
+                          key={i}
+                          style={styles.readingOpt}
+                          onPress={() => chooseReading(opt)}
+                          accessibilityRole="button"
+                          accessibilityLabel={opt}
+                        >
+                          <Text style={styles.readingText}>{opt}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </>
+                ) : node.mode === 'blurred' ? (
+                  <>
+                    <Text style={[styles.nodeTag, { color: COLORS.textMuted }]}>◇ THE LINK WON’T SETTLE</Text>
+                    <Text style={styles.nodeRev}>The connection holds, yet its meaning blurs. Read the scene again, then return and read it true.</Text>
                     <Pressable
-                      key={i}
-                      style={styles.readingOpt}
-                      onPress={() => chooseReading(opt)}
+                      style={styles.ghostBtn}
+                      onPress={closeNode}
                       accessibilityRole="button"
-                      accessibilityLabel={opt}
+                      accessibilityLabel="Return to the map"
                     >
-                      <Text style={styles.readingText}>{opt}</Text>
+                      <Text style={styles.ghostText}>Return to the map</Text>
                     </Pressable>
-                  ))}
-                </View>
-              </>
-            ) : node.mode === 'blurred' ? (
-              <>
-                <Text style={[styles.nodeTag, { color: COLORS.textMuted }]}>◇ THE LINK WON’T SETTLE</Text>
-                <Text style={styles.nodeRev}>The connection holds — but its meaning blurs. Read the scene again; return and read it true.</Text>
-                <Pressable style={styles.ghostBtn} onPress={closeNode}><Text style={styles.ghostText}>Return to the map</Text></Pressable>
-              </>
-            ) : (
-              <>
-                <Text style={[styles.nodeTag, node.scope === 'arc' && styles.nodeTagArc, node.reclaimed && styles.nodeTagReclaim]}>
-                  {node.reclaimed ? '◆ RECLAIMED FROM THE OTHER READER' : node.scope === 'arc' ? '◆ AN ARC TRUTH SURFACES' : '◆ NODE SURFACED'}
-                </Text>
-                {node.reclaimed ? (
-                  <Text style={styles.reclaimSub}>Their ink burns off the thread. The truth was yours to read.</Text>
-                ) : null}
-                {node.scope === 'arc' ? (
-                  <Text style={styles.arcSub}>The payoff for your long attention — a truth that spans chapters.</Text>
-                ) : null}
-                <Text style={styles.nodeTitle}>{node.revelation}</Text>
-                <View style={styles.nodeFrags}>
-                  {[node.aId, node.bId].map((id) => {
-                    const f = fragById(id);
-                    return f ? (
-                      <View key={id} style={styles.nodeFrag}>
-                        <View style={[styles.kdot, { backgroundColor: colorFor(f.kind), shadowColor: colorFor(f.kind) }]} />
-                        <Text style={styles.nodeFragText}>{f.label}</Text>
-                      </View>
-                    ) : null;
-                  })}
-                </View>
-                <Pressable style={styles.ghostBtn} onPress={closeNode}><Text style={styles.ghostText}>Return to the map</Text></Pressable>
-              </>
-            )}
-          </View>
+                  </>
+                ) : (
+                  <>
+                    <Text style={[styles.nodeTag, node.scope === 'arc' && styles.nodeTagArc, node.reclaimed && styles.nodeTagReclaim]}>
+                      {node.reclaimed ? '◆ RECLAIMED FROM THE OTHER READER' : node.scope === 'arc' ? '◆ AN ARC TRUTH SURFACES' : '◆ NODE SURFACED'}
+                    </Text>
+                    {node.reclaimed ? (
+                      <Text style={styles.reclaimSub}>Their ink burns off the thread. The truth was yours to read.</Text>
+                    ) : null}
+                    {node.scope === 'arc' ? (
+                      <Text style={styles.arcSub}>The payoff for your long attention: a truth that spans chapters.</Text>
+                    ) : null}
+                    <Text style={styles.nodeTitle}>{node.revelation}</Text>
+                    <View style={styles.nodeFrags}>
+                      {[node.aId, node.bId].map((id) => {
+                        const f = fragById(id);
+                        return f ? (
+                          <View key={id} style={styles.nodeFrag}>
+                            <View style={[styles.kdot, { backgroundColor: colorFor(f.kind), shadowColor: colorFor(f.kind) }]} />
+                            <Text style={styles.nodeFragText}>{f.label}</Text>
+                          </View>
+                        ) : null;
+                      })}
+                    </View>
+                    <Pressable
+                      style={styles.ghostBtn}
+                      onPress={closeNode}
+                      accessibilityRole="button"
+                      accessibilityLabel="Return to the map"
+                    >
+                      <Text style={styles.ghostText}>Return to the map</Text>
+                    </Pressable>
+                  </>
+                )}
+              </ScrollView>
+            </View>
+          ) : null}
         </Pressable>
-      ) : null}
+      </Modal>
     </ScreenSurface>
   );
 }
 
 const styles = StyleSheet.create({
   surface: { paddingHorizontal: 0, paddingVertical: 0 },
-  header: { paddingHorizontal: 22, paddingTop: 30, paddingBottom: 12 },
-  headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  kicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3, color: COLORS.textMuted },
+  header: { paddingHorizontal: 22, paddingTop: 22, paddingBottom: 12 },
+  headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 },
+  kicker: { flexShrink: 0, fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2.2, color: COLORS.textSecondary },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
-  kickerCyan: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2.6, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
+  kickerCyan: { flex: 1, overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   umTitle: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: 31, lineHeight: 33, color: '#f3eeff', textShadowColor: COLORS.underGlow, textShadowRadius: 30, textShadowOffset: { width: 0, height: 0 } },
-  umInstr: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.3, color: COLORS.textMuted, marginTop: 9, lineHeight: 17 },
+  umInstr: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.3, color: COLORS.textSecondary, marginTop: 9, lineHeight: 17 },
   umInstrHold: { color: COLORS.underCyan },
   probeRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12 },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   probeGlyphs: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 14, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },
   probeGlyphsLow: { color: COLORS.bloodRed, textShadowColor: 'transparent' },
-  probeLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1.2, color: COLORS.textMuted, textTransform: 'uppercase', flexShrink: 1 },
-  senseLine: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1, color: COLORS.underCyan, marginTop: 9, opacity: 0.9 },
+  probeLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.textMuted, textTransform: 'uppercase', flexShrink: 1 },
+  senseLine: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.underCyan, marginTop: 9, opacity: 0.92 },
 
   field: { flex: 1, marginHorizontal: 6, position: 'relative', minHeight: 0 },
   bloom: { position: 'absolute', width: 8, height: 8, borderRadius: 8, backgroundColor: '#cfe6ff' },
 
-  star: { position: 'absolute', width: 90, alignItems: 'center', gap: 7, zIndex: 3 },
+  star: { position: 'absolute', width: 96, alignItems: 'center', gap: 6, zIndex: 3 },
   coreWrap: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
   starGlow: { position: 'absolute', width: 40, height: 40, borderRadius: 20, top: 3, left: 3 },
   starRing: { position: 'absolute', width: 26, height: 26, borderRadius: 13, top: 10, left: 10, borderWidth: 1 },
@@ -957,29 +1099,48 @@ const styles = StyleSheet.create({
   // ATTUNED glimmer: a hidden partner of the held fragment (earned at sense tier 1).
   attunedRing: { position: 'absolute', width: 34, height: 34, borderRadius: 17, top: 6, left: 6, borderWidth: 1.2, borderColor: 'rgba(125,211,252,0.85)' },
   starLabelAttuned: { color: '#dff3ff', fontFamily: FONTS.monoBold },
-  motifBadge: { position: 'absolute', top: 2, right: 2, minWidth: 15, height: 15, borderRadius: 8, paddingHorizontal: 3, backgroundColor: 'rgba(167,139,250,0.92)', alignItems: 'center', justifyContent: 'center' },
-  motifBadgeText: { fontFamily: FONTS.monoBold, fontSize: 8, color: '#120d0a' },
+  motifBadge: { position: 'absolute', top: 0, right: 0, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 3, backgroundColor: 'rgba(167,139,250,0.92)', alignItems: 'center', justifyContent: 'center' },
+  motifBadgeText: { fontFamily: FONTS.monoBold, fontSize: 10.5, color: '#120d0a' },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
-  starLabel: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.textMuted, textShadowColor: '#000', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  starLabel: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, color: COLORS.textSecondary, textAlign: 'center', textShadowColor: '#000', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
   starLabelSel: { color: '#fff', fontFamily: FONTS.monoBold },
   starLabelMapped: { color: COLORS.fogGrayLight },
   starInert: { opacity: 0.55 },
   starCoreInert: { opacity: 0.45 },
-  starLabelInert: { opacity: 0.4, fontSize: 8.5 },
+  starLabelInert: { opacity: 0.55, fontSize: 10.5 },
 
   empty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   emptyText: { fontFamily: FONTS.mono, fontSize: 12, color: COLORS.textMuted, textAlign: 'center', lineHeight: 18 },
 
   footer: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 16 },
-  depthWrap: { marginBottom: 13, gap: 6 },
+  depthWrap: { marginBottom: 12, gap: 6 },
   depthTrack: { height: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.06)', overflow: 'hidden' },
   depthFill: { height: 6, borderRadius: 999, backgroundColor: COLORS.underViolet },
-  depthLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.underCyan },
-  remainLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.textMuted },
-  blurredLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.kindPhenomenon, marginTop: 2 },
-  latentLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.underViolet, opacity: 0.9 },
-  foilLabel: { fontFamily: FONTS.monoBold, fontSize: 9.5, letterSpacing: 1.2, color: COLORS.bloodRed, opacity: 0.92 },
+  depthLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.underCyan },
+  remainLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.textMuted },
+  blurredLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.kindPhenomenon, marginTop: 2 },
+  latentLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.underViolet, opacity: 0.92 },
+  foilLabel: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1, color: COLORS.bloodRed, opacity: 0.95 },
+
+  stirSettleBtn: {
+    minHeight: 46,
+    marginBottom: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(103,232,249,0.5)',
+    backgroundColor: 'rgba(103,232,249,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stirSettleText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    letterSpacing: 1.2,
+    color: COLORS.underCyan,
+  },
 
   visitWin: {
     borderWidth: 1,
@@ -990,14 +1151,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     marginBottom: 10,
   },
-  visitWinKicker: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 2.2, color: COLORS.underCyan },
+  visitWinKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.underCyan },
   visitWinText: { fontFamily: FONTS.primary, fontSize: 12.5, lineHeight: 18, color: COLORS.textSecondary, marginTop: 3 },
-  // Full-clear: every thread the chapter offered, drawn — celebrated, rare.
+  // Full-clear: every thread the chapter offered, drawn; celebrated, rare.
   visitWinClean: { borderColor: 'rgba(241,197,114,0.5)', backgroundColor: 'rgba(38,28,14,0.6)' },
-  visitWinKickerClean: { color: COLORS.amberLight, letterSpacing: 2.6 },
+  visitWinKickerClean: { color: COLORS.amberLight, letterSpacing: 2.2 },
 
   continueBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 16, borderRadius: 14,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 50, paddingVertical: 15, borderRadius: 14,
     backgroundColor: COLORS.underViolet, shadowColor: COLORS.underViolet, shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 8 },
   },
   continueText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#15101f' },
@@ -1005,43 +1166,44 @@ const styles = StyleSheet.create({
   genError: { fontFamily: FONTS.mono, fontSize: 11, color: COLORS.bloodRed, textAlign: 'center', marginBottom: 8 },
 
   bench: {
-    minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18,
+    minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 8,
     borderWidth: 1, borderColor: 'rgba(167,139,250,0.2)', borderRadius: 14, backgroundColor: 'rgba(20,16,32,0.4)',
   },
-  benchText: { fontFamily: FONTS.mono, fontSize: 11.5, color: COLORS.textMuted, textAlign: 'center', lineHeight: 17 },
+  benchText: { fontFamily: FONTS.mono, fontSize: 11.5, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 17 },
   benchStrong: { color: COLORS.textPrimary, fontFamily: FONTS.monoBold },
   benchReading: { color: COLORS.underCyan },
 
-  reread: { alignSelf: 'center', paddingVertical: 10 },
-  rereadText: { fontFamily: FONTS.mono, fontSize: 12, letterSpacing: 0.6, color: COLORS.textMuted },
+  reread: { alignSelf: 'center', minHeight: 44, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
+  rereadText: { fontFamily: FONTS.mono, fontSize: 12, letterSpacing: 0.6, color: COLORS.textSecondary },
 
   toast: {
-    position: 'absolute', bottom: 150, alignSelf: 'center', backgroundColor: 'rgba(14,11,24,0.92)',
-    borderWidth: 1, borderColor: 'rgba(167,139,250,0.3)', borderRadius: 999, paddingHorizontal: 18, paddingVertical: 10,
+    position: 'absolute', bottom: 150, left: 16, right: 16, alignSelf: 'center', backgroundColor: 'rgba(14,11,24,0.95)',
+    borderWidth: 1, borderColor: 'rgba(167,139,250,0.36)', borderRadius: 18, paddingHorizontal: 18, paddingVertical: 12,
   },
-  toastText: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textSecondary },
+  toastText: { fontFamily: FONTS.mono, fontSize: 11.5, letterSpacing: 0.3, color: COLORS.textPrimary, textAlign: 'center', lineHeight: 17 },
 
-  nodeOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,6,14,0.66)', justifyContent: 'flex-end', zIndex: 40 },
+  nodeOverlay: { flex: 1, backgroundColor: 'rgba(7,6,14,0.72)', justifyContent: 'flex-end' },
   nodeCard: {
-    margin: 14, padding: 24, borderRadius: 24, overflow: 'hidden',
-    backgroundColor: 'rgba(20,16,34,0.92)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.34)',
+    margin: 14, maxHeight: '84%', padding: 24, borderRadius: 24, overflow: 'hidden',
+    backgroundColor: 'rgba(20,16,34,0.96)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.34)',
     shadowColor: COLORS.underViolet, shadowOpacity: 0.5, shadowRadius: 40, shadowOffset: { width: 0, height: -8 },
   },
+  nodeScroll: { flexGrow: 0 },
   nodeSheen: { position: 'absolute', top: 0, left: 0, right: 0, height: 1, backgroundColor: 'rgba(200,230,255,0.6)' },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
-  nodeTag: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 4, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
+  nodeTag: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3.2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
   nodeTagArc: { color: COLORS.amberLight, textShadowColor: 'transparent' },
   nodeTagReclaim: { color: COLORS.bloodRed, textShadowColor: 'transparent' },
-  reclaimSub: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.4, color: COLORS.bloodRed, marginTop: 6, opacity: 0.9 },
-  arcSub: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.4, color: COLORS.amberLight, marginTop: 6 },
+  reclaimSub: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.bloodRed, marginTop: 6, opacity: 0.95 },
+  arcSub: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.amberLight, marginTop: 6 },
   // Descent hold (diegetic cold-cache wait)
   descentOverlay: {
     ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 10,
     backgroundColor: 'rgba(8,6,16,0.88)', zIndex: 60, paddingHorizontal: 36,
   },
   descentKicker: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 3.4, color: COLORS.underCyan },
-  descentLine: { fontFamily: FONTS.secondary, fontStyle: 'italic', fontSize: 15, lineHeight: 23, color: '#f3eeff', textAlign: 'center' },
+  descentLine: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: 15, lineHeight: 23, color: '#f3eeff', textAlign: 'center' },
   nodeTitle: { fontFamily: FONTS.secondaryBold, fontSize: 21, lineHeight: 26, color: '#f3eeff', marginTop: 12 },
   nodeRev: { fontFamily: FONTS.primary, fontSize: 14.5, lineHeight: 23, color: COLORS.textSecondary, marginTop: 12 },
   nodeFrags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16, marginBottom: 18 },
@@ -1049,11 +1211,11 @@ const styles = StyleSheet.create({
   nodeFragText: { fontFamily: FONTS.mono, fontSize: 11, color: COLORS.textSecondary },
   kdot: { width: 7, height: 7, borderRadius: 4, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
   inspectHead: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  inspectTag: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3.4 },
+  inspectTag: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3 },
   inspectDetail: { fontFamily: FONTS.primary, fontSize: 15, lineHeight: 23, color: COLORS.textSecondary, marginTop: 12 },
-  inspectPhrase: { fontFamily: FONTS.mono, fontSize: 11.5, fontStyle: 'italic', letterSpacing: 0.3, lineHeight: 18, color: COLORS.textMuted, marginTop: 14, marginBottom: 4 },
-  readingOpt: { backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.25)', borderRadius: 12, padding: 14 },
+  inspectPhrase: { fontFamily: FONTS.monoItalic || FONTS.mono, fontSize: 11.5, letterSpacing: 0.3, lineHeight: 18, color: COLORS.textMuted, marginTop: 14, marginBottom: 8 },
+  readingOpt: { minHeight: 48, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.25)', borderRadius: 12, padding: 14, justifyContent: 'center' },
   readingText: { fontFamily: FONTS.primary, fontSize: 14, lineHeight: 20, color: COLORS.textPrimary },
-  ghostBtn: { marginTop: 6, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(245,230,205,0.2)', backgroundColor: 'rgba(26,21,16,0.55)', alignItems: 'center' },
+  ghostBtn: { minHeight: 46, marginTop: 12, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(245,230,205,0.2)', backgroundColor: 'rgba(26,21,16,0.55)', alignItems: 'center', justifyContent: 'center' },
   ghostText: { fontFamily: FONTS.primarySemiBold, fontSize: 14, color: COLORS.textPrimary },
 });

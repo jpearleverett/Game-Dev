@@ -1,12 +1,16 @@
 export const FONTS = {
   primary: 'WorkSans_400Regular',
+  primaryItalic: 'WorkSans_400Regular_Italic',
+  sansItalic: 'WorkSans_400Regular_Italic',
   primaryMedium: 'WorkSans_500Medium',
   primarySemiBold: 'WorkSans_600SemiBold',
   primaryBold: 'WorkSans_700Bold',
   secondary: 'PlayfairDisplay_400Regular',
+  secondaryItalic: 'PlayfairDisplay_400Regular_Italic',
   secondarySemiBold: 'PlayfairDisplay_600SemiBold',
   secondaryBold: 'PlayfairDisplay_700Bold',
   mono: 'CourierPrime_400Regular',
+  monoItalic: 'CourierPrime_400Regular_Italic',
   monoBold: 'CourierPrime_700Bold',
 };
 

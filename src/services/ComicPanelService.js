@@ -23,8 +23,9 @@ import { llmService } from './LLMService';
 
 const CACHE_DIR_NAME = 'comic_panels';
 const INDEX_FILE_NAME = 'index.json';
-const MAX_CACHE_FILES = 120;
-const MAX_CACHE_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_CACHE_FILES = 120;
+export const MAX_CACHE_BYTES = 25 * 1024 * 1024; // 25 MB
+const PERSIST_DEBOUNCE_MS = 300;
 
 let cachedAssetsModule = null;
 function getComicAssets() {
@@ -69,18 +70,41 @@ function getExpoAsset() {
   return cachedAssetLoader;
 }
 
+function resolveChapterNumber(chapter, caseNumber) {
+  if (chapter != null && Number.isFinite(Number(chapter))) {
+    return Number(chapter);
+  }
+  const match = String(caseNumber || '').match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : 1;
+}
+
 /**
  * Deterministic short FNV-1a 32-bit hash for cache keys (safe across Hermes, JSC, Node).
+ * Includes aspectRatio, foil fracture escalation (foilPresence >= 2), and late-story
+ * atmosphere escalation (chapter >= 8) so visually distinct renders never collide.
  */
-export function hashVisualBeat(visualBeat) {
+export function hashVisualBeat(visualBeat, {
+  aspectRatio = '3:4',
+  chapter = 1,
+  foilPresence = 0,
+} = {}) {
   const beat = normalizeVisualBeat(visualBeat);
+  const foilFractureEscalated = Number(foilPresence) >= 2;
+  const lateStory = Number(chapter) >= 8;
+  const effectiveAnomaly = foilFractureEscalated && beat.anomalyLevel === 'bleed'
+    ? 'fracture'
+    : beat.anomalyLevel;
+
   const canonical = JSON.stringify({
     l: beat.locationKey,
     c: beat.camera,
     s: beat.subject,
     a: beat.action,
     lt: beat.lighting,
-    an: beat.anomalyLevel,
+    an: effectiveAnomaly,
+    fe: foilFractureEscalated,
+    ls: lateStory,
+    ar: String(aspectRatio || '3:4'),
     ch: beat.characters,
   });
 
@@ -99,11 +123,24 @@ function sanitizeKeySegment(value) {
     .slice(0, 48) || 'x';
 }
 
-export function buildPanelCacheKey({ caseNumber, pathKey = 'ROOT', nodeKey = 'opening', visualBeat }) {
+export function buildPanelCacheKey({
+  caseNumber,
+  pathKey = 'ROOT',
+  nodeKey = 'opening',
+  visualBeat,
+  aspectRatio = '3:4',
+  chapter,
+  foilPresence = 0,
+} = {}) {
   const cn = sanitizeKeySegment(caseNumber || '000');
   const pk = sanitizeKeySegment(pathKey || 'ROOT');
   const nk = sanitizeKeySegment(nodeKey || 'opening');
-  const h = hashVisualBeat(visualBeat);
+  const resolvedChapter = resolveChapterNumber(chapter, caseNumber);
+  const h = hashVisualBeat(visualBeat, {
+    aspectRatio,
+    chapter: resolvedChapter,
+    foilPresence,
+  });
   return `${cn}_${pk}_${nk}_${h}`;
 }
 
@@ -136,11 +173,17 @@ function arrayBufferToBase64(buffer) {
 
 class ComicPanelService {
   constructor() {
-    this._memoryCache = new Map(); // cacheKey -> { uri, mimeType, bytes, accessedAt }
+    this._memoryCache = new Map(); // cacheKey -> { uri, mimeType, bytes, accessedAt } (insertion order = LRU)
     this._inFlight = new Map(); // cacheKey -> Promise<result>
     this._refBase64Cache = new Map(); // refKey -> { mimeType, data }
     this._indexLoaded = false;
+    this._loadIndexPromise = null;
     this._index = {}; // cacheKey -> { filename, mimeType, bytes, accessedAt }
+    this._cacheEpoch = 0; // Monotonic counter incremented on clearCache() to fence stale writes
+    this._persistTimer = null;
+    this._persistDebounceMs = PERSIST_DEBOUNCE_MS;
+    this._maxCacheFiles = MAX_CACHE_FILES;
+    this._maxCacheBytes = MAX_CACHE_BYTES;
     this._fsOverride = null; // For tests
     this._assetsOverride = null; // For tests
     this._llmOverride = null; // For tests
@@ -175,26 +218,74 @@ class ComicPanelService {
 
   async _loadIndex() {
     if (this._indexLoaded) return;
-    this._indexLoaded = true;
-    const fs = this._fs();
-    const dir = this._getCacheDirectory();
-    if (!fs || !dir) return;
+    if (this._loadIndexPromise) {
+      return this._loadIndexPromise;
+    }
 
-    try {
-      const idxFile = new fs.File(dir, INDEX_FILE_NAME);
-      if (idxFile.exists) {
-        const raw = await idxFile.text();
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          this._index = parsed;
+    const epoch = this._cacheEpoch;
+    const loadPromise = (async () => {
+      const fs = this._fs();
+      const dir = this._getCacheDirectory();
+      if (!fs || !dir) {
+        if (epoch === this._cacheEpoch) {
+          this._indexLoaded = true;
+        }
+        return;
+      }
+
+      try {
+        const idxFile = new fs.File(dir, INDEX_FILE_NAME);
+        if (idxFile.exists) {
+          const raw = await idxFile.text();
+          if (epoch !== this._cacheEpoch) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            this._index = parsed;
+          }
+        }
+      } catch (_e) {
+        if (epoch === this._cacheEpoch) {
+          this._index = {};
+        }
+      } finally {
+        if (epoch === this._cacheEpoch) {
+          this._indexLoaded = true;
+        }
+        if (this._loadIndexPromise === loadPromise) {
+          this._loadIndexPromise = null;
         }
       }
-    } catch (_e) {
-      this._index = {};
+    })();
+
+    this._loadIndexPromise = loadPromise;
+    return loadPromise;
+  }
+
+  _cancelScheduledPersist() {
+    if (this._persistTimer !== null) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
     }
   }
 
+  _schedulePersistIndex() {
+    const fs = this._fs();
+    if (!fs) return;
+    this._cancelScheduledPersist();
+    const epoch = this._cacheEpoch;
+    const timer = setTimeout(() => {
+      this._persistTimer = null;
+      if (epoch !== this._cacheEpoch) return;
+      this._persistIndex();
+    }, this._persistDebounceMs);
+    if (timer && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+    this._persistTimer = timer;
+  }
+
   _persistIndex() {
+    this._cancelScheduledPersist();
     const fs = this._fs();
     const dir = this._getCacheDirectory();
     if (!fs || !dir) return;
@@ -207,14 +298,48 @@ class ComicPanelService {
     }
   }
 
+  _touchMemoryCache(cacheKey, entry, now = Date.now()) {
+    const updated = { ...entry, accessedAt: now };
+    this._memoryCache.delete(cacheKey);
+    this._memoryCache.set(cacheKey, updated);
+    if (this._index[cacheKey]) {
+      this._index[cacheKey].accessedAt = now;
+      this._schedulePersistIndex();
+    }
+    return updated;
+  }
+
+  _evictMemoryLruIfNeeded() {
+    let totalBytes = 0;
+    for (const entry of this._memoryCache.values()) {
+      totalBytes += entry?.bytes || 0;
+    }
+
+    while (
+      this._memoryCache.size > 1
+      && (this._memoryCache.size > this._maxCacheFiles || totalBytes > this._maxCacheBytes)
+    ) {
+      const oldestKey = this._memoryCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = this._memoryCache.get(oldestKey);
+      totalBytes -= oldest?.bytes || 0;
+      this._memoryCache.delete(oldestKey);
+    }
+
+    if (this._memoryCache.size === 1 && totalBytes > this._maxCacheBytes) {
+      const onlyKey = this._memoryCache.keys().next().value;
+      if (onlyKey) this._memoryCache.delete(onlyKey);
+    }
+  }
+
   _evictLruIfNeeded() {
     const fs = this._fs();
     const dir = this._getCacheDirectory();
     const entries = Object.entries(this._index);
     let totalBytes = entries.reduce((sum, [, meta]) => sum + (meta?.bytes || 0), 0);
 
-    if (entries.length <= MAX_CACHE_FILES && totalBytes <= MAX_CACHE_BYTES) {
-      return;
+    if (entries.length <= this._maxCacheFiles && totalBytes <= this._maxCacheBytes) {
+      return false;
     }
 
     // Oldest accessed first
@@ -222,7 +347,7 @@ class ComicPanelService {
 
     let count = entries.length;
     for (const [key, meta] of entries) {
-      if (count <= MAX_CACHE_FILES && totalBytes <= MAX_CACHE_BYTES) break;
+      if (count <= this._maxCacheFiles && totalBytes <= this._maxCacheBytes) break;
       try {
         if (fs && dir && meta?.filename) {
           const file = new fs.File(dir, meta.filename);
@@ -235,16 +360,20 @@ class ComicPanelService {
       count -= 1;
     }
     this._persistIndex();
+    return true;
   }
 
   async _readCachedUri(cacheKey) {
     const mem = this._memoryCache.get(cacheKey);
     if (mem?.uri) {
-      mem.accessedAt = Date.now();
+      this._touchMemoryCache(cacheKey, mem);
       return mem.uri;
     }
 
+    const epoch = this._cacheEpoch;
     await this._loadIndex();
+    if (epoch !== this._cacheEpoch) return null;
+
     const meta = this._index[cacheKey];
     if (!meta?.filename) return null;
 
@@ -255,25 +384,29 @@ class ComicPanelService {
     try {
       const file = new fs.File(dir, meta.filename);
       if (file.exists) {
-        meta.accessedAt = Date.now();
-        this._persistIndex();
+        const now = Date.now();
+        meta.accessedAt = now;
+        this._memoryCache.delete(cacheKey);
         this._memoryCache.set(cacheKey, {
           uri: file.uri,
           mimeType: meta.mimeType || 'image/jpeg',
           bytes: meta.bytes || file.size || 0,
-          accessedAt: meta.accessedAt,
+          accessedAt: now,
         });
+        this._schedulePersistIndex();
         return file.uri;
       }
     } catch (_e) { /* fall through */ }
 
     // Stale index entry whose backing file vanished
     delete this._index[cacheKey];
-    this._persistIndex();
+    this._schedulePersistIndex();
     return null;
   }
 
-  async _writeCachedImage(cacheKey, base64, mimeType = 'image/jpeg') {
+  async _writeCachedImage(cacheKey, base64, mimeType = 'image/jpeg', expectedEpoch = this._cacheEpoch) {
+    if (expectedEpoch !== this._cacheEpoch) return null;
+
     const approxBytes = Math.ceil((base64.length * 3) / 4);
     const fs = this._fs();
     const dir = this._getCacheDirectory();
@@ -281,6 +414,8 @@ class ComicPanelService {
     if (fs && dir) {
       try {
         await this._loadIndex();
+        if (expectedEpoch !== this._cacheEpoch) return null;
+
         const ext = extensionForMime(mimeType);
         const filename = `${cacheKey}.${ext}`;
         const file = new fs.File(dir, filename);
@@ -293,32 +428,34 @@ class ComicPanelService {
           bytes: size,
           accessedAt: now,
         };
+        this._memoryCache.delete(cacheKey);
         this._memoryCache.set(cacheKey, {
           uri: file.uri,
           mimeType,
           bytes: size,
           accessedAt: now,
         });
-        this._evictLruIfNeeded();
-        this._persistIndex();
+        const persistedByEvict = this._evictLruIfNeeded();
+        if (!persistedByEvict) {
+          this._persistIndex();
+        }
         return file.uri;
       } catch (_e) {
         // Fall through to in-memory data URI
       }
     }
 
+    if (expectedEpoch !== this._cacheEpoch) return null;
+
     const dataUri = `data:${mimeType};base64,${base64}`;
+    this._memoryCache.delete(cacheKey);
     this._memoryCache.set(cacheKey, {
       uri: dataUri,
       mimeType,
       bytes: approxBytes,
       accessedAt: Date.now(),
     });
-    // Trim in-memory fallback map if on web/Node
-    if (this._memoryCache.size > MAX_CACHE_FILES) {
-      const oldestKey = this._memoryCache.keys().next().value;
-      if (oldestKey) this._memoryCache.delete(oldestKey);
-    }
+    this._evictMemoryLruIfNeeded();
     return dataUri;
   }
 
@@ -373,7 +510,16 @@ class ComicPanelService {
    * Synchronous check for an already-available panel (bundled 001A or memory-cached live panel).
    * Returns `{ source, isBundled, isLive, isFallback }` immediately for instant initial render.
    */
-  getInstantPanel({ caseNumber, pathKey = 'ROOT', nodeKey = 'opening', panelKey = null, visualBeat = null }) {
+  getInstantPanel({
+    caseNumber,
+    pathKey = 'ROOT',
+    nodeKey = 'opening',
+    panelKey = null,
+    visualBeat = null,
+    chapter,
+    foilPresence = 0,
+    aspectRatio = '3:4',
+  } = {}) {
     const assets = this._assets();
     const beat = normalizeVisualBeat(visualBeat);
 
@@ -388,10 +534,18 @@ class ComicPanelService {
       };
     }
 
-    const cacheKey = buildPanelCacheKey({ caseNumber, pathKey, nodeKey, visualBeat: beat });
+    const cacheKey = buildPanelCacheKey({
+      caseNumber,
+      pathKey,
+      nodeKey,
+      visualBeat: beat,
+      aspectRatio,
+      chapter,
+      foilPresence,
+    });
     const mem = this._memoryCache.get(cacheKey);
     if (mem?.uri) {
-      mem.accessedAt = Date.now();
+      this._touchMemoryCache(cacheKey, mem);
       return {
         source: { uri: mem.uri },
         isBundled: false,
@@ -446,7 +600,15 @@ class ComicPanelService {
       };
     }
 
-    const cacheKey = buildPanelCacheKey({ caseNumber, pathKey, nodeKey, visualBeat: beat });
+    const cacheKey = buildPanelCacheKey({
+      caseNumber,
+      pathKey,
+      nodeKey,
+      visualBeat: beat,
+      aspectRatio,
+      chapter,
+      foilPresence,
+    });
 
     // 2. Disk or memory cache hit
     const cachedUri = await this._readCachedUri(cacheKey);
@@ -479,6 +641,7 @@ class ComicPanelService {
       return this._inFlight.get(cacheKey);
     }
 
+    const requestEpoch = this._cacheEpoch;
     const work = (async () => {
       try {
         const llm = this._llm();
@@ -496,6 +659,17 @@ class ComicPanelService {
         if (typeof llm.init === 'function') {
           await llm.init();
         }
+        if (requestEpoch !== this._cacheEpoch) {
+          return {
+            source: fallbackSource,
+            isBundled: false,
+            isLive: false,
+            isFallback: true,
+            cacheKey,
+            visualBeat: beat,
+            stale: true,
+          };
+        }
         if (typeof llm.isConfigured === 'function' && !llm.isConfigured()) {
           return {
             source: fallbackSource,
@@ -512,6 +686,18 @@ class ComicPanelService {
           await Promise.all(refKeys.map((k) => this._loadReferenceSheetBase64(k)))
         ).filter(Boolean);
 
+        if (requestEpoch !== this._cacheEpoch) {
+          return {
+            source: fallbackSource,
+            isBundled: false,
+            isLive: false,
+            isFallback: true,
+            cacheKey,
+            visualBeat: beat,
+            stale: true,
+          };
+        }
+
         const prompt = buildComicPanelPrompt(beat, { chapter, foilPresence });
         const generated = await llm.generateImage({
           prompt,
@@ -522,12 +708,36 @@ class ComicPanelService {
           traceId: `panel_${cacheKey}`,
         });
 
+        if (requestEpoch !== this._cacheEpoch) {
+          return {
+            source: fallbackSource,
+            isBundled: false,
+            isLive: false,
+            isFallback: true,
+            cacheKey,
+            visualBeat: beat,
+            stale: true,
+          };
+        }
+
         if (!generated?.base64) {
           throw new Error('Image generation returned empty base64');
         }
 
         const mimeType = generated.mimeType || 'image/jpeg';
-        const uri = await this._writeCachedImage(cacheKey, generated.base64, mimeType);
+        const uri = await this._writeCachedImage(cacheKey, generated.base64, mimeType, requestEpoch);
+        if (!uri || requestEpoch !== this._cacheEpoch) {
+          return {
+            source: fallbackSource,
+            isBundled: false,
+            isLive: false,
+            isFallback: true,
+            cacheKey,
+            visualBeat: beat,
+            stale: true,
+          };
+        }
+
         return {
           source: { uri },
           isBundled: false,
@@ -551,7 +761,9 @@ class ComicPanelService {
           error: err?.message || 'Panel generation unavailable',
         };
       } finally {
-        this._inFlight.delete(cacheKey);
+        if (this._inFlight.get(cacheKey) === work) {
+          this._inFlight.delete(cacheKey);
+        }
       }
     })();
 
@@ -561,13 +773,17 @@ class ComicPanelService {
 
   /**
    * Clear all dynamically cached comic panels from memory and disk.
-   * Called on full game progress reset.
+   * Increments _cacheEpoch so any in-flight generation from a prior campaign
+   * cannot pollute the freshly reset cache.
    */
   async clearCache() {
+    this._cacheEpoch += 1;
+    this._cancelScheduledPersist();
     this._memoryCache.clear();
     this._inFlight.clear();
     this._index = {};
     this._indexLoaded = false;
+    this._loadIndexPromise = null;
 
     const fs = this._fs();
     if (!fs) return;

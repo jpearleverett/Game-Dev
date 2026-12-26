@@ -75,7 +75,27 @@ let storyCache = null;
 let storyCacheTimestamp = 0;
 const CACHE_TTL_MS = 30000; // Cache valid for 30 seconds
 let pendingFlush = null; // Debounced flush promise
+let pendingFlushResolve = null;
+let flushTimer = null;
 let isDirty = false; // Track if cache has unwritten changes
+let writeRevision = 0; // Monotonic write counter so writes during in-flight flushes are never dropped
+let flushedRevision = 0;
+
+/**
+ * Cancel any pending debounced flush timer and resolve waiters cleanly.
+ */
+function cancelPendingFlush() {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (pendingFlushResolve) {
+    const resolve = pendingFlushResolve;
+    pendingFlushResolve = null;
+    pendingFlush = null;
+    resolve();
+  }
+}
 
 /**
  * Invalidate the cache (call after external modifications)
@@ -106,35 +126,85 @@ export async function loadGeneratedStory() {
     return storyCache;
   }
 
+  let raw = null;
   try {
-    const raw = await AsyncStorage.getItem(GENERATED_STORY_KEY);
-    if (!raw) {
-      storyCache = createBlankGeneratedStory();
-    } else {
-      storyCache = JSON.parse(raw);
-    }
+    raw = await AsyncStorage.getItem(GENERATED_STORY_KEY);
+  } catch (readError) {
+    console.warn('[GeneratedStoryStorage] Failed to load:', readError);
+    storyCache = createBlankGeneratedStory();
     storyCacheTimestamp = now;
     isDirty = false;
     return storyCache;
-  } catch (error) {
-    console.warn('[GeneratedStoryStorage] Failed to load:', error);
-    return createBlankGeneratedStory();
+  }
+
+  if (!raw) {
+    storyCache = createBlankGeneratedStory();
+    storyCacheTimestamp = now;
+    isDirty = false;
+    return storyCache;
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed
+      || typeof parsed !== 'object'
+      || !parsed.chapters
+      || typeof parsed.chapters !== 'object'
+      || Array.isArray(parsed.chapters)
+    ) {
+      throw new Error('Corrupt generated story payload');
+    }
+    storyCache = parsed;
+    storyCacheTimestamp = now;
+    isDirty = false;
+    return storyCache;
+  } catch (parseError) {
+    console.warn('[GeneratedStoryStorage] Corrupt JSON detected; resetting storage:', parseError);
+    storyCache = createBlankGeneratedStory();
+    storyCacheTimestamp = now;
+    writeRevision += 1;
+    flushedRevision = writeRevision;
+    isDirty = false;
+    try {
+      await AsyncStorage.removeItem(GENERATED_STORY_KEY);
+    } catch (_removeErr) {
+      /* best effort cleanup of corrupt payload */
+    }
+    return storyCache;
   }
 }
 
 /**
- * Flush cache to storage (debounced to reduce write frequency)
+ * Internal flush implementation — caller MUST already hold `storyWriteLock`.
+ * Uses `writeRevision` so any concurrent mutation that advances the revision
+ * keeps `isDirty = true` instead of silently dropping writes.
  */
-async function flushCacheToStorage() {
+async function _flushCacheLocked() {
   if (!storyCache || !isDirty) return;
 
+  const targetRevision = writeRevision;
+  const serialized = JSON.stringify(storyCache);
+
   try {
-    await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(storyCache));
-    isDirty = false;
+    await AsyncStorage.setItem(GENERATED_STORY_KEY, serialized);
+    flushedRevision = Math.max(flushedRevision, targetRevision);
+    if (writeRevision === targetRevision) {
+      isDirty = false;
+    } else {
+      isDirty = true;
+    }
     console.log('[GeneratedStoryStorage] Cache flushed to storage');
   } catch (error) {
     console.warn('[GeneratedStoryStorage] Failed to flush cache:', error);
   }
+}
+
+/**
+ * Flush cache to storage under `storyWriteLock` (debounced to reduce write frequency)
+ */
+async function flushCacheToStorage() {
+  return storyWriteLock.withLock(() => _flushCacheLocked());
 }
 
 /**
@@ -144,10 +214,18 @@ function scheduleDebouncedFlush() {
   if (pendingFlush) return pendingFlush;
 
   pendingFlush = new Promise((resolve) => {
-    setTimeout(async () => {
-      await flushCacheToStorage();
-      pendingFlush = null;
-      resolve();
+    pendingFlushResolve = resolve;
+    flushTimer = setTimeout(async () => {
+      flushTimer = null;
+      try {
+        await flushCacheToStorage();
+      } finally {
+        if (pendingFlushResolve === resolve) {
+          pendingFlushResolve = null;
+          pendingFlush = null;
+        }
+        resolve();
+      }
     }, 500); // 500ms debounce
   });
 
@@ -256,12 +334,14 @@ export async function saveGeneratedChapter(caseNumber, pathKey, entry) {
       storyCache.chapters[key] = optimizedEntry;
       storyCache.lastUpdated = new Date().toISOString();
       storyCache.totalGenerated = Object.keys(storyCache.chapters).length;
+      writeRevision += 1;
       isDirty = true;
 
       // Immediate write for important data (decision subchapters)
       // Debounced write for other updates
       if (entry.decision || entry.subchapter === 3) {
-        await flushCacheToStorage();
+        cancelPendingFlush();
+        await _flushCacheLocked();
       } else {
         scheduleDebouncedFlush();
       }
@@ -288,8 +368,9 @@ export async function saveGeneratedChapter(caseNumber, pathKey, entry) {
  * Force flush any pending writes (call before app close or navigation)
  */
 export async function flushPendingWrites() {
+  cancelPendingFlush();
   if (isDirty) {
-    await storyWriteLock.withLock(flushCacheToStorage);
+    await storyWriteLock.withLock(() => _flushCacheLocked());
   }
 }
 
@@ -320,11 +401,15 @@ export async function hasGeneratedEntry(caseNumber, pathKey) {
  * Clear all generated story content (for restart)
  */
 export async function clearGeneratedStory() {
+  cancelPendingFlush();
   return storyWriteLock.withLock(async () => {
     try {
+      cancelPendingFlush();
       await AsyncStorage.removeItem(GENERATED_STORY_KEY);
       await AsyncStorage.removeItem(STORY_CONTEXT_KEY);
       invalidateStoryCache();
+      writeRevision += 1;
+      flushedRevision = writeRevision;
       isDirty = false;
       return true;
     } catch (error) {
@@ -351,9 +436,11 @@ export async function deleteGeneratedEntry(caseNumber, pathKey) {
         delete storyCache.chapters[key];
         storyCache.lastUpdated = new Date().toISOString();
         storyCache.totalGenerated = Object.keys(storyCache.chapters).length;
+        writeRevision += 1;
         isDirty = true;
 
-        await flushCacheToStorage();
+        cancelPendingFlush();
+        await _flushCacheLocked();
         console.log(`[GeneratedStoryStorage] Deleted entry for ${key}`);
         return true;
       }
@@ -370,14 +457,29 @@ export async function deleteGeneratedEntry(caseNumber, pathKey) {
  * Load story context (character tracking, plot points, etc.)
  */
 export async function getStoryContext() {
+  let raw = null;
   try {
-    const raw = await AsyncStorage.getItem(STORY_CONTEXT_KEY);
-    if (!raw) {
-      return createBlankStoryContext();
+    raw = await AsyncStorage.getItem(STORY_CONTEXT_KEY);
+  } catch (readError) {
+    console.warn('[GeneratedStoryStorage] Failed to load context:', readError);
+    return createBlankStoryContext();
+  }
+  if (!raw) {
+    return createBlankStoryContext();
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid story context payload');
     }
-    return JSON.parse(raw);
-  } catch (error) {
-    console.warn('[GeneratedStoryStorage] Failed to load context:', error);
+    return parsed;
+  } catch (parseError) {
+    console.warn('[GeneratedStoryStorage] Corrupt context JSON; resetting:', parseError);
+    try {
+      await AsyncStorage.removeItem(STORY_CONTEXT_KEY);
+    } catch (_removeErr) {
+      /* best effort */
+    }
     return createBlankStoryContext();
   }
 }
@@ -446,6 +548,7 @@ export async function exportGeneratedStory() {
  * Import generated story from backup
  */
 export async function importGeneratedStory(backup) {
+  cancelPendingFlush();
   return storyWriteLock.withLock(async () => {
     try {
       if (!backup?.story?.chapters) {
@@ -455,6 +558,8 @@ export async function importGeneratedStory(backup) {
       await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(backup.story));
       storyCache = backup.story;
       storyCacheTimestamp = Date.now();
+      writeRevision += 1;
+      flushedRevision = writeRevision;
       isDirty = false;
 
       if (backup.context) {
@@ -559,7 +664,7 @@ export async function pruneOldGenerations(currentPathKey, currentChapter, maxSiz
           score -= 200;
         }
 
-        return { key, entry, score, size: JSON.stringify(entry).length };
+        return { key, entry, score, generatedAt, size: JSON.stringify(entry).length };
       });
 
       scoredEntries.sort((a, b) => a.score - b.score);
@@ -567,7 +672,9 @@ export async function pruneOldGenerations(currentPathKey, currentChapter, maxSiz
       let currentSize = initialSize;
       let prunedCount = 0;
       const prunedKeys = [];
+      const prunedKeySet = new Set();
 
+      // Pass 1: Normal priority pruning (skip protected entries with score > 500)
       for (const { key, size, score } of scoredEntries) {
         if (currentSize <= maxSizeBytes) {
           break;
@@ -582,8 +689,44 @@ export async function pruneOldGenerations(currentPathKey, currentChapter, maxSiz
         currentSize -= size;
         prunedCount++;
         prunedKeys.push(key);
+        prunedKeySet.add(key);
 
         console.log(`[GeneratedStoryStorage] Pruned: ${key} (${size} bytes, score: ${score})`);
+      }
+
+      // Pass 2: Emergency oldest-first eviction fallback when storage STILL exceeds
+      // hard MAX_STORAGE_BYTES quota even though all remaining entries scored > 500.
+      // Never evicts 001A_ROOT or the current active chapter.
+      if (currentSize > MAX_STORAGE_BYTES) {
+        const emergencyTarget = Math.min(maxSizeBytes, MAX_STORAGE_BYTES);
+        const remaining = scoredEntries
+          .filter(({ key, entry }) => {
+            if (prunedKeySet.has(key)) return false;
+            const isOpeningRoot = key === '001A_ROOT' || (entry?.chapter === 1 && entry?.subchapter === 1);
+            const isCurrentActiveChapter = Number.isFinite(currentChapter) && entry?.chapter === currentChapter;
+            return !isOpeningRoot && !isCurrentActiveChapter;
+          })
+          .sort((a, b) => {
+            const chA = a.entry?.chapter ?? 999;
+            const chB = b.entry?.chapter ?? 999;
+            if (chA !== chB) return chA - chB;
+            const subA = a.entry?.subchapter ?? 999;
+            const subB = b.entry?.subchapter ?? 999;
+            if (subA !== subB) return subA - subB;
+            return (a.generatedAt || 0) - (b.generatedAt || 0);
+          });
+
+        for (const { key, size, score } of remaining) {
+          if (currentSize <= emergencyTarget) {
+            break;
+          }
+          delete story.chapters[key];
+          currentSize -= size;
+          prunedCount++;
+          prunedKeys.push(key);
+          prunedKeySet.add(key);
+          console.warn(`[GeneratedStoryStorage] Emergency-evicted: ${key} (${size} bytes, score: ${score})`);
+        }
       }
 
       if (prunedCount > 0) {
@@ -591,7 +734,10 @@ export async function pruneOldGenerations(currentPathKey, currentChapter, maxSiz
         story.lastPruned = new Date().toISOString();
         storyCache = story;
         storyCacheTimestamp = Date.now();
+        writeRevision += 1;
+        flushedRevision = writeRevision;
         isDirty = false;
+        cancelPendingFlush();
         await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(story));
       }
 

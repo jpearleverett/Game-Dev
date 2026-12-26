@@ -8,12 +8,13 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
 import PrimaryButton from '../components/PrimaryButton';
 import ComicPanelCard from '../components/ComicPanelCard';
+import ComicPanelLightbox from '../components/ComicPanelLightbox';
 import Stagger from '../components/motion/Stagger';
 import { getEndingArtAsset } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
@@ -24,10 +25,10 @@ import useResponsiveLayout from '../hooks/useResponsiveLayout';
 import { ENDINGS_LIST, ENDING_COUNT } from '../data/endingsData';
 
 const ENDING_ANOMALY = {
-  clear_sighted: 'bleed',
-  half_drawn: 'subtle',
-  deceived: 'fracture',
-  unproven: 'none',
+  ending_clear: 'bleed',
+  ending_half: 'subtle',
+  ending_deceived: 'fracture',
+  ending_unproven: 'none',
 };
 
 function EndingCard({ ending, isUnlocked, discoveredAt, onPress, cardWidth, reducedMotion }) {
@@ -92,9 +93,12 @@ function EndingCard({ ending, isUnlocked, discoveredAt, onPress, cardWidth, redu
 }
 
 function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, onSelectEnding, reducedMotion }) {
+  const [inspectArt, setInspectArt] = useState(false);
+
   if (!ending) return null;
   const art = getEndingArtAsset(ending.id);
   const accent = ending.color || COLORS.amberLight;
+  const issueTag = `FINALE · ${(ending.superPath || 'WORLDVIEW').toUpperCase()}`;
 
   return (
     <ScrollView contentContainerStyle={styles.detailContainer} showsVerticalScrollIndicator={false}>
@@ -105,11 +109,12 @@ function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, onSelectE
       {isUnlocked ? (
         <ComicPanelCard
           source={art}
-          issueTag={`FINALE · ${(ending.superPath || 'WORLDVIEW').toUpperCase()}`}
-          caption={ending.summary}
+          issueTag={issueTag}
           anomalyLevel={ENDING_ANOMALY[ending.id] || 'subtle'}
           aspectRatio={4 / 3}
+          showInspectHint
           reducedMotion={reducedMotion}
+          onPress={() => setInspectArt(true)}
         />
       ) : (
         <View style={styles.lockedBanner}>
@@ -173,6 +178,16 @@ function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, onSelectE
           </View>
         )}
       </View>
+
+      <ComicPanelLightbox
+        visible={inspectArt}
+        source={art}
+        issueTag={issueTag}
+        caption={ending.summary || ending.title || ''}
+        locationLabel="MARDEN · ENDING ARCHIVE"
+        reducedMotion={reducedMotion}
+        onClose={() => setInspectArt(false)}
+      />
     </ScrollView>
   );
 }
@@ -183,7 +198,7 @@ export default function EndingGalleryScreen({
   onBack,
   onSelectEnding,
 }) {
-  const { sizeClass, width, moderateScale, scaleSpacing } = useResponsiveLayout();
+  const { sizeClass, width, containerPadding, moderateScale, scaleSpacing } = useResponsiveLayout();
   const compact = sizeClass === 'xsmall' || sizeClass === 'small';
   const game = useGame();
   const reducedMotion = !!game?.progress?.settings?.reducedMotion;
@@ -192,7 +207,9 @@ export default function EndingGalleryScreen({
 
   const gridPadding = scaleSpacing(SPACING.md);
   const gridGap = scaleSpacing(compact ? SPACING.sm : SPACING.md);
-  const availableWidth = Math.max(260, width - gridPadding * 2);
+  // Subtract ScreenSurface's horizontal containerPadding*2 in addition to ScrollView's gridPadding*2
+  // so 2 cards + gap always fit on 390px and 412px portrait screens.
+  const availableWidth = Math.max(240, width - containerPadding * 2 - gridPadding * 2);
   const cardWidth = Math.floor((availableWidth - gridGap) / 2);
 
   const enrichedEndings = useMemo(() => {
@@ -336,7 +353,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardBody: { padding: SPACING.sm, gap: 4 },
-  cardBadge: { fontFamily: FONTS.monoBold, fontSize: 9, letterSpacing: 1.4 },
+  cardBadge: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1.2 },
   cardTitle: { fontFamily: FONTS.secondaryBold, fontSize: FONT_SIZES.md, color: COLORS.offWhite, lineHeight: 20 },
   cardHint: { fontFamily: FONTS.primary, fontSize: 11.5, color: COLORS.textMuted, lineHeight: 16 },
   hintSection: {
@@ -385,7 +402,7 @@ const styles = StyleSheet.create({
   },
   unlockedBadgeText: { fontFamily: FONTS.mono, fontSize: FONT_SIZES.xs, color: COLORS.successGreen, letterSpacing: 1 },
   detailTitle: { fontFamily: FONTS.secondaryBold, fontSize: FONT_SIZES.title, color: COLORS.textPrimary, letterSpacing: 1.5 },
-  detailSummary: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.textSecondary, lineHeight: LINE_HEIGHTS.relaxed, fontStyle: 'italic' },
+  detailSummary: { fontFamily: FONTS.sansItalic || FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.textSecondary, lineHeight: LINE_HEIGHTS.relaxed },
   detailDivider: { height: 1, backgroundColor: 'rgba(157, 150, 141, 0.2)', marginVertical: SPACING.xs },
   detailDescription: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.textSecondary, lineHeight: LINE_HEIGHTS.relaxed },
   detailDate: { fontFamily: FONTS.mono, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, marginTop: SPACING.xs },
@@ -393,5 +410,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm, padding: SPACING.md,
     backgroundColor: 'rgba(241, 197, 114, 0.1)', borderRadius: RADIUS.md, marginTop: SPACING.xs,
   },
-  lockedHintText: { flex: 1, fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.amberLight, lineHeight: LINE_HEIGHTS.cozy, fontStyle: 'italic' },
+  lockedHintText: { flex: 1, fontFamily: FONTS.sansItalic || FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.amberLight, lineHeight: LINE_HEIGHTS.cozy },
 });

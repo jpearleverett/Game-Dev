@@ -133,7 +133,7 @@ Alongside it, `_buildOtherReaderSection(underMap)` injects a separate, presence-
 (promptAssembly.js) injects the player's **revealed node truths** and **sealed
 beliefs** (with their resolved status: held / subverted / unproven) into the
 end-of-prompt `<continuity_anchors>` block as HARD "do not contradict" canon — the
-high-attention position that counters Gemini 3.x Flash's long-context dilution.
+high-attention position that counters long-context dilution.
 This is distinct from `<under_map_state>` (a generative "weave this in" instruction).
 Note: the old model-emitted `consistencyFacts` ledger is **retired** — it was
 removed from the schemas (`schemas.js`), so the model no longer emits facts and the
@@ -145,7 +145,7 @@ Under-Map canon above + `narrativeThreads` + the full realized story text.
 ### C-beat decisions are BELIEFS — and they are EVIDENCE-GROUNDED
 `prompts.js` pathDecisions section frames the 9 path-specific C decisions as
 competing **interpretations of the hidden world** (declarative beliefs like
-*"Blackwell is guiding you in"* vs *"The symbol is a tracking lock"*), not
+*"Margot Perrin is guiding you in"* vs *"The symbol is a tracking lock"*), not
 imperative actions.
 
 **Evidence grounding (the puzzle→story causal link):** each pathDecision also
@@ -235,7 +235,7 @@ docs/gemini_*.md                 Gemini API reference (caching/structured-output
 - **Run on device (Termux / Android, same-device Expo Go):**
   ```sh
   git pull origin <branch>
-  npm install                 # postinstall runs patch-package; "No patch files found" is expected (exit 0, there is no patches/ dir)
+  npm install
   printf 'GEMINI_PROXY_URL=https://game-dev-tan.vercel.app/api/gemini\n' > .env   # .env is gitignored, so a pull never brings it
   npx expo start -c --localhost
   ```
@@ -268,15 +268,17 @@ docs/gemini_*.md                 Gemini API reference (caching/structured-output
       The only thing lost is the RN DevTools debugger UI, which the game does not need.
   - A **fresh run** is required after generation/content changes (see the last bullet) —
     cached chapters replay the old prose.
-- **Verified boot facts (this pass, run rather than reasoned):**
-  - `npx expo export --platform android` bundles clean — 6.54 MB Hermes bytecode, zero
-    warnings. That is the cheapest whole-graph check that every import resolves; run it
-    after a broad refactor.
+- **Verified boot facts (run rather than reasoned):**
+  - `npx expo export --platform android` (**5.1 MiB / 5.3 MB** Hermes bytecode, **18 MB** total export, 1,336 modules, 90 assets)
+    and `npx expo export --platform web` (**3.3 MiB / 3.4 MB** JS bundle, **16 MB** total export, 970 modules, 87 assets)
+    both bundle clean with zero warnings. That is the cheapest whole-graph check that every
+    import resolves; run both after a broad refactor (also enforced by `.github/workflows/ci.yml`).
+  - `npx expo-doctor` passes **21/21 checks** (`npm run doctor`).
   - Expo Go's bundled native modules are listed in `expo/bundledNativeModules.json`.
-    `react-native-view-shot@4.0.3` and `lottie-react-native ~7.3.1` are **in** it (so
-    ShareCard and LottieEffect work in Expo Go). `react-native-purchases` is **not** —
-    see the lazy-import note below. `react-native-sse` / `react-native-confetti-cannon`
-    are absent from the list because they are pure JS, which is fine.
+    `react-native-view-shot` (`5.1.0`) is **in** it (so `ShareCard` works in Expo Go;
+    `lottie-react-native` was removed after Lottie stubs were replaced with native RN animations).
+    `react-native-purchases` is **not** — see the lazy-import note below. `react-native-sse` /
+    `react-native-confetti-cannon` are absent from the list because they are pure JS, which is fine.
   - ⚠️ **`extra` must OMIT unset values, never set them to `null`.** Expo's config
     normalization serializes a `null` inside `extra` as `{}` in the manifest it serves
     (confirmed by fetching the dev-server manifest; the same manifest shows
@@ -294,15 +296,19 @@ docs/gemini_*.md                 Gemini API reference (caching/structured-output
     constructor asserts non-null **when `Platform.OS === 'ios'`** — so a static import
     white-screened iOS Expo Go at boot before any game code ran. Android was unaffected
     because that invariant is iOS-only, which is why a Pixel playtest never caught it.
-- **Cursor Cloud can run the RN UI and live model when the environment is configured.** Use Expo (`npx expo start -c`) for UI/manual testing and the configured `GEMINI_PROXY_URL` for live generation checks when a task needs end-to-end validation.
+- **Cloud agents can run the RN Web UI and live model when the environment is configured.** Use Expo (`npx expo start -c`) for UI/manual testing and `npm run smoke-test` with `GEMINI_PROXY_URL` for live generation checks when a task needs end-to-end validation.
 - Baseline automated verification still applies:
-  - `npx jest` — **two projects** (`jest.config.js`): `logic` (babel-jest, node env, expo
-    stubbed) covers `src/data|services|storage|utils/**/__tests__`; `ui` (`jest-expo`
-    preset, no expo stub) covers `src/components|screens|hooks|context/**/__tests__` and
-    can actually MOUNT React Native components. A test's project is decided by its PATH,
-    so a test that imports the RN module graph belongs under `hooks/`, `components/`,
-    `screens/` or `context/`. Note `react-test-renderer` produces no layout, so anything
-    driven by measured width (the reader's pagination) can't be asserted on rendered text.
+  - `npm test` (`npx jest`) — **two projects** (`jest.config.js`), currently **72 suites / 672 tests**:
+    `logic` (babel-jest, node env, expo stubbed) covers `src/data|services|storage|utils/**/__tests__`;
+    `ui` (`jest-expo` preset, no expo stub) covers `src/assets|components|screens|hooks|context|navigation/**/__tests__`
+    (explicitly including `src/assets/` integrity suites and all 9 `src/screens/__tests__/` suites)
+    and can actually MOUNT React Native components and resolve bundled asset `require()`s. A test's
+    project is decided by its PATH, so a test that imports the RN module graph or bundled assets
+    belongs under `assets/`, `hooks/`, `components/`, `screens/`, `context/` or `navigation/`.
+    Use `npm run test:ci` (`jest --ci --coverage`) for project-wide coverage across `src/**/*.{js,jsx}`
+    and `proxy/api/gemini.js` (**60.23% stmts / 48.05% branches / 63.62% funcs / 61.81% lines**).
+    Note `react-test-renderer` (`19.2.3`, pinned to `react`) produces no
+    layout, so anything driven by measured width (the reader's pagination) can't be asserted on rendered text.
   - Babel parse-check any RN file you edit: `node -e 'require("@babel/core").transformFileSync("<path>")'`.
 - After changing generation/content, the player must start a **fresh** run (cached pre-change entries won't reflect changes).
 
@@ -348,7 +354,7 @@ behind cover the player is already spending:
 The cache-key contract these rely on lives in `src/utils/underMapGeneration.js`
 (`underMapGenerationSignature`).
 
-**GENERATION ECONOMY (measured on-device, 3.8 Flash).** A single A-beat transition
+**GENERATION ECONOMY (measured on-device on historical 3.8 Flash baseline).** A single A-beat transition
 generated the SAME scene THREE times in 51s and the player still waited 30s. Three
 independent mechanisms, all now fixed and guarded by `generationSlotPriority.test.js`:
 - **The A/B chain prefetch was unsigned.** `triggerPrefetchAfterBranchingComplete`
@@ -380,9 +386,9 @@ independent mechanisms, all now fixed and guarded by `generationSlotPriority.tes
   truthy, and it is every gate in chapters 1-2).
 
 **LATENCY REALITY (on-device, 2026-06-09):** the above only hides generation when the
-generation FITS inside the cover window. On a Pixel 10 Pro a single scene takes **~70s**
-(measured on `gemini-3.5-flash`; `thinkingLevel: 'medium'`, ~84% cached prompt, ~3.9k completion
-tokens), not yet re-measured on 3.8 Flash,
+generation FITS inside the cover window. On a Pixel 10 Pro a single scene took **~70s**
+(measured historically on `gemini-3.5-flash`; `thinkingLevel: 'medium'`, ~84% cached prompt, ~3.9k completion
+tokens; not yet re-measured on `gemini-helium`),
 nearly all of it model *thinking* (TTFT). Cover windows (a CONNECT puzzle, a THEORY
 deliberation) are ~20-40s — so the prefetch is *correct* (logs show all duplicate requests
 dedupe onto one in-flight generation) but starts only ~1 beat ahead and **cannot fully cover
@@ -506,7 +512,7 @@ repo):** set `APP_TOKEN` + `REQUIRE_APP_TOKEN=true` in Vercel, set EAS secrets
 - **NG+:** restarting after a COMPLETED campaign (`enterStoryCampaign({reset:true})`)
   seeds the fresh map via `seedNewGamePlus` — the foil carries over named at
   presence 1 with `fromChapter: null`, which `_buildOtherReaderSection` renders as a
-  prior-season reader ("they know how Jack reads"). `storyCampaign.ngPlus` counts runs.
+  prior-season reader ("they know how Ray reads"). `storyCampaign.ngPlus` counts runs.
   The presence ≤1 "keep unnamed" prompt clauses now defer to an existing name.
 - **Re-read gate:** a reading the player blurs is locked for the rest of that descent
   (per-mount `blockedPairsRef` in `UnderMapScreen`) — "Re-read the scene, then return"
@@ -539,15 +545,15 @@ rationale as rejecting deeper lookahead). First-session cover instead relies on
 prefetch-at-second-choice (already in place) + the DescentHold. Season 2 scaffolding:
 `docs/SEASON_2_ARCHITECTURE.md`.
 
-**MODEL UPGRADE + END-TO-END SWEEP (this pass).** Everything below is code-complete
-and green (`npx jest`), and none of it has been through an on-device playtest yet.
+**MODEL UPGRADE + END-TO-END SWEEP (historical pass — model later upgraded to Gemini 4 Helium below).**
 
-- **Model:** `gemini-3.8-flash` everywhere, behind `src/constants/gemini.js` (see §1).
+- **Model (at that pass):** `gemini-3.8-flash` everywhere behind `src/constants/gemini.js`
+  (subsequently upgraded to `gemini-helium` — see §1 and the 2026-12-26 overhaul below).
   API surface moved `v1alpha` → `v1beta`; a model id persisted by an older build is
   overridden at `init()`; `maxOutputTokens` is omitted when unset and clamped to 65,536;
   multi-part candidates are joined instead of taking part[0]; permanent 4xx are no longer
   retried; 429 is honoured; the SSE read has an overall deadline.
-- **Prompts, per Gemini 3.x guidance:** chain-of-thought scaffolding and self-critique
+- **Prompts, per Gemini 3.x+ guidance:** chain-of-thought scaffolding and self-critique
   checklists removed (thinking does that work now), instructions moved after bulk context,
   consistent XML delimiters, and the same rule stated once instead of four times.
   Redundancy actively degrades these models.
@@ -598,14 +604,14 @@ and green (`npx jest`), and none of it has been through an on-device playtest ye
   board mid-gate refunded the gated descent's probes. `campaignSimulation.test.js`
   walks a whole run through the model in call order, which is where a change that
   is locally right but breaks the sequence now shows up.
-- **Tests: 316, two projects.** New: `geminiModelContract`, `promptCorpus`,
+- **Tests (at that pass): 316, two projects.** New: `geminiModelContract`, `promptCorpus`,
   `storyEntryShape`, `rewardWiring`, `campaignAdvanceInvariants`, `proxyHandler`
   (which RUNS the real proxy handler rather than grepping it), `normalizeStoryCampaign`,
   `BranchingNarrativeReader` (the first test that mounts a component), plus additions
   to `underMap`, `endings`, `storyDecision`, `storyAdvance`, `promptCorpus`,
   `validation.deriveFragments`, `playerTheoryPrompt`, `underMapGenerationSignature`.
 
-**MEMORY-CHAIN AUDIT (follow-up pass).** A dedicated audit of "does chapter 12 still
+**MEMORY-CHAIN AUDIT (historical follow-up pass).** A dedicated audit of "does chapter 12 still
 know what I did in chapter 1?" found the promise was NOT being kept. All fixed, all
 guarded by `lateChapterMemory.test.js`, which builds a real chapter-12 prompt from a
 full-season state and asserts on the sentinels that come out:
@@ -654,7 +660,7 @@ full-season state and asserts on the sentinels that come out:
 - **The verdict could land on the wrong belief.** `_normalizeBeliefResolution` snapped an
   unmatched chapter to `theories[0]`; with two outstanding that is a coin flip, and the
   prompt now asks for the OVERDUE one. It snaps only when unambiguous, else drops.
-- **Tests: 401.** New: `generationSlotPriority` (the slot economy + the three
+- **Tests (at that pass): 401.** New: `generationSlotPriority` (the slot economy + the three
   fixes below), `notificationsExpoGo` (pins the lazy expo-notifications import),
   `audioController.expoAudio` (pins the expo-audio migration),
   `absoluteFillContract` (guards the removed `StyleSheet.absoluteFillObject`),
@@ -663,11 +669,11 @@ full-season state and asserts on the sentinels that come out:
   `playerTheoryPrompt`, `endings`, `generatedStoryStorage.prune`,
   `validation.deriveFragments`.
 
-**EXPO SDK 54 → 57 UPGRADE (this pass).** Expo Go ships SDK 57 and refuses to open
+**EXPO SDK 54 → 57 UPGRADE (historical pass).** Expo Go ships SDK 57 and refuses to open
 an SDK 54 project, so the project moved rather than pinning an old client.
-`expo` 54.0.30→57.0.19, `react-native` 0.81.5→0.86.3, `react`/`react-dom` 19.1→19.2.3,
+`expo` 54.0.30→57.0.19 (later aligned to `~57.0.34`), `react-native` 0.81.5→0.86.3, `react`/`react-dom` 19.1→19.2.3,
 `@react-native-community/netinfo` 11→12, `react-native-view-shot` 4→5, every `expo-*`
-to its SDK 57 pin. Verified: 377 tests green, `expo export --platform android` bundles
+to its SDK 57 pin. Verified (at that pass): 377 tests green, `expo export --platform android` bundles
 clean with zero warnings, `expo-doctor` 21/21, dev server advertises `exposdk:57.0.0`.
 - **`expo-av` was REMOVED from the SDK** (its npm `latest`, 16.0.8, is an SDK 54 build).
   All audio moved to **`expo-audio`**, which differs in SHAPE, not just names — the
@@ -769,7 +775,7 @@ session on any 401/403 instead of leaving a bare "Unauthorized" in the log.
 
 **Open / candidate next work:**
 - **On-device playtest of the whole sweep above** — it is all LLM- and feel-dependent:
-  does 3.8 Flash hold the prose register with the native corpus, is the latency envelope
+  does Gemini 4 Helium (`gemini-helium`) hold the prose register with the native corpus, is the latency envelope
   different, do the rewritten beat types read as the Under-Map rather than a procedural.
 - **On-device playtest of the new loop mechanics** (all code-complete but LLM/feel-dependent): evidence echoes + groundedKey fairness at a C-beat; sense-tier pacing (do tiers land ~ch2/ch4/ch7?); the unlock-verdict notification firing on a real device; the post-game Desk after finishing chapter 12.
 - **Tune cross-chapter weaving strength.** The model is *instructed* to link new fragments to earlier ones; it's LLM-driven, so verify on device whether links actually recur and feel meaningful. If weak, increase prompt pressure or add a deterministic "seed an earlier fragment into each scene" step. (The new `addRelations` console warning makes dropped/unresolved relations visible.)
@@ -798,10 +804,12 @@ session on any 401/403 instead of leaving a bare "Unauthorized" in the log.
   - Fixed `removeTheory` / `retractUnderMapTheory` for lossless Theory Reconsider (zero stale foil/theory mutation), 0-fragment Theory sealing, and `matchingActiveCase` guard.
   - Fixed freeform Desk Under-Map probe deadlock via `descentStateFor(map, FREEFORM_DESCENT_KEY, { dayKey, chapter })` auto-refresh on new day or chapter.
   - Fixed `StatsScreen` scroll clipping + excluded `foilClaimed` nodes from confirmed revelations, fixed `StoryGenerationOverlay` undefined fonts/styles, fixed `ErrorBoundary` `COLORS.textPrimary`, fixed Settings Reset Alert confirmation & `__DEV__` gating, wired `checkNightReaderAchievement`, and fixed non-fallback chapters overwriting stale fallback entries regardless of clock skew.
-  - Fixed `proxy/api/gemini.js` + `LLMService.js` `generateImage` response payload (`base64` + `data`), exported `confirmedNodes`/`latentRelations`/`motifFragments` from `src/data/underMap.js`, and included `.slice(-12)` ongoing choice effects in `<chapter_plan>`.
-- **Asset Cleanup & Verification:**
-  - Removed ~24.6 MB of unreferenced legacy assets, replaced 4 empty Lottie stubs with native RN animations, compressed Daily portraits (9 MB → 270 KB); total `assets/` reduced **37.55 MB → 12.98 MB**.
+  - Fixed `proxy/api/gemini.js` + `LLMService.js` `generateImage` response payload, exported `confirmedNodes`/`latentRelations`/`motifFragments` from `src/data/underMap.js`, and included `.slice(-12)` ongoing choice effects in `<chapter_plan>`.
+- **Asset Cleanup, Dependency Hygiene & CI Verification (current state):**
+  - Replaced all 10 silent audio stubs with real atmospheric noir MP3s (pruned 22 orphan MP3 stubs), regenerated flagship comic art & branding icons, pruned unused fonts/wordlists/icons, subpath-imported Google Fonts and `MaterialCommunityIcons`.
+  - Aligned all SDK 57 packages (`npx expo-doctor` **21/21 passed**), explicitly declared `expo-constants`, pinned `react-test-renderer` to `19.2.3`, pruned unused dependencies (`lottie-react-native`, `@lottiefiles/dotlottie-react`, `@react-native-community/slider`, `expo-status-bar`, `ajv`, `chokidar`, `fs-extra`, `lamejs`, `patch-package`, `pngjs`), and added `test:ci`, `smoke-test`, and `doctor` npm scripts.
+  - Added store-ready iOS config (`ios.infoPlist.ITSAppUsesNonExemptEncryption: false`, `ios.requireFullScreen: true`), `'expo-notifications'` plugin in `app.config.js`, cleaned dead `.txt` extension from `metro.config.js`, wired `src/assets/**/__tests__/` and `src/screens/__tests__/` + project-wide `collectCoverageFrom` into `jest.config.js`, and added `.github/workflows/ci.yml`.
   - Added `scripts/generate-comic-art.mjs` and `scripts/smoke-test-gemini.mjs`.
-  - **Verified:** `npx jest` **42/42 suites (416/416 tests)** green across `logic` and `ui`; `npx expo export --platform android` bundles clean (**5.4 MB** Hermes bundle, **25 MB** total export with all 36 comic assets, zero warnings).
+  - **Verified:** `npm run doctor` (`npx expo-doctor`) **21/21 passed**; `npm run test:ci` (`jest --ci --coverage`) **72/72 suites (672/672 tests)** green across `logic` and `ui` (including `src/assets/__tests__/` [`audioIntegrity.test.js`, `comicAssets.test.js`] and all 9 `src/screens/__tests__/` suites, 0 failures/timeouts); project-wide coverage across `src/**/*.{js,jsx}` + `proxy/api/gemini.js`: **60.23% stmts / 48.05% branches / 63.62% funcs / 61.81% lines** (`src/screens/`: 82.02% lines; `proxy/api/gemini.js`: 84.86% lines); `npx expo export --platform android` (**5.1 MiB / 5.3 MB** Hermes bundle, **18 MB** total, 1,336 modules, 90 assets) and `--platform web` (**3.3 MiB / 3.4 MB** JS bundle, **16 MB** total, 970 modules, 87 assets) both bundle clean with zero warnings.
 
 **Diagnostics:** the `[ADV]`/`[FRAG]`/`[EXAMINE]` console logs used to debug the reset and fragment flow have been removed.

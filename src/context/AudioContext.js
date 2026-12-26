@@ -1,40 +1,32 @@
-import React, { createContext, useContext, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useCallback, useMemo } from 'react';
 
 const AudioContext = createContext(null);
 
-export function AudioProvider({ children, controller, settings }) {
+export function AudioProvider({ children, controller }) {
   const audioRef = useRef(controller);
 
-  // Sync controller updates if they change externally (less likely in this architecture but good practice)
+  // Keep latest controller reference synced without reading audioRef.current during render.
   useEffect(() => {
-    if (controller) {
-      audioRef.current = controller;
-    }
+    audioRef.current = controller;
   }, [controller]);
 
-  const playVictory = useCallback(() => {
-    audioRef.current?.playVictory?.();
-  }, []);
+  const playVictory = useCallback(() => audioRef.current?.playVictory?.(), []);
+  const playReveal = useCallback(() => audioRef.current?.playReveal?.(), []);
+  const playPageFlip = useCallback(() => audioRef.current?.playPageFlip?.(), []);
+  const playFailure = useCallback(() => audioRef.current?.playFailure?.(), []);
+  const playSubmit = useCallback(() => audioRef.current?.playSubmit?.(), []);
+  const playSelect = useCallback(() => audioRef.current?.playSelect?.(), []);
+  const stopAll = useCallback(() => audioRef.current?.stopAll?.(), []);
 
-  const playFailure = useCallback(() => {
-    audioRef.current?.playFailure?.();
-  }, []);
-
-  const playSubmit = useCallback(() => {
-    audioRef.current?.playSubmit?.();
-  }, []);
-
-  const playSelect = useCallback(() => {
-    audioRef.current?.playSelect?.();
-  }, []);
-
-  const value = {
+  const value = useMemo(() => ({
     playVictory,
+    playReveal,
+    playPageFlip,
     playFailure,
     playSubmit,
     playSelect,
-    controller: audioRef.current // Expose raw controller if needed for complex logic
-  };
+    stopAll,
+  }), [playVictory, playReveal, playPageFlip, playFailure, playSubmit, playSelect, stopAll]);
 
   return (
     <AudioContext.Provider value={value}>

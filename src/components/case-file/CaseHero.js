@@ -26,8 +26,8 @@ export default function CaseHero({ activeCase, compact }) {
   const heroLetterShadowRadius = Math.max(12, Math.round(scaleSpacing(SPACING.md)));
   const heroLetterShadowOffset = Math.max(6, Math.round(scaleSpacing(compact ? SPACING.sm : SPACING.md)));
 
-  // Typography Constants
-  const heroTitleSize = shrinkFont(moderateScale(compact ? FONT_SIZES.title : FONT_SIZES.display));
+  // Typography Constants — balanced so 4-5 word titles wrap cleanly without ellipsis on Web & portrait
+  const heroTitleSize = shrinkFont(moderateScale(compact ? 21 : 25));
 
   return (
     <View style={[styles.heroBlock, { gap: sectionGap }]}>
@@ -97,14 +97,14 @@ export default function CaseHero({ activeCase, compact }) {
               {
                 fontSize: heroTitleSize,
                 color: "#27160c",
-                letterSpacing: compact ? 2 : 3,
-                lineHeight: Math.round(heroTitleSize * 1.1),
+                letterSpacing: compact ? 1.2 : 1.8,
+                lineHeight: Math.round(heroTitleSize * 1.22),
                 textAlign: "center",
               },
             ]}
-            numberOfLines={2}
+            numberOfLines={3}
             adjustsFontSizeToFit
-            minimumFontScale={0.5}
+            minimumFontScale={0.65}
           >
             {activeCase?.title}
           </Text>

@@ -1,12 +1,13 @@
 import React, { useCallback, useMemo, useRef, useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { selectionHaptic, notificationHaptic, Haptics } from '../utils/haptics';
+import * as haptics from '../utils/haptics';
 
 import { CARD_STATES, COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { RADIUS, SPACING } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
+import { useGameStateOptional } from '../context/GameContext';
 import WordLabel from './WordLabel';
 
 const STATE_MAP = {
@@ -71,8 +72,11 @@ function WordCard({
   celebrating = false,
   celebrationDelay = 0,
   outlierBadge = null,
+  reducedMotion = false,
 }) {
   const { moderateScale, scaleSpacing, scaleRadius, sizeClass } = useResponsiveLayout();
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
   const compact = sizeClass === 'xsmall' || sizeClass === 'small';
   const medium = sizeClass === 'medium';
 
@@ -92,11 +96,11 @@ function WordCard({
   const cardLines = useMemo(() => Array.from({ length: 6 }).map((_, index) => index), []);
 
   const interactive = !disabled && state !== 'lockedMain' && state !== 'lockedOutlier';
-  
+
   // Lazy initialization to prevent object creation on every render
   const celebrationProgress = useState(() => new Animated.Value(0))[0];
   const scaleAnim = useState(() => new Animated.Value(1))[0];
-  const celebrationActive = celebrating && state === 'lockedOutlier';
+  const celebrationActive = celebrating && state === 'lockedOutlier' && !rm;
 
   // Use useRef for stable random rotation - survives re-renders without change
   const randomRotationRef = useRef(null);
@@ -105,13 +109,13 @@ function WordCard({
     const deg = (Math.random() * range * 2) - range;
     randomRotationRef.current = `${deg}deg`;
   }
-  const randomRotation = randomRotationRef.current;
+  const randomRotation = rm ? '0deg' : randomRotationRef.current;
 
   useEffect(() => {
-    if (!celebrationActive) {
+    if (!celebrationActive || rm) {
       celebrationProgress.stopAnimation();
       celebrationProgress.setValue(0);
-      return;
+      return undefined;
     }
 
     celebrationProgress.stopAnimation();
@@ -149,7 +153,7 @@ function WordCard({
       animation.stop();
       celebrationProgress.stopAnimation();
     };
-  }, [celebrationActive, celebrationDelay, celebrationProgress]);
+  }, [celebrationActive, celebrationDelay, celebrationProgress, rm]);
 
   const cardScale = celebrationProgress.interpolate({
     inputRange: [0, 0.6, 1],
@@ -175,28 +179,30 @@ function WordCard({
   const handlePress = useCallback(() => {
     if (!interactive) return;
 
-    Animated.sequence([
-      Animated.timing(scaleAnim, {
-        toValue: 0.92,
-        duration: 80,
-        useNativeDriver: true,
-        easing: Easing.out(Easing.quad),
-      }),
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        friction: 4,
-        tension: 40,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    if (!rm) {
+      Animated.sequence([
+        Animated.timing(scaleAnim, {
+          toValue: 0.92,
+          duration: 80,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.quad),
+        }),
+        Animated.spring(scaleAnim, {
+          toValue: 1,
+          friction: 4,
+          tension: 40,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
 
-    selectionHaptic();
+    (haptics.triggerSelection || haptics.selectionHaptic)?.();
     onToggle?.(word);
-  }, [interactive, onToggle, word, scaleAnim]);
+  }, [interactive, onToggle, word, scaleAnim, rm]);
 
   const handleLongPress = useCallback(() => {
     if (!interactive) return;
-    notificationHaptic(Haptics.NotificationFeedbackType.Success);
+    (haptics.triggerSuccess || haptics.notificationHaptic)?.();
     onHint?.(word);
   }, [interactive, onHint, word]);
 
@@ -215,10 +221,10 @@ function WordCard({
       if (outlierBadge?.label) {
         return outlierBadge.label;
       }
-      return colorBlindMode ? '? OUTLIER' : 'OUTLIER';
+      return colorBlindMode ? '◆ OUTLIER' : 'OUTLIER';
     }
     if (state === 'lockedMain') {
-      return colorBlindMode ? '? MAIN' : 'LOCKED';
+      return colorBlindMode ? '● MAIN' : 'LOCKED';
     }
     return null;
   }, [state, colorBlindMode, outlierBadge?.label]);

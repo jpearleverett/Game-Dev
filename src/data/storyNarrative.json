@@ -5,12 +5,13 @@
         "chapter": 1,
         "subchapter": 1,
         "title": "The Letter He Never Wrote",
+        "narrative": "Marden in the rain looked like a city someone was trying to wash out of a photograph. Ray Coyle watched it run down his office window, third floor above Tully's Bar with the jukebox thumping up through the boards, and decided that was close enough to four o'clock to start drinking.\n\nHe was thirty-five and already worn through: an ex-investigator reduced to background checks and process serving, work that paid in cash and self-disgust. Five years at the Marden Records Office and ten more chasing paper trails on his own had left him one thing he still trusted: everything that happens leaves a record, and every trail, followed far enough, comes back to something ordinary. People lie. The world does not.\n\nThe envelope arrived at 4:47, and it broke that rule in the first ten seconds.\n\nBenny, the kid from the front desk, carried it up himself instead of sliding it under the door. Held it at arm's length, like it might bite. \"No return address,\" he said. \"Weird seal. Somebody really wanted you to have this one.\"\n\nBlack paper, heavy stock, the kind that cost more than Ray's rent. The wax was dark red, pressed with a compass crossed with a closed eye, a mark he had never met in fifteen years of looking at marks. He ran his thumb across it out of habit. The wax was cold. Not cool: cold, set hard as a tooth, as if it had never once been warm enough to pour. He told himself old wax did that. He had never in his life touched old wax that did.\n\nHe turned it over, and his own name looked back at him in silver ink that shifted when he tilted it toward the lamp. Except the lamp was behind him, and the shimmer leaned the wrong way, toward a light that wasn't in the room.\n\nThat, he could almost explain.\n\nWhat he couldn't was the hand. The hooked R he had written ten thousand times. The backward lean he had given up correcting. The handwriting was his. He would have sworn to it under oath, staked his license on it, and he had never seen this envelope before in his life.\n\nOld habits die hard when habits are all that keep a license clean. Before you disturb a thing, you record it; he had learned that in his five years at the Records Office, where an untouched photograph was the line between evidence and a story nobody believed. Ray left the dark-red wax intact, cleared a corner of his scarred blotter, and squared his phone above the black stock to shoot the seal.\n\nThe image came back wrong. Not blurred, wrong. The compass and closed eye sat crisp and sharp in the frame, every ridge of the cold wax caught cleanly, yet the silver of his name had gone to a smear of wet grey, as if the camera had reached for the ink and found nothing solid to catch. He shifted the lamp, tried a second angle, then a third with the flash off. Same result every time. It photographed strangely, the way a face does in a dream: you know whose it is while you are looking and still cannot pin down a single feature afterward.\n\nHe should have set the phone down right there. Instead he opened the first shot to crop the wax and stopped breathing. Along the top bar of his gallery, the timestamp read November 28th, two weeks from now.\n\nA clock glitch. A carrier sync error. A date setting he had fat-fingered half asleep. Every rational answer slid straight off the same plain fact: a date fourteen days ahead of tonight, stamped onto a photograph he had taken ten seconds ago while Tully's jukebox hummed through the floor.\n\nHe left the seal unbroken and angled the envelope edge-on to the lamp. Just below the wax ridge, where the heavy black stock met the fold, someone had scored coordinates in neat block letters from the inside of the paper rather than printing them on top. He recognized the grid reference before he even checked his wall plat: the dead end past the coastal canneries, where Fulton Exchange stood with its tall windows soaped over, a 1952 brick building Marden had quietly forgotten how to condemn.\n\nRay copied the numbers onto a yellow legal pad in his own steady hand, and noticed too late that the paper was already warm where the sealed envelope had lain, though the envelope itself, when he lifted it again, stayed cold as winter iron.\n\nRay left the black envelope sealed beside the lamp and pulled the scored coordinates up on his ancient desktop, the tower fan roaring like it resented being asked for honest work. The parcel pin dropped exactly where his Records Office memory said it would: the dead end past the canneries, square on the limestone-and-brick face of Fulton Exchange. He had walked past those doors half a year ago serving papers on a tugboat captain and not given the building a second thought, which bothered him now that he tried to picture it. It was the kind of building you forgot while you were still looking at it, a blank patch in the waterfront skyline that everyone stepped around without asking why.\n\nThe county tax database had it listed and did not. There was a parcel number, an assessment line that stopped dead in 1971 without a demolition permit or a transfer note, and a current-owner field rendered in the exact same municipal font as every dry cleaner on Cutler Avenue: Margot Perrin.\n\nHe ran her the way he ran every name that smelled off. Business filings, court dockets, utility liens, state licenses. She held a municipal license to broker information, the one quiet trade that never advertises, that finds you and never the other way round. Attached to the registry entry was a black-and-white ID photograph that resolved when he looked at it dead-on and seemed to smear at the corners the instant his eyes slid toward the street address.\n\nShe had appeared in Marden fully formed, the filings said, six years ago: no birth index, no schooling, no prior city, a woman who began at thirty with a clean ledger. Ray had chased aliases for a decade. Aliases have seams, a gap in employment, a forwarding slip that slips out of sequence. This record had none. It had the unnatural smoothness of something written into the city rather than born inside it.\n\nHe copied the street number beneath his block coordinates on the legal pad and glanced back at his phone screen, where the gallery still held the photograph of the intact seal stamped November 28th. Fourteen days out. Two lines of his own handwriting sat agreeing on the yellow pad while the sealed envelope waited cold beside his elbow, and Ray understood he was going down past the canneries before that date arrived.",
         "fragments": [
           {
             "label": "A seal that was never warm",
             "kind": "symbol",
             "detail": "He had catalogued a thousand seals at Records. None were cold. Old wax goes brittle, not cold, and this set hard as a tooth, as if it never had to melt to be poured.",
-            "phrase": "a compass crossed with a closed eye",
+            "phrase": "crossed with a closed eye",
             "anomalous": true
           },
           {
@@ -31,8 +32,99 @@
             "label": "Benny from the front desk",
             "kind": "person",
             "detail": "Usually slides the mail under the door. Tonight he climbed three flights to hand-deliver one envelope and could not say why. Held it like it was warm. It wasn't.",
-            "phrase": "the kid from the front desk",
+            "phrase": "kid from the front desk",
             "anomalous": false
+          },
+          {
+            "label": "Fulton Exchange",
+            "kind": "place",
+            "detail": "A 1952 brick-and-limestone building at the dead end past the canneries. Soaped windows, rusted padlock, tax records dead since 1971, and a facade the eye wants to slide right off.",
+            "phrase": "Fulton Exchange",
+            "anomalous": true
+          },
+          {
+            "label": "November 28th future date",
+            "kind": "phenomenon",
+            "detail": "Fourteen days ahead of tonight's rain. Whether stamped onto a phone photo or inked at the foot of an impossible letter, the clock is already counting down to that exact night.",
+            "phrase": "November 28th",
+            "anomalous": true
+          },
+          {
+            "label": "The camera-shy ink",
+            "kind": "phenomenon",
+            "detail": "The phone lens caught every ridge of the red wax clean, yet turned the silver name into a wet grey smear. The ink declined to sit still for any eye except Ray's.",
+            "phrase": "photographed strangely",
+            "anomalous": true
+          },
+          {
+            "label": "Margot Perrin",
+            "kind": "person",
+            "detail": "Information broker listed on Fulton Exchange with six years of seam-free records, no prior city, a portrait that blurs at the edges, and a backward-leaning signature that mirrors Ray's own.",
+            "phrase": "Margot Perrin",
+            "anomalous": true
+          },
+          {
+            "label": "Depth inside the paper",
+            "kind": "phenomenon",
+            "detail": "Under a jeweler's loupe the silver letters had no edge and sank downward through cardstock a third of a millimeter thick, glowing even after Ray killed the desk lamp.",
+            "phrase": "It had no edge",
+            "anomalous": true
+          },
+          {
+            "label": "A second Marden in print",
+            "kind": "place",
+            "detail": "Behind the brick of Ray's own block stood another street in different stone, faint as a watermark yet patient, as though a second city wore his neighborhood like a coat.",
+            "phrase": "a different layer of reality",
+            "anomalous": true
+          },
+          {
+            "label": "Threshold mortar script",
+            "kind": "symbol",
+            "detail": "Sharp chalk-grey strokes ringed the compass-and-eye on Fulton Exchange's wet brick, reading the same upside down as right side up, half survey mark and half warning.",
+            "phrase": "threshold graffiti",
+            "anomalous": true
+          },
+          {
+            "label": "Sal Petrosian's vanished men",
+            "kind": "person",
+            "detail": "Thirty years analyzing handwriting for the DA, and Sal has seen two letters like this before: a man's own hand on someone else's paper. Neither man is in Marden anymore.",
+            "phrase": "aren't in Marden anymore",
+            "anomalous": true
+          },
+          {
+            "label": "1952 dedication clipping",
+            "kind": "phenomenon",
+            "detail": "Captured a heartbeat before the browser tab wiped itself: civic officials standing before a lit doorway in 1952, with Margot Perrin in the front row, unchanged seventy-three years later.",
+            "phrase": "1952 newspaper clipping",
+            "anomalous": true
+          },
+          {
+            "label": "Frost-pressed edge script",
+            "kind": "symbol",
+            "detail": "Not ink, but raised silver-dark pressure along the bottom edge of the black stock. No language Ray could name, yet understood like a sign in a dream: a threshold beneath Marden.",
+            "phrase": "raised and silver-dark",
+            "anomalous": true
+          },
+          {
+            "label": "Tully's unremembered visitor",
+            "kind": "person",
+            "detail": "A tall, patient woman in a dark coat paid for an untouched club soda downstairs a week ago. Tully remembers her message for Ray, yet her face slides straight out of his head.",
+            "phrase": "I keep losing her",
+            "anomalous": true
+          },
+          {
+            "label": "The averaged signature",
+            "kind": "symbol",
+            "detail": "Ray's live signature wobbled like weather. The silver name on the envelope did not waver once, averaged out of every stroke he had ever written until he felt like the copy.",
+            "phrase": "being the forgery",
+            "anomalous": true
+          },
+          {
+            "label": "Another bar below the boards",
+            "kind": "place",
+            "detail": "Past three in the morning, beneath Tully's closing jukebox, a second brass line drifted up through the floorboards from another room in another Marden pressed right against his own.",
+            "phrase": "another music, in another bar",
+            "anomalous": true
           }
         ],
         "relations": [
@@ -53,13 +145,50 @@
               "You wrote it on a bad night and the bourbon ate the memory.",
               "A rival forged your hand to frame you; the seal is just their calling card."
             ]
+          },
+          {
+            "aLabel": "A seal that was never warm",
+            "bLabel": "Fulton Exchange",
+            "revelation": "The cold compass-and-eye does not merely point past the canneries. It marks Fulton Exchange as a hinge between two versions of Marden that the city pretends are one.",
+            "falseReadings": [
+              "Fulton Exchange is just an abandoned warehouse chosen because nobody watches the dock road.",
+              "A property speculator is using the old exchange building as a dead drop for quiet bribes."
+            ]
+          },
+          {
+            "aLabel": "The shifting silver ink",
+            "bLabel": "Margot Perrin",
+            "revelation": "The silver ink and Margot Perrin share the same refusal to stay fixed for a second pair of eyes. Whatever wrote her seam-free into Marden's records wrote your name on this envelope.",
+            "falseReadings": [
+              "Margot Perrin is an identity thief who hired a calligrapher and bought novelty stationery.",
+              "The smudged municipal photo and the shimmering ink are unrelated glitches in aging equipment."
+            ]
+          },
+          {
+            "aLabel": "Frost-pressed edge script",
+            "bLabel": "A letter in his own hand",
+            "revelation": "The frost-pressed threshold words and your own backward-leaning hand are two halves of one instruction. You did not stumble onto the gap beneath Marden; you were called by name to measure it.",
+            "falseReadings": [
+              "The raised marks on the border are just deckle-edge paper grain catching a bad desk lamp.",
+              "Someone pressed gibberish into the cardstock to rattle an insomniac investigator."
+            ]
+          },
+          {
+            "aLabel": "A seal that was never warm",
+            "bLabel": "The Missing 1953 Survey Sheet",
+            "revelation": "The compass-and-eye seal matches an inked draftsman's boundary mark from Sheet Nineteen of Marden's 1953 survey, the eleven acres someone removed from the civic index.",
+            "falseReadings": [
+              "The seal is a modern private emblem with no connection to older municipal map surveys.",
+              "Missing archive sheets are routine filing losses from decades of damp storage."
+            ],
+            "scope": "arc"
           }
         ],
         "bridgeText": "A black envelope arrives in Ray's own hand, sealed in wax that was never warm.",
         "previously": "The night the paper trail stopped coming back to something ordinary.",
         "branchingNarrative": {
           "opening": {
-            "text": "Marden in the rain looked like a city someone was trying to wash out of a photograph. Ray Coyle watched it run down his office window, third floor above Tully's Bar with the jukebox thumping up through the boards, and decided that was close enough to four o'clock to start drinking.\n\nHe was thirty-five and already worn through: an ex-investigator reduced to background checks and process serving, work that paid in cash and self-disgust. Ten years at the Records Office had left him one thing he still trusted: everything that happens leaves a paper trail, and every trail, followed far enough, comes back to something ordinary. People lie. The world doesn't.\n\nThe envelope arrived at 4:47, and it broke that rule in the first ten seconds.\n\nBenny, the kid from the front desk, carried it up himself instead of sliding it under the door. Held it at arm's length, like it might bite. \"No return address,\" he said. \"Weird seal. Somebody really wanted you to have this one.\"\n\nBlack paper, heavy stock, the kind that cost more than Ray's rent. The wax was dark red, pressed with a compass crossed with a closed eye, a mark he had never met in ten years of looking at marks. He ran his thumb across it out of habit. The wax was cold. Not cool: cold, set hard as a tooth, as if it had never once been warm enough to pour. He told himself old wax did that. He had never in his life touched old wax that did.\n\nHe turned it over, and his own name looked back at him in silver ink that shifted when he tilted it toward the lamp. Except the lamp was behind him, and the shimmer leaned the wrong way, toward a light that wasn't in the room.\n\nThat, he could almost explain.\n\nWhat he couldn't was the hand. The hooked R he had written ten thousand times. The backward lean he had given up correcting. The handwriting was his. He would have sworn to it under oath, staked his license on it, and he had never seen this envelope before in his life.",
+            "text": "Marden in the rain looked like a city someone was trying to wash out of a photograph. Ray Coyle watched it run down his office window, third floor above Tully's Bar with the jukebox thumping up through the boards, and decided that was close enough to four o'clock to start drinking.\n\nHe was thirty-five and already worn through: an ex-investigator reduced to background checks and process serving, work that paid in cash and self-disgust. Five years at the Marden Records Office and ten more chasing paper trails on his own had left him one thing he still trusted: everything that happens leaves a record, and every trail, followed far enough, comes back to something ordinary. People lie. The world does not.\n\nThe envelope arrived at 4:47, and it broke that rule in the first ten seconds.\n\nBenny, the kid from the front desk, carried it up himself instead of sliding it under the door. Held it at arm's length, like it might bite. \"No return address,\" he said. \"Weird seal. Somebody really wanted you to have this one.\"\n\nBlack paper, heavy stock, the kind that cost more than Ray's rent. The wax was dark red, pressed with a compass crossed with a closed eye, a mark he had never met in fifteen years of looking at marks. He ran his thumb across it out of habit. The wax was cold. Not cool: cold, set hard as a tooth, as if it had never once been warm enough to pour. He told himself old wax did that. He had never in his life touched old wax that did.\n\nHe turned it over, and his own name looked back at him in silver ink that shifted when he tilted it toward the lamp. Except the lamp was behind him, and the shimmer leaned the wrong way, toward a light that wasn't in the room.\n\nThat, he could almost explain.\n\nWhat he couldn't was the hand. The hooked R he had written ten thousand times. The backward lean he had given up correcting. The handwriting was his. He would have sworn to it under oath, staked his license on it, and he had never seen this envelope before in his life.",
             "panelKey": "opening",
             "visualBeat": {
               "locationKey": "office",
@@ -69,7 +198,7 @@
               "lighting": "Warm amber desk lamp overhead contrasting with cold silver-cyan shimmer leaning the wrong way across the envelope",
               "anomalyLevel": "subtle",
               "characters": ["protagonist"],
-              "caption": "4:47 PM — ABOVE TULLY'S BAR"
+              "caption": "4:47 PM · ABOVE TULLY'S BAR"
             },
             "details": [
               {
@@ -80,7 +209,7 @@
               {
                 "phrase": "a light that wasn't in the room",
                 "note": "He turned to find the source, out of habit. There wasn't one. The shimmer answered to a lamp that wasn't burning anywhere he could see.",
-                "evidenceCard": ""
+                "evidenceCard": "Unseen Light"
               }
             ]
           },
@@ -101,7 +230,7 @@
                   "characters": ["protagonist"],
                   "caption": "THE CAMERA DECLINED THE INK"
                 },
-                "response": "Old habits. Before you disturb a thing, you record it; he had learned that at Records, where a photograph was the line between evidence and a story nobody believed. Ray squared his phone over the blotter and shot the seal.\n\nThe image came back wrong. Not blurred, wrong. The compass-and-eye sat clean and sharp, but the silver of his name had gone to a smear of grey, as if the camera had reached for the ink and found nothing there to catch. He took it again. Same. It photographed strangely, the way a face does in a dream: you know whose it is and still cannot describe it after.\n\nHe should have stopped there. Instead he opened the photo to crop it, and stopped breathing. The timestamp read a date two weeks from now.\n\nA clock glitch. A fat-fingered setting. Every reason he reached for slid off the same simple fact: a date that had not happened yet, stamped on a picture he had just taken. Then he found the underside of the wax, where the heavy stock had been scored, not printed, pressed from the inside with a line of coordinates in neat block letters. He knew the district: the dead end past the canneries, where Fulton Exchange stood with its windows soaped over, a building the city had quietly forgotten how to condemn.\n\nHe copied the numbers onto a legal pad in his own steady hand, and noticed too late that the pad was already warm where the letter had lain, though the letter, when he lifted it again, was as cold as it had ever been.",
+                "response": "Old habits die hard when habits are all that keep a license clean. Before you disturb a thing, you record it; he had learned that in his five years at the Records Office, where an untouched photograph was the line between evidence and a story nobody believed. Ray left the dark-red wax intact, cleared a corner of his scarred blotter, and squared his phone above the black stock to shoot the seal.\n\nThe image came back wrong. Not blurred, wrong. The compass and closed eye sat crisp and sharp in the frame, every ridge of the cold wax caught cleanly, yet the silver of his name had gone to a smear of wet grey, as if the camera had reached for the ink and found nothing solid to catch. He shifted the lamp, tried a second angle, then a third with the flash off. Same result every time. It photographed strangely, the way a face does in a dream: you know whose it is while you are looking and still cannot pin down a single feature afterward.\n\nHe should have set the phone down right there. Instead he opened the first shot to crop the wax and stopped breathing. Along the top bar of his gallery, the timestamp read November 28th, two weeks from now.\n\nA clock glitch. A carrier sync error. A date setting he had fat-fingered half asleep. Every rational answer slid straight off the same plain fact: a date fourteen days ahead of tonight, stamped onto a photograph he had taken ten seconds ago while Tully's jukebox hummed through the floor.\n\nHe left the seal unbroken and angled the envelope edge-on to the lamp. Just below the wax ridge, where the heavy black stock met the fold, someone had scored coordinates in neat block letters from the inside of the paper rather than printing them on top. He recognized the grid reference before he even checked his wall plat: the dead end past the coastal canneries, where Fulton Exchange stood with its tall windows soaped over, a 1952 brick building Marden had quietly forgotten how to condemn.\n\nRay copied the numbers onto a yellow legal pad in his own steady hand, and noticed too late that the paper was already warm where the sealed envelope had lain, though the envelope itself, when he lifted it again, stayed cold as winter iron.",
                 "details": [
                   {
                     "phrase": "photographed strangely",
@@ -110,7 +239,7 @@
                   },
                   {
                     "phrase": "two weeks from now",
-                    "note": "A clock glitch. A setting he fat-fingered. Every reason slid off the same fact: a date that hasn't happened, stamped on a photo he just took.",
+                    "note": "A clock glitch. A setting he fat-fingered. Every reason slid off the same fact: November 28th, a date that hasn't happened, stamped on a photo he just took.",
                     "evidenceCard": "November 28th Deadline"
                   },
                   {
@@ -134,12 +263,12 @@
                   "characters": ["protagonist"],
                   "caption": "TWO CITIES PRINTED ON ONE SHEET"
                 },
-                "response": "Ray did not believe in savoring things. Whatever this was, he was not going to give it the satisfaction of watching him hesitate. He pushed his thumb under the flap and cracked it.\n\nThe wax split with an odd reluctance, not the clean snap of a broken seal but a slow give, the way ice lets go of a windshield, reluctant to stop being whole. Inside was a single sheet and a photograph, face down.\n\nThe sheet was a letter, in his hand, addressed to him, and he made himself read it the way he would read a hostile witness: looking for the tell, the seam, the place the lie showed. He did not find one. It described, in plain past tense, things he had not done yet: a door beneath Fulton Exchange, a woman who would tell him the truth and mean to hurt him with it, the night he stopped being able to call any of this a hoax. It was dated November 28th. Today was the fourteenth.\n\nHe turned the photograph over.\n\nIt was his street, his building, shot from across the way in better light than tonight had, and behind the brick, faint as a watermark, stood another street that wasn't there. Different angles. Different stone. A whole second Marden standing in the same place as the first, like two photographs printed on one sheet. He would have called it a double exposure if the second city had not been so patient, so deliberate, so clearly a different layer of reality wearing his neighborhood like a coat.\n\nHe set the photo down very carefully, the way you set down something that might still be alive.",
+                "response": "Ray did not believe in savoring things that smelled like trouble. Whatever this was, he was not going to give it the satisfaction of watching him circle his own desk. He hooked his thumbnail under the black flap and cracked the cold red seal.\n\nThe wax split with an odd reluctance, not the crisp dry snap of a broken seal but a slow stubborn give, the way river ice lets go of a pilings dock, reluctant to stop being whole. Cold stung the ball of his thumb even after the two halves fell apart on the blotter. Inside lay a single folded sheet of cream bond and a matte black-and-white photograph, face down.\n\nHe unfolded the sheet first. It was a letter in dark iron-grey ink, written in his own backward-leaning hand and addressed to him, and he made himself read it the way he read a hostile witness: hunting for the tell, the seam, the place where the counterfeit slipped. He did not find one. In plain, calm past tense, the page described things he had not done yet: a chained door beneath Fulton Exchange past the canneries, a woman who would tell him the truth and mean to hurt him with it, and the exact rain-slick night he stopped being able to call any of this a hoax. At the foot of the page sat a date in his own neat clerk's figures: November 28th. Tonight was the fourteenth.\n\nHe reached for the photograph and turned it face up under the brass lamp.\n\nIt was his own street, his own red-brick building above Tully's Bar, shot from the far curb in cleaner light than November had offered all week. Behind the ordinary brickwork, faint as an old linen watermark, stood a second street that was not there. Different roof angles. Heavier stone. A whole second Marden occupying the exact same lot as the first, like two exposures printed on one sheet. In a report he would have written suspected double exposure, except the second skyline looked too patient, too deliberate, too cleanly a different layer of reality wearing his neighborhood like a borrowed coat.\n\nRay set the print down with both hands, very gently, the way a man sets down something that might still be listening.",
                 "details": [
                   {
-                    "phrase": "the wax split with an odd reluctance",
+                    "phrase": "wax split with an odd reluctance",
                     "note": "Quality sealing wax has grip, he tells himself that. He has also never felt wax let go like something deciding to.",
-                    "evidenceCard": ""
+                    "evidenceCard": "Reluctant Cold Wax"
                   },
                   {
                     "phrase": "November 28th",
@@ -167,7 +296,7 @@
                   "characters": ["protagonist"],
                   "caption": "NO POSTMARK. NO PRINTS. NO SCENT."
                 },
-                "response": "Twenty years of habit said the envelope would tell him more than whatever was folded inside it. People give themselves away in the packaging. Ray held it under the desk lamp and went over it the way he would go over a room.\n\nNo postmark. No return address. No prints but his own and Benny's, which meant gloves, or no hands at all. He brought it to his face out of reflex, because paper carries where it has been, smoke, perfume, a damp basement, and got nothing. Not clean: absent. A scentless envelope, as if it had never been anywhere, had never sat in a drawer or a coat pocket or a mailbag, had simply come into being on its way to him.\n\nHe tilted it, and along the bottom edge, where the black stock caught the light, were words he had missed: not ink this time but a kind of pressure in the paper, raised and silver-dark, the way frost writes on a window from the inside. They read the same upside down as right side up. They read, he realized after too long staring, in no language he could name, and yet he understood them the way you understand a sign in a dream: a threshold. A way in. Mind the gap between what Marden is and what stands under it.\n\nHe put the envelope down and noticed his hands were steady, which frightened him more than shaking would have. Some part of him, the part that had walked away from the Records Office, had been waiting for this letter for a long time.",
+                "response": "Fifteen years of habit told him the container always confessed more than whatever sat folded inside it. People polish their stories and forget the stationery. Ray left the cold dark-red wax undisturbed, pulled the brass desk lamp down to six inches above the blotter, and went over the heavy black envelope the way he went over a closed room.\n\nNo postmark. No meter stamp. No return address or printer's colophon hidden under the flap. When he tilted the matte surface against the warm tungsten glare, no oils or thumbprints showed except his own and Benny's nervous pinch at the upper corner, which meant cotton gloves, or no hands at all. Out of pure clerk's reflex he brought the paper close to his face. Paper remembers where it has been: tobacco smoke, radiator dust, damp basement mortar, cheap cedar from a coat pocket. He got nothing. Not clean: absent. A scentless envelope, blank as cold glass, as if it had never sat in a drawer or a leather bag or a courier's rain-wet jacket, as if it had simply come into being halfway up his stairs.\n\nHe turned the lower border into the raking side-light, and caught a row of marks he had missed at first glance. Not ink this time, but a crisp mechanical pressure worked into the fiber itself, raised and silver-dark, the way winter frost writes across the inside of a parlor window. The characters looked identical whether he held the paper upright or flipped it upside down.\n\nRay stared until the lamp hummed louder than the rain. They were written in no alphabet he had ever filed, scanned, or seen on a harbor shipping manifest, and yet their sense settled behind his eyes the way a street sign reads in a dream: a threshold. A hinge. Mind the gap between what Marden calls itself and what stands under it.\n\nHe laid the sealed envelope flat on the blotter and noticed his fingers were completely steady, which unsettled him more than a tremor would have. Some quiet part of him, the same restless part that had walked out of the Marden Records Office ten years back, had been waiting for this envelope longer than he cared to admit.",
                 "details": [
                   {
                     "phrase": "A scentless envelope",
@@ -207,7 +336,7 @@
                     "characters": ["protagonist"],
                     "caption": "A BUILDING YOU FORGET MID-GLANCE"
                   },
-                  "response": "Ray pulled the coordinates up on the ancient desktop, the fan roaring like it resented being asked. The pin dropped where he already knew it would: the dead end past the canneries, on the soaped-over face of Fulton Exchange. He had walked past it half a year ago serving papers on a ship's captain and not thought about it once, which was strange, now that he tried to. It was the kind of building you forgot while you were still looking at it.\n\nThe county had it listed and didn't. There was a parcel number, a tax history that stopped in 1971, and a current-owner field that read, in the same municipal font as everything else, a name with no record behind it: Margot Perrin. He ran her the way he ran everyone. Business filings, a license to broker information, the one trade that doesn't advertise, that finds you and never the other way round. A photo that resolved when he looked at it and blurred the instant he looked away.\n\nShe had appeared in Marden fully formed, the records said, six years ago: no childhood, no prior address, a woman who began at middle age. He had seen aliases before. Aliases have seams. This had none. It had the smoothness of something that had been written into the city rather than born into it.\n\nHe copied the address under the coordinates, and the two lines of his own handwriting sat there agreeing with each other, and Ray understood he was going to go. Of course he was. The letter had said he would, in past tense, two weeks from a night that had not happened yet.",
+                  "response": "Ray left the black envelope sealed beside the lamp and pulled the scored coordinates up on his ancient desktop, the tower fan roaring like it resented being asked for honest work. The parcel pin dropped exactly where his Records Office memory said it would: the dead end past the canneries, square on the limestone-and-brick face of Fulton Exchange. He had walked past those doors half a year ago serving papers on a tugboat captain and not given the building a second thought, which bothered him now that he tried to picture it. It was the kind of building you forgot while you were still looking at it, a blank patch in the waterfront skyline that everyone stepped around without asking why.\n\nThe county tax database had it listed and did not. There was a parcel number, an assessment line that stopped dead in 1971 without a demolition permit or a transfer note, and a current-owner field rendered in the exact same municipal font as every dry cleaner on Cutler Avenue: Margot Perrin.\n\nHe ran her the way he ran every name that smelled off. Business filings, court dockets, utility liens, state licenses. She held a municipal license to broker information, the one quiet trade that never advertises, that finds you and never the other way round. Attached to the registry entry was a black-and-white ID photograph that resolved when he looked at it dead-on and seemed to smear at the corners the instant his eyes slid toward the street address.\n\nShe had appeared in Marden fully formed, the filings said, six years ago: no birth index, no schooling, no prior city, a woman who began at thirty with a clean ledger. Ray had chased aliases for a decade. Aliases have seams, a gap in employment, a forwarding slip that slips out of sequence. This record had none. It had the unnatural smoothness of something written into the city rather than born inside it.\n\nHe copied the street number beneath his block coordinates on the legal pad and glanced back at his phone screen, where the gallery still held the photograph of the intact seal stamped November 28th. Fourteen days out. Two lines of his own handwriting sat agreeing on the yellow pad while the sealed envelope waited cold beside his elbow, and Ray understood he was going down past the canneries before that date arrived.",
                   "details": [
                     {
                       "phrase": "forgot while you were still looking at it",
@@ -228,7 +357,7 @@
                 },
                 {
                   "key": "1A-2B",
-                  "label": "Research Margot Perrin",
+                  "label": "Trace the Fulton Exchange lease",
                   "panelKey": "1A-2B",
                   "visualBeat": {
                     "locationKey": "office",
@@ -240,7 +369,7 @@
                     "characters": ["protagonist"],
                     "caption": "HER SIGNATURE AND HIS WERE THE SAME HAND"
                   },
-                  "response": "He left the coordinates for later and went after the name on the photograph instead. A face was easier to chase than a place; faces had pasts. Or they were supposed to.\n\nMargot Perrin had none. Ray ran every search a decade in this work had taught him, the bread and butter he could do half-drunk, and every one came back the same way: she appeared in Marden fully formed, six years back, with no birth record, no schooling, no prior city, a woman who simply commenced. The earliest document was a lease, on Fulton Exchange, the dead building past the canneries, signed in a hand that leaned backward off the line, tired, as if the letters themselves wanted to lie down.\n\nHe knew that lean. He had spent his whole life failing to correct it. Her signature and his were the same crooked hand.\n\nThat was when the room went quiet in the particular way a room goes quiet when you have stopped being able to lie to yourself. He looked again at the letter, at the date along its foot, November 28th, and did the arithmetic he had been avoiding. Fourteen days. Whatever was supposed to happen at Fulton Exchange had a deadline, and the deadline was written in the same hand that had addressed an envelope to a man who had never seen it.\n\nHe poured the whiskey he had promised himself at four o'clock and did not drink it. He just watched the silver name lean toward a light that wasn't there, keeping its own slow time.",
+                  "response": "He skipped the aerial survey and went straight into the municipal lease clerk's index for the Fulton Exchange lot. Maps could lie by omission, and Ray had spent five years at Records watching developers shuffle zoning lines until nobody knew who owned the alley. Paper leases needed a live signature and a notary stamp, and signatures had pasts. Or they were supposed to.\n\nThe current leaseholder was listed as Margot Perrin, and Margot Perrin had no past at all. Ray ran every background search a decade of skip-tracing had drilled into his fingertips, the quiet bread-and-butter checks he could pull half-drunk at midnight, and every register came back clean to the point of sickness. She had appeared in Marden six years back with no birth record, no schooling, no prior zip code, no bank history before a single cash deposit, a woman who simply commenced. The earliest instrument bearing her name was a ninety-nine-year commercial lease on Fulton Exchange, the dead exchange building past the canneries.\n\nRay printed the scanned signature page and laid it flat beside the still-sealed black envelope. At the bottom of the municipal lease, Margot Perrin's name leaned backward off the typed line, heavy on the downstroke, tired, as if the letters themselves wanted to lie down. The capital stem carried a tight upward hook he knew better than his own face.\n\nHe had spent thirty-five years failing to straighten that lean. Her signature and his were the same crooked hand.\n\nThe office went quiet in the heavy way a room goes quiet when a man runs out of polite lies to tell himself. Downstairs Tully's jukebox paused between records, leaving only the cold rain ticking against the glass. Ray looked from the printed lease to his phone, where the photo of the intact seal still carried its impossible November 28th timestamp. Fourteen days out. Whatever waited at Fulton Exchange had a deadline, and the leaseholder signed her name in the exact hand staring up from the black paper.\n\nHe poured the two fingers of whiskey he had promised himself at four o'clock and left the glass untouched beside the lease. He just watched the silver name lean toward a light that wasn't there, keeping its own patient time.",
                   "details": [
                     {
                       "phrase": "the same crooked hand",
@@ -249,13 +378,13 @@
                     },
                     {
                       "phrase": "November 28th",
-                      "note": "Fourteen days. A deadline in his own hand on a letter he never wrote. If there's truth in any of it, the clock is already running.",
+                      "note": "Fourteen days. The impossible timestamp on his phone photo sits right beside a lease signed in his own slant. If there's truth in any of it, the clock is already running.",
                       "evidenceCard": "November 28th Deadline"
                     },
                     {
                       "phrase": "a light that wasn't there",
                       "note": "The silver kept leaning toward a lamp that wasn't burning. He's stopped trying to explain that one. He's just watching it now, the way you watch a thing that might move.",
-                      "evidenceCard": ""
+                      "evidenceCard": "Unseen Light"
                     }
                   ]
                 },
@@ -273,7 +402,7 @@
                     "characters": ["protagonist"],
                     "caption": "DEPTH WHERE PAPER HAS NO DOWN"
                   },
-                  "response": "Ray was a process server, not a chemist, but the Records Office had made him careful, and careful was a kind of science. He got the desk lamp, a loupe from the drawer he kept for forged signatures, and bent over the silver name like a jeweler.\n\nUnder magnification the ink stopped behaving like ink. It had no edge. Real ink, even the good metallic stuff, sits on the fiber and stops; you can find where the letter ends. This did not end. It thinned into the paper and kept going, down, the way a reflection keeps going past the surface of water, depth where there was only supposed to be a sheet of stock a third of a millimeter thick.\n\nHe moved the loupe and the shimmer followed, not the lamp. He turned the lamp off entirely. The name still leaned, still caught a light, paler now, coming from inside the letters themselves or from somewhere on the far side of them.\n\nHe wrote it down because writing it down was the only thing keeping his hands busy: unusual ink properties. The phrase was a coward's phrase and he knew it. What he meant was that his own name had been written on this envelope in something that wasn't ink, by a hand that was his, to be read by no one in the world but him, and that the careful, paper-trail part of him, the part that always came back to something ordinary, had finally followed a trail all the way to the place where ordinary stopped.",
+                  "response": "Ray was a former clerk and a tired process server, not a laboratory chemist, yet the Marden Records Office had made him careful, and careful was its own kind of science. Before he chased coordinates past the canneries or trusted a phone timestamp that claimed tonight was two weeks away, he wanted to know what was sitting in front of him. He left the cold red wax sealed, pulled his brass ten-power loupe from the top drawer where he kept it for forged notarizations, and bent over the silver lettering like a watchmaker.\n\nUnder magnification the ink stopped behaving like anything that came out of a bottle. It had no edge. Real ink, even high-grade metallic pigment, rides on top of the paper fibers and stops where the nib lifts; under glass you can always see the dry ridge where a stroke begins and terminates. This did not end. The silver thinned into the black cotton stock and kept going downward, the way a streetlight reflection keeps going past the skin of a dark puddle, real depth inside a sheet barely a third of a millimeter thick.\n\nHe shifted the loupe two inches left and the cool silver shimmer followed his lens, ignoring the brass desk lamp altogether. Out of stubbornness he reached up and clicked the lamp off.\n\nRain-washed neon from Tully's sign barely grazed the ceiling, leaving the desk in deep shadow. Still the name held its lean, catching a pale, cold sheen that came either from inside the strokes themselves or from some open corridor standing on the far side of the black paper.\n\nRay clicked the lamp back on, picked up his pencil, and wrote a line on his legal pad because keeping his hands busy beat staring into the glass: unusual ink properties. It was a coward's phrase and he knew it the instant the graphite dried. What he meant was that his own name had been set down on this envelope in something that was not ink, by a hand that was his, to be read by no camera and no stranger on earth, and that the careful clerk's instinct that always brought every paper trail home had finally walked him straight to the place where ordinary stopped.",
                   "details": [
                     {
                       "phrase": "It had no edge",
@@ -281,8 +410,8 @@
                       "evidenceCard": "Unusual Ink Properties"
                     },
                     {
-                      "phrase": "the shimmer followed, not the lamp",
-                      "note": "He turned the lamp off. The name still caught a light, paler, coming from inside the letters or the far side of them. Ink doesn't bring its own light.",
+                      "phrase": "shimmer followed his lens",
+                      "note": "He turned the lamp off. The name still caught a pale light, coming from inside the letters or the far side of them. Ink doesn't bring its own light.",
                       "evidenceCard": "Unusual Ink Properties"
                     },
                     {
@@ -300,7 +429,7 @@
               "options": [
                 {
                   "key": "1B-2A",
-                  "label": "Head to the coordinates now",
+                  "label": "Head to Fulton Exchange now",
                   "panelKey": "1B-2A",
                   "visualBeat": {
                     "locationKey": "fulton_exchange",
@@ -310,9 +439,9 @@
                     "lighting": "Harbor fog sodium streetlamp behind him, faint cyan-violet seam glowing around the chained doorframe",
                     "anomalyLevel": "bleed",
                     "characters": ["protagonist"],
-                    "caption": "FULTON EXCHANGE — PAST THE CANNERIES"
+                    "caption": "FULTON EXCHANGE · PAST THE CANNERIES"
                   },
-                  "response": "Ray did not wait for morning. Morning was for people who thought daylight changed what a thing was. He pocketed the letter and the photograph, took the revolver he had not cleaned since the Records Office, and drove out past the canneries with the wipers losing their argument with the rain.\n\nFulton Exchange was exactly where the coordinates said and exactly as forgettable as before: soaped windows, a padlock gone orange with rust, a face the eye wanted to slide off. He had to keep deciding to look at it. On the door, under the chain, someone had marked the brick: the same compass crossed with a closed eye from the seal, drawn not in paint but in that silver-dark pressure, raised out of the stone as if the wall had grown it.\n\nAround the symbol ran a line of threshold graffiti, the dream-language from the envelope's edge, the words that read the same any way you turned them. He could not read them and understood them anyway. They were instructions. They were a warning. They were, he was fairly sure, addressed to him by name.\n\nBehind the padlocked door, though every window was dark and the place had been dead for twenty years, he could hear a city. Not this one, its traffic, its gulls, its particular rain. Another Marden, going about its night a half-inch and a whole world away, on the far side of a door he had two weeks, the letter said, to walk through.",
+                  "response": "Ray did not wait for morning. Morning was for people who thought pale harbor daylight changed what a thing was. He slid the November 28th letter and the double-exposed street photograph into his inside coat pocket, took the heavy brass flashlight and battered pocket notebook he always carried on night walks, and drove out past the brick canneries with his wiper blades losing their argument against the rain.\n\nFulton Exchange stood at the blind end of Dock Road, exactly where the letter had named it and exactly as forgettable as an unfiled plat: tall arched windows soaped white on the inside, a heavy steel padlock gone orange with salt rust, a limestone facade the eye kept trying to slide off toward the harbor lights. Ray had to keep deciding to look directly at the doorway. He thumbed his flashlight on and swept the beam down the chained double doors.\n\nOn the wet jamb beside the rusted links, someone had worked the stone: the same compass crossed with a closed eye from the cold red seal, not brushed on in paint but standing out in faint, cold metallic relief, as though the brick itself had pushed the shape forward from behind.\n\nRinging the emblem ran a neat band of threshold graffiti, sharp chalk-pale marks cut cleanly into the mortar joints. They did not belong to any dockside gang or city utility crew he had ever logged; they carried the patient symmetry of surveyor's shorthand, reading the same upside down as right side up. He did not know the alphabet, yet the sequence pricked behind his eyes like a half-remembered civic ordinance: a set of instructions, a boundary notice, and, he was uncomfortably certain, an invitation waiting with his name on it.\n\nHe switched the flashlight off and leaned one palm against the wet wood. Every upper window was black. The exchange had sat empty for twenty years. Yet behind the chained timber, he could hear a city. Not Marden's harbor gulls or the distant freight horn on the cut, but another traffic, another steady rain, another street going about its night half an inch and a whole world away, on the far side of the door his own letter claimed he would open in fourteen days.",
                   "details": [
                     {
                       "phrase": "the same compass crossed with a closed eye",
@@ -321,13 +450,13 @@
                     },
                     {
                       "phrase": "threshold graffiti",
-                      "note": "The dream-language from the envelope, ringing the symbol. Instructions, or a warning, in words that read the same any way you turn them. Meant to be understood, not read.",
+                      "note": "Sharp chalk-pale surveyor marks ringing the compass-and-eye on the mortar. Instructions, or a boundary warning, cut to read the same any way you turn them.",
                       "evidenceCard": "Threshold Graffiti"
                     },
                     {
                       "phrase": "he could hear a city",
                       "note": "Every window dark, the place dead twenty years, and behind the door, traffic, gulls, a different rain. Another Marden, awake, a half-inch away through a locked door.",
-                      "evidenceCard": ""
+                      "evidenceCard": "The Sound Behind the Door"
                     }
                   ]
                 },
@@ -345,7 +474,7 @@
                     "characters": ["protagonist"],
                     "caption": "SAL PETROSIAN'S WARNING"
                   },
-                  "response": "Before he did anything stupid, Ray did the smart thing he would regret: he called Sal. Sal Petrosian had analyzed handwriting for the DA's office for thirty years and owed Ray from a bad winter neither of them talked about. Ray photographed the letter and sent it over, no context, the way you do when you do not want to lead a witness.\n\nSal called back in four minutes, which was three and a half too fast. \"Where'd you get this.\" Not a question. Ray said a case. Sal was quiet long enough that the line hissed. \"It's your hand, Ray. I'd stake my pension. Pressure, slant, the little hitch on your capitals. It's you, down to the mood you were in. Tired. Scared, maybe.\" A pause. \"But the paper's wrong. I scaled it against your old statements and the letters are too consistent. No human writes the same R twice. Every one of these is identical. Like it was printed from a single perfect copy of how you write.\"\n\nThen Sal said the thing Ray would carry down the stairs and out to the car and through the rest of it: \"Do me a favor and don't go where it's telling you to go. I've seen two of these before, years apart. Both the same: their own handwriting, somebody else's paper. Both those men aren't in Marden anymore. And nobody can tell me where they went.\"\n\nRay thanked him, hung up, and reached for the keys.",
+                  "response": "Before he drove down past the canneries alone in November rain, Ray did the methodical thing he knew he was going to regret: he called Sal. Sal Petrosian had examined questioned documents for the Marden district attorney's office for thirty years and owed Ray from a lean, ugly winter neither of them brought up over coffee. Ray smoothed the folded letter flat under the desk lamp, avoiding the black envelope entirely, snapped two crisp shots of the dark iron-grey script, and texted them over with zero explanation, the way you hand evidence to a lab when you do not want to poison the reading.\n\nSal called back in four minutes, when a real comparison took forty. \"Where did you pull this,\" he said. Not a question.\n\nRay stepped to the rain-streaked window overlooking Tully's neon sign. \"New file. Just tell me if somebody's trying to frame my hand.\"\n\nSal stayed quiet long enough for the wet static on the line to hiss. \"It is your hand, Ray. I would stake my pension and both thumbs on it. Downstroke pressure, backward slant, that tired little hitch where you cross your capitals. It is even you down to the mood you were sitting in when you wrote it. Exhausted. Cornered, maybe.\" A dry rustle of paper came across the receiver. \"Except the spacing is wrong. I pulled two of your old process affidavits and scaled the strokes side by side. The letters are too consistent. No living human writes the same hooked R twice in a single paragraph. Every single one on this page is dead identical. Like it was printed from one perfect composite of how you write.\"\n\nRay's mouth went dry. \"A computer font.\"\n\n\"Not a font,\" Sal said flatly, and then gave Ray the sentence he would carry down the stairs, out to the car, and through everything waiting past the canneries. \"Do an old man a favor and leave whatever address is on that page alone. I have seen two of these before, years apart. Same game both times: a man's own handwriting on paper he never touched. Both those men aren't in Marden anymore. No bodies, no forwarding slips, and nobody at City Hall will say where they went.\"\n\nRay thanked him quietly, set the receiver down, and reached across the blotter for his keys.",
                   "details": [
                     {
                       "phrase": "too consistent",
@@ -358,7 +487,7 @@
                       "evidenceCard": "Handwriting Analysis"
                     },
                     {
-                      "phrase": "those men aren't in Marden anymore",
+                      "phrase": "aren't in Marden anymore",
                       "note": "Sal has seen two of these before. Both men got the same letter in their own hand. Both are gone, and no one can say where. The pattern ends with people leaving.",
                       "evidenceCard": "Sal's Warning"
                     }
@@ -366,19 +495,19 @@
                 },
                 {
                   "key": "1B-2C",
-                  "label": "Search for The Threshold online",
+                  "label": "Search Fulton Exchange online",
                   "panelKey": "1B-2C",
                   "visualBeat": {
                     "locationKey": "office",
                     "camera": "over_shoulder",
                     "subject": "Vintage 1952 monochrome civic dedication photograph displayed on Ray's computer monitor showing Margot Perrin standing unaged in the front row before a glowing doorway",
-                    "action": "Ray leans close to the monitor as an archival 1952 newspaper clipping flickers before vanishing, Margot Perrin's sharp silhouette unmistakably clear in the crowd",
+                    "action": "Ray leans close to the monitor as an archival 1952 newspaper clipping flickers before vanishing, Margot Perrin's sharp silhouette standing clear in the crowd",
                     "lighting": "Flickering monitor light casting crisp shadows across Ray's face with a faint cyan gleam in the archived doorway",
                     "anomalyLevel": "bleed",
                     "characters": ["protagonist", "antagonist"],
-                    "caption": "1952 DEDICATION — UNAGED"
+                    "caption": "1952 DEDICATION · UNAGED"
                   },
-                  "response": "Ray went where his generation always went when the world stopped making sense: he opened a browser. He typed the dream-word from the envelope the only way he could spell it, the threshold, along with Fulton Exchange, and watched the screen do something screens are not supposed to.\n\nThe results loaded and unloaded. A city-planning record for the building flashed up, surveyor's notes, a 1952 dedication, and was gone between blinks, replaced by a 404 that had not been there a second before. He hit back. The page was missing now, and so was the cache, and so, when he checked, was the file's ever having existed: a missing city file, a hole in the public record shaped exactly like the thing he was looking for.\n\nHe got faster than it was. A 1952 newspaper clipping loaded for half a second, showing men in good coats before a door that was not soaped over, that glowed, that clearly led somewhere, and Ray got a screenshot a heartbeat before the tab closed itself.\n\nIn the clipping's front row, between the mayor and a priest, stood a woman who had not aged in seventy-three years. The backward-leaning signature in the caption. A face that blurred when he zoomed in. Margot Perrin, present at the opening of a door the internet was working very hard to forget.",
+                  "response": "Ray went where a tired investigator always went before burning shoe leather in harbor rain: he woke his humming desktop and opened a browser. He set the broken dark-red wax and the double-exposed street photograph beside the keyboard, typed Fulton Exchange along with the compass-and-eye description and the date November 28th, and watched the monitor do something ordinary computers are not supposed to do.\n\nThe search results loaded and unloaded right in front of his eyes. A municipal planning ledger for the building flashed onto the glass, surveyor's margins, a 1952 civic dedication notice, a parcel transfer signed in cold block ink, and vanished between two blinks, replaced cleanly by a stark 404 error that had not existed a second earlier. Ray hit the back button. The index link was gone now too, along with his browser history and the cached preview, leaving a missing city file, a neat rectangular hole in Marden's public record shaped exactly like the building named in his letter.\n\nFive years at the Records Office had taught him one useful reflex: when a file tries to walk off a table, you grab the paper faster than the clerk. He ran the query again through the library's old microfilm mirror, fingers poised over the capture keys.\n\nA 1952 newspaper clipping flared onto the screen for half a breath: rain-coated aldermen and dock commissioners gathered outside Fulton Exchange before an open doorway that was not soaped over, a doorway that threw a pale, cold glow across the wet cobblestones as though it opened onto another room entirely. Ray snapped a screenshot a heartbeat before the browser tab slammed shut on its own.\n\nHe opened the saved capture and leaned in until the monitor light chilled his glasses. In the clipping's front row, standing poised between the mayor and a harbor priest, was a woman who had not aged in seventy-three years. Her name sat printed cleanly in the caption beside a reproduced dedication register bearing a familiar backward-leaning slant: Margot Perrin, present at the opening of a door that Marden's own records were working very hard to forget.",
                   "details": [
                     {
                       "phrase": "loaded and unloaded",
@@ -392,7 +521,7 @@
                     },
                     {
                       "phrase": "a woman who had not aged in seventy-three years",
-                      "note": "1952 dedication, front row: Margot Perrin, same backward lean, same face that blurs when you look hard. She was at the door's opening seventy-three years ago and hasn't changed.",
+                      "note": "1952 dedication, front row: Margot Perrin, same backward lean, same poised stillness. She was at the door's opening seventy-three years ago and hasn't changed.",
                       "evidenceCard": "1952 Newspaper Clipping"
                     }
                   ]
@@ -415,13 +544,13 @@
                     "lighting": "Warm red-amber neon and vintage jukebox glow cutting through smoky dive-bar shadows",
                     "anomalyLevel": "subtle",
                     "characters": ["protagonist"],
-                    "caption": "TULLY'S BAR — DOWNSTAIRS"
+                    "caption": "TULLY'S BAR · DOWNSTAIRS"
                   },
-                  "response": "Tully's was directly under his office, which was either convenient or the reason his liver had opinions. Ray took the back stairs down into the noise and the beer-light and found Tully himself behind the bar, a man who had poured drinks in this neighborhood long enough to have heard everything twice.\n\nRay slid the envelope across the wood, name up. Tully looked at it the way older men look at weather coming in. \"Black paper,\" he said. \"Silver name.\" He did not touch it. \"A woman came in asking after you, maybe a week back. Sat right there. Didn't drink. Paid for a club soda she left full.\"\n\nRay asked what she looked like. Tully took his time. \"That's the thing. I keep losing her. Dark coat, I want to say, and no. Every time I get to her face it slides off, like trying to remember a smell. Tall. Patient. The kind of patient that's already won.\" He wiped the same clean spot on the bar. \"She knew your name before I said it. Knew you took your coffee black and switched to whiskey at four. And she said to tell you, her words, son, that you would write the letter yourself, in the end. That you always had.\"\n\nTully finally met his eyes. \"Thirty years I've tended this bar. Thrown out drunks and cops and one bishop. She's the first ever made me want to lock up early. Whatever she's selling, the city's got an under-side, and she stands on it. Don't buy.\"",
+                  "response": "Tully's sat directly beneath his floorboards, which was either convenient or the main reason Ray's liver kept its own grudges. If someone had watched this building closely enough to send a scentless black envelope up with Benny, they had probably crossed Tully's window first. Ray tucked the sealed stock into his dry inner pocket, took the narrow back stairs down into the warm smell of damp wool and stale draft beer, and found Tully himself leaning behind the mahogany counter, a man who had poured drinks on this corner long enough to have heard every lie in Marden twice.\n\nRay slid the sealed envelope across the scarred wood, silver name facing up. Tully did not pick it up. He studied it the way old dockworkers study a grey front rolling in off the breakwater. \"Heavy black paper,\" he murmured. \"Silver letters.\" He kept both hands folded on his bar towel. \"A woman came in asking after you, maybe a week back. Took the end stool by the rain glass. Did not touch a drop. Paid five bucks for a club soda and left the ice to melt.\"\n\nRay leaned an elbow on the wood. \"Give me a description.\"\n\nTully took his time, squinting at the empty stool as if she might still be sitting there. \"That is the strange part, Ray. I keep losing her. Long dark coat, I want to say, good wool, no logo. Every time I work my way up to her face it slides right off, like trying to hold onto a smell after the door closes. Tall. Still. The kind of patient that has already won the bet before you sit down.\" He wiped the same spotless circle of mahogany twice. \"She knew your full name before I spoke. Knew you drank your coffee black and switched to bourbon at four. And she asked me to pass along a line, her exact words, son: that you would write the letter yourself, in the end. That you always had.\"\n\nTully stopped wiping and met Ray's eyes squarely. \"Thirty years I have tended this bar. Thrown out brawlers, crooked inspectors, and one visiting bishop. She is the first ever made me want to flip the deadbolt before dark. Whatever she is selling, the city's got an under-side, and she stands squarely on it. Do not buy.\"",
                   "details": [
                     {
                       "phrase": "I keep losing her",
-                      "note": "Tully can't hold her face; it slides off like a half-remembered smell. Same as Perrin's photo, same as the silver ink. People tied to the under-side don't stay still in your memory.",
+                      "note": "Tully can't hold her face; it slides off like a half-remembered smell, the same way the silver ink refuses to sit still under the lamp. People tied to the under-side don't stay fixed in your memory.",
                       "evidenceCard": "Mystery Woman Description"
                     },
                     {
@@ -450,7 +579,7 @@
                     "characters": ["protagonist"],
                     "caption": "THE BRIEF SENSE OF BEING THE FORGERY"
                   },
-                  "response": "There was one explanation Ray had not ruled out because he had not dared: that he had written the thing himself. A blackout. A bad night the bourbon had eaten. So he tested it the only way he could. He set a clean sheet beside the envelope, uncapped a pen, and copied his own name in his own hand, the way he had done ten thousand times.\n\nHe set the two side by side under the lamp.\n\nThey were not the same, and the difference was the worst answer he could have gotten. His fresh signature wobbled: a living hand, tired, a little drunk, the R hooked slightly wider than the last because hands are weather, not machines. The envelope's name did not wobble anywhere. It was his hand with the life taken out of it, every stroke the platonic version of itself: a handwriting comparison that came back yes, identical, and that is the problem.\n\nYou could only make a mark like that if you held every version of his signature he had ever produced and had averaged them into one. If you had, in other words, the complete record of him. A self-written letter theory was almost comforting next to that: better a forgotten night than the idea that something out there kept the sum of every word he had written and could sign as him whenever it pleased.\n\nHe capped the pen. His copy looked human and small beside the other. He had the brief, vertiginous sense of being the forgery.",
+                  "response": "There was one ordinary explanation Ray had avoided naming because he did not care to look at it closely: that he had addressed the thing himself. A bad night two weeks back. Insomnia stacked on top of four fingers of cheap rye until the hours went missing cleanly. Before he gave an inch to frost-pressed border words or hidden cities under Marden, he owed himself an honest test. He pulled a clean yellow sheet from his pad, laid it beside the still-sealed black envelope, uncapped his fountain pen, and wrote his own name three times in a row, the way he had signed ten thousand filing slips and process receipts.\n\nHe set the two surfaces side by side under the pool of warm lamplight and leaned in.\n\nThey were not the same, and the gap between them was the worst verdict he could have asked for. His fresh ink wobbled across the paper grain: a living hand, stiff from the harbor damp, a little tired, the hooked R curving slightly wider on the second line than the first because human hands are weather, not printing presses. The silver name on the black stock did not wobble anywhere. Every downstroke carried his exact backward slant, yet with all the friction and hesitation stripped away, his hand with the life taken out of it, each letter reduced to the pure geometric average of itself: a handwriting comparison that came back yes, identical, and that was the whole problem.\n\nYou could only construct a signature that smooth if you possessed every check, deed slip, margin note, and bar tab a man had ever signed and flattened all thirty-five years of them into a single master plate. If you held, in other words, the complete record of him. A self-written letter theory suddenly felt almost tender next to that thought: far easier to accept a lost night of bourbon than to sit alone in a third-floor room knowing something outside kept the sum of every word he had ever written and could sign in his name whenever it chose.\n\nRay screwed the cap back onto his pen. Beside the cold silver strokes, his own fresh ink looked fragile, hurried, and small. For three long seconds he could not shake the brief, vertiginous sense of being the forgery.",
                   "details": [
                     {
                       "phrase": "his hand with the life taken out of it",
@@ -481,13 +610,13 @@
                     "lighting": "Rain-streaked window moonlight and neon amber from outside meeting luminous cyan-violet bleed beneath the floorboards",
                     "anomalyLevel": "bleed",
                     "characters": ["protagonist"],
-                    "caption": "3:00 AM — LISTENING TO THE FLOOR BREATHE"
+                    "caption": "3:00 AM · LISTENING TO THE FLOOR BREATHE"
                   },
-                  "response": "Ray did the sane thing, or its impression. He put the envelope in the desk drawer, turned the lock, killed the lamp, and lay down on the office couch with the rain doing its work on the window and the jukebox below playing something with too much trumpet. Sleep on it. Things were always smaller in the morning. That was practically a law.\n\nHe did not sleep so much as wait, and somewhere past three the waiting changed temperature. The room was the same and entirely wrong, the way a word repeated too many times stops being a word. Through the floor the jukebox kept playing, yet under it, fainter, was another music, in another bar, where the trumpet went somewhere his bar's trumpet didn't. He lay very still and listened to the hidden layer of the building breathe.\n\nHe understood, lying there, that the question was not whether the envelope was real. He had handled it. It was real. The question was older and worse and had been waiting under everything since 4:47: how long had the other Marden been there, pressed against this one, close as the far side of a wall, and how long had it been able to reach a man in his own office and write his name in his own hand without him feeling the pen move?\n\nMorning came. The envelope was exactly where he had locked it. It was, if anything, colder. And Ray Coyle, who had spent ten years proving the world came back to something ordinary, got up and went looking for the door.",
+                  "response": "Ray did the sane thing, or at least a serviceable imitation of it. He slid the sealed black envelope into the top desk drawer, turned the brass key until the bolt clicked home, killed the desk lamp, and stretched out fully clothed on the split-leather office couch with his coat pulled over his shoulders. Harbor rain worked steadily against the tall window while Tully's jukebox downstairs ran through an old brass standard with too much trumpet. Sleep on it. Strange paperwork always shrank in clean daylight. That had been a reliable rule for most of his adult life.\n\nHe did not actually sleep so much as lie still and listen to the building cool down, and somewhere past three in the morning the quiet changed temperature. The room stayed the exact same cramped third-floor box and went entirely wrong around its edges, the way an ordinary street name repeated twenty times stops sounding like English. Downstairs, Tully's closed up and the last record spun down into silence, yet beneath the quiet boards, fainter and steadier, rose another music, in another bar, a slower horn tracing notes Tully's jukebox did not carry. Ray kept his eyes open toward the plaster ceiling and listened to the hidden layer of the building draw one slow breath after another.\n\nHe understood, lying flat in the rain-grey dark, that the real question was no longer whether the scentless envelope and its frost-pressed edge were real. He had weighed the stock in his own palms. It was real. The real question was older and far colder, and it had been waiting under his floorboards since 4:47: how long had the other Marden stood pressed directly against this one, thin as plaster between two rooms, and how long had it been able to reach into an investigator's quiet office and write his name in his own hand without him ever feeling the pen move?\n\nPale grey morning finally washed the harbor glass. Ray unlocked the drawer. The envelope sat squarely where he had left it, untouched and, if anything, colder against his knuckles. And Ray Coyle, who had spent fifteen years proving the world always came back to something ordinary, reached for his coat and went looking for the door.",
                   "details": [
                     {
                       "phrase": "another music, in another bar",
-                      "note": "Under his own jukebox, fainter, a second song in a second bar where the trumpet goes somewhere his doesn't. The other city isn't out at the coordinates. It's here, under the floor.",
+                      "note": "Under his own jukebox, fainter, a second song in a second bar where the trumpet goes somewhere his doesn't. The other city isn't far across town. It's here, under the floor.",
                       "evidenceCard": "The Hidden Layer Question"
                     },
                     {

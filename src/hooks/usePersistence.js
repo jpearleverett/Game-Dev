@@ -128,45 +128,60 @@ export function usePersistence() {
     hydrate();
   }, []);
 
-  // Latest progress, readable from a flush that is not driven by the effect.
+  // Latest progress & hydration flags, readable from flushes outside the debounce effect.
   const progressRef = useRef(progress);
   progressRef.current = progress;
+  const hydrationCompleteRef = useRef(hydrationComplete);
+  hydrationCompleteRef.current = hydrationComplete;
+  // Serialized write queue so overlapping saveStoredProgress calls never race out of order.
+  const writeQueueRef = useRef(Promise.resolve());
+
+  const enqueueSave = useCallback((snapshot) => {
+    writeQueueRef.current = writeQueueRef.current
+      .catch(() => {})
+      .then(() => saveStoredProgress(snapshot));
+    return writeQueueRef.current;
+  }, []);
 
   const flushProgressNow = useCallback(() => {
-    if (!hydrationComplete) return;
+    if (!hydrationCompleteRef.current) return Promise.resolve();
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    saveStoredProgress(progressRef.current);
-  }, [hydrationComplete]);
+    return enqueueSave(progressRef.current);
+  }, [enqueueSave]);
 
-  // Auto-save on change with debouncing to prevent excessive writes
+  // Auto-save on change with debouncing to prevent excessive writes.
+  // Cleanup intentionally does NOT flush here (doing so wrote on every state
+  // change, defeating the 500ms debounce); unmount flushing lives in its own
+  // unmount-only effect below.
   useEffect(() => {
-    if (!hydrationComplete) return;
+    if (!hydrationComplete) return undefined;
 
-    // Clear any pending save
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
     }
 
-    // Debounce the save operation
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      saveStoredProgress(progress);
+      enqueueSave(progressRef.current);
     }, SAVE_DEBOUNCE_MS);
 
-    // Cleanup before the next effect. Deliberately NOT cancelling on teardown
-    // without writing: the cleanup used to drop a pending save on unmount, so
-    // sealing a belief and immediately leaving lost it.
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        saveStoredProgress(progressRef.current);
+    return undefined;
+  }, [progress, hydrationComplete, enqueueSave]);
+
+  // Dedicated unmount-only flush so a pending debounced write is never lost
+  // when leaving the app, without double-writing on every state transition.
+  useEffect(() => () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      if (hydrationCompleteRef.current) {
+        enqueueSave(progressRef.current);
       }
-    };
-  }, [progress, hydrationComplete]);
+    }
+  }, [enqueueSave]);
 
   // Backgrounding is the other way the debounced write was lost: the OS suspends
   // the JS thread before a 500ms timer fires, so a belief sealed and then
@@ -226,8 +241,30 @@ export function usePersistence() {
 
   const setPremiumUnlocked = useCallback((value = true) => {
     setProgress((prev) => {
-        if (prev.premiumUnlocked === value) return prev;
-        return { ...prev, premiumUnlocked: value };
+      const currentStory = normalizeStoryCampaignShape(prev.storyCampaign);
+      const alreadySynced = prev.premiumUnlocked === value
+        && (!value || (currentStory.fullUnlock === true && !currentStory.nextStoryUnlockAt && !prev.nextUnlockAt));
+      if (alreadySynced) return prev;
+      if (value) {
+        return {
+          ...prev,
+          premiumUnlocked: true,
+          nextUnlockAt: null,
+          storyCampaign: {
+            ...currentStory,
+            fullUnlock: true,
+            nextStoryUnlockAt: null,
+          },
+        };
+      }
+      return {
+        ...prev,
+        premiumUnlocked: false,
+        storyCampaign: {
+          ...currentStory,
+          fullUnlock: false,
+        },
+      };
     });
   }, []);
 
@@ -251,7 +288,7 @@ export function usePersistence() {
     }
     const blank = createBlankProgress();
     progressRef.current = blank;
-    await saveStoredProgress(blank);
+    await enqueueSave(blank);
     await storyGenerationService.resetGeneratedContent();
     try {
       // Lazy-require so Node-only tests without expo-file-system stay cleanly isolated.
@@ -261,7 +298,7 @@ export function usePersistence() {
     } catch (_e) { /* ComicPanelService optional during pure tests */ }
     setProgress(blank);
     return blank;
-  }, []);
+  }, [enqueueSave]);
 
   return {
     progress,

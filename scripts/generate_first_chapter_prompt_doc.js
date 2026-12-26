@@ -90,8 +90,8 @@ function buildGroundingSection({ ABSOLUTE_FACTS, WRITING_STYLE }, { includeStyle
 - Residence: ${safe(ABSOLUTE_FACTS.protagonist.residence)}
 - Vice: ${safe(ABSOLUTE_FACTS.protagonist.vices?.[0])}
 
-### VICTORIA (Keep her MYSTERIOUS)
-- Name used: Victoria Blackwell
+### MARGOT (Keep her MYSTERIOUS)
+- Name used: Margot Perrin
 - Communication: dead letters (glyphs) and thresholds; keep her motives and history opaque
 - Rule: do NOT explain her. Imply power through specifics, restraint, and consequences.
 
@@ -101,12 +101,12 @@ function buildGroundingSection({ ABSOLUTE_FACTS, WRITING_STYLE }, { includeStyle
 - Core mystery: ${safe(ABSOLUTE_FACTS.setting.coreMystery)}
 
 ### CHAPTER 1 REVEAL ARC (Mandatory)
-- By the END of 001A: Jack finds proof the world isn't as it seems (no longer comfortable skepticism).
-- By the END of 001C: Jack can no longer deny it (undeniable, irreversible encounter/consequence).
-- By the END of 001C: Jack SOLVES a glyph (a “dead letter”) and uses the solution to move deeper into the Under-Map.
+- By the END of 001A: Ray finds proof the world isn't as it seems (no longer comfortable skepticism).
+- By the END of 001C: Ray can no longer deny it (undeniable, irreversible encounter/consequence).
+- By the END of 001C: Ray SOLVES a glyph (a “dead letter”) and uses the solution to move deeper into the Under-Map.
 
 ### CAST CONSTRAINT (Chapter 1 only)
-- Do not introduce any named recurring characters besides Jack and Victoria.
+- Do not introduce any named recurring characters besides Ray and Margot.
 - Other people may appear only as unnamed background (e.g., a bartender, a guard), without backstory or ongoing threads.
 
 ### TERMINOLOGY
@@ -137,7 +137,7 @@ function buildCharacterSection({ CHARACTER_REFERENCE }) {
 
   return `## CHARACTER VOICES (Match these exactly)
 
-### JACK HALLOWAY (Protagonist - Narration is close third-person on Jack)
+### RAY COYLE (Protagonist - Narration is close third-person on Ray)
 Role: ${protagonist.role}, ${protagonist.age}
 Voice: ${protagonist.voiceAndStyle.narrative}
 Internal Monologue: ${protagonist.voiceAndStyle.internalMonologue}
@@ -145,14 +145,14 @@ Dialogue: ${protagonist.voiceAndStyle.dialogue}
 Example Phrases:
 ${formatExamples(protagonist.voiceAndStyle.examplePhrases)}
 
-### VICTORIA BLACKWELL (Keep her MYSTERIOUS)
+### MARGOT PERRIN (Keep her MYSTERIOUS)
 Role: ${antagonist.role}
 Voice (Speaking): ${antagonist.voiceAndStyle.speaking}
 Voice (Written): ${antagonist.voiceAndStyle.written}
 
 Rules (Chapter 1):
 - Do not provide her backstory, full agenda, or “how the Under-Map works.”
-- Imply power through precision: what she knows, what she withholds, and what happens when Jack disobeys.
+- Imply power through precision: what she knows, what she withholds, and what happens when Ray disobeys.
 - Keep her dialogue elegant and controlled. No lore monologues.
 `;
 }
@@ -229,9 +229,9 @@ ${SUBTEXT_REQUIREMENTS.examples.map((e) => `"${e.surface}" → Subtext: "${e.sub
 }
 
 function buildVoiceDNASection({ VOICE_DNA }, charactersInScene = []) {
-  // For the Chapter 1 authoring prompt, restrict to Jack + Victoria only.
+  // For the Chapter 1 authoring prompt, restrict to Ray + Margot only.
   // (Other characters exist in the full story bible, but we want a focused opening.)
-  const uniqueVoices = ['jack', 'victoria'];
+  const uniqueVoices = ['ray', 'margot'];
 
   let voiceSection = `
 ## CHARACTER VOICE DNA
@@ -266,15 +266,15 @@ function buildKnowledgeSection() {
   // Mirrors the empty-state output of StoryGenerationService._buildKnowledgeSection
   return `## CHARACTER KNOWLEDGE STATE
 
-### WHAT JACK KNOWS:
+### WHAT RAY KNOWS:
 - Just beginning investigation
 
-### WHAT JACK SUSPECTS (but hasn't confirmed):
+### WHAT RAY SUSPECTS (but hasn't confirmed):
 - None yet
 
-### WHAT JACK DOES NOT YET KNOW (do not reveal prematurely):
+### WHAT RAY DOES NOT YET KNOW (do not reveal prematurely):
 - What the Under-Map truly is (at the START of Chapter 1)
-- Victoria Blackwell’s true agenda and constraints
+- Margot Perrin’s true agenda and constraints
 `;
 }
 
@@ -286,7 +286,7 @@ function buildConsistencySectionEmpty() {
 
 ### YOUR CONSISTENCY RESPONSIBILITIES
 1. In your "consistencyFacts" array, include 3-5 NEW specific facts from your narrative
-   Examples: "Jack pocketed the dead letter and felt it warm like skin", "Victoria's ink bled into a glyph when Jack lied"
+   Examples: "Ray pocketed the dead letter and felt the wax stay cold as stone", "Margot's silver ink leaned toward a light not in the room"
 
 2. NEVER contradict:
    - Character names and relationships
@@ -308,7 +308,7 @@ function buildEngagementGuidanceSection(chapter, subchapter) {
   section += `\n### SUBCHAPTER ${subLabel} (NO PRIOR STORY) ROLE\n`;
   if (subchapter === 1) {
     section += `- This is the OPENING of the story\n`;
-    section += `- Establish atmosphere, Jack’s baseline, and the inciting disruption\n`;
+    section += `- Establish atmosphere, Ray’s baseline, and the inciting disruption\n`;
     section += `- Plant the first questions and seeds of the larger pattern\n`;
     section += `- Hook: End with a question or complication that demands continuation\n`;
   } else if (subchapter === 2) {
@@ -366,40 +366,40 @@ Write **Chapter ${chapter}, Subchapter ${subchapter} (${subchapterLabel})**
   task += `
 
 ### PLAYER PATH PERSONALITY (CRITICAL FOR CONSISTENCY)
-Based on player's choices, Jack's behavior pattern is: **${personality.narrativeStyle}**
+Based on player's choices, Ray's behavior pattern is: **${personality.narrativeStyle}**
 - Dialogue tone should be ${personality.dialogueTone}
 - Risk tolerance: ${personality.riskTolerance}
 
-**IMPORTANT:** Jack's actions and dialogue MUST reflect this established personality pattern.`;
+**IMPORTANT:** Ray's actions and dialogue MUST reflect this established personality pattern.`;
 
   // Add personality-specific voice guidance, matching the StoryGenerationService logic for balanced (default).
   task += `
 
-**BALANCED JACK VOICE NOTE:**
-Jack adapts his approach to the situation. He can be patient when it serves him, aggressive when pushed. Match the narrative moment—if stakes are high and time is short, he acts; if information is needed, he investigates.`;
+**BALANCED RAY VOICE NOTE:**
+Ray adapts his approach to the situation. He can be patient when it serves him, direct when pushed. Match the narrative moment: if stakes are high and time is short, he acts; if information is needed, he investigates.`;
 
   // Word count guidance is embedded in MASTER_SYSTEM_PROMPT; keep a small reminder here.
   task += `
 
 ### OUTPUT REQUIREMENTS
 - Return VALID JSON only (schema enforced by the engine)
-- Use SINGLE QUOTES for all dialogue
+- Use DOUBLE QUOTES for all dialogue
 - Ensure the canonical "narrative" string matches your branching segments exactly
 - Do not contradict ABSOLUTE_FACTS or CONSISTENCY_RULES
-- Do not introduce any named recurring characters besides Jack and Victoria
-- Chapter 1 arc: proof by end of 001A; undeniable by end of 001C; at end of 001C Jack solves a “dead letter” glyph to move deeper into the Under-Map
+- Do not introduce any named recurring characters besides Ray and Margot
+- Chapter 1 arc: proof by end of 001A; undeniable by end of 001C; at end of 001C Ray seals his first reading of the Under-Map
 
 ### CHAPTER 1 STORY DESIGN PRINCIPLES (Make it compelling)
-1. The “normal” world should already feel pressurized: Jack’s routine almost works, but it’s brittle.
+1. The “normal” world should already feel pressurized: Ray’s routine almost works, but it’s brittle.
 2. Dead letters/glyphs must behave like a system (constraints, inputs, outputs), not vibes.
-3. Proof should be physical and costly. Belief becomes irreversible because it costs Jack something.
-4. Victoria is negative space: show impact, timing, precision, surveillance; do not explain her.
+3. Proof should be physical and costly. Belief becomes irreversible because it costs Ray something.
+4. Margot is negative space: show impact, timing, precision, surveillance; do not explain her.
 5. Escalate as: clue → implication → consequence (the world forces the next move).
-6. Give Jack a plausible rationalization that almost wins, then break it with one un-fileable detail.
-7. Make the hook personal and concrete (a name, smell, phrase, object) — not abstract guilt.
-8. The city/Under-Map should feel reactive (routes, signage, reflections, thresholds behaving like a predator).
-9. Resolve one contained question inside Chapter 1 (how to read/solve a dead letter) while opening larger ones.
-10. End of 001C is the first deliberate use of magic: solving the dead letter causes access/activation and moves Jack deeper.`;
+6. Give Ray a plausible rationalization that almost wins, then break it with one un-fileable detail.
+7. Make the hook personal and concrete (a name, smell, phrase, object), not abstract guilt.
+8. The city/Under-Map should feel reactive (routes, signage, reflections, thresholds behaving like a hidden grid).
+9. Resolve one contained question inside Chapter 1 while opening larger ones.
+10. End of 001C is the first undeniable threshold moment that forces Ray to stake a belief.`;
 
   // For Chapter 1 there are no previous threads; still keep the rule.
   task += `
@@ -421,13 +421,13 @@ function buildStoryContextEmpty(chapter, subchapter) {
   summary += `\n${'#'.repeat(80)}\n`;
   summary += `## OPENING REQUIREMENTS\n\n`;
   summary += `You are writing Chapter ${chapter}, Subchapter ${subchapter} (${['A', 'B', 'C'][subchapter - 1]}).\n\n`;
-  summary += `1. **START** at the inciting incident with Jack in Ashport\n`;
+  summary += `1. **START** at the inciting incident with Ray in Marden\n`;
   summary += `2. **ESTABLISH** atmosphere, baseline, and the first disruption\n`;
   summary += `3. **PLANT** questions and hooks; do not explain everything\n`;
   summary += `4. **END** with a forward-driving hook that demands the next subchapter\n`;
   summary += `\n### CHAPTER 1 REQUIRED MILESTONES\n`;
   summary += `- End of 001A: proof the world isn't as it seems (no longer deniable comfort)\n`;
-  summary += `- End of 001C: undeniable; and Jack solves a dead letter glyph that unlocks deeper access\n`;
+  summary += `- End of 001C: undeniable; Ray crosses the threshold and seals his first reading of the Under-Map\n`;
   summary += `${'#'.repeat(80)}\n`;
   return summary;
 }
@@ -440,13 +440,13 @@ function modifyMasterSystemPromptForFirstChapter(prompt) {
   out = out.replace(
     /<reveal_timing>[\s\S]*?<\/reveal_timing>/m,
     `<reveal_timing>
-- By the END of 001A: Jack finds proof the world isn't as it seems.
-- By the END of 001C: Jack can no longer deny it.
-- By the END of 001C: Jack solves a glyph (a “dead letter”) and uses the solution to move deeper into the Under-Map.
+- By the END of 001A: Ray finds proof the world isn't as it seems.
+- By the END of 001C: Ray can no longer deny it.
+- By the END of 001C: Ray seals his first reading of the Under-Map and moves deeper into Marden's second layer.
 </reveal_timing>`
   );
 
-  out += `\n\n<chapter1_opening_directive>\n- This is Chapter 1. There is no prior narrative. Do not recap or reference unseen events.\n- Do not introduce named recurring characters besides Jack and Victoria.\n</chapter1_opening_directive>\n`;
+  out += `\n\n<chapter1_opening_directive>\n- This is Chapter 1. There is no prior narrative. Do not recap or reference unseen events.\n- Do not introduce named recurring characters besides Ray and Margot.\n</chapter1_opening_directive>\n`;
 
   return out;
 }
@@ -561,7 +561,7 @@ ${storyBible.CONSISTENCY_RULES.map((rule) => `- ${rule}`).join('\n')}
     pathKey: 'ROOT',
     // No choices yet => balanced default
     pathPersonality: {
-      narrativeStyle: 'Jack balances intuition with evidence',
+      narrativeStyle: 'Ray balances intuition with evidence',
       dialogueTone: 'adapts to the situation',
       riskTolerance: 'moderate',
     },

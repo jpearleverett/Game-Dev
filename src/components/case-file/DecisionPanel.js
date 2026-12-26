@@ -1,11 +1,12 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
+import React, { useRef, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, Animated } from 'react-native';
 import ConfettiCannon from "react-native-confetti-cannon";
 
 import DecisionDossier from "../DecisionDossier";
 import { FONTS, FONT_SIZES } from '../../constants/typography';
 import { SPACING, RADIUS } from '../../constants/layout';
 import useResponsiveLayout from '../../hooks/useResponsiveLayout';
+import { useGameStateOptional } from '../../context/GameContext';
 
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) => Math.max(10, Math.floor(value * FONT_TWEAK_FACTOR));
@@ -31,9 +32,12 @@ export default function DecisionPanel({
   lockCelebrationOpacity,
   lockCelebrationScale,
   lockedDecisionTimestamp,
+  reducedMotion = false,
 }) {
   const { moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
-  
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
+
   const decisionSectionRef = useRef(null);
   const [confettiOrigin, setConfettiOrigin] = useState({ x: -10, y: 0 });
   const lastOriginRef = useRef({ x: -10, y: 0 });
@@ -133,6 +137,7 @@ export default function DecisionPanel({
               isLocked={!!lockedDecisionMeta}
               onSelect={() => handleSelectOption(option)}
               onConfirm={handleConfirmOption}
+              reducedMotion={rm}
             />
           ))}
         </View>
@@ -210,7 +215,7 @@ export default function DecisionPanel({
         </View>
       ) : null}
 
-      {celebrationActive ? (
+      {celebrationActive && !rm ? (
         <View pointerEvents="none" style={styles.decisionConfettiLayer}>
           <ConfettiCannon
             count={72}
@@ -255,8 +260,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   decisionStatusHelper: {
-    fontFamily: FONTS.primary,
-    fontStyle: "italic",
+    fontFamily: FONTS.sansItalic,
     letterSpacing: 0.4,
   },
   decisionIntro: {

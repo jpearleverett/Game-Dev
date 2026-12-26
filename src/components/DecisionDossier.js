@@ -1,9 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, Easing } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import * as haptics from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
+import { useGameStateOptional } from '../context/GameContext';
 
 export default function DecisionDossier({
   option,
@@ -12,11 +13,14 @@ export default function DecisionDossier({
   onSelect,
   onConfirm,
   index,
+  reducedMotion = false,
 }) {
-  const scaleAnim = useRef(new Animated.Value(0.95)).current;
-  const rotateAnim = useRef(new Animated.Value(0)).current;
-  const sealOpacity = useRef(new Animated.Value(0)).current;
-  
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
+  const scaleAnim = useRef(new Animated.Value(isSelected ? 1.02 : 0.95)).current;
+  const rotateAnim = useRef(new Animated.Value(isSelected ? 0 : 1)).current;
+  const sealOpacity = useRef(new Animated.Value(isSelected ? 1 : 0)).current;
+
   // Random rotation for "messy desk" feel when not selected
   const restingRotation = useRef(`${(Math.random() * 4 - 2)}deg`).current;
 
@@ -24,7 +28,14 @@ export default function DecisionDossier({
     const targetScale = isSelected ? 1.02 : 0.95;
     const targetRotate = isSelected ? 0 : 1; // 0 = straight, 1 = resting
 
-    Animated.parallel([
+    if (rm) {
+      scaleAnim.setValue(targetScale);
+      rotateAnim.setValue(0);
+      sealOpacity.setValue(isSelected ? 1 : 0);
+      return undefined;
+    }
+
+    const moveAnim = Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: targetScale,
         friction: 8,
@@ -37,21 +48,27 @@ export default function DecisionDossier({
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    moveAnim.start();
 
-    // Reset seal if deselected
+    let sealAnim = null;
     if (!isSelected) {
       sealOpacity.setValue(0);
     } else {
-      // Fade in the seal button
-      Animated.timing(sealOpacity, {
+      sealAnim = Animated.timing(sealOpacity, {
         toValue: 1,
         duration: 400,
         delay: 150,
         useNativeDriver: true,
-      }).start();
+      });
+      sealAnim.start();
     }
-  }, [isSelected, scaleAnim, rotateAnim, sealOpacity]);
+
+    return () => {
+      moveAnim.stop();
+      sealAnim?.stop();
+    };
+  }, [isSelected, rm, scaleAnim, rotateAnim, sealOpacity]);
 
   const rotation = rotateAnim.interpolate({
     inputRange: [0, 1],
@@ -62,7 +79,8 @@ export default function DecisionDossier({
     <Pressable
       onPress={() => !isSelected && onSelect(option.key)}
       style={styles.container}
-      activeOpacity={1}
+      accessibilityRole="button"
+      accessibilityLabel={`Option ${option.key}: ${option.title}`}
     >
       <Animated.View
         style={[
@@ -76,58 +94,60 @@ export default function DecisionDossier({
       >
         {/* Tab */}
         <View style={styles.tabContainer}>
-            <View style={styles.tab}>
-                <Text style={styles.tabText}>CONFIDENTIAL</Text>
-            </View>
+          <View style={styles.tab}>
+            <Text style={styles.tabText}>CONFIDENTIAL</Text>
+          </View>
         </View>
 
         {/* Main Folder Body */}
         <View style={styles.body}>
-            {/* Header */}
-            <View style={styles.header}>
-                <View style={styles.stampBox}>
-                    <Text style={styles.stampText}>OPTION {option.key}</Text>
-                </View>
-                {isSelected && (
-                    <View style={styles.classifiedStamp}>
-                        <Text style={styles.classifiedText}>TOP SECRET</Text>
-                    </View>
-                )}
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.stampBox}>
+              <Text style={styles.stampText}>OPTION {option.key}</Text>
             </View>
-
-            {/* Content */}
-            <Text style={styles.title}>{option.title}</Text>
-            <View style={styles.divider} />
-            <Text style={styles.description} numberOfLines={isSelected ? undefined : 3}>
-                {option.description || option.consequence}
-            </Text>
-
-            {/* Stats/Meta */}
-            {isSelected && option.stats && (
-                <View style={styles.statsContainer}>
-                    <Text style={styles.statsLabel}>PROJECTED OUTCOME:</Text>
-                    <Text style={styles.statsValue}>{option.stats}</Text>
-                </View>
+            {isSelected && (
+              <View style={styles.classifiedStamp}>
+                <Text style={styles.classifiedText}>TOP SECRET</Text>
+              </View>
             )}
+          </View>
 
-            {/* Confirm Button (Only when selected) */}
-            {isSelected && !isLocked && (
-                <Animated.View style={{ opacity: sealOpacity, marginTop: SPACING.xl }}>
-                    <Pressable
-                        onPress={() => {
-                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                            onConfirm(option.key);
-                        }}
-                        style={({ pressed }) => [
-                            styles.sealButton,
-                            { transform: [{ scale: pressed ? 0.98 : 1 }] }
-                        ]}
-                    >
-                        <View style={[styles.sealFillContainer, { backgroundColor: '#B71C1C' }]} /> 
-                        <Text style={styles.sealText}>CONFIRM THIS PATH</Text>
-                    </Pressable>
-                </Animated.View>
-            )}
+          {/* Content */}
+          <Text style={styles.title}>{option.title}</Text>
+          <View style={styles.divider} />
+          <Text style={styles.description} numberOfLines={isSelected ? undefined : 3}>
+            {option.description || option.consequence}
+          </Text>
+
+          {/* Stats/Meta */}
+          {isSelected && option.stats && (
+            <View style={styles.statsContainer}>
+              <Text style={styles.statsLabel}>PROJECTED OUTCOME:</Text>
+              <Text style={styles.statsValue}>{option.stats}</Text>
+            </View>
+          )}
+
+          {/* Confirm Button (Only when selected) */}
+          {isSelected && !isLocked && (
+            <Animated.View style={{ opacity: sealOpacity, marginTop: SPACING.xl }}>
+              <Pressable
+                onPress={() => {
+                  (haptics.triggerSuccess || haptics.notificationHaptic)?.();
+                  onConfirm(option.key);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Confirm option ${option.key}`}
+                style={({ pressed }) => [
+                  styles.sealButton,
+                  { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                ]}
+              >
+                <View style={[styles.sealFillContainer, { backgroundColor: '#B71C1C' }]} />
+                <Text style={styles.sealText}>CONFIRM THIS PATH</Text>
+              </Pressable>
+            </Animated.View>
+          )}
         </View>
       </Animated.View>
     </Pressable>

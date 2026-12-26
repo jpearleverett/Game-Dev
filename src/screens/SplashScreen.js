@@ -1,16 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 
-export default function SplashScreen({ onContinue, bootReady }) {
-  const enter = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0)).current;
+export default function SplashScreen({ onContinue, bootReady, reducedMotion = false }) {
+  const insets = useSafeAreaInsets();
+  const enter = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const pulse = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
+    if (reducedMotion) {
+      enter.setValue(1);
+      return undefined;
+    }
     const anim = Animated.timing(enter, {
       toValue: 1,
       duration: 700,
@@ -20,10 +26,14 @@ export default function SplashScreen({ onContinue, bootReady }) {
     });
     anim.start();
     return () => anim.stop();
-  }, [enter]);
+  }, [enter, reducedMotion]);
 
   useEffect(() => {
     if (!bootReady) return undefined;
+    if (reducedMotion) {
+      pulse.setValue(1);
+      return undefined;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
@@ -32,18 +42,22 @@ export default function SplashScreen({ onContinue, bootReady }) {
     );
     loop.start();
     return () => loop.stop();
-  }, [bootReady, pulse]);
+  }, [bootReady, pulse, reducedMotion]);
 
   const handlePress = () => {
     if (!bootReady) return;
     onContinue?.();
   };
 
-  const promptOpacity = bootReady
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
-    : enter.interpolate({ inputRange: [0, 1], outputRange: [0, 0.85] });
-  const promptScale = bootReady ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1.03] }) : 1;
-  const promptRise = enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  const promptOpacity = reducedMotion
+    ? (bootReady ? 1 : 0.85)
+    : bootReady
+      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
+      : enter.interpolate({ inputRange: [0, 1], outputRange: [0, 0.85] });
+  const promptScale = reducedMotion || !bootReady
+    ? 1
+    : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1.03] });
+  const promptRise = reducedMotion ? 0 : enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
 
   return (
     <Pressable
@@ -60,7 +74,16 @@ export default function SplashScreen({ onContinue, bootReady }) {
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
-      <View style={styles.content} pointerEvents="none">
+      <View
+        style={[
+          styles.content,
+          {
+            paddingTop: Math.max((insets?.top || 0) + 28, 72),
+            paddingBottom: Math.max((insets?.bottom || 0) + 32, 64),
+          },
+        ]}
+        pointerEvents="none"
+      >
         <View style={styles.masthead}>
           <Text style={styles.issueKicker}>ISSUE NO. 01 · A MARDEN MYSTERY</Text>
           <Text style={styles.title}>DEAD LETTERS</Text>
@@ -97,8 +120,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 72,
-    paddingBottom: 64,
     paddingHorizontal: 24,
   },
   masthead: {

@@ -5,7 +5,7 @@
  * Handles triggering generation, tracking progress, and error states.
  */
 
-import { GEMINI_MODEL } from '../constants/gemini';
+import { GEMINI_MODEL, TASK_THINKING_LEVELS } from '../constants/gemini';
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { AppState } from 'react-native';
 import { storyGenerationService } from '../services/StoryGenerationService';
@@ -55,19 +55,28 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
   const [status, setStatus] = useState(GENERATION_STATUS.IDLE);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const [error, setError] = useState(null);
-  const [isConfigured, setIsConfigured] = useState(false);
+  const [isConfigured, setIsConfigured] = useState(() => {
+    try {
+      return Boolean(llmService?.isConfigured?.());
+    } catch (_e) {
+      return false;
+    }
+  });
   const [generationType, setGenerationType] = useState(GENERATION_TYPE.IMMEDIATE);
   const [isCacheMiss, setIsCacheMiss] = useState(false); // Track unexpected path choices
   const generationRef = useRef(null);
   const lastPredictionRef = useRef(null); // Track what we predicted
-  const branchPrefetchInFlightRef = useRef(new Set()); // Prevent duplicate dual-path prefetch bursts
+  const branchPrefetchInFlightRef = useRef(new Set()); // Prevent duplicate dual-path / chain prefetch bursts
   const underMapPrefetchJobsRef = useRef(new Map()); // key -> latest requested Under-Map refresh job
   const generatedUnderMapSignaturesRef = useRef(new Map()); // key -> signature known to be cached
+  const secondChoiceInFlightRef = useRef(new Map()); // dedupe Layer-2 requests per (caseNumber, pathKey, afterChoice)
   const branchingChoicesRef = useRef([]); // TRUE INFINITE BRANCHING: Track player's path through branching narratives
   const underMapRef = useRef(null);  // UNDER-MAP: player's collected fragments, revealed nodes, sealed theories for prompt context
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
   // Background resilience: Track app state to handle generation during backgrounding
-  const appStateRef = useRef(AppState.currentState);
+  const appStateRef = useRef(AppState?.currentState || 'active');
   const wasBackgroundedDuringGenerationRef = useRef(false);
   const generationStartTimeRef = useRef(null);
   const pendingGenerationRef = useRef(null); // Store params for auto-retry on foreground return
@@ -121,16 +130,17 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     underMapRef.current = storyCampaign?.underMap || null;
   }, [storyCampaign?.underMap]);
 
-  // AppState listener for background resilience
-  // Tracks when app goes to background during generation to handle gracefully on return
+  // AppState listener for background resilience (stable single subscription via statusRef)
   useEffect(() => {
     const handleAppStateChange = (nextAppState) => {
+      if (typeof nextAppState !== 'string') return;
       const wasActive = appStateRef.current === 'active';
-      const isNowBackground = nextAppState.match(/inactive|background/);
+      const isNowBackground = /inactive|background/.test(nextAppState);
       const isNowActive = nextAppState === 'active';
+      const currentStatus = statusRef.current;
 
       // Went to background while generating
-      if (wasActive && isNowBackground && status === GENERATION_STATUS.GENERATING) {
+      if (wasActive && isNowBackground && currentStatus === GENERATION_STATUS.GENERATING) {
         log.debug('useStoryGeneration', 'App backgrounded during generation - tracking for resilience');
         wasBackgroundedDuringGenerationRef.current = true;
       }
@@ -141,11 +151,11 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
           const elapsed = generationStartTimeRef.current
             ? Math.round((Date.now() - generationStartTimeRef.current) / 1000)
             : 0;
-          log.debug('useStoryGeneration', `App returned to foreground after ${elapsed}s - status: ${status}`);
+          log.debug('useStoryGeneration', `App returned to foreground after ${elapsed}s - status: ${currentStatus}`);
 
           // If we have an error and pending generation params, signal auto-retry
           // This handles the case where Android killed the network when we switched apps
-          if (status === GENERATION_STATUS.ERROR && pendingGenerationRef.current) {
+          if (currentStatus === GENERATION_STATUS.ERROR && pendingGenerationRef.current) {
             console.log('[useStoryGeneration] Auto-retry after app backgrounded with error');
             setShouldAutoRetry(true);
           }
@@ -157,9 +167,18 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       appStateRef.current = nextAppState;
     };
 
-    const subscription = AppState.addEventListener('change', handleAppStateChange);
-    return () => subscription?.remove();
-  }, [status]);
+    let subscription = null;
+    try {
+      if (AppState && typeof AppState.addEventListener === 'function') {
+        subscription = AppState.addEventListener('change', handleAppStateChange);
+      }
+    } catch (e) {
+      console.warn('[useStoryGeneration] AppState unavailable; skipping background resilience listener:', e?.message);
+    }
+    return () => {
+      try { subscription?.remove?.(); } catch (_e) { /* noop */ }
+    };
+  }, []);
 
   // Auto-retry helper: get pending generation params for UI to use
   const getPendingGeneration = useCallback(() => pendingGenerationRef.current, []);
@@ -343,6 +362,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         if (job?.timeoutId) clearTimeout(job.timeoutId);
       });
       underMapPrefetchJobsRef.current.clear();
+      branchPrefetchInFlightRef.current.clear();
+      secondChoiceInFlightRef.current.clear();
       generationRef.current = null;
       lastPredictionRef.current = null;
     };
@@ -353,7 +374,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     const checkConfig = async () => {
       await llmService.init();
       if (isMountedRef.current) {
-        setIsConfigured(llmService.isConfigured());
+        setIsConfigured(Boolean(llmService.isConfigured()));
       }
     };
     checkConfig();
@@ -405,7 +426,20 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       isBackground,
     }, 'info');
 
-    if (!isConfigured) {
+    let configuredNow = isConfigured;
+    if (!configuredNow) {
+      try {
+        await llmService.init?.();
+        configuredNow = Boolean(llmService.isConfigured?.());
+        if (configuredNow && isMountedRef.current) {
+          setIsConfigured(true);
+        }
+      } catch (_e) {
+        configuredNow = false;
+      }
+    }
+
+    if (!configuredNow) {
       console.warn(`[useStoryGeneration] [${genId}] LLM not configured`);
       if (!isBackground) {
         setStatus(GENERATION_STATUS.NOT_CONFIGURED);
@@ -580,8 +614,21 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     const canonicalPathKey = computeBranchPathKey(choiceHistory, chapter) || pathKey;
     const { silent = false } = options;
 
-    if (!isConfigured) {
-      if (!silent) {
+    let configuredNow = isConfigured;
+    if (!configuredNow) {
+      try {
+        await llmService.init?.();
+        configuredNow = Boolean(llmService.isConfigured?.());
+        if (configuredNow && isMountedRef.current) {
+          setIsConfigured(true);
+        }
+      } catch (_e) {
+        configuredNow = false;
+      }
+    }
+
+    if (!configuredNow) {
+      if (!silent && isMountedRef.current) {
         setStatus(GENERATION_STATUS.NOT_CONFIGURED);
         setError('LLM not configured. Please set an API key in settings.');
       }
@@ -594,11 +641,14 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       return null; // Invalid chapter
     }
 
-    // Only update status/progress for non-silent (user-facing) generations
-    // Silent generations also don't use generationRef to avoid race conditions
-    // when multiple parallel generations run simultaneously
-    if (!silent) {
+    // Only update status/progress for non-silent (user-facing) generations.
+    // Silent runs track background depth without overwriting an active user-facing overlay.
+    if (silent) {
+      beginBackgroundGeneration();
+    } else {
+      userFacingActiveRef.current = true;
       setStatus(GENERATION_STATUS.GENERATING);
+      setGenerationType(GENERATION_TYPE.IMMEDIATE);
       setError(null);
       setProgress({ current: 0, total: 3 });
       generationRef.current = true;
@@ -624,7 +674,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         // Skip if already generated
         const hasContent = await hasStoryContent(caseNumber, canonicalPathKey);
         if (hasContent) {
-          if (!silent) {
+          if (!silent && isMountedRef.current) {
             setProgress({ current: sub, total: 3 });
           }
           continue;
@@ -638,22 +688,23 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
           withQualitySettings({
             traceId: createTraceId(`case_${caseNumber}_${canonicalPathKey}`),
             reason: silent ? 'preload-generateChapter' : 'immediate-generateChapter',
+            isUserFacing: !silent,
           })
         );
 
         updateGeneratedCache(caseNumber, entry?.pathKey || canonicalPathKey, entry);
         results.push(entry);
-        if (!silent) {
+        if (!silent && isMountedRef.current) {
           setProgress({ current: sub, total: 3 });
         }
       }
 
-      if (!silent) {
+      if (!silent && isMountedRef.current) {
         setStatus(GENERATION_STATUS.COMPLETE);
       }
       return results;
     } catch (err) {
-      if (!silent) {
+      if (!silent && isMountedRef.current) {
         setStatus(GENERATION_STATUS.ERROR);
         setError(err.message);
       } else {
@@ -661,9 +712,11 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       }
       return null;
     } finally {
-      // Only reset generationRef for non-silent generations
-      if (!silent) {
+      if (silent) {
+        endBackgroundGeneration();
+      } else {
         generationRef.current = false;
+        userFacingActiveRef.current = false;
       }
     }
   }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
@@ -800,39 +853,59 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     // the player's own request then queued behind.
     const chainUnderMap = underMapSnapshot || underMapRef.current;
     const chainSignature = chainUnderMap ? underMapGenerationSignature(chainUnderMap) : null;
-    const needsGen = await needsGeneration(nextCaseNumber, pathKey);
+    const canonicalPathKey = computeBranchPathKey(choiceHistory, chapter) || pathKey;
+    const contentKey = `${nextCaseNumber}_${canonicalPathKey}`;
+    const existingEntry = await getStoryEntryAsync(nextCaseNumber, canonicalPathKey);
+    const cachedSignature = generatedUnderMapSignaturesRef.current.get(contentKey)
+      || existingEntry?.underMapSignature
+      || null;
+    const signatureChanged = Boolean(
+      chainSignature
+      && chainSignature !== UNDER_MAP_EMPTY_SIGNATURE
+      && cachedSignature !== chainSignature
+    );
+    const needsGen = !existingEntry || signatureChanged;
+    const inFlightKey = `chain:${contentKey}:${chainSignature ? compactUnderMapSignature(chainSignature) : 'none'}`;
+
+    if (needsGen && branchPrefetchInFlightRef.current.has(inFlightKey)) {
+      log.debug('useStoryGeneration', `⏭️ ${nextCaseNumber} chain prefetch already in-flight (${inFlightKey})`);
+      return;
+    }
 
     if (needsGen && isMountedRef.current) {
       const genStartTime = Date.now();
+      branchPrefetchInFlightRef.current.add(inFlightKey);
       beginBackgroundGeneration();
       try {
-
         // Pass branchingChoices so the context includes realized narrative
         const entry = await storyGenerationService.generateSubchapter(
           chapter,
           nextSubIndex,
-          pathKey,
+          canonicalPathKey,
           choiceHistory,
           withQualitySettings({
             branchingChoices,
             underMap: chainUnderMap, // UNDER-MAP: steer next scene by collected fragments + sealed theory
             refreshKey: chainSignature ? compactUnderMapSignature(chainSignature) : null,
+            forceRegenerate: signatureChanged,
+            requiredUnderMapSignature: signatureChanged ? chainSignature : null,
             reason: underMapSnapshot
               ? 'triggerPrefetchAfterBranchingComplete:post-backfill-under-map'
               : 'triggerPrefetchAfterBranchingComplete:with-branching-context',
             // A/B preloads are latency-critical; if they are still running when
             // the player continues, the app waits on this same request.
-            thinkingLevel: 'medium',
+            thinkingLevel: TASK_THINKING_LEVELS.narrative,
           })
         );
 
         const genDuration = Date.now() - genStartTime;
         if (entry && isMountedRef.current) {
-          updateGeneratedCache(nextCaseNumber, pathKey, entry);
+          const cachedPath = entry.pathKey || canonicalPathKey;
+          updateGeneratedCache(nextCaseNumber, cachedPath, entry);
           if (chainSignature) {
             // Without this the scene is generated and stored but can never be
             // ACCEPTED by a freshness-gated read.
-            generatedUnderMapSignaturesRef.current.set(`${nextCaseNumber}_${entry.pathKey || pathKey}`, chainSignature);
+            generatedUnderMapSignaturesRef.current.set(`${nextCaseNumber}_${cachedPath}`, chainSignature);
           }
           console.log(`[useStoryGeneration] ✅ CHAIN COMPLETE: ${nextCaseNumber} generated in ${(genDuration/1000).toFixed(1)}s`);
         }
@@ -840,12 +913,13 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         const genDuration = Date.now() - genStartTime;
         console.warn(`[useStoryGeneration] ❌ Generation failed for ${nextCaseNumber} after ${(genDuration/1000).toFixed(1)}s:`, err.message);
       } finally {
+        branchPrefetchInFlightRef.current.delete(inFlightKey);
         endBackgroundGeneration();
       }
     } else if (!needsGen) {
-      log.debug('useStoryGeneration', `⏭️ ${nextCaseNumber} already exists, skipping generation`);
+      log.debug('useStoryGeneration', `⏭️ ${nextCaseNumber} already exists with matching signature, skipping generation`);
     }
-  }, [isConfigured, needsGeneration, prefetchNextChapterBranchesAfterC, withQualitySettings]);
+  }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   const runUnderMapPrefetchJob = useCallback(async (key) => {
     const job = underMapPrefetchJobsRef.current.get(key);
@@ -1334,7 +1408,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
             // Guard against unmounted component
             if (!isMountedRef.current) return;
 
-            setGenerationType(GENERATION_TYPE.PRELOAD);
+            beginBackgroundGeneration();
             // Only generate first subchapter of Tier 2 to save resources
             const tier2CaseNumber = firstCaseTwoAhead;
             const { chapter: tier2Chapter, subchapter: tier2Sub } = parseCaseNumber(tier2CaseNumber);
@@ -1348,6 +1422,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
               );
             } catch (err) {
               console.warn('[useStoryGeneration] Tier 2 pre-load failed:', err.message);
+            } finally {
+              endBackgroundGeneration();
             }
           }, 5000); // 5 second delay to prioritize Tier 1
 
@@ -1364,6 +1440,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
    */
   const cancelGeneration = useCallback(() => {
     generationRef.current = false;
+    userFacingActiveRef.current = false;
     setStatus(GENERATION_STATUS.IDLE);
   }, []);
 
@@ -1375,8 +1452,37 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     setStatus(GENERATION_STATUS.IDLE);
   }, []);
 
+  /**
+   * Clear all in-memory signature caches, prefetch jobs, pending timers, and
+   * in-flight tracking maps during full progress wipe or campaign restart/NG+.
+   */
+  const resetGenerationTracking = useCallback(() => {
+    generationRef.current = false;
+    userFacingActiveRef.current = false;
+    backgroundDepthRef.current = 0;
+    lastPredictionRef.current = null;
+    pendingGenerationRef.current = null;
+    wasBackgroundedDuringGenerationRef.current = false;
+    branchPrefetchInFlightRef.current.clear();
+    generatedUnderMapSignaturesRef.current.clear();
+    secondChoiceInFlightRef.current.clear();
+    pendingTimeoutsRef.current.forEach((timeoutId) => clearTimeout(timeoutId));
+    pendingTimeoutsRef.current.clear();
+    underMapPrefetchJobsRef.current.forEach((job) => {
+      if (job?.timeoutId) clearTimeout(job.timeoutId);
+    });
+    underMapPrefetchJobsRef.current.clear();
+    if (isMountedRef.current) {
+      setShouldAutoRetry(false);
+      setIsCacheMiss(false);
+      setError(null);
+      setStatus(GENERATION_STATUS.IDLE);
+    }
+  }, []);
+
   // LAZY BRANCHING (Layer 2): fill in the 3 second-choice response bodies for the
   // firstChoice the player just picked, then persist + return the merged entry.
+  // Deduplicated per (caseNumber, pathKey, afterChoice) while in-flight.
   // No-op when the content is already complete (full-tree / flag off).
   const ensureSecondChoiceResponses = useCallback(async (caseNumber, pathKey, afterChoice, knownBranchingNarrative = null) => {
     if (!caseNumber || !afterChoice) return knownBranchingNarrative || null;
@@ -1388,55 +1494,71 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     }
     if (!bn) return null;
     if (!secondChoiceResponsesNeeded(bn, afterChoice)) return bn;
-    try {
-      const payload = await storyGenerationService.generateSecondChoiceResponses(
-        afterChoice,
-        bn,
-        { requestContext: { caseNumber, pathKey } },
-      );
-      const mergedBN = mergeSecondChoiceResponses(bn, afterChoice, payload);
-      try {
-        const baseEntry = entry || (await getStoryEntryAsync(caseNumber, pathKey)) || { branchingNarrative: bn };
-        const effectivePathKey = baseEntry.pathKey || pathKey;
-        let mergedFragments = Array.isArray(baseEntry.fragments) ? baseEntry.fragments : [];
-        try {
-          const derived = storyGenerationService._deriveFragmentsFromBranching?.(mergedBN) || [];
-          if (derived.length) {
-            mergedFragments = storyGenerationService._normalizeFragments?.([...mergedFragments, ...derived]) || mergedFragments;
-          }
-        } catch (_deriveErr) { /* merged prose is still usable without new fragments */ }
 
-        // Keep canonical narrative populated with the newly materialized ending if missing
-        let nextNarrative = baseEntry.narrative || '';
-        if (!nextNarrative && mergedBN.opening?.text) {
-          const firstOpt = (mergedBN.firstChoice?.options || []).find((o) => String(o?.key || '').toUpperCase() === String(afterChoice).toUpperCase())
-            || mergedBN.firstChoice?.options?.[0];
-          const secGroup = (mergedBN.secondChoices || []).find((sc) => String(sc?.afterChoice || '').toUpperCase() === String(afterChoice).toUpperCase());
-          const secOpt = secGroup?.options?.find((o) => o?.response) || secGroup?.options?.[0];
-          nextNarrative = [mergedBN.opening?.text, firstOpt?.response, secOpt?.response].filter(Boolean).join('\n\n');
-        }
-
-        // CRITICAL: Bump generatedAt so saveGeneratedChapter's existingDate >= newDate guard
-        // persists Layer-2 responses instead of silently dropping them!
-        const updatedEntry = {
-          ...baseEntry,
-          branchingNarrative: mergedBN,
-          fragments: mergedFragments,
-          narrative: nextNarrative || baseEntry.narrative,
-          generatedAt: new Date().toISOString(),
-        };
-        updateGeneratedCache(caseNumber, effectivePathKey, updatedEntry);
-        if (!storyGenerationService.generatedStory) {
-          storyGenerationService.generatedStory = { chapters: {} };
-        }
-        storyGenerationService.generatedStory.chapters[`${caseNumber}_${effectivePathKey}`] = updatedEntry;
-        await saveGeneratedChapter(caseNumber, effectivePathKey, updatedEntry);
-      } catch (_persistErr) { /* live screen still receives mergedBN */ }
-      return mergedBN;
-    } catch (e) {
-      log.debug('useStoryGeneration', `Layer-2 generation failed for ${caseNumber} ${afterChoice}: ${e.message}`);
-      throw e;
+    const normalizedChoice = String(afterChoice).trim().toUpperCase();
+    const dedupeKey = `${caseNumber}_${pathKey || 'ROOT'}_${normalizedChoice}`;
+    const existingInFlight = secondChoiceInFlightRef.current.get(dedupeKey);
+    if (existingInFlight) {
+      log.debug('useStoryGeneration', `Deduping in-flight Layer-2 generation for ${dedupeKey}`);
+      return existingInFlight;
     }
+
+    const work = (async () => {
+      try {
+        const payload = await storyGenerationService.generateSecondChoiceResponses(
+          afterChoice,
+          bn,
+          { requestContext: { caseNumber, pathKey }, underMap: underMapRef.current },
+        );
+        const mergedBN = mergeSecondChoiceResponses(bn, afterChoice, payload);
+        try {
+          const baseEntry = entry || (await getStoryEntryAsync(caseNumber, pathKey)) || { branchingNarrative: bn };
+          const effectivePathKey = baseEntry.pathKey || pathKey;
+          let mergedFragments = Array.isArray(baseEntry.fragments) ? baseEntry.fragments : [];
+          try {
+            const derived = storyGenerationService._deriveFragmentsFromBranching?.(mergedBN) || [];
+            if (derived.length) {
+              mergedFragments = storyGenerationService._normalizeFragments?.([...mergedFragments, ...derived]) || mergedFragments;
+            }
+          } catch (_deriveErr) { /* merged prose is still usable without new fragments */ }
+
+          // Keep canonical narrative populated with the newly materialized ending if missing
+          let nextNarrative = baseEntry.narrative || '';
+          if (!nextNarrative && mergedBN.opening?.text) {
+            const firstOpt = (mergedBN.firstChoice?.options || []).find((o) => String(o?.key || '').toUpperCase() === normalizedChoice)
+              || mergedBN.firstChoice?.options?.[0];
+            const secGroup = (mergedBN.secondChoices || []).find((sc) => String(sc?.afterChoice || '').toUpperCase() === normalizedChoice);
+            const secOpt = secGroup?.options?.find((o) => o?.response) || secGroup?.options?.[0];
+            nextNarrative = [mergedBN.opening?.text, firstOpt?.response, secOpt?.response].filter(Boolean).join('\n\n');
+          }
+
+          // CRITICAL: Bump generatedAt so saveGeneratedChapter's existingDate >= newDate guard
+          // persists Layer-2 responses instead of silently dropping them!
+          const updatedEntry = {
+            ...baseEntry,
+            branchingNarrative: mergedBN,
+            fragments: mergedFragments,
+            narrative: nextNarrative || baseEntry.narrative,
+            generatedAt: new Date().toISOString(),
+          };
+          updateGeneratedCache(caseNumber, effectivePathKey, updatedEntry);
+          if (!storyGenerationService.generatedStory) {
+            storyGenerationService.generatedStory = { chapters: {} };
+          }
+          storyGenerationService.generatedStory.chapters[`${caseNumber}_${effectivePathKey}`] = updatedEntry;
+          await saveGeneratedChapter(caseNumber, effectivePathKey, updatedEntry);
+        } catch (_persistErr) { /* live screen still receives mergedBN */ }
+        return mergedBN;
+      } catch (e) {
+        log.debug('useStoryGeneration', `Layer-2 generation failed for ${caseNumber} ${afterChoice}: ${e.message}`);
+        throw e;
+      } finally {
+        secondChoiceInFlightRef.current.delete(dedupeKey);
+      }
+    })();
+
+    secondChoiceInFlightRef.current.set(dedupeKey, work);
+    return work;
   }, []);
 
   return {
@@ -1469,6 +1591,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     speculativePrefetchForFirstChoice, // TRUE INFINITE BRANCHING: Prefetch 3 second-choice paths after first choice
     cancelGeneration,
     clearError,
+    resetGenerationTracking,
   };
 }
 

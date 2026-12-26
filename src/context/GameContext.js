@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { SEASON_ONE_CASES } from '../data/cases';
-import { STATUS, getCaseByNumber, formatCaseNumber, normalizeStoryCampaignShape } from '../utils/gameLogic';
+import { STATUS, getCaseByNumber, formatCaseNumber, normalizeStoryCampaignShape, hasFullUnlock } from '../utils/gameLogic';
 import { resolveStoryPathKey, ROOT_PATH_KEY, isDynamicChapter, computeBranchPathKey } from '../data/storyContent';
 import { advanceWithDecision, advanceSubchapter, caseOrder } from '../utils/storyAdvance';
 import storyGenerationService from '../services/StoryGenerationService';
@@ -22,12 +22,15 @@ import {
   nameFoil as umNameFoil,
   drawDailyStir as umDrawStir,
   resolveDailyStir as umResolveStir,
+  settleDailyStir as umSettleDailyStir,
   updateDescentState as umUpdateDescentState,
+  clearBlockedPairs as umClearBlockedPairs,
   descentStateFor as umDescentStateFor,
   touchUnderMap as umTouch,
   claimByFoil as umClaimByFoil,
   seedNewGamePlus as umSeedNewGamePlus,
   clarity as umClarity,
+  undiscoveredRelationCount,
   motifCount,
   keystoneCount,
   mapDepth,
@@ -71,10 +74,13 @@ export function GameProvider({
   const audio = useAudio();
   const story = useStory();
 
-  // Always-fresh ref so post-update side effects (navigation, analytics, checkpoints)
-  // never rely on mutable closure variables written inside deferred React 19 updaters.
+  // Always-fresh refs so callbacks read latest values without invalidating GameDispatchContext
   const progressRef = useRef(progress);
   progressRef.current = progress;
+  const storyRef = useRef(story);
+  storyRef.current = story;
+  const audioRef = useRef(audio);
+  audioRef.current = audio;
 
   useEffect(() => {
     analytics.init();
@@ -106,12 +112,18 @@ export function GameProvider({
     submitGuess: coreSubmitGuess,
     resetBoardForCase,
     initializeGame,
+    resetGameState,
     setActiveCaseInternal,
     gameDispatch,
   } = useGameLogic(SEASON_ONE_CASES, progress, updateProgress);
 
   const [mode, setMode] = useState('daily');
   const [achievementToast, setAchievementToast] = useState(null);
+
+  const activeCaseRef = useRef(activeCase);
+  activeCaseRef.current = activeCase;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
 
   useEffect(() => {
     if (hydrationComplete && !gameState.hydrationComplete) {
@@ -129,32 +141,42 @@ export function GameProvider({
     return { chapter, subchapter };
   };
 
+  const handleClearProgress = useCallback(async () => {
+    storyRef.current?.resetStorySession?.();
+    const blank = await clearProgress();
+    setMode('daily');
+    setAchievementToast(null);
+    resetGameState(blank);
+    return blank;
+  }, [clearProgress, resetGameState]);
+
   const activateStoryCase = useCallback(
     async ({ skipLock = false, mode: targetMode = 'daily' } = {}) => {
+      const currentStoryCtx = storyRef.current;
       if (targetMode === 'story') {
           const traceId = createTraceId('activateStoryCase');
-          const result = story.activateStoryCase({ skipLock });
+          const result = currentStoryCtx.activateStoryCase({ skipLock });
           llmTrace('GameContext', traceId, 'activateStoryCase.activateStoryCaseResult', {
             ok: !!result?.ok,
             reason: result?.reason,
             skipLock,
             returnedCaseNumber: result?.caseNumber,
-            awaitingDecision: !!story.storyCampaign?.awaitingDecision,
-            pendingDecisionCase: story.storyCampaign?.pendingDecisionCase,
-            storyChapter: story.storyCampaign?.chapter,
-            storySubchapter: story.storyCampaign?.subchapter,
-            activeCaseNumber: story.storyCampaign?.activeCaseNumber,
+            awaitingDecision: !!currentStoryCtx.storyCampaign?.awaitingDecision,
+            pendingDecisionCase: currentStoryCtx.storyCampaign?.pendingDecisionCase,
+            storyChapter: currentStoryCtx.storyCampaign?.chapter,
+            storySubchapter: currentStoryCtx.storyCampaign?.subchapter,
+            activeCaseNumber: currentStoryCtx.storyCampaign?.activeCaseNumber,
           }, result?.ok ? 'debug' : 'warn');
           if (!result.ok) return result;
 
           const caseNumber = result.caseNumber;
-          const pathKey = story.getCurrentPathKey(caseNumber);
+          const pathKey = currentStoryCtx.getCurrentPathKey(caseNumber);
           llmTrace('GameContext', traceId, 'activateStoryCase.resolvedTarget', { caseNumber, pathKey }, 'debug');
 
           if (isDynamicChapter(caseNumber)) {
             log.debug('GameContext', `Ensuring story content for ${caseNumber} (path: ${pathKey})...`);
             const genStartTime = Date.now();
-            const genResult = await story.ensureStoryContent(caseNumber, pathKey);
+            const genResult = await currentStoryCtx.ensureStoryContent(caseNumber, pathKey);
             const genDuration = Date.now() - genStartTime;
             llmTrace('GameContext', traceId, 'activateStoryCase.ensureStoryContent.result', {
               caseNumber,
@@ -194,7 +216,7 @@ export function GameProvider({
 
           const { chapter } = parseCaseNumber(caseNumber);
           if (chapter < 12) {
-            story.handleBackgroundGeneration(caseNumber, pathKey);
+            currentStoryCtx.handleBackgroundGeneration(caseNumber, pathKey);
           }
 
           return { ok: true, caseId: targetCase.id, caseNumber };
@@ -208,28 +230,59 @@ export function GameProvider({
       analytics.logLevelStart(targetCase.id, 'daily');
       return { ok: true, caseId: targetCase.id };
     },
-    [story, setActiveCaseInternal]
+    [setActiveCaseInternal]
   );
 
-  const enterStoryCampaign = useCallback(({ reset = false } = {}) => {
+  const enterStoryCampaign = useCallback(async ({ reset = false } = {}) => {
     if (reset) {
-        storyGenerationService.resetGeneratedContent?.().catch(() => {});
+        storyRef.current?.resetStorySession?.();
+        try {
+          await storyGenerationService.resetGeneratedContent?.();
+        } catch (_e) { /* keep reset resilient */ }
+        try {
+          // Lazy-require so pure Node tests without expo-file-system stay cleanly isolated.
+          // eslint-disable-next-line global-require
+          const comicMod = require('../services/ComicPanelService');
+          await (comicMod.clearComicPanelCache?.() ?? comicMod.comicPanelService?.clearCache?.());
+        } catch (_e) { /* ComicPanelService optional during pure tests */ }
+
         const prevCampaign = normalizeStoryCampaignShape(progressRef.current?.storyCampaign);
         const willBeNgPlus = prevCampaign.completed ? (prevCampaign.ngPlus || 0) + 1 : null;
         updateProgress((prev) => {
           const old = normalizeStoryCampaignShape(prev.storyCampaign);
           const fresh = normalizeStoryCampaignShape(null);
+          if (hasFullUnlock(prev)) {
+            fresh.fullUnlock = true;
+          }
           if (old.completed) {
             fresh.underMap = umSeedNewGamePlus(old.underMap);
             fresh.ngPlus = (old.ngPlus || 0) + 1;
+          } else {
+            // Mid-run restart preserves NG+ count, lifetime streaks, and any carried-over NG+ foil.
+            const oldUm = old.underMap || {};
+            fresh.ngPlus = old.ngPlus || 0;
+            fresh.underMap = {
+              ...fresh.underMap,
+              dailyStreak: oldUm.dailyStreak || 0,
+              bestDailyStreak: oldUm.bestDailyStreak || 0,
+              lastDailyResolved: oldUm.lastDailyResolved || null,
+              bestFlawlessStreak: oldUm.bestFlawlessStreak || 0,
+              ...((old.ngPlus || 0) > 0 && oldUm.foil?.belief && oldUm.foil?.fromChapter == null
+                ? { foil: { ...oldUm.foil, presence: 1 } }
+                : {}),
+            };
           }
-          return { storyCampaign: fresh, nextUnlockAt: null };
+          return { storyCampaign: fresh, currentCaseId: 1, nextUnlockAt: null };
         });
+
+        resetGameState();
+        setMode('story');
+        saveChapterCheckpointRef.current?.(1, 1, 'ROOT');
         if (willBeNgPlus != null) analytics.logEvent('ng_plus_start', { run: willBeNgPlus });
         return true;
     }
     return activateStoryCase({ mode: 'story' });
-  }, [updateProgress, activateStoryCase]);
+  }, [updateProgress, activateStoryCase, resetGameState]);
 
   const continueStoryCampaign = useCallback(() => {
     return activateStoryCase({ mode: 'story' });
@@ -252,10 +305,10 @@ export function GameProvider({
       if (!targetCase) return false;
       setActiveCaseInternal(targetCase.id);
       setMode('story');
-      const pathKey = story.getCurrentPathKey(targetCase.caseNumber);
+      const pathKey = storyRef.current.getCurrentPathKey(targetCase.caseNumber);
       analytics.logLevelStart(targetCase.id, 'story', pathKey);
       return true;
-  }, [setActiveCaseInternal, story]);
+  }, [setActiveCaseInternal]);
 
   const exitStoryCampaign = useCallback(() => {
       setMode('daily');
@@ -377,10 +430,10 @@ export function GameProvider({
 
   const advanceToCase = useCallback((caseId) => {
       setActiveCaseInternal(caseId);
-      if (mode === 'daily') {
+      if (modeRef.current === 'daily') {
           updateProgress({ currentCaseId: caseId });
       }
-  }, [setActiveCaseInternal, mode, updateProgress]);
+  }, [setActiveCaseInternal, updateProgress]);
 
   const toggleWordSelection = useCallback((word) => {
     coreToggleWordSelection(word);
@@ -392,39 +445,45 @@ export function GameProvider({
 
       const { status: nextStatus, attemptsUsed, caseId } = result;
       const latestProgress = progressRef.current;
+      const currentMode = modeRef.current;
+      const currentActiveCase = activeCaseRef.current;
+      const currentStoryCtx = storyRef.current;
+      const currentAudio = audioRef.current;
 
-      const pathKey = story.getCurrentPathKey(activeCase.caseNumber);
+      const pathKey = currentStoryCtx.getCurrentPathKey(currentActiveCase?.caseNumber);
       if (nextStatus === STATUS.SOLVED) {
-        analytics.logLevelComplete(caseId, mode, attemptsUsed, true, pathKey);
+        analytics.logLevelComplete(caseId, currentMode, attemptsUsed, true, pathKey);
       } else if (nextStatus === STATUS.FAILED) {
-        analytics.logLevelComplete(caseId, mode, attemptsUsed, false, pathKey);
+        analytics.logLevelComplete(caseId, currentMode, attemptsUsed, false, pathKey);
       }
 
       if (nextStatus === STATUS.SOLVED) {
           notificationHaptic(Haptics.NotificationFeedbackType.Success);
-          audio.playVictory();
+          currentAudio?.playVictory?.();
       } else if (nextStatus === STATUS.FAILED) {
           notificationHaptic(Haptics.NotificationFeedbackType.Error);
-          audio.playFailure();
+          currentAudio?.playFailure?.();
       } else {
           impactHaptic(Haptics.ImpactFeedbackStyle.Medium);
-          audio.playSubmit();
+          currentAudio?.playSubmit?.();
       }
 
       if (nextStatus === STATUS.SOLVED || nextStatus === STATUS.FAILED) {
           const nowIso = new Date().toISOString();
           const currentStory = normalizeStoryCampaignShape(latestProgress.storyCampaign);
-          const isStoryCase = activeCase.caseNumber === currentStory.activeCaseNumber;
+          const isStoryCase = currentActiveCase?.caseNumber === currentStory.activeCaseNumber;
 
-          if (isStoryCase && (mode === 'story' || nextStatus === STATUS.SOLVED)) {
-              const { chapter, subchapter } = parseCaseNumber(activeCase.caseNumber);
+          // Strictly isolate Daily Evidence Board from Story Campaign progression:
+          // daily mode must NEVER touch storyCampaign.completedCaseNumbers or awaitingDecision.
+          if (isStoryCase && currentMode === 'story') {
+              const { chapter, subchapter } = parseCaseNumber(currentActiveCase.caseNumber);
               const isFinalSubchapter = subchapter >= 3;
 
               if (isFinalSubchapter) {
                   const preDecision = currentStory.preDecision;
-                  if (preDecision && preDecision.caseNumber === activeCase.caseNumber) {
+                  if (preDecision && preDecision.caseNumber === currentActiveCase.caseNumber) {
                     log.debug('GameContext', `C subchapter solved with pre-decision: applying Option ${preDecision.optionKey}`);
-                    story.applyPreDecision();
+                    currentStoryCtx.applyPreDecision();
                     if (chapter < 12) {
                       const nextCaseObj = getCaseByNumber(formatCaseNumber(chapter + 1, 1));
                       if (nextCaseObj?.id) setActiveCaseInternal(nextCaseObj.id);
@@ -435,24 +494,24 @@ export function GameProvider({
 
               const pendingDecisionOptions = {};
               if (isFinalSubchapter) {
-                  if (activeCase.storyDecision?.optionA) {
+                  if (currentActiveCase.storyDecision?.optionA) {
                     pendingDecisionOptions.A = {
-                      title: activeCase.storyDecision.optionA.title,
-                      focus: activeCase.storyDecision.optionA.focus,
+                      title: currentActiveCase.storyDecision.optionA.title,
+                      focus: currentActiveCase.storyDecision.optionA.focus,
                     };
                   }
-                  if (activeCase.storyDecision?.optionB) {
+                  if (currentActiveCase.storyDecision?.optionB) {
                     pendingDecisionOptions.B = {
-                      title: activeCase.storyDecision.optionB.title,
-                      focus: activeCase.storyDecision.optionB.focus,
+                      title: currentActiveCase.storyDecision.optionB.title,
+                      focus: currentActiveCase.storyDecision.optionB.focus,
                     };
                   }
-                  if (!pendingDecisionOptions.A && activeCase.storyDecision?.options?.[0]) {
-                    const opt = activeCase.storyDecision.options[0];
+                  if (!pendingDecisionOptions.A && currentActiveCase.storyDecision?.options?.[0]) {
+                    const opt = currentActiveCase.storyDecision.options[0];
                     pendingDecisionOptions[opt.key || 'A'] = { title: opt.title, focus: opt.focus };
                   }
-                  if (!pendingDecisionOptions.B && activeCase.storyDecision?.options?.[1]) {
-                    const opt = activeCase.storyDecision.options[1];
+                  if (!pendingDecisionOptions.B && currentActiveCase.storyDecision?.options?.[1]) {
+                    const opt = currentActiveCase.storyDecision.options[1];
                     pendingDecisionOptions[opt.key || 'B'] = { title: opt.title, focus: opt.focus };
                   }
               }
@@ -467,7 +526,7 @@ export function GameProvider({
                   const merged = {
                       ...latest,
                       completedCaseNumbers: Array.from(
-                          new Set([...(latest.completedCaseNumbers || []), activeCase.caseNumber])
+                          new Set([...(latest.completedCaseNumbers || []), currentActiveCase.caseNumber])
                       ),
                       startedAt: latest.startedAt || nowIso,
                   };
@@ -475,11 +534,11 @@ export function GameProvider({
                       ? {
                           ...merged,
                           awaitingDecision: true,
-                          pendingDecisionCase: activeCase.caseNumber,
+                          pendingDecisionCase: currentActiveCase.caseNumber,
                           pendingDecisionOptions,
                           lastDecision: null,
                       }
-                      : advanceSubchapter(merged, activeCase.caseNumber, { startedAt: nowIso });
+                      : advanceSubchapter(merged, currentActiveCase.caseNumber, { startedAt: nowIso });
                   return { storyCampaign: advanced, nextUnlockAt: advanced.nextStoryUnlockAt };
               });
 
@@ -491,63 +550,74 @@ export function GameProvider({
               }
           } else {
               const distributionKey = nextStatus === STATUS.SOLVED
-                  ? Math.max(1, Math.min(activeCase.attempts || 4, attemptsUsed))
+                  ? Math.max(1, Math.min(currentActiveCase?.attempts || 4, attemptsUsed))
                   : 'fail';
 
-              const unlockedCaseIds = Array.from(new Set([...latestProgress.unlockedCaseIds, caseId]));
+              updateProgress((prev) => {
+                  const prevUnlocked = Array.isArray(prev.unlockedCaseIds) ? prev.unlockedCaseIds : [];
+                  const prevSolved = Array.isArray(prev.solvedCaseIds) ? prev.solvedCaseIds : [];
+                  const prevFailed = Array.isArray(prev.failedCaseIds) ? prev.failedCaseIds : [];
+                  const prevDist = prev.attemptsDistribution || {};
+                  const nextStreak = nextStatus === STATUS.SOLVED ? (prev.streak || 0) + 1 : 0;
 
-              const newStats = {
-                  streak: nextStatus === STATUS.SOLVED ? latestProgress.streak + 1 : 0,
-                  bestStreak: nextStatus === STATUS.SOLVED
-                      ? Math.max(latestProgress.bestStreak, latestProgress.streak + 1)
-                      : latestProgress.bestStreak,
-                  solvedCaseIds: nextStatus === STATUS.SOLVED
-                      ? Array.from(new Set([...latestProgress.solvedCaseIds, caseId]))
-                      : latestProgress.solvedCaseIds,
-                  failedCaseIds: nextStatus === STATUS.FAILED
-                      ? Array.from(new Set([...latestProgress.failedCaseIds, caseId]))
-                      : latestProgress.failedCaseIds,
-                  attemptsDistribution: {
-                      ...latestProgress.attemptsDistribution,
-                      [distributionKey]: (latestProgress.attemptsDistribution[distributionKey] || 0) + 1
-                  },
-                  lastPlayedDate: nowIso,
-                  unlockedCaseIds,
-              };
+                  const updates = {
+                      streak: nextStreak,
+                      bestStreak: nextStatus === STATUS.SOLVED
+                          ? Math.max(prev.bestStreak || 0, nextStreak)
+                          : (prev.bestStreak || 0),
+                      solvedCaseIds: nextStatus === STATUS.SOLVED
+                          ? Array.from(new Set([...prevSolved, caseId]))
+                          : prevSolved,
+                      failedCaseIds: nextStatus === STATUS.FAILED
+                          ? Array.from(new Set([...prevFailed, caseId]))
+                          : prevFailed,
+                      attemptsDistribution: {
+                          ...prevDist,
+                          [distributionKey]: (prevDist[distributionKey] || 0) + 1,
+                      },
+                      lastPlayedDate: nowIso,
+                      unlockedCaseIds: Array.from(new Set([...prevUnlocked, caseId])),
+                  };
 
-              updateProgress(newStats);
-
-              if (nextStatus === STATUS.SOLVED) {
-                  updateProgress((prev) => {
+                  if (nextStatus === STATUS.SOLVED) {
                       const camp = normalizeStoryCampaignShape(prev.storyCampaign);
                       const before = camp.underMap;
                       const after = umResolveStir(before);
-                      if (after?.dailyStir?.resolved === before?.dailyStir?.resolved
-                          && after?.dailyStreak === before?.dailyStreak) {
-                          return null;
+                      if (
+                          after?.dailyStir?.resolved !== before?.dailyStir?.resolved
+                          || after?.dailyStreak !== before?.dailyStreak
+                      ) {
+                          updates.storyCampaign = { ...camp, underMap: after };
                       }
-                      return { storyCampaign: { ...camp, underMap: after } };
-                  });
-              }
+                  }
+
+                  return updates;
+              });
           }
       }
-  }, [coreSubmitGuess, mode, activeCase, updateProgress, story, audio, setActiveCaseInternal]);
+  }, [coreSubmitGuess, updateProgress, setActiveCaseInternal]);
 
   const completeLogicPuzzle = useCallback(({ caseId, caseNumber, mistakes: puzzleMistakes = 0 } = {}) => {
-      if (!caseId || !caseNumber) return;
+      if (!caseNumber) return;
+      const resolvedCaseId = caseId ?? getCaseByNumber(caseNumber)?.id ?? null;
 
       const nowIso = new Date().toISOString();
-      const pathKey = story.getCurrentPathKey(caseNumber);
+      const currentStoryCtx = storyRef.current;
+      const currentAudio = audioRef.current;
+      const currentActiveCase = activeCaseRef.current;
+      const currentMode = modeRef.current;
+      const pathKey = currentStoryCtx.getCurrentPathKey(caseNumber);
 
-      analytics.logLevelComplete(caseId, mode || 'story', Math.max(1, puzzleMistakes + 1), true, pathKey);
+      analytics.logLevelComplete(resolvedCaseId ?? caseNumber, currentMode || 'story', Math.max(1, puzzleMistakes + 1), true, pathKey);
       notificationHaptic(Haptics.NotificationFeedbackType.Success);
-      audio.playVictory();
+      if (currentAudio?.playReveal) currentAudio.playReveal();
+      else currentAudio?.playVictory?.();
 
       const { chapter, subchapter } = parseCaseNumber(caseNumber);
       const isFinalSubchapter = subchapter >= 3;
       const targetOrder = isFinalSubchapter ? (chapter + 1) * 10 + 1 : chapter * 10 + (subchapter + 1);
 
-      const sd = activeCase?.storyDecision;
+      const sd = currentActiveCase?.storyDecision;
       const pendingDecisionOptions = {};
       if (sd?.optionA) pendingDecisionOptions.A = { title: sd.optionA.title, focus: sd.optionA.focus };
       if (sd?.optionB) pendingDecisionOptions.B = { title: sd.optionB.title, focus: sd.optionB.focus };
@@ -584,7 +654,7 @@ export function GameProvider({
         const current = normalizeStoryCampaignShape(prev.storyCampaign);
         const curOrder = caseOrder(current.activeCaseNumber);
         const dailyPacingEnabled = !!prev.settings?.dailyPacingEnabled;
-        const fullUnlock = !!(prev.premiumUnlocked || current.fullUnlock);
+        const fullUnlock = hasFullUnlock({ ...prev, storyCampaign: current });
 
         if (isFinalSubchapter) {
           const pre = current.preDecision;
@@ -628,7 +698,7 @@ export function GameProvider({
           saveChapterCheckpointRef.current?.(advanced.chapter, 1, expectedNextPathKey || 'ROOT');
         }
       }
-  }, [mode, updateProgress, story, audio, setActiveCaseInternal, activeCase]);
+  }, [updateProgress, setActiveCaseInternal]);
 
   // ========== CASE BOARD (DEDUCTION) ==========
   const _mutateCaseBoard = useCallback((mutator) => {
@@ -702,15 +772,18 @@ export function GameProvider({
         const um = settles ? umResolveStir(r.map) : r.map;
         return { storyCampaign: { ...c, underMap: um } };
       });
-      if (mappedTruth) {
-        story.prefetchAfterUnderMapReveal?.(
+      // Only prefetch the next subchapter during a gated descent. Freeform Desk
+      // reveals (`settlesDailyStir: true`) may happen before the current
+      // subchapter has been read, which would burn a generation without its choices.
+      if (mappedTruth && !settlesDailyStir) {
+        storyRef.current.prefetchAfterUnderMapReveal?.(
           current.activeCaseNumber,
-          settles ? umResolveStir(result.map) : result.map,
+          result.map,
         );
       }
     }
     return result;
-  }, [updateProgress, story]);
+  }, [updateProgress]);
 
   const markLessonSeen = useCallback((key) => {
     if (!key) return;
@@ -743,6 +816,15 @@ export function GameProvider({
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       const um = umUpdateDescentState(current.underMap, caseNumber, patch);
+      if (um === current.underMap) return null;
+      return { storyCampaign: { ...current, underMap: um } };
+    });
+  }, [updateProgress]);
+
+  const clearUnderMapBlockedPairs = useCallback((descentKey = null) => {
+    updateProgress((prev) => {
+      const current = normalizeStoryCampaignShape(prev.storyCampaign);
+      const um = umClearBlockedPairs(current.underMap, descentKey);
       if (um === current.underMap) return null;
       return { storyCampaign: { ...current, underMap: um } };
     });
@@ -810,6 +892,45 @@ export function GameProvider({
     });
   }, [updateProgress]);
 
+  // Settle today's Daily Stir on the Freeform Under-Map when `remaining === 0`
+  // (board already mapped clean) and the player inspects today's stirred fragment.
+  const settleUnderMapDailyStir = useCallback((arg = null) => {
+    const opts = typeof arg === 'string'
+      ? { fragmentId: arg }
+      : (arg && typeof arg === 'object' ? arg : {});
+    const nowOrDayKey = opts.dayKey || new Date().toISOString();
+    const expectedFragmentId = opts.fragmentId || null;
+    const snapshot = normalizeStoryCampaignShape(progressRef.current?.storyCampaign).underMap;
+    if (undiscoveredRelationCount(snapshot) > 0) return false;
+    const candidate = umSettleDailyStir(snapshot, nowOrDayKey, {
+      requireCleanBoard: true,
+      fragmentId: expectedFragmentId,
+    });
+    const didSettle = Boolean(
+      candidate !== snapshot
+      && candidate?.dailyStir?.resolved
+      && !snapshot?.dailyStir?.resolved
+    );
+    if (!didSettle) return false;
+    updateProgress((prev) => {
+      const current = normalizeStoryCampaignShape(prev.storyCampaign);
+      const before = current.underMap;
+      if (undiscoveredRelationCount(before) > 0) return null;
+      const after = umSettleDailyStir(before, nowOrDayKey, {
+        requireCleanBoard: true,
+        fragmentId: expectedFragmentId,
+      });
+      if (
+        after === before
+        || (after?.dailyStir?.resolved === before?.dailyStir?.resolved && after?.dailyStreak === before?.dailyStreak)
+      ) {
+        return null;
+      }
+      return { storyCampaign: { ...current, underMap: after } };
+    });
+    return true;
+  }, [updateProgress]);
+
   const recordUnderMapTheory = useCallback((theory) => {
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
@@ -847,7 +968,13 @@ export function GameProvider({
     });
   }, [updateProgress]);
 
-  const markCampaignComplete = useCallback(({ caseNumber, endingId = null } = {}) => {
+  const markCampaignComplete = useCallback(({
+    caseNumber,
+    endingId = null,
+    optionKey = null,
+    optionTitle = null,
+    optionFocus = null,
+  } = {}) => {
     const nowIso = new Date().toISOString();
     const snapshot = normalizeStoryCampaignShape(progressRef.current?.storyCampaign);
     if (snapshot.completed) return;
@@ -861,6 +988,37 @@ export function GameProvider({
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       if (current.completed) return null;
+
+      const existingHistory = Array.isArray(current.choiceHistory) ? current.choiceHistory : [];
+      const decisionCase = caseNumber || current.preDecision?.caseNumber || null;
+      const pre = current.preDecision && (!decisionCase || current.preDecision.caseNumber === decisionCase)
+        ? current.preDecision
+        : null;
+      const finalChapter = decisionCase ? parseCaseNumber(decisionCase).chapter : (current.chapter || 12);
+      const resolvedOptionKey = optionKey || pre?.optionKey || null;
+      const resolvedOptionTitle = optionTitle
+        || pre?.optionTitle
+        || current.underMap?.theories?.find((t) => t?.chapter === finalChapter)?.interpretation
+        || null;
+      const resolvedOptionFocus = optionFocus || pre?.optionFocus || null;
+      const resolvedTimestamp = pre?.timestamp || nowIso;
+      const alreadyRecorded = Boolean(
+        decisionCase && existingHistory.some((entry) => entry?.caseNumber === decisionCase)
+      );
+      const nextChoiceHistory = (decisionCase && !alreadyRecorded && (resolvedOptionKey || resolvedOptionTitle))
+        ? [
+            ...existingHistory,
+            {
+              caseNumber: decisionCase,
+              optionKey: resolvedOptionKey || 'A',
+              optionTitle: resolvedOptionTitle,
+              optionFocus: resolvedOptionFocus,
+              timestamp: resolvedTimestamp,
+              nextPathKey: current.currentPathKey || null,
+            },
+          ]
+        : existingHistory;
+
       return {
         storyCampaign: {
           ...current,
@@ -868,6 +1026,16 @@ export function GameProvider({
             ...(current.completedCaseNumbers || []),
             ...(caseNumber ? [caseNumber] : []),
           ])),
+          choiceHistory: nextChoiceHistory,
+          lastDecision: (decisionCase && (resolvedOptionKey || resolvedOptionTitle))
+            ? {
+                caseNumber: decisionCase,
+                selectedAt: resolvedTimestamp,
+                optionKey: resolvedOptionKey || 'A',
+                nextChapter: null,
+                nextPathKey: current.currentPathKey || null,
+              }
+            : current.lastDecision,
           preDecision: null,
           awaitingDecision: false,
           pendingDecisionCase: null,
@@ -968,20 +1136,21 @@ export function GameProvider({
   }, [unlockAchievement]);
 
   const checkAchievements = useCallback(() => {
-    const currentAchievements = progress.achievements?.unlockedAchievementIds || [];
+    const latest = progressRef.current;
+    const currentAchievements = latest?.achievements?.unlockedAchievementIds || [];
     const unlocked = new Set(currentAchievements);
-    const storyCampaign = normalizeStoryCampaignShape(progress.storyCampaign);
+    const storyCampaign = normalizeStoryCampaignShape(latest?.storyCampaign);
     const underMap = storyCampaign.underMap;
     const fragments = Array.isArray(underMap.fragments) ? underMap.fragments : [];
     const nodes = (Array.isArray(underMap.nodes) ? underMap.nodes : []).filter(
       (n) => !n.unresolvedReading && !n.foilClaimed,
     );
     const theories = Array.isArray(underMap.theories) ? underMap.theories : [];
-    const endings = progress.endings?.unlockedEndingIds || [];
+    const endings = latest?.endings?.unlockedEndingIds || [];
     const depth = mapDepth(underMap);
 
     const candidates = [
-      ['THE_BEGINNING', progress.seenPrologue],
+      ['THE_BEGINNING', latest?.seenPrologue],
       ['FIRST_FRAGMENT', fragments.length >= 1],
       ['FIRST_TRUTH', nodes.length >= 1],
       ['CLEAN_DESCENT', bestFlawlessStreak(underMap) >= 1],
@@ -1037,8 +1206,9 @@ export function GameProvider({
       analytics.logEvent?.('achievement_unlocked', { achievementId, points: ACHIEVEMENTS[achievementId]?.points || 0 });
     });
     return newUnlocks;
-  }, [progress, updateProgress]);
+  }, [updateProgress]);
 
+  const achievementUnderMap = progress.storyCampaign?.underMap;
   useEffect(() => {
     if (!hydrationComplete) return;
     checkAchievements();
@@ -1046,8 +1216,17 @@ export function GameProvider({
     hydrationComplete,
     checkAchievements,
     progress.seenPrologue,
-    progress.storyCampaign,
-    progress.endings,
+    progress.storyCampaign?.chapter,
+    achievementUnderMap?.fragments,
+    achievementUnderMap?.nodes,
+    achievementUnderMap?.connections,
+    achievementUnderMap?.relations,
+    achievementUnderMap?.theories,
+    achievementUnderMap?.foil?.presence,
+    achievementUnderMap?.bestFlawlessStreak,
+    achievementUnderMap?.bestDailyStreak,
+    achievementUnderMap?.dailyStreak,
+    progress.endings?.unlockedEndingIds,
   ]);
 
   const saveChapterCheckpointRef = useRef(null);
@@ -1095,8 +1274,14 @@ export function GameProvider({
       },
     }));
 
+    const targetCase = getCaseByNumber(restoredCampaign.activeCaseNumber);
+    if (targetCase?.id) {
+      setActiveCaseInternal(targetCase.id);
+    }
+    setMode('story');
+
     return true;
-  }, [updateProgress]);
+  }, [updateProgress, setActiveCaseInternal]);
 
   const updateGameplayStats = useCallback((updates) => {
     updateProgress((prev) => ({
@@ -1118,6 +1303,24 @@ export function GameProvider({
     achievementToast,
   }), [gameState, progress, hydrationComplete, activeCase, mode, story.generation, achievementToast]);
 
+  // Destructure stable story dispatch callbacks so GameDispatchContext is NOT
+  // invalidated whenever StoryState (storyCampaign / generation progress) changes.
+  const {
+    selectStoryDecision: storySelectStoryDecision,
+    selectDecisionBeforePuzzle: storySelectDecisionBeforePuzzle,
+    prefetchTheoryBranches: storyPrefetchTheoryBranches,
+    prefetchAfterUnderMapReveal: storyPrefetchAfterUnderMapReveal,
+    saveBranchingChoice: storySaveBranchingChoice,
+    configureLLM: storyConfigureLLM,
+    ensureStoryContent: storyEnsureStoryContent,
+    ensureSecondChoiceResponses: storyEnsureSecondChoiceResponses,
+    generateForCase: storyGenerateForCase,
+    generateChapter: storyGenerateChapter,
+    cancelGeneration: storyCancelGeneration,
+    clearGenerationError: storyClearGenerationError,
+    clearAutoRetry: storyClearAutoRetry,
+  } = story;
+
   const dispatchValue = useMemo(() => ({
     toggleWordSelection,
     submitGuess,
@@ -1128,7 +1331,7 @@ export function GameProvider({
     markPrologueSeen,
     markTutorialComplete,
     setPremiumUnlocked,
-    clearProgress,
+    clearProgress: handleClearProgress,
     markCaseBriefingSeen,
     enterStoryCampaign,
     continueStoryCampaign,
@@ -1136,21 +1339,21 @@ export function GameProvider({
     openStoryCase,
     exitStoryCampaign,
     ensureDailyStoryCase,
-    selectStoryDecision: story.selectStoryDecision,
-    selectDecisionBeforePuzzle: story.selectDecisionBeforePuzzle,
-    prefetchTheoryBranches: story.prefetchTheoryBranches,
-    prefetchAfterUnderMapReveal: story.prefetchAfterUnderMapReveal,
-    saveBranchingChoice: story.saveBranchingChoice,
+    selectStoryDecision: storySelectStoryDecision,
+    selectDecisionBeforePuzzle: storySelectDecisionBeforePuzzle,
+    prefetchTheoryBranches: storyPrefetchTheoryBranches,
+    prefetchAfterUnderMapReveal: storyPrefetchAfterUnderMapReveal,
+    saveBranchingChoice: storySaveBranchingChoice,
     purchaseBribe,
     purchaseFullUnlock,
-    configureLLM: story.configureLLM,
-    ensureStoryContent: story.ensureStoryContent,
-    ensureSecondChoiceResponses: story.ensureSecondChoiceResponses,
-    generateForCase: story.generateForCase,
-    generateChapter: story.generateChapter,
-    cancelGeneration: story.cancelGeneration,
-    clearGenerationError: story.clearGenerationError,
-    clearAutoRetry: story.clearAutoRetry,
+    configureLLM: storyConfigureLLM,
+    ensureStoryContent: storyEnsureStoryContent,
+    ensureSecondChoiceResponses: storyEnsureSecondChoiceResponses,
+    generateForCase: storyGenerateForCase,
+    generateChapter: storyGenerateChapter,
+    cancelGeneration: storyCancelGeneration,
+    clearGenerationError: storyClearGenerationError,
+    clearAutoRetry: storyClearAutoRetry,
     completeLogicPuzzle,
     addCaseClue,
     addCaseClues,
@@ -1160,12 +1363,14 @@ export function GameProvider({
     resolveUnderMapReading,
     recordUnderMapDescent,
     updateUnderMapDescent,
+    clearUnderMapBlockedPairs,
     claimUnderMapByFoil,
     markLessonSeen,
     resolveUnderMapBelief,
     nameUnderMapFoil,
     drawUnderMapDailyStir,
     resolveUnderMapDailyStir,
+    settleUnderMapDailyStir,
     recordUnderMapTheory,
     retractUnderMapTheory,
     touchUnderMap,
@@ -1188,7 +1393,7 @@ export function GameProvider({
     markPrologueSeen,
     markTutorialComplete,
     setPremiumUnlocked,
-    clearProgress,
+    handleClearProgress,
     markCaseBriefingSeen,
     enterStoryCampaign,
     continueStoryCampaign,
@@ -1196,9 +1401,21 @@ export function GameProvider({
     openStoryCase,
     exitStoryCampaign,
     ensureDailyStoryCase,
-    story,
+    storySelectStoryDecision,
+    storySelectDecisionBeforePuzzle,
+    storyPrefetchTheoryBranches,
+    storyPrefetchAfterUnderMapReveal,
+    storySaveBranchingChoice,
     purchaseBribe,
     purchaseFullUnlock,
+    storyConfigureLLM,
+    storyEnsureStoryContent,
+    storyEnsureSecondChoiceResponses,
+    storyGenerateForCase,
+    storyGenerateChapter,
+    storyCancelGeneration,
+    storyClearGenerationError,
+    storyClearAutoRetry,
     markCampaignComplete,
     unlockEnding,
     unlockAchievement,
@@ -1217,12 +1434,14 @@ export function GameProvider({
     resolveUnderMapReading,
     recordUnderMapDescent,
     updateUnderMapDescent,
+    clearUnderMapBlockedPairs,
     claimUnderMapByFoil,
     markLessonSeen,
     resolveUnderMapBelief,
     nameUnderMapFoil,
     drawUnderMapDailyStir,
     resolveUnderMapDailyStir,
+    settleUnderMapDailyStir,
     recordUnderMapTheory,
     retractUnderMapTheory,
     touchUnderMap,

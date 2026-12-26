@@ -19,6 +19,8 @@ jest.mock('../../storage/generatedStoryStorage', () => ({ saveStoryContext: jest
 
 import {
   buildMasterSystemPrompt,
+  buildPathDecisionsSystemPrompt,
+  PATHDECISIONS_PROMPT_TEMPLATE,
   STYLE_EXAMPLES,
   buildExtendedStyleExamples,
   buildManyShotExamples,
@@ -27,6 +29,8 @@ import { EXAMPLE_PASSAGES, EXTENDED_STYLE_GROUNDING, WRITING_STYLE, NEGATIVE_EXA
 
 const promptBlocks = () => ({
   system: buildMasterSystemPrompt(),
+  pathDecisionsSystem: buildPathDecisionsSystemPrompt(),
+  pathDecisionsTemplate: PATHDECISIONS_PROMPT_TEMPLATE,
   style: STYLE_EXAMPLES,
   extended: buildExtendedStyleExamples(),
   manyShot: buildManyShotExamples(),

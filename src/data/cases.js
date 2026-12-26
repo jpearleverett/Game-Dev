@@ -1,52 +1,56 @@
 import { BRANCHING_OUTLIER_SETS } from './branchingOutliers';
 
 const RAW_SEASON_ONE_CASES = [
-    {
-      id: 1,
-      caseNumber: '001A',
-
-      day: 1,
-      title: 'The Letter He Never Wrote',
+  // ==========================================================================
+  // CHAPTER 1: INCITING INCIDENT: The Letter He Never Wrote
+  // ==========================================================================
+  {
+    id: 1,
+    caseNumber: '001A',
+    day: 1,
+    title: 'The Letter He Never Wrote',
     mainTheme: { name: 'IMPOSSIBILITY', icon: '✉️' },
     outlierTheme: { name: 'THE IMPOSSIBLE', icon: '🔮' },
     attempts: 4,
-      dailyIntro:
-        `A heavy black envelope arrives at 4:47 PM, sealed in cold red wax and addressed in Ray's own hand.`,
-      briefing: {
-        summary:
-          'Investigate the black envelope, the cold compass-and-eye seal, and the silver ink that refuses cameras.',
-        objectives: [
-          'Examine the cold wax seal and shifting silver ink.',
-          'Trace the coordinates past the canneries to Fulton Exchange.',
-          'Find out who Margot Perrin is.'
-        ]
-      },
-
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '001A-dead-letter',
-            imageKey: 'silence',
-            title: 'BLACK ENVELOPE',
-            subtitle: 'COLD RED WAX',
-            detail: 'Heavy black paper hand-delivered by Benny from the front desk. Addressed in Ray\'s exact backward-leaning handwriting, though he never wrote it.'
-          },
-          {
-            id: '001A-silver-glyph',
-            imageKey: 'sparkle',
-            title: 'SHIFTING INK',
-            subtitle: 'UNSEEN LIGHT',
-            detail: 'Silver ink that leans away from the desk lamp toward a light that is not in the room, and refuses to resolve on a phone camera.'
-          },
-          {
-            id: '001A-fulton-exchange',
-            imageKey: 'default',
-            title: 'FULTON EXCHANGE',
-            subtitle: 'PAST THE CANNERIES',
-            detail: 'Soaped-over windows, a rusted padlock, and a 1952 newspaper clipping showing Margot Perrin standing unaged in the front row.'
-          }
-        ]
-      },
+    dailyIntro:
+      "A heavy black envelope arrives at 4:47 PM, sealed in cold red wax and addressed in Ray's own hand.",
+    briefing: {
+      summary:
+        'Investigate the black envelope, the cold compass-and-eye seal, and the silver ink that refuses cameras.',
+      objectives: [
+        'Examine the cold wax seal and shifting silver ink.',
+        'Trace the coordinates past the canneries to Fulton Exchange.',
+        'Find out who Margot Perrin is.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '001A-dead-letter',
+          imageKey: 'silence',
+          title: 'BLACK ENVELOPE',
+          subtitle: 'COLD RED WAX',
+          detail:
+            "Heavy black paper hand-delivered by Benny from the front desk. Addressed in Ray's exact backward-leaning handwriting, though he never wrote it.",
+        },
+        {
+          id: '001A-silver-glyph',
+          imageKey: 'sparkle',
+          title: 'SHIFTING INK',
+          subtitle: 'UNSEEN LIGHT',
+          detail:
+            'Silver ink that leans away from the desk lamp toward a light that is not in the room, and refuses to resolve on a phone camera.',
+        },
+        {
+          id: '001A-fulton-exchange',
+          imageKey: 'default',
+          title: 'FULTON EXCHANGE',
+          subtitle: 'PAST THE CANNERIES',
+          detail:
+            'Soaped-over windows, a rusted padlock, and a 1952 newspaper clipping showing Margot Perrin standing unaged in the front row.',
+        },
+      ],
+    },
     board: {
       mainWords: [
         'LETTER',
@@ -60,2617 +64,2741 @@ const RAW_SEASON_ONE_CASES = [
         'HANDWRITING',
         'OFFICE',
         'SEAL',
-        'INK'
+        'INK',
       ],
-      outlierWords: ['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH']
+      outlierWords: ['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH'],
     },
     clueSummaries: {
       main:
         'You found the IMPOSSIBLE elements. Now read the case file to see how Ray investigates them.',
       outliers: {
-        THRESHOLD: 'The raised pressure along the envelope names "The Threshold", a seam between Marden and what stands under it.',
-        FULTON: 'Fulton Exchange has stood dead past the canneries for twenty years, yet its doors hum with another city.',
-        SILVER: 'The silver ink leans toward a light not in the room and declines to appear in photographs.',
-        GLYPH: 'A compass crossed with a closed eye, pressed into wax that never warmed to melt.'
-      }
-    }
-
-  },
-  {
-      id: 2,
-      caseNumber: '001B',
-      // NOTE: 001B is now DYNAMICALLY GENERATED. This entry provides fallback/template data.
-      // The actual content (narrative, board, etc.) comes from generated storage.
-      isDynamic: true,
-      day: 1,
-      title: 'The Investigation Deepens',
-      mainTheme: { name: 'MYSTERY', icon: '🔍' },
-      outlierTheme: { name: 'EVIDENCE', icon: '🔮' },
-      attempts: 4,
-      dailyIntro: `PREVIOUSLY: A letter Ray wrote but didn't write. A photo of a glyph that doesn't exist. The silver ink moved.`,
-      briefing: {
-        summary:
-          'Continue investigating the impossible letter and the silver glyph.',
-        objectives: [
-          'Follow up on the discoveries from 1A.',
-          'Investigate Margot and The Threshold.',
-          'Understand the nature of the silver ink.'
-        ]
+        THRESHOLD:
+          'The raised pressure along the envelope names "The Threshold", a seam between Marden and what stands under it.',
+        FULTON:
+          'Fulton Exchange has stood dead past the canneries for twenty years, yet its doors hum with another city.',
+        SILVER:
+          'The silver ink leans toward a light not in the room and declines to appear in photographs.',
+        GLYPH:
+          'A compass crossed with a closed eye, pressed into wax that never warmed to melt.',
       },
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '001B-investigation',
-            imageKey: 'sparkle',
-            title: 'THE INVESTIGATION',
-            subtitle: 'CONTINUING',
-            detail: 'Ray follows the trail from the impossible letter. The questions multiply faster than answers.'
-          },
-          {
-            id: '001B-threshold',
-            imageKey: 'silence',
-            title: 'THE THRESHOLD',
-            subtitle: 'UNKNOWN LOCATION',
-            detail: 'The address on the letter mentioned "The Threshold." What is it? Where is it?'
-          },
-          {
-            id: '001B-victoria',
-            imageKey: 'default',
-            title: 'MARGOT',
-            subtitle: 'UNKNOWN RECIPIENT',
-            detail: 'Who is Margot? Why was Ray\'s handwriting used to address a letter to her?'
-          }
-        ]
-      },
-      board: {
-        // Placeholder - actual board data comes from generated content
-        mainWords: [
-          'THRESHOLD',
-          'MARGOT',
-          'GLYPH',
-          'SILVER',
-          'INK',
-          'LETTER',
-          'PHOTO',
-          'DOOR',
-          'TULLY',
-          'ALLEY',
-          'FULTON',
-          'EVIDENCE'
-        ],
-        outlierWords: ['CLUE', 'TRACE', 'PROOF', 'SIGN']
-      },
-      clueSummaries: {
-        main:
-          'The investigation continues. Content is dynamically generated.',
-        outliers: {
-          CLUE: 'A piece of evidence discovered during the investigation.',
-          TRACE: 'A trace of something that shouldn\'t exist.',
-          PROOF: 'Proof that the impossible is real.',
-          SIGN: 'A sign pointing toward the truth.'
-        }
-      }
-
-  },
-  {
-      id: 3,
-      caseNumber: '001C',
-      // NOTE: 001C is now DYNAMICALLY GENERATED. This entry provides fallback/template data.
-      // The actual content (narrative, board, decision) comes from generated storage.
-      isDynamic: true,
-      isDecisionPoint: true,
-      day: 1,
-      title: 'The Decision',
-      mainTheme: { name: 'CHOICE', icon: '⚖️' },
-      outlierTheme: { name: 'PATHS', icon: '🔀' },
-      attempts: 4,
-      dailyIntro: `PREVIOUSLY: The letter. The glyph. The impossible ink that moves like it's alive.
-The investigation has led to a crossroads. Two paths forward, each with its own risks.`,
-      briefing: {
-        summary:
-          'The investigation reaches a critical decision point. Choose how Ray will proceed.',
-        objectives: [
-          'Review what has been discovered about Margot and The Threshold.',
-          'Weigh the evidence and the risks.',
-          'Make a choice that will shape the rest of the investigation.'
-        ]
-      },
-
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '001C-crossroads',
-            imageKey: 'default',
-            title: 'CROSSROADS',
-            subtitle: 'DECISION TIME',
-            detail: 'The investigation has led Ray to a fork in the road. Each path leads to different truths, different dangers.'
-          },
-          {
-            id: '001C-path-a',
-            imageKey: 'sparkle',
-            title: 'PATH A',
-            subtitle: 'METHODICAL',
-            detail: 'The careful approach. Gather more evidence. Build the case piece by piece. Slower but thorough.'
-          },
-          {
-            id: '001C-path-b',
-            imageKey: 'silence',
-            title: 'PATH B',
-            subtitle: 'DIRECT',
-            detail: 'The confrontational approach. Act now on what is known. Faster but riskier.'
-          }
-        ]
-      },
-      board: {
-        // Placeholder - actual board data comes from generated content
-        // NOTE: mainWords must NOT overlap with branchingOutlierSets words (CAREFUL, EVIDENCE,
-        // THOROUGH, INVESTIGATE, DIRECT, CONFRONT, ACTION, RISK) to ensure 12 unique main words.
-        mainWords: [
-          'CHOICE',
-          'PATH',
-          'DECISION',
-          'TRUTH',
-          'WAIT',
-          'THRESHOLD',
-          'GLYPH',
-          'CLUE',
-          'MYSTERY',
-          'WITNESS',
-          'LETTER',
-          'PUZZLE'
-        ],
-        outlierWords: ['FORK', 'BRANCH', 'ROUTE', 'WAY']
-      },
-      clueSummaries: {
-        main:
-          'The decision point. Content is dynamically generated.',
-        outliers: {
-          FORK: 'A fork in the investigation. Two paths, one choice.',
-          BRANCH: 'The story branches based on Ray\'s decision.',
-          ROUTE: 'The route Ray takes will determine what he discovers.',
-          WAY: 'There\'s always another way, but not always a better one.'
-        }
-      }
-
-  },
-  {
-      id: 4,
-      caseNumber: '002A',
-
-      day: 2,
-      title: 'Corporate Sins',
-      mainTheme: { name: 'CRIME SCENE', icon: '🩸' },
-      outlierTheme: { name: 'COVER-UP', icon: '🧤' },
-      attempts: 4,
-      dailyIntro:
-        `PREVIOUSLY: The widow spoke of the woman in red. Tessa vanished. The sapphire was planted.
-Margot Perrin is Nadine Stroud—the ghost Ray declared dead. Evidence can be manufactured.`,
-      briefing: {
-        summary:
-          'The suicide scene feels staged. Find the four cleaning supplies that shouldn\'t be in a dirty holding cell.',
-        objectives: [
-          'Examine the crime scene photos for inconsistencies.',
-          'Locate the cleaning agents used to wipe the evidence.',
-          'Prove the scene was sanitized before the police arrived.'
-        ]
-      },
-      
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '002A-claire-dossier',
-            imageKey: 'voice',
-            title: 'RUTH HALVORSEN',
-            subtitle: 'DAUGHTER\'S GRIEF',
-            detail: 'Waitress at the Blueline. Eyes full of rage. She\'s been documenting my failures for four years, ever since her father died in my custody.'
-          },
-          {
-            id: '002A-silas-surveillance',
-            imageKey: 'keeper',
-            title: 'FRANK DOLAN',
-            subtitle: 'PARTNER SIGNATURE',
-            detail: 'Ruth\'s evidence points to Frank. He signed the witness statements. He handled the transfer records. He smoothed the edges.'
-          },
-          {
-            id: '002A-blueline-backroom',
-            imageKey: 'default',
-            title: 'BLUELINE DINER',
-            subtitle: 'MIDNIGHT COFFEE',
-            detail: 'A booth patched with duct tape. Ruth served coffee and truth. "Trust is just another word for blindness," she said.'
-          }
-        ]
-      },
-      board: {
-        mainWords: [
-          'TAPE',
-          'GLASS',
-          'PRINTS',
-          'BLOOD',
-          'SHELL',
-          'FIBER',
-          'CHALK',
-          'CAMERA',
-          'EVIDENCE',
-          'SWAB',
-          'DUST',
-          'MARK'
-        ],
-        outlierWords: ['BLEACH', 'WIPE', 'SCRUB', 'SOLVENT']
-      },
-      clueSummaries: {
-        main:
-          'You found the COVER-UP. Now read the journal to see how Ray uses it.',
-        outliers: { BLEACH: 'Used to clean the cell.', WIPE: 'Removes fingerprints.', SCRUB: 'Erases biological evidence.', SOLVENT: 'Dissolves residue.' }
-      }
-            
-  },
-    {
-      id: 5,
-      caseNumber: '002B',
-
-      day: 2,
-      title: "Partner's Guilt",
-      mainTheme: { name: 'CRIME SCENE', icon: '🩸' },
-      outlierTheme: { name: 'BLACKMAIL', icon: '🗝️' },
-      attempts: 4,
-      dailyIntro: `PREVIOUSLY: Walter Halvorsen's photos, annotated in red. Egyptian cotton where there should be polyester.
-Ruth served coffee at midnight, delivered rage with cream and sugar. Her father hung in lockup.
-Margot's warning: Day Two coming. Ray's phone, locked in his drawer, buzzing with ghosts.`,
-      briefing: {
-        summary:
-          'Frank didn\'t do this for money. Find the words describing the leverage used against him.',
-        objectives: [
-          'Investigate Frank\'s personal records for coercion.',
-          'Identify the threats used to force his compliance.',
-          'Uncover the blackmail material holding him hostage.'
-        ]
-      },
-      
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '002B-silas-confession',
-            imageKey: 'keeper',
-            title: 'FRANK CONFESSES',
-            subtitle: 'MARINA BALCONY',
-            detail: 'Twenty-third floor. A glass of bourbon and a ruined career. He was blackmailed. "I sacrificed a stranger to save my family."'
-          },
-          {
-            id: '002B-encrypted-orders',
-            imageKey: 'buyer',
-            title: 'SHADOW LEDGER',
-            subtitle: 'BLACKMAIL ORDERS',
-            detail: 'Encrypted files sent to Frank. Directives to frame Halvorsen. "Sign here. Backdate this." The price of his secret.'
-          },
-          {
-            id: '002B-marina-balcony',
-            imageKey: 'default',
-            title: 'MARINA TOWER',
-            subtitle: 'THE FALL',
-            detail: 'The view from the balcony costs six figures. Frank paid for it with Walter Halvorsen\'s life. Now he pays with his own.'
-          }
-        ]
-      },
-      board: {
-        mainWords: [
-          'PARTNER',
-          'LOYALTY',
-          'BADGE',
-          'OATH',
-          'CASE',
-          'REPORT',
-          'PATROL',
-          'BACKUP',
-          'TRUST',
-          'STATUTE',
-          'EVIDENCE',
-          'CONFESSION'
-        ],
-        outlierWords: ['THREAT', 'PHOTO', 'SECRET', 'EXPOSURE']
-      },
-        clueSummaries: {
-          main:
-            'You found the BLACKMAIL. Now read the journal to see how Ray uses it.',
-          outliers: { THREAT: 'The leverage used against him.', PHOTO: 'The evidence of his affair.', SECRET: 'What he wanted to hide.', EXPOSURE: 'The fear that drove him.' }
-        }
-            
-  },
-    {
-      id: 6,
-      caseNumber: '002C',
-
-      day: 2,
-      title: "The Daughter's Gambit",
-      mainTheme: { name: 'CRIME SCENE', icon: '🩸' },
-      outlierTheme: { name: 'REVENGE', icon: '🗡️' },
-      attempts: 4,
-      dailyIntro: `PREVIOUSLY: Frank Dolan confessed through tears. Blackmailed seven years ago, signed documents that framed Walter. Thirty years as partners. Ray never saw it. Never asked. Certainty made him blind.
-The system protects itself. Margot taught Frank that lesson first.`,
-      briefing: {
-        summary:
-          'Margot staged the penthouse to manipulate you. Identify the theatrical props she used to set the scene.',
-        objectives: [
-          'Survey the penthouse environment for staged elements.',
-          'Isolate the objects placed to curate a specific narrative.',
-          'Deconstruct the scene to reveal the manipulation.'
-        ]
-      },
-      
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '002C-maya-hostage',
-            imageKey: 'sparkle',
-            title: 'TESSA BRENNER',
-            subtitle: 'PENTHOUSE GUEST',
-            detail: 'Drinking tea on a white leather sofa. Confused, terrified, but unharmed. A pawn used to demonstrate reach.'
-          },
-          {
-            id: '002C-victoria-reveal',
-            imageKey: 'silence',
-            title: 'MARGOT PERRIN',
-            subtitle: 'THE REVEAL',
-            detail: 'Nadine Stroud, alive. In a deep red dress. "Certainty is just another word for blindness." She built an empire to teach this lesson.'
-          },
-          {
-            id: '002C-blackwell-skyline',
-            imageKey: 'default',
-            title: 'PERRIN VIEW',
-            subtitle: 'CITY OVERLOOK',
-            detail: 'The entire city looks like a toy set from up here. Margot watches Marden burn from the highest tower.'
-          }
-        ]
-      },
-      board: {
-        mainWords: [
-          'PENTHOUSE',
-          'WINDOW',
-          'TEA',
-          'CAR',
-          'DRIVER',
-          'CAMERA',
-          'PHOTO',
-          'INVITE',
-          'SECRET',
-          'FLOOR',
-          'ESCAPE',
-          'POWER'
-        ],
-        outlierWords: ['PAYBACK', 'VENDETTA', 'SCORE', 'GRUDGE']
-      },
-      clueSummaries: {
-        main:
-          'You found the REVENGE. Now read the journal to see how Ray uses it.',
-        outliers: {
-          PAYBACK: 'Signals that every choice is designed to settle the score.',
-          VENDETTA: 'Names the personal crusade driving the entire spectacle.',
-          SCORE: 'Reminds Ray that Margot is keeping tally for every injustice.',
-          GRUDGE: 'Underscores that revenge is the currency Margot deals in.'
-        }
-      }
-            
-  },
-    {
-      id: 7,
-      caseNumber: '003A',
-
-      day: 3,
-      title: "Helen's Investigation",
-      mainTheme: { name: 'IDENTITY', icon: '🪪' },
-      outlierTheme: { name: 'BURIED', icon: '🕳️' },
-      attempts: 4,
-      dailyIntro:
-        `PREVIOUSLY: Ruth Halvorsen served rage. Frank confessed to blackmail, framed Walter.
-Margot held Tessa like a chess piece. Offered Ray her empire. Trust is blindness.`,
-      briefing: {
-        summary:
-          'Helen claims the evidence was never lost. Find the words that prove it was deliberately buried in the archives.',
-        objectives: [
-          'Search the archive logs.',
-          'Identify terms of concealment.',
-          'Locate the buried files.'
-        ]
-      },
-            evidenceBoard: {
-        polaroids: [
-          {
-            id: '003A-archive-raid',
-            imageKey: 'voice',
-            title: 'HELEN NOVAK',
-            subtitle: 'ARCHIVE BREACH',
-            detail: 'She didn\'t wait for permission. Broke into the condemned precinct. Pulled every file I ever touched.'
-          },
-          {
-            id: '003A-waterlogged-files',
-            imageKey: 'default',
-            title: 'BURIED FILES',
-            subtitle: 'CONDEMNED PRECINCT',
-            detail: 'Water-damaged boxes. "Dismissed Witness." "Unreliable." The pattern was there in the damp paper. I just refused to see it.'
-          },
-          {
-            id: '003A-flash-drive',
-            imageKey: 'default',
-            title: 'BLACK DRIVE',
-            subtitle: 'THE EVIDENCE',
-            detail: 'Helen handed it to me at dawn. Twenty-one cases. Every single one had a witness I ignored or a clue I buried.'
-          }
-        ]
-      },
-
-    board: {
-      mainWords: [
-          'NAME',
-          'ALIAS',
-          'PAST',
-          'FAMILY',
-          'JOB',
-          'HABIT',
-          'SECRET',
-          'FILE',
-          'REPORT',
-          'PROFILE',
-          'WITNESS',
-          'TRUTH'
-      ],
-        outlierWords: ['DUST', 'BASEMENT', 'ARCHIVE', 'BURIED']
     },
-      clueSummaries: {
-        main:
-            'You found the BURIED. Now read the journal to see how Ray uses it.',
-        outliers: { DUST: 'Covering the forgotten files.', BASEMENT: 'Where the truth was hidden.', ARCHIVE: 'The deep storage unit.', BURIED: 'Evidence Ray tried to ignore.' }
-      }
-              
-  },
-    {
-      id: 8,
-      caseNumber: '003B',
-
-      day: 3,
-      title: "The Dealer's Information",
-      mainTheme: { name: 'IDENTITY', icon: '🪪' },
-      outlierTheme: { name: 'SECRETS', icon: '🔐' },
-      attempts: 4,
-      dailyIntro: `PREVIOUSLY: Helen broke into Ray's condemned precinct. Found every dismissed witness, every buried report.
-Every case had the same pattern—evidence appearing perfectly, witnesses marked unreliable.
-Helen Price prosecuted all five innocents. The Queen built her crown on Ray's fraud.`,
-      briefing: {
-        summary:
-          'Walter claims he was just Richard\'s friend. Filter the board for terms that suggest a deeper, romantic connection.',
-        objectives: [
-          'Analyze the relationship.',
-          'Identify romantic terms.',
-          'Expose the secret affair.'
-        ]
-      },
-      
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '003B-marcus-backroom',
-            imageKey: 'buyer',
-            title: 'WALTER GORMAN',
-            subtitle: 'ANTIQUE DEALER',
-            detail: 'He deals in secrets and old money. Loved Richard Brenner for fifteen years. Stayed silent while Beatrice went to prison.'
-          },
-          {
-            id: '003B-emily-portrait',
-            imageKey: 'sparkle',
-            title: 'NADINE STROUD',
-            subtitle: 'GALLERY PORTRAIT',
-            detail: 'Young. Talented. Richard\'s hand on her shoulder, too possessive. The photo proves the affair—and the motive.'
-          },
-          {
-            id: '003B-ledger',
-            imageKey: 'default',
-            title: 'SECRET LEDGER',
-            subtitle: 'EMBEZZLEMENT',
-            detail: 'Richard was stealing from his clients to pay blackmail. Walter had the proofs. Cowardice kept them hidden in a drawer.'
-          }
-        ]
-      },
-      board: {
-        mainWords: [
-          'DOSSIER',
-          'LEDGER',
-          'CLIPPING',
-          'PHOTO',
-          'ARCHIVE',
-          'ANTIQUE',
-          'LETTER',
-          'SECRET',
-          'AGREEMENT',
-          'GHOST',
-          'MENTOR',
-          'LOVER'
-        ],
-        outlierWords: ['LOVER', 'SECRET', 'AFFAIR', 'TRYST']
-      },
-      clueSummaries: {
-        main:
-          'You found the SECRETS. Now read the journal to see how Ray uses it.',
-        outliers: { LOVER: 'The role Walter really played.', SECRET: 'What Richard was hiding.', AFFAIR: 'The reason for the secrecy.', TRYST: 'Meetings in the dark.' }
-      }
-            
   },
   {
-      id: 9,
-      caseNumber: '003C',
-
-      day: 3,
-      title: 'The First Move',
-      mainTheme: { name: 'IDENTITY', icon: '🪪' },
-      outlierTheme: { name: 'CORRUPTION', icon: '💵' },
-      attempts: 4,
-      dailyIntro: `PREVIOUSLY: Walter Gorman dealt in secrets at his antique shop. Loved Richard for fifteen years, stayed silent.
-Nadine Stroud was Richard's victim—affair that wasn't consensual. Walter inherited money, knew Beatrice was innocent.
-Margot blackmailed him into testifying. Tomorrow at ten AM. Cowardice dressed as redemption.`,
-      briefing: {
-        summary:
-          'Helen\'s conviction rate is perfect. Find the financial terms that bought those verdicts.',
-        objectives: [
-          'Follow the money trail.',
-          'Identify terms of bribery.',
-          'Link payment to justice.'
-        ]
-      },
-      
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '003C-helen-breakdown',
-            imageKey: 'lex',
-            title: 'HELEN PRICE',
-            subtitle: 'THE QUEEN',
-            detail: 'Fifty-three wins. Zero losses. The Queen of Convictions. Now just a terrified woman in a stained suit, realizing her kingdom is ash.'
-          },
-          {
-            id: '003C-annotated-dossier',
-            imageKey: 'default',
-            title: 'RED DOSSIER',
-            subtitle: 'ANNOTATED FILES',
-            detail: 'Margot delivered it herself. Every manufactured conviction circled in red ink. A roadmap of our corruption.'
-          },
-          {
-            id: '003C-interview-room',
-            imageKey: 'default',
-            title: 'INTERVIEW THREE',
-            subtitle: 'CONFESSION ROOM',
-            detail: 'Where we used to break suspects. Now Helen sits there, breaking herself. The glass is one-way, but the truth goes both directions.'
-          }
-        ]
-      },
-    board: {
-      mainWords: [
-          'COURT',
-          'DOCKET',
-          'EVIDENCE',
-          'BRIEF',
-          'OATH',
-          'WITNESS',
-          'GAVEL',
-          'RECORD',
-          'STATUTE',
-          'APPEAL',
-          'VERDICT',
-          'TRUTH'
-      ],
-        outlierWords: ['PAYOFF', 'KICKBACK', 'BRIBE', 'GRAFT']
-    },
-      clueSummaries: {
-        main:
-            'You found the CORRUPTION. Now read the journal to see how Ray uses it.',
-        outliers: { PAYOFF: 'Money for silence.', KICKBACK: 'The price of a conviction.', BRIBE: 'Buying the verdict.', GRAFT: 'The rot in the system.' }
-      }
-              
-  },
-  {
-    id: 10,
-    caseNumber: '004A',
-
-    day: 4,
-    title: "The Queen's Confession",
-    mainTheme: { name: 'ROYALTY', icon: '👑' },
-    outlierTheme: { name: 'INHERITANCE', icon: '📜' },
-    attempts: 4,
-      dailyIntro:
-        `PREVIOUSLY: Helen found dismissed witnesses, walked away to build clean.
-Walter Gorman loved Richard, stayed silent. Helen Price crumbled—fifty-three wins, Ray's fraud.
-Twenty-one innocents. Tom Wade's name on every case. The system buries truth.`,
-    briefing: {
-        summary:
-          'Helen is sticking to the PR script. Isolate the four \'Private\' emotions she is hiding behind her public apology.',
-        objectives: [
-          'Decode the public statement.',
-          'Identify hidden emotions.',
-          'Find the private truth.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '004A-price-podium',
-                imageKey: 'lex',
-                title: 'CITY HALL',
-                subtitle: 'PUBLIC FALL',
-                detail: 'Helen at the podium. The flashbulbs are blinding. She\'s reading the statement we wrote, dismantling her own legend line by line.'
-              },
-              {
-                id: '004A-press-row',
-                imageKey: 'default',
-                title: 'PRESS ROW',
-                subtitle: 'THE VULTURES',
-                detail: 'They smell blood. A hundred cameras capturing the exact moment the "Queen of Convictions" abdicates.'
-              },
-              {
-                id: '004A-surveillance-clip',
-                imageKey: 'default',
-                title: 'TORTURE TAPE',
-                subtitle: 'THE PROOF',
-                detail: 'The footage Margot supplied. It shows Grange\'s methods. It shows what we allowed to happen in the name of "results."'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'CROWN',
-        'THRONE',
-        'KINGDOM',
-        'PALACE',
-        'EMPIRE',
-        'COURT',
-        'SCEPTER',
-        'CORONATION',
-        'MONARCH',
-        'REGENT',
-        'JEWEL',
-        'LEGACY'
-      ],
-      outlierWords: ['GUILT', 'SHAME', 'SUICIDE', 'NOTE']
-    },
-    clueSummaries: {
-      main:
-        'You found the INHERITANCE. Now read the journal to see how Ray uses it.',
-      outliers: { GUILT: 'The emotion behind the apology.', SHAME: 'What she felt in private.', SUICIDE: 'The tragic end she chose.', NOTE: 'Her final confession.' }
-    }
-          
-  },
-
-  {
-    id: 11,
-    caseNumber: '004B',
-
-    day: 4,
-    title: "Helen's Move",
-    mainTheme: { name: 'GOVERNMENT', icon: '🏛️' },
-    outlierTheme: { name: 'CORRUPTION', icon: '💵' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Helen's press conference—Queen of Convictions crumbled. Ray confessed at the podium.
-Margot sent video: Nadine alive, screaming, while Ray declared her dead. Grange visible, badge clear.
-Margot played checkmate. Confessions became prologue. The real monster exposed at noon.`,
-    briefing: {
-        summary:
-          'Grange claims he\'s a decorated officer. Find the \'Criminal\' acts hidden in his record.',
-        objectives: [
-          'Review the service record.',
-          'Identify illegal acts.',
-          'Expose the real monster.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '004B-sarah-briefing',
-                imageKey: 'voice',
-                title: 'FBI BRIEFING',
-                subtitle: 'HELEN\'S MOVE',
-                detail: 'Helen found twenty-three victims in seventy-two hours. Handed the binder to Agent Martinez. She didn\'t wait for my permission.'
-              },
-              {
-                id: '004B-witness-binder',
-                imageKey: 'default',
-                title: 'WITNESS BINDER',
-                subtitle: 'DISMISSED VOICES',
-                detail: 'Twelve witnesses I marked "unreliable." Sex workers. Addicts. Homeless. Helen listened. They led her straight to Grange\'s operation.'
-              },
-              {
-                id: '004B-grange-arrest',
-                imageKey: 'keeper',
-                title: 'GRANGE ARRESTED',
-                subtitle: 'NOON RAID',
-                detail: 'Deputy Chief William Grange. Badge visible. Knife in hand on the tape. Arrested at noon. The system finally eating its own.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'AFFIDAVIT',
-        'TESTIMONY',
-        'BINDER',
-        'EVIDENCE',
-        'CASEFILE',
-        'WITNESS',
-        'STATEMENT',
-        'SUBPOENA',
-        'ARREST',
-        'FBI',
-        'LEVERAGE',
-        'TRUTH'
-      ],
-      outlierWords: ['TORTURE', 'KIDNAP', 'ABUSE', 'FORCE']
-    },
-    clueSummaries: {
-      main:
-        'You found the CORRUPTION. Now read the journal to see how Ray uses it.',
-      outliers: { TORTURE: 'What Grange did in that room.', KIDNAP: 'Taking Nadine Stroud.', ABUSE: 'Power weaponised.', FORCE: 'The only language he spoke.' }
-    }
-          
-  },
-
-  {
-    id: 12,
-    caseNumber: '004C',
-
-    day: 4,
-    title: 'The Portrait',
-    mainTheme: { name: 'IDENTITY', icon: '💡' },
-    outlierTheme: { name: 'BETRAYAL', icon: '🗡️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Grange arrested. Helen brought down twenty-three kidnapping victims in seventy-two hours—witnesses Ray dismissed.
-She found his operation by following leads Ray marked insufficient. Twelve witnesses who didn't matter.
-Helen walked away. Starting her own firm. Ray had made her better by being worse.`,
-    briefing: {
-        summary:
-          'Margot painted a portrait. Find the \'Empty\' words describing what she sees in Ray\'s eyes.',
-        objectives: [
-          'Analyze the portrait.',
-          'Identify terms of hollowness.',
-          'Face your reflection.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '004C-victoria-lesson',
-                imageKey: 'silence',
-                title: 'MARGOT PERRIN',
-                subtitle: 'PENTHOUSE LESSON',
-                detail: 'She poured bourbon with a shaking hand. Admitted I surprised her. "For six hours, I thought you\'d beaten me."'
-              },
-              {
-                id: '004C-portrait-reveal',
-                imageKey: 'sparkle',
-                title: 'LUCIA MARTINEZ',
-                subtitle: 'VICTIM NINETEEN',
-                detail: 'Nursing student. Engaged. Taken three months after I closed the Stroud case. Died because I stopped looking.'
-              },
-              {
-                id: '004C-lisa-envelope',
-                imageKey: 'default',
-                title: 'DAY FIVE',
-                subtitle: 'NEXT ENVELOPE',
-                detail: 'Black paper. Red seal. Inside: Dr. Lisa Kovach. The woman my best friend destroyed to protect himself.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'PENTHOUSE',
-        'WINDOW',
-        'BOURBON',
-        'PORTRAIT',
-        'LETTER',
-        'ENVELOPE',
-        'TEXT',
-        'PHOTO',
-        'PROMISE',
-        'RECKONING',
-        'CURRICULUM',
-        'POWER'
-      ],
-      outlierWords: ['HOLLOW', 'VOID', 'DEAD', 'EMPTY']
-    },
-    clueSummaries: {
-      main:
-        'You found the BETRAYAL. Now read the journal to see how Ray uses it.',
-      outliers: { HOLLOW: 'Ray\'s eyes in the portrait.', VOID: 'Where his soul should be.', DEAD: 'How he looked at victims.', EMPTY: 'The cost of certainty.' }
-    }
-          
-  },
-
-  {
-    id: 13,
-    caseNumber: '005A',
-
-    day: 5,
-    title: 'Evidence Rooms and Lies',
-    mainTheme: { name: 'FORENSICS', icon: '🔬' },
-    outlierTheme: { name: 'TAMPERING', icon: '🧪' },
+    id: 2,
+    caseNumber: '001B',
+    isDynamic: true,
+    day: 1,
+    title: 'The Paper Trail Breaks',
+    mainTheme: { name: 'INVESTIGATION', icon: '🔍' },
+    outlierTheme: { name: 'ANOMALIES', icon: '🔮' },
     attempts: 4,
     dailyIntro:
-      `PREVIOUSLY: Helen fell. Grange video showed Nadine screaming while Ray closed her case.
-Helen brought down Grange—twenty-three victims, eight dead. Margot's scars visible.
-Monsters wear badges. Being right about being wrong changes nothing.`,
+      'PREVIOUSLY: A black envelope in Ray Coyle\'s own hand, cold dark-red wax, and silver ink leaning toward an unseen light.',
     briefing: {
-        summary:
-          'Review Tom\'s lab logs. Identify the four administrative terms that prove he forged Lisa\'s signature.',
-        objectives: [
-          'Audit the lab reports.',
-          'Identify administrative forgery.',
-          'Prove the falsification.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '005A-lisa-release',
-                imageKey: 'lex',
-                title: 'LISA KOVACH',
-                subtitle: 'GREYSTONE RELEASE',
-                detail: 'Released at 9:15 AM. Four years older. Thinner. Harder. "Statistically speaking, I calculated a 73% probability you\'d appear."'
-              },
-              {
-                id: '005A-victoria-orders',
-                imageKey: 'default',
-                title: 'BLACK ENVELOPE',
-                subtitle: 'DAY FIVE ORDERS',
-                detail: '"The real fraud was her supervisor—your friend." Margot\'s handwriting. Elegant. Mocking. Truthful.'
-              },
-              {
-                id: '005A-evidence-drive',
-                imageKey: 'default',
-                title: 'FLASH DRIVE',
-                subtitle: 'THE EVIDENCE',
-                detail: 'Two hundred seventeen cases. At least sixty provably false. Tom Wade wasn\'t just efficient. He was a mass murderer using the state as his weapon.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'EVIDENCE',
-        'DNA',
-        'FIBERS',
-        'TOXICOLOGY',
-        'SAMPLE',
-        'ANALYSIS',
-        'AUTOPSY',
-        'CHAIN',
-        'MICROSCOPE',
-        'SEQUENCER',
-        'REPORT',
-        'LABCOAT'
+      summary:
+        'Follow the leads from the black envelope through Marden records, contacts, and the waterfront past the canneries.',
+      objectives: [
+        'Test ordinary records-clerk explanations against the envelope.',
+        'Trace the trail toward Fulton Exchange and Margot Perrin.',
+        'Map the first connections on the Under-Map.',
       ],
-      outlierWords: ['LOGIN', 'PASSWORD', 'ACCESS', 'STAMP']
     },
-    clueSummaries: {
-      main:
-        'You found the TAMPERING. Now read the journal to see how Ray uses it.',
-      outliers: { LOGIN: 'Digital footprint of the forgery.', PASSWORD: 'Stolen credentials.', ACCESS: 'Unauthorized entry.', STAMP: 'The fake approval.' }
-    }
-        
-  },
-
-  {
-    id: 14,
-    caseNumber: '005B',
-
-    day: 5,
-    title: 'Helen Finds the Lab',
-    mainTheme: { name: 'INVESTIGATION', icon: '🕵️' },
-    outlierTheme: { name: 'FABRICATION', icon: '🧵' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Lisa Kovach released from Greystone. Four years for Tom's crimes. She calculated probabilities, spoke in data.
-Tom framed her when she caught him altering DNA. She handed Ray a flash drive—two hundred seventeen cases.
-At least sixty provably false. Best friend, mass murderer. Prison as weapon.`,
-    briefing: {
-        summary:
-          'Tom didn\'t hang himself. Find the \'Murder\' evidence disguised as suicide.',
-        objectives: [
-          'Examine the crime scene.',
-          'Identify signs of struggle.',
-          'Prove it was murder.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '005B-helios-warehouse',
-                imageKey: 'default',
-                title: 'HELIOS LAB',
-                subtitle: 'PHANTOM WAREHOUSE',
-                detail: 'Registered to a shell company. Inside: a full forensic lab. DNA sequencers. Samples labeled with my case numbers. The factory floor of my career.'
-              },
-              {
-                id: '005B-sarah-command',
-                imageKey: 'voice',
-                title: 'HELEN NOVAK',
-                subtitle: 'THE REAL DETECTIVE',
-                detail: 'She found it in three days. Stroud-referenced property records. Did the work I was too arrogant to do. "You\'re contaminated evidence, Ray."'
-              },
-              {
-                id: '005B-tom-wade-call',
-                imageKey: 'keeper',
-                title: 'TOM WADE',
-                subtitle: '2 AM CALL',
-                detail: '"I\'m not a monster, Ray. I\'m a soldier." He confessed. Justified it. Said he saved society by ensuring convictions. Then the line went dead.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'WAREHOUSE',
-        'SHELL',
-        'SEQUENCER',
-        'FREEZER',
-        'SAMPLES',
-        'EVIDENCE',
-        'CHAIN',
-        'WARRANT',
-        'CASEFILE',
-        'BLUEPRINT',
-        'LEDGER',
-        'FLASHDRIVE'
-      ],
-      outlierWords: ['STRANGLE', 'FORCE', 'BRUISE', 'STAGE']
-    },
-    clueSummaries: {
-      main:
-        'You found the FABRICATION. Now read the journal to see how Ray uses it.',
-      outliers: { STRANGLE: 'Cause of death hidden by the rope.', FORCE: 'Signs of struggle.', BRUISE: 'Marks on the neck.', STAGE: 'Making it look like suicide.' }
-    }
-        
-  },
-
-  {
-    id: 15,
-    caseNumber: '005C',
-
-    day: 5,
-    title: 'The Counter-Move',
-    mainTheme: { name: 'LEVERAGE', icon: '♟️' },
-    outlierTheme: { name: 'BETRAYAL', icon: '🗡️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Helen found Tom's secret lab. Forty-eight phantom locations. Evidence labeled with Ray's case numbers.
-Tom called at 2 AM. Confessed his philosophy—ensuring justice by manufacturing it. Then hung himself.
-Or Margot staged it. Marine-grade rope. Foreign DNA. Perfect evidence is usually manufactured.`,
-    briefing: {
-        summary:
-          'Ray is fighting back. Find the \'Action\' verbs to start the offensive.',
-        objectives: [
-          'Plan the counter-attack.',
-          'Identify active measures.',
-          'Start the hunt.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '005C-marine-rope',
-                imageKey: 'default',
-                title: 'MARINE ROPE',
-                subtitle: 'STAGED SUICIDE',
-                detail: 'Tom never owned a boat. The rope was marine-grade. Traced back to a marina owned by one of Margot\'s shell companies.'
-              },
-              {
-                id: '005C-dna-scrapings',
-                imageKey: 'default',
-                title: 'DEFENSIVE DNA',
-                subtitle: 'UNDER NAILS',
-                detail: 'Foreign DNA under Tom\'s fingernails. Female. Margot didn\'t just order it. She was there. She made sure he didn\'t choose his own ending.'
-              },
-              {
-                id: '005C-marina-map',
-                imageKey: 'silence',
-                title: 'MARGOT PERRIN',
-                subtitle: 'THE EXECUTIONER',
-                detail: '"He didn\'t get to choose his ending. Just like I didn\'t get to choose mine." She admitted it. And she knew I wouldn\'t arrest her yet.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'EVIDENCE',
-        'LEVERAGE',
-        'COUNTERMOVE',
-        'TRACE',
-        'MARINA',
-        'YACHT',
-        'KNOT',
-        'ROPE',
-        'DNA',
-        'SCRAPINGS',
-        'CONFRONT',
-        'CHOICE'
-      ],
-      outlierWords: ['HUNT', 'TRAP', 'CHASE', 'STRIKE']
-    },
-    clueSummaries: {
-      main:
-        'You found the BETRAYAL. Now read the journal to see how Ray uses it.',
-      outliers: { HUNT: 'Ray goes on the offensive.', TRAP: 'Setting the snare.', CHASE: 'Running her down.', STRIKE: 'The counter-move.' }
-    }
-        
-    },
-    {
-      id: 16,
-      caseNumber: '006A',
-
-      day: 6,
-      title: "The Ex-Wife's Price",
-      mainTheme: { name: 'WEALTH', icon: '💰' },
-      outlierTheme: { name: 'REVENGE', icon: '🩸' },
-      attempts: 4,
-    dailyIntro:
-      `PREVIOUSLY: Lisa walked free with Tom's flash drive. Helen found his secret lab—two hundred seventeen cases.
-Tom confessed at 2 AM, then hung himself. Or Margot staged it. Ray chose learning over certainty.
-Best friends make you weapons you don't know you've become.`,
-    briefing: {
-        summary:
-          'Margaret claims the carjacking was random violence. Find the words that prove it was a targeted act of revenge.',
-        objectives: [
-          'Analyze the attack pattern.',
-          'Identify terms of retaliation.',
-          'Prove it was payback.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '006A-margaret-porch',
-                imageKey: 'sparkle',
-                title: 'MARGARET PRICE',
-                subtitle: 'THE EX-WIFE',
-                detail: 'New husband. New life. She looked at me like a bill she thought she\'d paid. "You look like garbage," she said.'
-              },
-              {
-                id: '006A-carjacked-sedan',
-                imageKey: 'default',
-                title: 'CARJACKING REPORT',
-                subtitle: 'FIVE YEARS AGO',
-                detail: 'She was held at gunpoint. Terrorized. It wasn\'t random. It was Walter Halvorsen\'s revenge against me, taken out on her.'
-              },
-              {
-                id: '006A-kitchen-wall',
-                imageKey: 'default',
-                title: 'EMMA COYLE',
-                subtitle: 'MY DAUGHTER',
-                detail: 'Six years old. Blonde pigtails. "Who\'s that?" she asked. "Just someone who used to know mommy." I\'m a stranger to my own child.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'ALIMONY',
-        'SETTLEMENT',
-        'MORTGAGE',
-        'SAVINGS',
-        'COLLEGE',
-        'SECURITY',
-        'FENCE',
-        'INSURANCE',
-        'PAYMENT',
-        'LEDGER',
-        'HOME',
-        'STABILITY'
-      ],
-      outlierWords: ['TARGET', 'PAYBACK', 'RETALIATE', 'THREAT']
-    },
-    clueSummaries: {
-      main:
-        'You found the REVENGE. Now read the journal to see how Ray uses it.',
-      outliers: {
-        TARGET: 'Marks the moment Halvorsen aimed at Margaret instead of Ray.',
-        PAYBACK: 'Connects the carjacking to revenge for a framed conviction.',
-        RETALIATE: 'Shows how justice twisted back on the innocents in Ray’s orbit.',
-        THREAT: 'Keeps the lingering danger in view every time the player clears a row.'
-      }
-    }
-        
-  },
-
-  {
-    id: 17,
-    caseNumber: '006B',
-
-    day: 6,
-    title: "Ray's Choice",
-    mainTheme: { name: 'LOYALTY', icon: '🤝' },
-    outlierTheme: { name: 'ISOLATION', icon: '🌒' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Margaret's house. White picket fence, vanilla candles. She was carjacked five years ago—Walter Halvorsen's revenge.
-She told Ray she was terrified to leave the house. Divorced him because staying married was dangerous.
-Emma ran in. Six years old. Doesn't know Ray exists. Margaret's built a life without him.`,
-    briefing: {
-        summary:
-          'Helen is considering the promotion. Find the words that describe the isolation she will face if she accepts.',
-        objectives: [
-          'Assess the social cost.',
-          'Identify terms of solitude.',
-          'Predict the loneliness.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '006B-murphys-booth',
-                imageKey: 'voice',
-                title: 'HELEN NOVAK',
-                subtitle: 'TULLY\'S BAR',
-                detail: 'She looked exhausted. Margot offered her Deputy Director. "I\'m considering it. She\'s actually effective."'
-              },
-              {
-                id: '006B-job-offer',
-                imageKey: 'silence',
-                title: 'JOB OFFER',
-                subtitle: 'DEPUTY DIRECTOR',
-                detail: 'Three times her salary. Real resources. Margot was recruiting the only person who could actually stop her.'
-              },
-              {
-                id: '006B-wade-case-box',
-                imageKey: 'default',
-                title: 'WADE EVIDENCE',
-                subtitle: 'THE LEVERAGE',
-                detail: 'I gave Helen the proof Margot killed Tom. "Use it. Burn her if she touches you." I chose Helen over the game.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'BARSTOOL',
-        'ULTIMATUM',
-        'EVIDENCE',
-        'PHONE',
-        'OFFER',
-        'SALARY',
-        'BADGE',
-        'ALLIES',
-        'TRUST',
-        'THREAT',
-        'BARGAIN',
-        'LINE'
-      ],
-      outlierWords: ['ALONE', 'EXILE', 'DISTANCE', 'SILENCE']
-    },
-    clueSummaries: {
-      main:
-        'You found the ISOLATION. Now read the journal to see how Ray uses it.',
-      outliers: {
-        ALONE: 'Warns that whichever path Helen chooses leaves someone isolated.',
-        EXILE: 'Foreshadows careers and friendships lost once Margot reacts.',
-        DISTANCE: 'Echoes the gap growing between partner and mentor.',
-        SILENCE: 'Reminds players the only reply Margot fears is the evidence Ray surrendered.'
-      }
-    }
-        
-  },
-
-  {
-    id: 18,
-    caseNumber: '006C',
-
-    day: 6,
-    title: 'The Confirmation',
-    mainTheme: { name: 'TRUTH', icon: '🕯️' },
-    outlierTheme: { name: 'REVELATION', icon: '✨' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Tully's Bar at noon. Helen exhausted, considering Margot's job offer—Deputy Director, real resources.
-Ray showed her Tom's murder evidence. Made a choice: threatened Margot to protect Helen.
-Helen forwarded it. Margot backed down. Ray made an active move and won.`,
-    briefing: {
-        summary:
-          'The official report calls it a \'cold case\'. Find the words that prove it was a calculated cover-up.',
-        objectives: [
-          'Expose the calculated cover-up.',
-          'Identify terms of active concealment.',
-          'Rewrite the official history.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '006C-silas-arraignment',
-                imageKey: 'keeper',
-                title: 'FRANK DOLAN',
-                subtitle: 'GUILTY PLEA',
-                detail: 'He wept in open court. His family wouldn\'t look at him. I did that. I created the world where he broke.'
-              },
-              {
-                id: '006C-emily-scar-study',
-                imageKey: 'silence',
-                title: 'MARGOT / NADINE',
-                subtitle: 'THE SCAR',
-                detail: 'Above the left eyebrow. Same bone structure. Same eyes. Margot Perrin is Nadine Stroud. The woman I declared dead.'
-              },
-              {
-                id: '006C-cross-files',
-                imageKey: 'default',
-                title: 'STROUD FILE',
-                subtitle: 'CLOSED TOO SOON',
-                detail: 'I closed her case while she was being tortured. She survived. Rebuilt herself. And came back to teach me.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'COURTHOUSE',
-        'ARRAIGNMENT',
-        'PLEA',
-        'FILE',
-        'PHOTO',
-        'SCAR',
-        'BEAUTYMARK',
-        'TIMELINE',
-        'EVIDENCE',
-        'PATTERN',
-        'REALIZATION',
-        'TRUTH'
-      ],
-      outlierWords: ['REVEAL', 'EPIPHANY', 'AWAKENING', 'VISION']
-    },
-    clueSummaries: {
-      main:
-        'You found the REVELATION. Now read the journal to see how Ray uses it.',
-      outliers: {
-        REVEAL: 'Signals the mask dropping when Ray says her name aloud.',
-        EPIPHANY: 'Marks the shock that he closed the case while she was still alive.',
-        AWAKENING: 'Shows Ray finally seeing what Nadine wanted him to learn.',
-        VISION: 'Captures the act of staring at photos until truth becomes undeniable.'
-      }
-    }
-        
-    },
-    {
-      id: 19,
-      caseNumber: '007A',
-
-      day: 7,
-      title: 'The Gambit',
-    mainTheme: { name: 'TRUTH', icon: '⚖️' },
-    outlierTheme: { name: 'DECEPTION', icon: '🎭' },
-    attempts: 4,
-      dailyIntro:
-        `PREVIOUSLY: Margaret's terror—Halvorsen's revenge five years ago. Helen leveraged Tom's evidence.
-Ray laid photos side by side. Margot Perrin is Nadine Stroud—the ghost he declared dead.
-Everyone you love pays for crimes they didn't commit.`,
-    briefing: {
-        summary:
-          'Margot\'s evidence seems perfect. Find the words that show how she manufactured the timeline.',
-        objectives: [
-          'Deconstruct the timeline.',
-          'Identify fabricated events.',
-          'Expose the architect\'s hand.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '007A-appeals-chamber',
-                imageKey: 'sparkle',
-                title: 'APPEALS COURT',
-                subtitle: 'THE GAMBIT',
-                detail: 'I took the stand. Told them my word was worthless. Presented Margot\'s evidence instead. "Believe the documents, not me."'
-              },
-              {
-                id: '007A-exhibit-folder',
-                imageKey: 'default',
-                title: 'EXHIBIT A',
-                subtitle: 'THE PROOF',
-                detail: 'Receipts. Security footage. Everything Margot gathered. Authentic. Irrefutable. The truth I was too lazy to find.'
-              },
-              {
-                id: '007A-eleanor-freed',
-                imageKey: 'sparkle',
-                title: 'BEATRICE FREED',
-                subtitle: 'CONVICTION OVERTURNED',
-                detail: 'She walked out. Didn\'t thank me. Just acknowledged that I\'d finally done my job. Eight years too late.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'TESTIMONY',
-        'EVIDENCE',
-        'EXHIBIT',
-        'AFFIDAVIT',
-        'APPEAL',
-        'RECESS',
-        'RECORD',
-        'TRANSCRIPT',
-        'VERDICT',
-        'WITNESS',
-        'CREDIBILITY',
-        'OBJECTION'
-      ],
-      outlierWords: ['FORGED', 'CONCEALED', 'SHELL', 'STAGED']
-    },
-    clueSummaries: {
-      main:
-        'You found the DECEPTION. Now read the journal to see how Ray uses it.',
-      outliers: {
-        FORGED: 'Calls out the fabricated records Ray once trusted.',
-        CONCEALED: 'Highlights the evidence the prosecution buried eight years ago.',
-        SHELL: 'Points to the corporations Margot traced to expose the frame.',
-        STAGED: 'Reminds the player that Richard’s murder scene was orchestrated.'
-      }
-    }
-        
-  },
-
-  {
-    id: 20,
-    caseNumber: '007B',
-
-    day: 7,
-    title: "Helen's Decision",
-    mainTheme: { name: 'LOYALTY', icon: '🤝' },
-    outlierTheme: { name: 'BETRAYAL', icon: '🗡️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Beatrice's appeal. Ten AM. Ray used Margot's evidence—shell companies, security footage, credit cards.
-Three-hour recess. Documents verified authentic. Motion granted. Beatrice freed after eight years.
-Evidence beats testimony. Margot's manipulation worked. Results matter more than Ray's pride.`,
-    briefing: {
-        summary:
-          'Helen left the force. Find the words that prove she didn\'t quit, but was recruiting.',
-        objectives: [
-          'Trace Helen\'s movements.',
-          'Identify recruitment terms.',
-          'Reveal the new alliance.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '007B-sarah-packing',
-                imageKey: 'voice',
-                title: 'HELEN LEAVES',
-                subtitle: 'PACKING BOXES',
-                detail: 'She declined Margot\'s offer. Declined me too. "I\'m a better detective than both of you."'
-              },
-              {
-                id: '007B-integrity-roadmap',
-                imageKey: 'lex',
-                title: 'INTEGRITY PROJECT',
-                subtitle: 'NEW TEAM',
-                detail: 'Ruth Halvorsen. Lisa Kovach. Beatrice Brenner. Helen\'s building an army from the people I destroyed.'
-              },
-              {
-                id: '007B-shell-architect',
-                imageKey: 'default',
-                title: 'PRICE FIRM',
-                subtitle: 'THE ARCHITECTS',
-                detail: 'Helen found the link. Geoffrey Price\'s law firm built Margot\'s shell companies. Helen\'s father. The rot goes deep.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'PARTNER',
-        'BADGE',
-        'ALLY',
-        'TRUST',
-        'PROJECT',
-        'FUNDING',
-        'EVIDENCE',
-        'NETWORK',
-        'OFFICE',
-        'BOXES',
-        'RESIGN',
-        'FUTURE'
-      ],
-      outlierWords: ['DEFECTION', 'SEVER', 'RECRUIT', 'LEVERAGE']
-    },
-    clueSummaries: {
-      main:
-        'You found the BETRAYAL. Now read the journal to see how Ray uses it.',
-      outliers: {
-        DEFECTION: 'Signals how Margot tried to flip her with promises of power.',
-        SEVER: 'Marks the break from Ray and the department.',
-        RECRUIT: 'Points to the allies she brings into the Integrity Project.',
-        LEVERAGE: 'Shows Helen holds evidence against both Margot and Ray if needed.'
-      }
-    }
-        
-  },
-
-  {
-    id: 21,
-    caseNumber: '007C',
-
-    day: 7,
-    title: 'Alone',
-    mainTheme: { name: 'ISOLATION', icon: '🌑' },
-    outlierTheme: { name: 'ABSENCE', icon: '🚪' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Helen's office. Empty boxes. Shield on desk like evidence. She's been gone three days—just paperwork.
-Marden Conviction Integrity Project. Ruth, Lisa, Beatrice. Building something real with people Ray destroyed.
-Margot offered Deputy Director. Helen said no. She's a better detective than both of them.`,
-    briefing: {
-        summary:
-          'The office feels empty. Find the words that define what is missing from your life.',
-        objectives: [
-          'Inventory the void.',
-          'Identify terms of loss.',
-          'Confront the silence.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '007C-empty-desk',
-                imageKey: 'default',
-                title: 'EMPTY DESK',
-                subtitle: 'PARTNER GONE',
-                detail: 'For the first time in eight years, her chair is empty. No backup. No conscience. Just me and the work.'
-              },
-              {
-                id: '007C-stacked-files',
-                imageKey: 'default',
-                title: 'FIVE FILES',
-                subtitle: 'INNOCENT VICTIMS',
-                detail: 'Five people I framed. Five lives I need to fix. And now I have to do it alone.'
-              },
-              {
-                id: '007C-day-seven-text',
-                imageKey: 'silence',
-                title: 'E.C. TEXT',
-                subtitle: 'DAY SEVEN ENDS',
-                detail: '"Truth without power is just noise." She signed it E.C. Nadine Stroud. She knows I know.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'OFFICE',
-        'SILENCE',
-        'FILE',
-        'RAIN',
-        'WHISKEY',
-        'DESK',
-        'CLOCK',
-        'SHADOW',
-        'WINDOW',
-        'CASELOAD',
-        'NIGHT',
-        'WEIGHT'
-      ],
-      outlierWords: ['ABSENCE', 'VOID', 'VACANCY', 'ECHO']
-    },
-    clueSummaries: {
-      main:
-        'You found the ABSENCE. Now read the journal to see how Ray uses it.',
-      outliers: {
-        ABSENCE: 'Marks Helen’s departure and the missing partnership.',
-        VOID: 'Highlights the emotional crater left after the appeal.',
-        VACANCY: 'Signals the empty chair opposite Ray’s desk.',
-        ECHO: 'Leaves only the Confessor’s messages resonating in the silence.'
-      }
-    }
-        
-    },
-    {
-      id: 22,
-      caseNumber: '008A',
-
-      day: 8,
-      title: 'Arrested',
-    mainTheme: { name: 'TRUST NETWORK', icon: '🔗' },
-    outlierTheme: { name: 'PAYOFF', icon: '💵' },
-    attempts: 4,
-    dailyIntro:
-        `PREVIOUSLY: Beatrice freed with Margot's evidence. Helen packed boxes, building her project.
-The people Ray destroyed, rebuilding without him. Helen ahead now. Ray alone, partnerless.
-Truth without power is just noise. Confessing doesn't equal redemption.`,
-    briefing: {
-        summary:
-          'They say money talks. Find the paper trail that bought the silence of an entire department.',
-        objectives: [
-          'Follow the money.',
-          'Identify bribes and payoffs.',
-          'Link the funding to the silence.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '008A-fbi-at-dawn',
-                imageKey: 'default',
-                title: 'FBI RAID',
-                subtitle: '6 AM ARREST',
-                detail: 'They came for Tom Wade\'s murder. I knew they would. I went peacefully.'
-              },
-              {
-                id: '008A-federal-holding',
-                imageKey: 'keeper',
-                title: 'NATHAN HALVORSEN',
-                subtitle: 'CELLMATE',
-                detail: 'Walter Halvorsen\'s nephew. Nineteen. Serving twenty years. "You\'re that cop. You framed my uncle."'
-              },
-              {
-                id: '008A-victoria-note',
-                imageKey: 'default',
-                title: 'HANDWRITTEN NOTE',
-                subtitle: 'FROM MARGOT',
-                detail: '"Fight for it. They couldn\'t. You can." She gave me the resources to fight my own arrest. A lesson in privilege.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'ARREST',
-        'WARRANT',
-        'CELL',
-        'LAWYER',
-        'MOTION',
-        'FILING',
-        'AFFIDAVIT',
-        'EVIDENCE',
-        'NOTE',
-        'NEPHEW',
-        'SENTENCE',
-        'HEARING'
-      ],
-      outlierWords: ['PAYOFF', 'BRIBED', 'LEVERAGE', 'INFLUENCE']
-    },
-    clueSummaries: {
-      main:
-        'You found the PAYOFF. Now read the journal to see how Ray uses it.',
-      outliers: {
-        PAYOFF: 'Points to how Margot bankrolls the fight the innocent never could afford.',
-        BRIBED: 'Hints at the corrupted system that kept Walter Halvorsen caged.',
-        LEVERAGE: 'Shows Margot weaponising resources to reshape outcomes.',
-        INFLUENCE: 'Underscores the power imbalance between Ray and those he once framed.'
-      }
-    }
-        
-  },
-
-  {
-    id: 23,
-    caseNumber: '008B',
-
-    day: 8,
-    title: 'Released',
-    mainTheme: { name: 'POWER', icon: '🔌' },
-    outlierTheme: { name: 'CONTROL', icon: '🎛️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: FBI at Ray's door at 6 AM. Arrested for Tom's murder. Federal holding. Cellmate: Nathan Halvorsen.
-Margot left a note—tools the innocent never had. Ray filed motions for thirty-six hours.
-The system makes fighting so expensive most people can't. But Ray could. Because Margot gave him resources.`,
-    briefing: {
-        summary:
-          'You were released early. Find the words that prove this wasn\'t luck, but a calculated move.',
-        objectives: [
-          'Analyze the release order.',
-          'Identify terms of manipulation.',
-          'See the strings attached.'
-        ]
-      },
-    
-      evidenceBoard: {
-        polaroids: [
-          {
-            id: '008B-release-order',
-            imageKey: 'default',
-            title: 'RELEASE ORDER',
-            subtitle: '36 HOURS LATER',
-            detail: 'I walked out. Charges dropped. Evidence "misplaced." Not because I was innocent. Because Margot decided the lesson was over.'
-          },
-          {
-            id: '008B-emily-message',
-            imageKey: 'silence',
-            title: 'NADINE STROUD',
-            subtitle: 'THE LESSON',
-            detail: 'She showed me the difference between victims who can\'t fight and victims who aren\'t allowed to fight.'
-          },
-          {
-            id: '008B-missing-time',
-            imageKey: 'default',
-            title: 'LOST TIME',
-            subtitle: 'THE COST',
-            detail: 'Thirty-six hours. Nathan Halvorsen has twenty years. I got a glimpse. He gets the life.'
-          }
-        ]
-      },
-    board: {
-      mainWords: [
-        'FOOTAGE',
-        'TIMESTAMP',
-        'ALIBI',
-        'RELEASE',
-        'GATE',
-        'AIR',
-        'PHONE',
-        'MESSAGE',
-        'CHOICE',
-        'OFFER',
-        'CONTROL',
-        'POWER'
-      ],
-      outlierWords: ['PUPPET', 'STRINGS', 'MASTER', 'PERMISSION']
-    },
-    clueSummaries: {
-      main:
-        'You found the CONTROL. Now read the journal to see how Ray uses it.',
-      outliers: {
-        PUPPET: 'Shows Ray walking free only because Margot allows it.',
-        STRINGS: 'Calls out the invisible pull she maintains.',
-        MASTER: 'Names the person really commanding the board.',
-        PERMISSION: 'Reminds players the justice system moved only when she said so.'
-      }
-    }
-        
-  },
-
-  {
-    id: 24,
-    caseNumber: '008C',
-
-    day: 8,
-    title: 'The Choice Ahead',
-    mainTheme: { name: 'CHOICE', icon: '⚔️' },
-    outlierTheme: { name: 'TEMPTATION', icon: '🍷' },
-    attempts: 4,
-    dailyIntro: ``,
-    briefing: {
-        summary:
-          'Two paths lie ahead. Find the words that define the cost of the easy way out.',
-        objectives: [
-          'Weigh the options.',
-          'Identify the price of submission.',
-          'Calculate the cost of your soul.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '008C-forked-road',
-                imageKey: 'default',
-                title: 'FORKED ROAD',
-                subtitle: 'TWO PATHS',
-                detail: 'Join Margot and watch corrupt justice work. Or refuse and watch the innocent suffer in procedural purgatory.'
-              },
-              {
-                id: '008C-pending-cases',
-                imageKey: 'default',
-                title: 'FIVE FILES',
-                subtitle: 'STILL WAITING',
-                detail: 'Beatrice. Walter. Lisa. James. Teresa. Their lives hang in the balance of my indecision. Four days left.'
-              },
-              {
-                id: '008C-victoria-gallery',
-                imageKey: 'silence',
-                title: 'GALLERY INVITE',
-                subtitle: 'PERFECT EVIDENCE',
-                detail: 'Museum-quality paper. "A Retrospective Exhibition." Margot wants me to see my career framed on a wall.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'OPTION',
-        'ALLIANCE',
-        'RESIST',
-        'JOIN',
-        'MORAL',
-        'LEDGER',
-        'BALANCE',
-        'COST',
-        'BENEFIT',
-        'CLOCK',
-        'PRESSURE',
-        'DECISION'
-      ],
-      outlierWords: ['TEMPT', 'BARGAIN', 'SACRIFICE', 'SUBMISSION']
-    },
-    clueSummaries: {
-      main:
-        'You found the TEMPTATION. Now read the journal to see how Ray uses it.',
-      outliers: {
-        TEMPT: 'Signals the allure of joining the Confessor’s empire.',
-        BARGAIN: 'Marks the price attached to every potential partnership.',
-        SACRIFICE: 'Reminds Ray someone will pay no matter what he chooses.',
-        SUBMISSION: 'Warns that accepting power may mean surrendering himself.'
-      }
-    }
-        
-    },
-    {
-      id: 25,
-      caseNumber: '009A',
-
-      day: 9,
-      title: 'The Exhibition',
-    mainTheme: { name: 'IDENTITY', icon: '💡' },
-    outlierTheme: { name: 'UNKNOWN', icon: '❓' },
-    attempts: 4,
-    dailyIntro:
-        `PREVIOUSLY: FBI took Ray for Tom's murder. Nathan Halvorsen delivered Margot's message—fight.
-Thirty-six hours filing motions, learning powerlessness. Margot released him. Beatrice's appeal processed.
-Margot could destroy Ray anytime. Making him live is worse.`,
-    briefing: {
-        summary:
-          'The artist is hiding in plain sight. Find the words that describe the anonymity of the creator.',
-        objectives: [
-          'Profile the artist.',
-          'Identify terms of mystery.',
-          'Unmask the ghost.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '009A-gallery-entry',
-                imageKey: 'default',
-                title: 'THE GALLERY',
-                subtitle: 'EXHIBIT A',
-                detail: 'Beatrice\'s sapphire necklace. Displayed like a trophy. "How $200,000 bought eight years of innocence."'
-              },
-              {
-                id: '009A-forged-reports',
-                imageKey: 'sparkle',
-                title: 'MRS. MARTINEZ',
-                subtitle: 'THE MOTHER',
-                detail: '"She looks like me." Lucia\'s mother stood by the photo. Eleven months her daughter screamed. I stopped looking.'
-              },
-              {
-                id: '009A-empty-eyes',
-                imageKey: 'silence',
-                title: 'THE PORTRAIT',
-                subtitle: 'EMPTY EYES',
-                detail: 'Ten feet tall. Charcoal. My face. But the eyes were dead. "I painted this while I was held," she said.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'GALLERY',
-        'EXHIBIT',
-        'NECKLACE',
-        'TIMELINE',
-        'DOCUMENT',
-        'PORTRAIT',
-        'CONTRACT',
-        'INVITATION',
-        'SPOTLIGHT',
-        'CURATOR',
-        'PATRON',
-        'ULTIMATUM'
-      ],
-      outlierWords: ['UNKNOWN', 'MYSTERY', 'QUESTION', 'MASK']
-    },
-    clueSummaries: {
-      main:
-        'You found the UNKNOWN. Now read the journal to see how Ray uses it.',
-      outliers: {
-        UNKNOWN: 'Points to the unanswered questions the exhibits force Ray to confront.',
-        MYSTERY: 'Signals the secrets still hidden in Margot’s narrative.',
-        QUESTION: 'Challenges the certainty Ray once carried through each case.',
-        MASK: 'Shows how the portrait reveals and conceals identity at once.'
-      }
-    }
-        
-  },
-
-  {
-    id: 26,
-    caseNumber: '009B',
-
-    day: 9,
-    title: "Helen's Bombshell",
-    mainTheme: { name: 'GOVERNMENT', icon: '🏛️' },
-    outlierTheme: { name: 'CORRUPTION', icon: '💵' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: The Lamplight Gallery. Five exhibits—five cases. Lucia Martinez's badge. Mrs. Martinez standing there.
-Ray's portrait: ten feet tall, eyes empty. Margot offered him Deputy Director. Join her empire.
-Helen in the corner. Making her choice. City Hall on fire. The city burns.`,
-    briefing: {
-        summary:
-          'Helen exposed the network. Find the financial terms that greased the wheels of the city\'s corruption.',
-        objectives: [
-          'Follow the bribes.',
-          'Identify payment methods.',
-          'Expose the graft.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '009B-city-hall',
-                imageKey: 'default',
-                title: 'CITY HALL',
-                subtitle: 'FBI RAID',
-                detail: 'Swarming with agents. Warrants executed. Records seized. The Price firm at the center of the web.'
-              },
-              {
-                id: '009B-sarah-podium',
-                imageKey: 'voice',
-                title: 'HELEN NOVAK',
-                subtitle: 'THE PRESSER',
-                detail: 'She stood at the podium. "Systematic corruption spanning two decades." She stole Margot\'s narrative and made it justice.'
-              },
-              {
-                id: '009B-helen-note',
-                imageKey: 'lex',
-                title: 'HELEN PRICE',
-                subtitle: 'THE END',
-                detail: 'Suicide note released by her lawyer. Fifteen pages of confession. She couldn\'t live with what her family built.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'PRESS',
-        'WARRANT',
-        'ARREST',
-        'NETWORK',
-        'LAW FIRM',
-        'SHELL',
-        'LEDGER',
-        'FBI',
-        'BURNING',
-        'EVIDENCE',
-        'PARTNER',
-        'LEGITIMACY'
-      ],
-      outlierWords: ['BRIBE', 'KICKBACK', 'PAYOFF', 'BLACKMAIL']
-    },
-    clueSummaries: {
-      main:
-        'You found the CORRUPTION. Now read the journal to see how Ray uses it.',
-      outliers: {
-        BRIBE: 'Highlights the financial grease that kept the system running.',
-        KICKBACK: 'Shows the favors traded through Price & Associates.',
-        PAYOFF: 'Connects the corruption to quietly silenced cases.',
-        BLACKMAIL: 'Reminds players how Margot once leveraged the same secrets.'
-      }
-    }
-        
-  },
-
-  {
-    id: 27,
-    caseNumber: '009C',
-
-    day: 9,
-    title: 'The Package',
-    mainTheme: { name: 'TRAUMA', icon: '🩸' },
-    outlierTheme: { name: 'REVELATION', icon: '✨' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Helen struck. FBI raids, twenty-three arrests. Helen Price dead—suicide. Walter Gorman testified finally.
-Helen stole Margot's narrative. Made it legitimate prosecution. Became the hero of her own story.
-Margot called—furious, vulnerable. Helen proved you don't need to become a monster to fight monsters.`,
-    briefing: {
-        summary:
-          'The package contains a recording. Find the sequence of sounds that proves Nadine was alive when you closed the case.',
-        objectives: [
-          'Listen to the timeline.',
-          'Sequence the scream and the click.',
-          'Reconstruct the betrayal.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '009C-blood-recorder',
-                imageKey: 'default',
-                title: 'THE RECORDER',
-                subtitle: 'BLOODSTAINED',
-                detail: 'Old. Scratched. Red ribbon. "Listen to what you couldn\'t find seven years ago."'
-              },
-              {
-                id: '009C-ec-scrawl',
-                imageKey: 'silence',
-                title: 'NADINE STROUD',
-                subtitle: 'THE TAPE',
-                detail: 'Forty-seven days in. She begged for help. Then Grange played my voice closing her case. Then she screamed.'
-              },
-              {
-                id: '009C-midnight-rain',
-                imageKey: 'voice',
-                title: 'HELEN NOVAK',
-                subtitle: 'THE WITNESS',
-                detail: 'We sat in the dark. Listened to Nadine scream. "She\'s not trying to destroy you," Helen said. "She\'s trying to save you."'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'PACKAGE',
-        'RECORDER',
-        'SCREAM',
-        'VOICE',
-        'CAPTIVITY',
-        'TORTURE',
-        'PHONECALL',
-        'APOLOGY',
-        'PROMISE',
-        'RESPONSIBILITY',
-        'PRISON',
-        'REBUILD'
-      ],
-      outlierWords: ['CAPTURE', 'SCREAM', 'PHONECALL', 'SILENCE']
-    },
-    clueSummaries: {
-      main:
-        'You found the REVELATION. Now read the journal to see how Ray uses it.',
-      outliers: { CAPTURE: 'The abduction event.', SCREAM: 'The sound on the tape.', PHONECALL: 'Ray\'s voice closing the case.', SILENCE: 'The end of the recording.' }
-    }
-        
-    },
-    {
-      id: 28,
-      caseNumber: '010A',
-
-      day: 10,
-      title: 'The Impossible Choice',
-    mainTheme: { name: 'IDENTITY', icon: '🪞' },
-    outlierTheme: { name: 'UNKNOWN', icon: '❓' },
-    attempts: 4,
-    dailyIntro:
-        `PREVIOUSLY: Margot's gallery. Mrs. Martinez at her daughter's photo. Margot offered Deputy Director.
-Helen struck—FBI raids, Helen dead. The recording: Nadine screaming, Ray's voice closing her case.
-Understanding doesn't resurrect the dead. Helen stole Margot's endgame clean.`,
-    briefing: {
-        summary:
-          'The law says one thing, your conscience another. Find the words that define the gap between them.',
-        objectives: [
-          'Define the moral conflict.',
-          'Identify terms of duty vs humanity.',
-          'Measure the cost of the law.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '010A-agent-martinez',
-                imageKey: 'buyer',
-                title: 'AGENT MARTINEZ',
-                subtitle: 'THE CALL',
-                detail: '"We\'re moving on Margot Perrin at dawn." The FBI was ready. The evidence was piled high.'
-              },
-              {
-                id: '010A-wade-evidence',
-                imageKey: 'default',
-                title: 'TOM\'S MURDER',
-                subtitle: 'THE LEVERAGE',
-                detail: 'I had the DNA. The rope fibers. The proof Margot killed Tom. I could end it right now.'
-              },
-              {
-                id: '010A-appeal-dockets',
-                imageKey: 'default',
-                title: 'FIVE DOCKETS',
-                subtitle: 'THE INNOCENTS',
-                detail: 'Beatrice. James. Lisa. Walter. Teresa. Their freedom depended on Margot\'s files remaining clean for 24 hours.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'PHONECALL',
-        'WARRANT',
-        'DEADLINE',
-        'APPEAL',
-        'DOSSIER',
-        'CONFESSION',
-        'ROPE',
-        'DNA',
-        'EVIDENCE',
-        'MERCY',
-        'JUSTICE',
-        'MIDNIGHT'
-      ],
-      outlierWords: ['UNKNOWN', 'AMBIGUITY', 'GREY', 'PARADOX']
-    },
-    clueSummaries: {
-      main:
-        'You found the UNKNOWN. Now read the journal to see how Ray uses it.',
-      outliers: {
-        UNKNOWN: 'Highlights how neither option guarantees a righteous outcome.',
-        AMBIGUITY: 'Keeps the moral fog front and centre for players.',
-        GREY: 'Reminds that legal black-and-white fails here.',
-        PARADOX: 'Names the conflicting truths Ray must hold at once.'
-      }
-    }
-        
-  },
-
-  {
-    id: 29,
-    caseNumber: '010B',
-
-    day: 10,
-    title: 'The Decision',
-    mainTheme: { name: 'MERCY', icon: '🕊️' },
-    outlierTheme: { name: 'CHOICE', icon: '⚖️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Martinez called. FBI moving on Margot at dawn. Beatrice's appeal tomorrow afternoon.
-Ray had the choice: arrest Margot now, five innocents stay convicted. Or wait twenty-four hours.
-Justice or mercy. Punishment or salvation. No good answer. Four hours to decide.`,
-    briefing: {
-        summary:
-          'Ray is torn between two duties. Isolate the four reasons to choose Mercy over Law.',
-        objectives: [
-          'Weigh the moral options.',
-          'Identify concepts of forgiveness.',
-          'Choose the path of mercy.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '010B-recorded-confession',
-                imageKey: 'default',
-                title: 'THE CHOICE',
-                subtitle: 'OBSTRUCTION',
-                detail: '"I\'m asking you to wait twenty-four hours." I told Martinez. I chose the five innocents over the one guilty.'
-              },
-              {
-                id: '010B-twentyfour-deal',
-                imageKey: 'silence',
-                title: 'THE CALL',
-                subtitle: 'TO MARGOT',
-                detail: '"Give me twenty-four hours of Nadine, not Margot." I warned her. Trusted her not to run.'
-              },
-              {
-                id: '010B-five-case-files',
-                imageKey: 'default',
-                title: 'FIVE LIVES',
-                subtitle: 'THE WAGER',
-                detail: 'I bet my career, my freedom, and my soul on the hope that mercy was worth the risk.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'MERCY',
-        'JUSTICE',
-        'DELAY',
-        'PROMISE',
-        'TWENTYFOUR',
-        'CONFIDENCE',
-        'TRUST',
-        'WARNING',
-        'OUTCOME',
-        'ARITHMETIC',
-        'FREEDOM',
-        'OBSTRUCTION'
-      ],
-      outlierWords: ['INNOCENT', 'SAVE', 'PROMISE', 'TRUST']
-    },
-    clueSummaries: {
-      main:
-        'You found the CHOICE. Now read the journal to see how Ray uses it.',
-      outliers: { INNOCENT: 'The five lives at stake.', SAVE: 'The goal of the delay.', PROMISE: 'The vow to free them.', TRUST: 'The gamble on Margot.' }
-    }
-        
-  },
-
-  {
-    id: 30,
-    caseNumber: '010C',
-
-    day: 10,
-    title: 'The Consequences',
-    mainTheme: { name: 'CONSEQUENCE', icon: '📜' },
-    outlierTheme: { name: 'SACRIFICE', icon: '🩸' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Ten PM. Ray chose mercy. Called Martinez: wait twenty-four hours. Let appeals process first.
-Called Margot: warned her FBI was coming. Twenty-four hours of Nadine, not Margot. Don't make me regret this.
-Margot kept her promise. Didn't run. Ray chose five innocents over doing his job.`,
-    briefing: {
-        summary:
-          'Every action has a reaction. Find the words that describe the price you must pay for doing the right thing.',
-        objectives: [
-          'Calculate the personal cost.',
-          'Identify terms of sacrifice.',
-          'Accept the burden.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '010C-exoneration-orders',
-                imageKey: 'sparkle',
-                title: 'BEATRICE FREED',
-                subtitle: '2 PM APPEAL',
-                detail: 'It worked. The evidence held. Beatrice walked out. James walked out. Lisa walked out.'
-              },
-              {
-                id: '010C-fbi-testimony',
-                imageKey: 'buyer',
-                title: 'AGENT MARTINEZ',
-                subtitle: 'THE CALL',
-                detail: '"She didn\'t run." Martinez sounded shocked. Margot stayed put. My gamble paid off.'
-              },
-              {
-                id: '010C-emily-promise',
-                imageKey: 'silence',
-                title: 'NADINE STROUD',
-                subtitle: 'PROMISE KEPT',
-                detail: '"I\'m ready for arrest. Thank you for the impossible choice." She kept her word. She was Nadine at the end.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'EXONERATION',
-        'VACATED',
-        'FREEDOM',
-        'APOLOGY',
-        'REUNION',
-        'POSTHUMOUS',
-        'OBSTRUCTION',
-        'TESTIMONY',
-        'ARRAIGNMENT',
-        'DEFENSE',
-        'PROMISE',
-        'ACCOUNTABILITY'
-      ],
-      outlierWords: ['SACRIFICE', 'PENANCE', 'RECKONING', 'REDEMPTION']
-    },
-    clueSummaries: {
-      main:
-        'You found the SACRIFICE. Now read the journal to see how Ray uses it.',
-      outliers: {
-        SACRIFICE: 'Marks Ray giving up his freedom to free others.',
-        PENANCE: 'Signals the personal cost he accepts.',
-        RECKONING: 'Shows the justice system turning back on him.',
-        REDEMPTION: 'Hints that consequence might finally heal what certainty broke.'
-      }
-    }
-        
-    },
-    {
-      id: 31,
-      caseNumber: '011A',
-
-      day: 11,
-      title: 'FBI Headquarters',
-    mainTheme: { name: 'RESOLUTION', icon: '🪧' },
-    outlierTheme: { name: 'MYSTERY', icon: '🕵️' },
-    attempts: 4,
-    dailyIntro:
-      `PREVIOUSLY: The impossible choice. Ray told Martinez: wait twenty-four hours. Five innocents or one guilty.
-By 5 PM: all five freed. Ray gave FBI everything, accepted obstruction charges. Margot kept her promise.
-Some choices are between legal and right. Sometimes those are mutually exclusive.`,
-    briefing: {
-        summary:
-          'The case is closing, but the story isn\'t over. Find the words that admit what remains unfinished.',
-        objectives: [
-          'Identify unresolved threads.',
-          'Acknowledge the unknown.',
-          'Face the mystery.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '011A-fbi-interview',
-                imageKey: 'buyer',
-                title: 'FBI ROOM',
-                subtitle: 'THE CONFESSION',
-                detail: 'I gave them everything. The gun. The badge. The truth. "I prioritized outcome over procedure."'
-              },
-              {
-                id: '011A-wade-evidence',
-                imageKey: 'default',
-                title: 'WADE FILE',
-                subtitle: 'EVIDENCE LOG',
-                detail: 'DNA. Rope fibers. Margot\'s confession tape. The case against her was airtight. I handed it over.'
-              },
-              {
-                id: '011A-ec-exchange',
-                imageKey: 'silence',
-                title: 'NADINE TEXT',
-                subtitle: 'ONE LAST REQUEST',
-                detail: '"Come say goodbye." She wanted one last meeting. Before prison. Before the end.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'TESTIMONY',
-        'TRANSCRIPT',
-        'RECORDER',
-        'WARRANT',
-        'EVIDENCE',
-        'DNA',
-        'ROPE',
-        'COUNTS',
-        'MARTINEZ',
-        'CONFESSION',
-        'OBSTRUCTION',
-        'CHOICE'
-      ],
-      outlierWords: ['MYSTERY', 'UNKNOWN', 'UNWRITTEN', 'UNFINISHED']
-    },
-    clueSummaries: {
-      main:
-        'You found the MYSTERY. Now read the journal to see how Ray uses it.',
-      outliers: {
-        MYSTERY: 'Reminds players Margot still holds secrets even as charges fall.',
-        UNKNOWN: 'Signals the uncertain verdict awaiting Ray.',
-        UNWRITTEN: 'Points to the story Day Twelve will finish.',
-        UNFINISHED: 'Shows justice is still in progress despite resolutions.'
-      }
-    }
-        
-  },
-
-  {
-    id: 32,
-    caseNumber: '011B',
-
-    day: 11,
-    title: 'Waiting',
-    mainTheme: { name: 'TRUST', icon: '🤝' },
-    outlierTheme: { name: 'REDEMPTION', icon: '🕯️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Ray at FBI headquarters. Gave them everything. Tom's murder evidence. Margot's operation. The twenty-four hour delay.
-Martinez charged him with obstruction. But all five innocents freed by 5 PM. Beatrice, James, Lisa, Walter, Teresa.
-Ray chose five innocents over one guilty. Even if it destroyed him. Especially if it destroyed him.`,
-    briefing: {
-        summary:
-          'The night is long. Find the words that offer a path to forgiveness in the dark.',
-        objectives: [
-          'Search for redemption.',
-          'Identify terms of grace.',
-          'Find the light.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '011B-margaret-call',
-                imageKey: 'sparkle',
-                title: 'MARGARET CALL',
-                subtitle: 'PRIDE AND FEAR',
-                detail: '"You chose them over yourself." She understood. For the first time in years, she was proud.'
-              },
-              {
-                id: '011B-integrity-plan',
-                imageKey: 'voice',
-                title: 'HELEN TEXT',
-                subtitle: 'LEGAL DEFENSE',
-                detail: 'Rebecca Moss will represent me. Necessity defense. "What you did was heroic." Helen never gave up on me.'
-              },
-              {
-                id: '011B-emily-rain',
-                imageKey: 'silence',
-                title: 'NADINE STROUD',
-                subtitle: 'THE RAIN',
-                detail: '2 AM. Jeans and sweatshirt. No mask. "I needed you to see something." She was finally just herself.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'MIDNIGHT',
-        'RAIN',
-        'PROMISE',
-        'TRUST',
-        'COFFEE',
-        'LAWYER',
-        'DEFENSE',
-        'TEXT',
-        'VISIT',
-        'DOORBELL',
-        'NADINE',
-        'GOODBYE'
-      ],
-      outlierWords: ['REDEMPTION', 'GRACE', 'HUMANITY', 'FORGIVENESS']
-    },
-    clueSummaries: {
-      main:
-        'You found the REDEMPTION. Now read the journal to see how Ray uses it.',
-      outliers: {
-        REDEMPTION: 'Marks how the night lets both Ray and Nadine reach for better selves.',
-        GRACE: 'Signals the compassion extended by Margaret and Helen.',
-        HUMANITY: 'Shows Margot shedding the mask long enough to be Nadine.',
-        FORGIVENESS: 'Hints that healing may follow consequence.'
-      }
-    }
-        
-  },
-
-  {
-    id: 33,
-    caseNumber: '011C',
-
-    day: 11,
-    title: 'Dawn',
-    mainTheme: { name: 'ACCOUNTABILITY', icon: '⚖️' },
-    outlierTheme: { name: 'SACRIFICE', icon: '🩸' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: That night Ray waited. Margaret called—proud and terrified. Helen texted about Rebecca Moss.
-At 2 AM Margot appeared—not the penthouse predator. Hair down, jeans, Nadine for the first time.
-She needed him to see Nadine once last time. At dawn FBI arrested her. She went peacefully.`,
-    briefing: {
-        summary:
-          'The sun rises on a new world. Find the words that demand a reckoning for the old one.',
-        objectives: [
-          'Assess the debt.',
-          'Identify terms of accountability.',
-          'Demand payment.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '011C-necessity-notes',
-                imageKey: 'default',
-                title: 'LEGAL STRATEGY',
-                subtitle: 'NECESSITY DEFENSE',
-                detail: 'Rebecca Moss: "You chose the lesser harm." Beatrice, James, and Lisa prepared to testify for me.'
-              },
-              {
-                id: '011C-sarah-support',
-                imageKey: 'voice',
-                title: 'HELEN NOVAK',
-                subtitle: 'THE RIDE',
-                detail: 'She drove me to the courthouse. 8:30 AM. "When you get out, you work with us." A future, waiting.'
-              },
-              {
-                id: '011C-emily-dawn-message',
-                imageKey: 'silence',
-                title: 'NADINE TEXT',
-                subtitle: 'THE FAREWELL',
-                detail: '"See you in twelve years." She was ready. Arrested at dawn. Peaceful. Human.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'ARRAIGNMENT',
-        'DEFENSE',
-        'NECESSITY',
-        'TESTIMONY',
-        'WITNESS',
-        'PLEA',
-        'PROMISE',
-        'ARREST',
-        'COURTHOUSE',
-        'SENTENCE',
-        'ACCOUNTABILITY',
-        'COURAGE'
-      ],
-      outlierWords: ['SACRIFICE', 'PENANCE', 'RECKONING', 'FUTURE']
-    },
-    clueSummaries: {
-      main:
-        'You found the SACRIFICE. Now read the journal to see how Ray uses it.',
-      outliers: {
-        SACRIFICE: 'Marks Ray and Nadine accepting the cost of their choices.',
-        PENANCE: 'Signals the years they expect to serve.',
-        RECKONING: 'Shows the justice system finally turning on its architects.',
-        FUTURE: 'Hints that change is still possible after consequences.'
-      }
-    }
-        
-    },
-    {
-      id: 34,
-      caseNumber: '012A',
-
-      day: 12,
-      title: 'Day Twelve',
-    mainTheme: { name: 'RESOLUTION', icon: '🪧' },
-    outlierTheme: { name: 'UNANSWERED', icon: '❓' },
-    attempts: 4,
-    dailyIntro:
-      `PREVIOUSLY: Ray confessed obstruction at FBI. Helen offered defense. At 2 AM, Margot appeared—Nadine now, not the predator.
-They stood inches apart. Two damaged people in wreckage. Nadine left to face arrest. Kept her promise.
-Some endings are just acknowledgments that being seen matters.`,
-    briefing: {
-        summary:
-          'The warehouse is full of ghosts. Find the four objects that will determine if Margot lives or dies.',
-        objectives: [
-          'Survey the scene.',
-          'Locate the weapon.',
-          'Determine the ending.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '012A-warehouse-floor',
-                imageKey: 'default',
-                title: 'THE WAREHOUSE',
-                subtitle: 'FINAL SCENE',
-                detail: 'Rain on the roof. Concrete floor. The place where Tom died. Where Margot was born. Where Nadine returned.'
-              },
-              {
-                id: '012A-unloaded-revolver',
-                imageKey: 'default',
-                title: 'THE GUN',
-                subtitle: 'EMPTY CHAMBER',
-                detail: 'I gave her the choice. But I removed the bullets. Protecting her from becoming a killer one last time.'
-              },
-              {
-                id: '012A-burned-contract',
-                imageKey: 'silence',
-                title: 'NADINE STROUD',
-                subtitle: 'THE TEARS',
-                detail: 'She pulled the trigger. Click. Then she cried. Laughed. And finally let Margot go.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'WAREHOUSE',
-        'TRIGGER',
-        'REVENGE',
-        'HEALING',
-        'RAIN',
-        'GUN',
-        'CONFESSION',
-        'TRUST',
-        'EMPIRE',
-        'MONSTER',
-        'NADINE',
-        'MOVE'
-      ],
-      outlierWords: ['GUN', 'BULLET', 'TRIGGER', 'EMPTY']
-    },
-    clueSummaries: {
-      main:
-        'You found the UNANSWERED. Now read the journal to see how Ray uses it.',
-      outliers: { GUN: 'The weapon of choice.', BULLET: 'What was missing.', TRIGGER: 'The final decision.', EMPTY: 'The truth revealed.' }
-    }
-        
-  },
-
-  {
-    id: 35,
-    caseNumber: '012B',
-
-    day: 12,
-    title: 'Aftermath',
-    mainTheme: { name: 'LEGACY', icon: '🏛️' },
-    outlierTheme: { name: 'FREEDOM', icon: '🕊️' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: The warehouse. Ray placed a gun between them. Gave Margot the choice—monster or person.
-She picked it up. Aimed. Pulled the trigger. Empty. He'd stacked the deck to protect her.
-Margot laughed and cried. Ray called Helen. Ready to confess, turn himself in, face consequences.`,
-    briefing: {
-        summary:
-          'The end of the road. Find the words that describe life after the case.',
-        objectives: [
-          'Look beyond the immediate crisis.',
-          'Identify terms of legacy.',
-          'Decide what comes next.'
-        ]
-      },
-    
-          evidenceBoard: {
-            polaroids: [
-              {
-                id: '012B-lucia-countdown',
-                imageKey: 'sparkle',
-                title: 'LUCIA CARD',
-                subtitle: 'YEAR SEVEN',
-                detail: 'Mrs. Martinez sent it. 5,113 days. A reminder that understanding doesn\'t resurrect the dead.'
-              },
-              {
-                id: '012B-dismissed-ledger',
-                imageKey: 'lex',
-                title: 'LISA KOVACH',
-                subtitle: 'THE PAPER',
-                detail: '"The Coyle Effect." She published a paper on my corruption. It\'s brilliant. And accurate.'
-              },
-              {
-                id: '012B-prison-letters',
-                imageKey: 'voice',
-                title: 'HELEN LETTER',
-                subtitle: 'YEAR THREE',
-                detail: '"You taught me how to be a bad detective. I\'m using that to be a good one." She fixed everything I broke.'
-              }
-            ]
-          },    board: {
-      mainWords: [
-        'PRISON',
-        'LETTER',
-        'FOUNDATION',
-        'PROGRAM',
-        'LAW',
-        'SUICIDE',
-        'VISIT',
-        'CARD',
-        'ARTICLE',
-        'STATISTIC',
-        'LEGACY',
-        'REFORM'
-      ],
-      outlierWords: ['FREEDOM', 'SPITE', 'GRIEF', 'ABSENCE']
-    },
-    clueSummaries: {
-      main:
-        'You found the FREEDOM. Now read the journal to see how Ray uses it.',
-      outliers: {
-        FREEDOM: 'Marks the lives reclaimed even as the pain lingers.',
-        SPITE: 'Captures James Sullivan channeling anger into change.',
-        GRIEF: 'Keeps Lucia and Teresa’s losses front and centre.',
-        ABSENCE: 'Echoes the silence from people who never wrote back.'
-      }
-    }
-        
-  },
-
-  {
-    id: 36,
-    caseNumber: '012C',
-
-    day: 12,
-    title: 'Release',
-    mainTheme: { name: 'SECOND CHANCE', icon: '♻️' },
-    outlierTheme: { name: 'UNCERTAINTY', icon: '❔' },
-    attempts: 4,
-    dailyIntro: `PREVIOUSLY: Seven years inside. Forty-eight to fifty-five. Beatrice remarried, never forgave. Walter Gorman in Paris.
-Mrs. Martinez sent cards—days Lucia would still be alive. Lisa wrote papers. James started Second Look.
-Helen freed forty-three innocents. Margot vanished—warehouse burned, crossed to Canada. Gone or rebuilt.`,
-    briefing: {
-        summary:
-          'The future is unwritten. Find the words that express doubt and possibility.',
-        objectives: [
-          'Contemplate the unknown.',
-          'Identify terms of chance.',
-          'Step into the future.'
-        ]
-      },
-    
     evidenceBoard: {
       polaroids: [
         {
-          id: '012C-integrity-vote',
-          imageKey: 'harborPrecinct',
-          title: 'Integrity Commission Vote',
-          subtitle: 'Four to three in Ray\'s favor',
-          detail: ''
+          id: '001B-paper-trail',
+          imageKey: 'sparkle',
+          title: 'PAPER TRAIL',
+          subtitle: 'MARDEN RECORDS',
+          detail:
+            'Ray tests the envelope the way he learned at the Records Office, looking for a filing seam that refuses to appear.',
         },
         {
-          id: '012C-fallen-king',
-          imageKey: 'blackEnvelope',
-          title: 'Fallen White King',
-          subtitle: 'Chess piece waiting on Ray\'s desk',
-          detail: ''
+          id: '001B-threshold',
+          imageKey: 'silence',
+          title: 'THE THRESHOLD',
+          subtitle: 'CANNERY ROAD',
+          detail:
+            'Every lead bends back toward the dead end past the coastal canneries where ordinary measurements slip.',
         },
         {
-          id: '012C-coffee-napkin',
-          imageKey: 'blackEnvelope',
-          title: 'Coffee Shop Napkin',
-          subtitle: 'Emma Novak? scribbled invitation',
-          detail: ''
-        }
-      ]
+          id: '001B-margot-perrin',
+          imageKey: 'default',
+          title: 'MARGOT PERRIN',
+          subtitle: 'INFORMATION BROKER',
+          detail:
+            'Six years in Marden municipal filings with no prior history, and a signature that mirrors Ray Coyle\'s backward lean.',
+        },
+      ],
     },
     board: {
       mainWords: [
-        'RELEASE',
-        'PROBATION',
-        'DESK',
-        'OVERSIGHT',
-        'INTEGRITY',
-        'VOTE',
-        'NAPKIN',
-        'KING',
-        'CASELOAD',
-        'FOLDER',
-        'PROJECT',
-        'MOVE'
+        'THRESHOLD',
+        'MARGOT',
+        'GLYPH',
+        'SILVER',
+        'INK',
+        'LETTER',
+        'PHOTO',
+        'DOOR',
+        'TULLY',
+        'ALLEY',
+        'FULTON',
+        'RECORDS',
       ],
-      outlierWords: ['UNCERTAINTY', 'SECONDCHANCE', 'TRUCE', 'ECHO']
+      outlierWords: ['CLUE', 'TRACE', 'PROOF', 'SIGN'],
     },
     clueSummaries: {
       main:
-        'You found the UNCERTAINTY. Now read the journal to see how Ray uses it.',
+        'The paper trail breaks into something beneath Marden. Read the dossier to follow the scent.',
       outliers: {
-        UNCERTAINTY: 'Says tomorrow is unwritten even after redemption efforts.',
-        SECONDCHANCE: 'Marks the fragile opportunity Helen and the others grant him.',
-        TRUCE: 'Hints at the uneasy alliances inside the project.',
-        ECHO: 'Leaves room for Emma’s quiet presence in the world.'
-      }
-    }
-        
-  }
+        CLUE: 'A physical anomaly logged in Ray\'s battered pocket notebook.',
+        TRACE: 'A trace of silver ink or cold wax where no hand could have left it.',
+        PROOF: 'Hard physical evidence that refuses a mundane filing error.',
+        SIGN: 'A boundary sign repeated across Marden\'s wet brickwork.',
+      },
+    },
+  },
+  {
+    id: 3,
+    caseNumber: '001C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 1,
+    title: 'The First Threshold',
+    mainTheme: { name: 'BELIEF', icon: '⚖️' },
+    outlierTheme: { name: 'READINGS', icon: '🔀' },
+    attempts: 5,
+    dailyIntro:
+      'PREVIOUSLY: The envelope, the cold compass seal, and a city that refuses to match its own plats. Tonight Ray stakes his first reading.',
+    briefing: {
+      summary:
+        'The anomalies tighten into an undeniable threshold moment. Review what you mapped and seal your first belief.',
+      objectives: [
+        'Review every fragment pinned to the Under-Map.',
+        'Weigh the competing readings of Marden\'s hidden layer.',
+        'Seal a belief that will steer Chapter 2.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '001C-threshold-gate',
+          imageKey: 'default',
+          title: 'FIRST THRESHOLD',
+          subtitle: 'UNDENIABLE SEAM',
+          detail:
+            'Ordinary explanations run out at the close of Chapter 1, leaving Ray facing a choice of how to read the dark.',
+        },
+        {
+          id: '001C-reading-a',
+          imageKey: 'sparkle',
+          title: 'METHODICAL READING',
+          subtitle: 'CHART THE GRID',
+          detail:
+            'Treat the marks as a system with rules and test every line against municipal records.',
+        },
+        {
+          id: '001C-reading-b',
+          imageKey: 'silence',
+          title: 'DIRECT READING',
+          subtitle: 'STEP TO THE DOOR',
+          detail:
+            'Walk directly into the seam and confront whatever waits behind the padlocked archway.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'CHOICE',
+        'PATH',
+        'DECISION',
+        'TRUTH',
+        'WAIT',
+        'THRESHOLD',
+        'GLYPH',
+        'CLUE',
+        'MYSTERY',
+        'WITNESS',
+        'LETTER',
+        'PUZZLE',
+      ],
+      outlierWords: ['FORK', 'BRANCH', 'ROUTE', 'WAY'],
+    },
+    clueSummaries: {
+      main:
+        'Two readings stand before the threshold. Seal the belief that will reshape the next chapter.',
+      outliers: {
+        FORK: 'A fork in how Ray reads the Under-Map.',
+        BRANCH: 'The chronicle diverges around the belief you seal tonight.',
+        ROUTE: 'Every reading chooses a different route through Marden.',
+        WAY: 'The way you name the anomaly changes what answers back.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 2: INVESTIGATION: The Second Map
+  // ==========================================================================
+  {
+    id: 4,
+    caseNumber: '002A',
+    isDynamic: true,
+    day: 2,
+    title: 'The Second Map',
+    mainTheme: { name: 'ARCHIVES', icon: '🗂️' },
+    outlierTheme: { name: 'OMISSIONS', icon: '🗺️' },
+    attempts: 4,
+    dailyIntro:
+      'Streets on old municipal plats refuse to stay buried. Ray pulls the 1953 linen-backed surveys at Marden Civic Archive.',
+    briefing: {
+      summary:
+        'Chart the first anomaly deliberately using municipal plats, index cards, and a steel tape measure.',
+      objectives: [
+        'Inspect the 1953 Sanitary and Drainage Survey boxes.',
+        'Check why Sheet Nineteen vanished from the archive index.',
+        'Compare handwritten neighbor keys against the retyped lid.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '002A-civic-archive',
+          imageKey: 'default',
+          title: 'CIVIC ARCHIVE',
+          subtitle: 'READING TABLE',
+          detail:
+            'Tall unwashed windows, green-shaded brass lamps, and flat boxes holding forty linen-backed sheets of Marden.',
+        },
+        {
+          id: '002A-sheet-nineteen',
+          imageKey: 'silence',
+          title: 'SHEET NINETEEN',
+          subtitle: 'ELEVEN ACRES',
+          detail:
+            'Sheets eighteen and twenty both adjoin nineteen in 1953 ink, yet the index card was cleanly retyped to stop at thirty-nine.',
+        },
+        {
+          id: '002A-typeface-tell',
+          imageKey: 'sparkle',
+          title: 'CLEAN TYPEFACE',
+          subtitle: 'RETYPED INDEX',
+          detail:
+            'Every other lid carries a chipped lower-case e. Only Box Nineteen\'s index card was typed on a newer machine.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'ARCHIVE',
+        'LINEN',
+        'DRAWER',
+        'INDEX',
+        'CLERK',
+        'SURVEY',
+        'DRAINAGE',
+        'PENCIL',
+        'MARGIN',
+        'BOX',
+        'FOLIO',
+        'STAMP',
+      ],
+      outlierWords: ['NINETEEN', 'MISSING', 'RETYPED', 'OMITTED'],
+    },
+    clueSummaries: {
+      main:
+        'Someone removed an entire number from Marden\'s civic count. Follow the missing eleven acres.',
+      outliers: {
+        NINETEEN: 'The missing sheet covering eleven acres between Corliss, Ninth, and the freight cut.',
+        MISSING: 'Never checked out since 1971, never sent for linen repair, simply absent.',
+        RETYPED: 'A newer card typed without the archive\'s chipped e so the total reads thirty-nine.',
+        OMITTED: 'Hand-inked neighbor keys still point to ground the city pretends is not there.',
+      },
+    },
+  },
+  {
+    id: 5,
+    caseNumber: '002B',
+    isDynamic: true,
+    day: 2,
+    title: 'Streets That Stay Buried',
+    mainTheme: { name: 'FIELDWORK', icon: '🧭' },
+    outlierTheme: { name: 'GHOST GRID', icon: '📐' },
+    attempts: 4,
+    dailyIntro:
+      'Armed with a pocket tape and a folded 1961 photocopy, Ray walks the wet blocks around Corliss and Bramwell.',
+    briefing: {
+      summary:
+        'Test the missing survey sheet on foot and record every place where brick and concrete disagree with the map.',
+      objectives: [
+        'Walk the eleven-acre boundary past Corliss and Ninth.',
+        'Measure distances that refuse to add up in the rain.',
+        'Pin a second impossible instance that rhymes with the first.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '002B-bramwell-street',
+          imageKey: 'default',
+          title: 'BRAMWELL STREET',
+          subtitle: 'CLOSED 1968',
+          detail:
+            'Built over before Ray was born, yet a draftsman\'s notation along its western edge matches the marks in wet mortar.',
+        },
+        {
+          id: '002B-measuring-tape',
+          imageKey: 'sparkle',
+          title: 'STEEL TAPE',
+          subtitle: 'MEASUREMENTS',
+          detail:
+            'A surveyor\'s chain does not stretch, and land does not swell. Yet the curb runs forty feet longer than the plat allows.',
+        },
+        {
+          id: '002B-sodium-puddle',
+          imageKey: 'silence',
+          title: 'WET REFLECTION',
+          subtitle: 'CORLISS CORNER',
+          detail:
+            'In the rain sheen beside the storm grate, the reflection shows a doorway where solid brick stands above.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'SIDEWALK',
+        'CURB',
+        'CORLISS',
+        'BRICK',
+        'RAIN',
+        'LAMP',
+        'TAPE',
+        'BLOCK',
+        'MORTAR',
+        'CORNER',
+        'ASPHALT',
+        'NOTEBOOK',
+      ],
+      outlierWords: ['BRAMWELL', 'BURIED', 'EXTRA', 'PHANTOM'],
+    },
+    clueSummaries: {
+      main:
+        'Walking the ground proves the archive omission is physical. Pin the anomalies to your map.',
+      outliers: {
+        BRAMWELL: 'A street paved over in 1968 that still casts edges onto the surrounding blocks.',
+        BURIED: 'Older stonework surfacing quietly where Marden\'s rain wears the modern coat thin.',
+        EXTRA: 'Forty unaccounted feet between two alleys measured with a steel tape.',
+        PHANTOM: 'A recessed doorway visible only in sodium-lit puddles after dark.',
+      },
+    },
+  },
+  {
+    id: 6,
+    caseNumber: '002C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 2,
+    title: 'The Boundary Reading',
+    mainTheme: { name: 'MAPPING', icon: '🗺️' },
+    outlierTheme: { name: 'THEORY', icon: '⚖️' },
+    attempts: 5,
+    dailyIntro:
+      'A second impossible rhyme closes around the eleven missing acres. Ray must decide whether Marden was erased or shifted.',
+    briefing: {
+      summary:
+        'Connect the archive omission to your street measurements and commit your Chapter 2 reading.',
+      objectives: [
+        'Review every surfaced truth from the Civic Archive and Corliss.',
+        'Compare the erased-grid and shifting-city interpretations.',
+        'Seal your Chapter 2 belief at the threshold.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '002C-boundary-mark',
+          imageKey: 'sparkle',
+          title: 'DRAFTSMAN MARK',
+          subtitle: 'THREE STROKES',
+          detail:
+            'A hooked line, a break, and a closed loop repeated across 1961 vellum and last night\'s wet masonry.',
+        },
+        {
+          id: '002C-index-gap',
+          imageKey: 'silence',
+          title: 'ERASED COUNT',
+          subtitle: 'ONE TO THIRTY-NINE',
+          detail:
+            'Someone cared enough to retype the box lid so clerks would stop noticing the missing eleven acres.',
+        },
+        {
+          id: '002C-harbor-fog',
+          imageKey: 'default',
+          title: 'HARBOR FOG',
+          subtitle: 'TWO MAPS',
+          detail:
+            'Marden\'s surface streets sit uneasily atop a second layout that refuses to stay filed away.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'DRAFTSMAN',
+        'SURVEYOR',
+        'INKED',
+        'BORDER',
+        'ACRES',
+        'STREET',
+        'DRAIN',
+        'SHEET',
+        'ALLEY',
+        'GRID',
+        'VOUCH',
+        'PUDDLE',
+      ],
+      outlierWords: ['ERASED', 'LEDGER', 'SHIFTED', 'SEAM'],
+    },
+    clueSummaries: {
+      main:
+        'The measurements will not reconcile. Commit the reading that explains Marden\'s second map.',
+      outliers: {
+        ERASED: 'Deliberate municipal removal from public survey counts.',
+        LEDGER: 'A hidden register keeping track of what vanished off paper.',
+        SHIFTED: 'Physical streets bending quietly around an unseen seam.',
+        SEAM: 'The hairline boundary where two versions of Marden rub together.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 3: REVELATION: Tully's Ledger
+  // ==========================================================================
+  {
+    id: 7,
+    caseNumber: '003A',
+    isDynamic: true,
+    day: 3,
+    title: "Tully's Ledger",
+    mainTheme: { name: 'NEIGHBORHOOD', icon: '🥃' },
+    outlierTheme: { name: 'MEMORY SLIP', icon: '🕯️' },
+    attempts: 4,
+    dailyIntro:
+      'Neighbors around Tully\'s Bar remember corners, alleys, and stairwells that no longer stand on any city map.',
+    briefing: {
+      summary:
+        'Listen to the regulars downstairs and cross-check their neighborhood memories against modern Marden.',
+      objectives: [
+        'Collect firsthand accounts from long-time block residents.',
+        'Trace the alley behind the Pell Street laundromat.',
+        'Question what you thought the repeating marks meant.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '003A-tullys-counter',
+          imageKey: 'voice',
+          title: "TULLY'S BAR",
+          subtitle: 'AFTER CLOSING',
+          detail:
+            'Thirty years of harbor regulars who know which shortcuts vanish when the fog rolls off the piers.',
+        },
+        {
+          id: '003A-pell-alley',
+          imageKey: 'default',
+          title: 'PELL STREET ALLEY',
+          subtitle: 'GREY ON GREY',
+          detail:
+            'Fresh paint layered over the exact same square yard of brick, eleven quart tins in fourteen months.',
+        },
+        {
+          id: '003A-receipt-column',
+          imageKey: 'silence',
+          title: 'PAINT RECEIPTS',
+          subtitle: 'TWENTY-EIGHT DAYS',
+          detail:
+            'Hardware receipts dated on an exact twenty-eight-day cycle, kept with the quiet discipline of a splint.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'JUKEBOX',
+        'MAHOGANY',
+        'REGULAR',
+        'GLASS',
+        'STOOL',
+        'FLOORBOARD',
+        'LAUNDROMAT',
+        'ALLEY',
+        'NEIGHBOR',
+        'RECEIPT',
+        'DRYER',
+        'LEASE',
+      ],
+      outlierWords: ['GREY', 'CALENDAR', 'REMEMBERED', 'SPLINT'],
+    },
+    clueSummaries: {
+      main:
+        'Ordinary Marden residents have built quiet routines around the seams. Listen closely.',
+      outliers: {
+        GREY: 'Eleven quart tins of flat grey paint covering one stubborn patch of alley brick.',
+        CALENDAR: 'Marks returning every twenty-eight days on an unspoken municipal rhythm.',
+        REMEMBERED: 'Corners and stairwells recalled clearly by people who no longer walk past them.',
+        SPLINT: 'Daily discipline built to keep a neighborhood lease intact without naming what bleeds through.',
+      },
+    },
+  },
+  {
+    id: 8,
+    caseNumber: '003B',
+    isDynamic: true,
+    day: 3,
+    title: 'Twenty-Eight Days',
+    mainTheme: { name: 'ROUTINE', icon: '🗓️' },
+    outlierTheme: { name: 'RECURRENCE', icon: '🖌️' },
+    attempts: 4,
+    dailyIntro:
+      'Something Ray already documented turns out to mean the opposite of what he assumed. The wall keeps answering on schedule.',
+    briefing: {
+      summary:
+        'Investigate the twenty-eight-day recurrence behind Pell Street and uncover why shopkeepers paint over the mortar.',
+      objectives: [
+        'Track the exact dates the wall marks resurface.',
+        'Speak with a gatekeeper protecting their family lease.',
+        'Surrender a comfortable assumption about the hidden layer.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '003B-fresh-paint',
+          imageKey: 'sparkle',
+          title: 'FRESH COAT',
+          subtitle: 'CUTLER HARDWARE',
+          detail:
+            'A fresh grey rectangle painted neatly inside an older grey rectangle on the alley brickwork.',
+        },
+        {
+          id: '003B-tuesday-rule',
+          imageKey: 'voice',
+          title: 'TUESDAY RULE',
+          subtitle: 'NO CAMERA',
+          detail:
+            'Come in daylight, never on the twenty-eighth day, and never bring a lens. Look at the wall and walk away.',
+        },
+        {
+          id: '003B-chalk-paste',
+          imageKey: 'silence',
+          title: 'DAMP CHALK',
+          subtitle: 'RIVER SMELL',
+          detail:
+            'Rain and chalk turning to paste on Ray\'s fingertip, carrying the cold silt smell of the harbor floor.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'HARDWARE',
+        'QUART',
+        'BRUSH',
+        'MORTAR',
+        'TUESDAY',
+        'SHOP',
+        'LINT',
+        'WINDOW',
+        'COINS',
+        'SILENCE',
+        'LEASE',
+        'WALL',
+      ],
+      outlierWords: ['CYCLE', 'REPAINT', 'CHALK', 'PASTE'],
+    },
+    clueSummaries: {
+      main:
+        'The marks are not vandalism. Someone is keeping a quiet calendar to hold the seam back.',
+      outliers: {
+        CYCLE: 'Every twenty-eight days, the mortar glyph returns through fresh latex paint.',
+        REPAINT: 'Covering the same square yard again and again so the street stays ordinary.',
+        CHALK: 'Damp white powder left along shutters and doorways after rain.',
+        PASTE: 'Chalk mixed with harbor rain, smelling faintly of deep river silt.',
+      },
+    },
+  },
+  {
+    id: 9,
+    caseNumber: '003C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 3,
+    title: 'What the Marks Mean',
+    mainTheme: { name: 'REVELATION', icon: '👁️' },
+    outlierTheme: { name: 'INTENT', icon: '🗝️' },
+    attempts: 5,
+    dailyIntro:
+      'A fourth mark faces the first from across the alley, outside the sequence. The hidden topology is no accident.',
+    briefing: {
+      summary:
+        'The marks display deliberate purpose. Commit to whether they are warnings laid for protection or a route laid for Ray.',
+      objectives: [
+        'Connect the repeating three-stroke sequence with the facing tally.',
+        'Decide what intent drives the marks across Marden.',
+        'Seal your Chapter 3 reading on the Theory board.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '003C-fourth-mark',
+          imageKey: 'sparkle',
+          title: 'FOURTH MARK',
+          subtitle: 'OUTSIDE SEQUENCE',
+          detail:
+            'Four strokes and one crossed through, cut on the wall opposite the laundromat shutter.',
+        },
+        {
+          id: '003C-doorframe-dust',
+          imageKey: 'silence',
+          title: 'CHALK DUST',
+          subtitle: 'SHOULDER HEIGHT',
+          detail:
+            'White dust left along Ray\'s own office doorframe, as if someone measured him and filed the number elsewhere.',
+        },
+        {
+          id: '003C-lamps-or-stakes',
+          imageKey: 'default',
+          title: 'LAMPS OR STAKES',
+          subtitle: 'THE QUESTION',
+          detail:
+            'Lamps set out for a man walking home in the dark, or survey stakes driven at the corners of a lot.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'TALLY',
+        'SHUTTER',
+        'OPPOSITE',
+        'STROKES',
+        'LANTERN',
+        'CORNER',
+        'SURVEY',
+        'DOOR',
+        'RAIN',
+        'DUST',
+        'PELL',
+        'LEDGER',
+      ],
+      outlierWords: ['BOUNDARY', 'CYCLE', 'SEQUENCE', 'BEACON'],
+    },
+    clueSummaries: {
+      main:
+        'The pattern is deliberate. Choose whether Marden\'s marks are warnings or an invitation.',
+      outliers: {
+        BOUNDARY: 'Boundary lines maintained to keep two overlapping neighborhoods separate.',
+        CYCLE: 'A twenty-eight-day schedule observed quietly by those who know the seam.',
+        SEQUENCE: 'Three strokes laid down ahead of Ray\'s route like deliberate milestones.',
+        BEACON: 'Lamps hung in the dark to draw one reader toward the next threshold.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 4: RELATIONSHIP: The Fulton Threshold
+  // ==========================================================================
+  {
+    id: 10,
+    caseNumber: '004A',
+    isDynamic: true,
+    day: 4,
+    title: 'The Fulton Threshold',
+    mainTheme: { name: 'EXCHANGE', icon: '🏛️' },
+    outlierTheme: { name: 'ANOMALY', icon: '🌧️' },
+    attempts: 4,
+    dailyIntro:
+      'Rain runs backward across the limestone archway past the canneries, and Ray discovers he is not the only one watching it.',
+    briefing: {
+      summary:
+        'Return to Fulton Exchange and encounter another witness who can read Marden\'s second map.',
+      objectives: [
+        'Study the archway where harbor rain breaks gravity.',
+        'Listen to someone holding a competing interpretation of the exchange.',
+        'Guard what you know without letting the past slip too fast.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '004A-fulton-arch',
+          imageKey: 'sparkle',
+          title: 'FULTON ARCHWAY',
+          subtitle: 'BACKWARD RAIN',
+          detail:
+            'Drops climb the carved keystone instead of falling, pooling cold around the rusted iron chain.',
+        },
+        {
+          id: '004A-other-witness',
+          imageKey: 'voice',
+          title: 'SECOND WITNESS',
+          subtitle: 'DIVERGENT AIMS',
+          detail:
+            'Someone else stands in the wet mist counting the archway stones, reading the exact same marks toward another conclusion.',
+        },
+        {
+          id: '004A-cannery-fog',
+          imageKey: 'default',
+          title: 'CANNERY ROAD',
+          subtitle: 'DEAD END',
+          detail:
+            'Empty salt-stained brick warehouses leaning over Dock Road where municipal patrol cars never turn.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'CANNERY',
+        'LIMESTONE',
+        'PADLOCK',
+        'CHAIN',
+        'FOG',
+        'DOCK',
+        'MIST',
+        'KEYSTONE',
+        'PIER',
+        'TIMBER',
+        'HARBOR',
+        'COAT',
+      ],
+      outlierWords: ['UPWARD', 'HUMMING', 'ARCHWAY', 'SEAM'],
+    },
+    clueSummaries: {
+      main:
+        'Fulton Exchange refuses ordinary weather, and you are no longer alone at its doors.',
+      outliers: {
+        UPWARD: 'Harbor rain beading and climbing the carved limestone jamb.',
+        HUMMING: 'Low nocturnal traffic vibrating behind padlocked doors dead for twenty years.',
+        ARCHWAY: 'The 1952 threshold frame where Margot Perrin stood unaged in the clipping.',
+        SEAM: 'A physical hinge between surface Marden and the city beneath it.',
+      },
+    },
+  },
+  {
+    id: 11,
+    caseNumber: '004B',
+    isDynamic: true,
+    day: 4,
+    title: 'A Second Pair of Eyes',
+    mainTheme: { name: 'WITNESS', icon: '👀' },
+    outlierTheme: { name: 'TRUST', icon: '🤝' },
+    attempts: 4,
+    dailyIntro:
+      'Trust is tested over what to believe rather than who to blame, and Ray lets a shard of two years ago slip out.',
+    briefing: {
+      summary:
+        'Press the conversation with Marden\'s other observer and trace why the missing-person case from two years ago keeps surfacing.',
+      objectives: [
+        'Compare notes with someone who sees the Under-Map differently.',
+        'Measure how much of their story aligns with your revealed truths.',
+        'Confront the quiet cost of finding people who wanted to vanish.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '004B-coffee-steam',
+          imageKey: 'voice',
+          title: 'SUBTEXT',
+          subtitle: 'LATE DIALOGUE',
+          detail:
+            'Two notebooks closed on a damp table, neither reader willing to turn the first page without a promise.',
+        },
+        {
+          id: '004B-two-years-ago',
+          imageKey: 'silence',
+          title: 'MARCH TWO YEARS BACK',
+          subtitle: 'CLOSED LEDGER',
+          detail:
+            'A man who had walked away to stay clean, an address Ray turned over anyway, and the reason Ray quit missing-persons work.',
+        },
+        {
+          id: '004B-vanished-list',
+          imageKey: 'keeper',
+          title: 'VANISHED NAMES',
+          subtitle: 'NO FORWARDING',
+          detail:
+            'People who left Marden\'s public ledgers cleanly, leaving rent paid and coats hung neatly on the hook.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'COFFEE',
+        'BOOTH',
+        'NOTEBOOK',
+        'PROMISE',
+        'DIALOGUE',
+        'TRUST',
+        'ADDRESS',
+        'CLIENT',
+        'MEMORY',
+        'VOICE',
+        'STEAM',
+        'QUIET',
+      ],
+      outlierWords: ['VANISHED', 'OBSERVER', 'GUILT', 'REFUSAL'],
+    },
+    clueSummaries: {
+      main:
+        'Seeing the second city does not make two readers allies. Weigh what they withhold.',
+      outliers: {
+        VANISHED: 'Names erased cleanly from city directories without a forwarding slip.',
+        OBSERVER: 'Another citizen charting Marden anomalies with a sharp, competing agenda.',
+        GUILT: 'The two-year-old file Ray swore never to reopen.',
+        REFUSAL: 'The quiet choice to walk off the public map and stay unfound.',
+      },
+    },
+  },
+  {
+    id: 12,
+    caseNumber: '004C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 4,
+    title: 'The Cost of Finding',
+    mainTheme: { name: 'BELIEF', icon: '🕯️' },
+    outlierTheme: { name: 'RECKONING', icon: '🚪' },
+    attempts: 5,
+    dailyIntro:
+      'Fulton Exchange stands between Margot Perrin\'s rules and the people who stepped out of sight. Seal what the threshold truly is.',
+    briefing: {
+      summary:
+        'Weigh whether Fulton Exchange is a curriculum engineered by Perrin or a refuge for those who walked off the public ledger.',
+      objectives: [
+        'Review the evidence echoes surfaced in Chapters 1 through 4.',
+        'Choose between the curriculum and refuge interpretations.',
+        'Seal your belief before the map answers back.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '004C-perrin-rule',
+          imageKey: 'silence',
+          title: 'THREE RULES',
+          subtitle: 'COUNT BEFORE CROSSING',
+          detail:
+            'Count before you cross. Never mark a threshold you have not walked. Never look back at the second sign.',
+        },
+        {
+          id: '004C-fulton-key',
+          imageKey: 'sparkle',
+          title: 'IRON CHAIN',
+          subtitle: 'THRESHOLD LOCK',
+          detail:
+            'A lock that holds only from the surface side, while traffic hums quietly behind the dark glass.',
+        },
+        {
+          id: '004C-divergent-road',
+          imageKey: 'default',
+          title: 'DIVERGENT ROAD',
+          subtitle: 'SEALED READING',
+          detail:
+            'Every reading Ray turns away from tonight will find someone else willing to carry it.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'DOORWAY',
+        'COAST',
+        'EXCHANGE',
+        'LEDGER',
+        'WITNESS',
+        'MARDEN',
+        'PROMISE',
+        'WALK',
+        'HARBOR',
+        'KEYSTONE',
+        'FOG',
+        'NOTE',
+      ],
+      outlierWords: ['MEASURE', 'PERRIN', 'ARCHWAY', 'REFUGE'],
+    },
+    clueSummaries: {
+      main:
+        'Decide what Fulton Exchange was built to hold, and bear the weight of your reading.',
+      outliers: {
+        MEASURE: 'A disciplined test designed to gauge how Ray reads impossible patterns.',
+        PERRIN: 'Margot Perrin\'s steady hand guiding every turn of the curriculum.',
+        ARCHWAY: 'A 1952 doorway standing open on the underside of the waterfront.',
+        REFUGE: 'A quiet shelter for those who chose not to remain on surface records.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 5: TENSION: The Other Reader
+  // ==========================================================================
+  {
+    id: 13,
+    caseNumber: '005A',
+    isDynamic: true,
+    day: 5,
+    title: 'The Other Reader',
+    mainTheme: { name: 'PARANOIA', icon: '🪞' },
+    outlierTheme: { name: 'MIRROR', icon: '👁️' },
+    attempts: 4,
+    dailyIntro:
+      'Someone else is drawing Marden from the opposite side. Every time Ray maps a corner, a counter-mark answers.',
+    briefing: {
+      summary:
+        'Realize you are being read as carefully as you are reading, and trace who walked your exact route ahead of you.',
+      objectives: [
+        'Inspect the corridor coat and reversed footprints at the Wexler Building.',
+        'Trace evidence that someone followed your charted steps.',
+        'Pin the first clear signature of The Other Reader.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '005A-oilskin-coat',
+          imageKey: 'silence',
+          title: 'THIRD HOOK',
+          subtitle: 'WEXLER CORRIDOR',
+          detail:
+            'A man\'s oilskin coat hung on hook two when Ray climbed the stairs, and hook three eleven minutes later, damp on the outside only.',
+        },
+        {
+          id: '005A-footprints',
+          imageKey: 'sparkle',
+          title: 'CROSSED PRINTS',
+          subtitle: 'FOURTH LANDING',
+          detail:
+            'Ray\'s wet bootprints climbed along the left rail, crossed cleanly in the dark, and walked back out along the right.',
+        },
+        {
+          id: '005A-window-frame',
+          imageKey: 'default',
+          title: 'CORRIDOR GLASS',
+          subtitle: 'COUNT OF TEN',
+          detail:
+            'At the far end of the hall the rain-streaked glass held his reflection back, waiting to see which of them tired first.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'CORRIDOR',
+        'RADIATOR',
+        'STAIRWELL',
+        'LANDING',
+        'PLASTER',
+        'OILSKIN',
+        'BOOTS',
+        'HOOK',
+        'WINDOW',
+        'WEXLER',
+        'TREADS',
+        'WATER',
+      ],
+      outlierWords: ['MOVED', 'CROSSED', 'MIRROR', 'CARRIED'],
+    },
+    clueSummaries: {
+      main:
+        'The building arranged itself while Ray stood still. Someone is reading his footsteps.',
+      outliers: {
+        MOVED: 'An oilskin coat shifting silently from the second hook to the third.',
+        CROSSED: 'Footprints crossing from left rail to right without a second pair of shoes.',
+        MIRROR: 'A reflection at the end of the corridor keeping pace a breath too cleanly.',
+        CARRIED: 'Rain resting only on the outer hem, the way water sits on something carried, not worn.',
+      },
+    },
+  },
+  {
+    id: 14,
+    caseNumber: '005B',
+    isDynamic: true,
+    day: 5,
+    title: 'Marks Left Ahead',
+    mainTheme: { name: 'ANTICIPATION', icon: '📍' },
+    outlierTheme: { name: 'COUNTER-MAP', icon: '🖍️' },
+    attempts: 4,
+    dailyIntro:
+      'Every turn Ray picks at random already carries fresh chalk waiting at shoulder height. The city is arranging itself too neatly.',
+    briefing: {
+      summary:
+        'Test whether you are trailing an antagonist or walking inside a route already drafted for you.',
+      objectives: [
+        'Break your routine and walk an unplanned street grid.',
+        'Document the mark left specifically for Ray Coyle.',
+        'Connect the counter-marks to the beliefs you previously rejected.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '005B-shoulder-chalk',
+          imageKey: 'sparkle',
+          title: 'OFFICE FRAME',
+          subtitle: 'SHOULDER HEIGHT',
+          detail:
+            'Fresh white chalk dust brushed onto the painted jamb outside Ray\'s third-floor door while Tully\'s was closed.',
+        },
+        {
+          id: '005B-crimson-ink',
+          imageKey: 'keeper',
+          title: 'BLOOD-RED THREAD',
+          subtitle: 'RIVAL CLAIM',
+          detail:
+            'A note pinned in dark crimson ink answering the exact hypothesis Ray turned away from earlier.',
+        },
+        {
+          id: '005B-empty-bus',
+          imageKey: 'default',
+          title: 'GRAFTON BUS',
+          subtitle: 'ALL LIGHTS ON',
+          detail:
+            'A late municipal bus rolling past empty with every interior fluorescent burning bright in the rain.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'JAMB',
+        'ROUTE',
+        'TURN',
+        'GRAFTON',
+        'NEON',
+        'STAIR',
+        'KEY',
+        'POCKET',
+        'SHADOW',
+        'ALLEY',
+        'CURB',
+        'RAIN',
+      ],
+      outlierWords: ['AHEAD', 'CRIMSON', 'MEASURED', 'NEATLY'],
+    },
+    clueSummaries: {
+      main:
+        'Coincidence runs out when the chalk arrives before your shoes do.',
+      outliers: {
+        AHEAD: 'Marks laid down in wet chalk minutes before Ray chooses the corner.',
+        CRIMSON: 'The rival reader\'s ink marking threads Ray declined to claim.',
+        MEASURED: 'Doorframe marks set precisely at shoulder height.',
+        NEATLY: 'Traffic, lights, and empty streets lining up too cleanly to be chance.',
+      },
+    },
+  },
+  {
+    id: 15,
+    caseNumber: '005C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 5,
+    title: 'Reading the Counter-Map',
+    mainTheme: { name: 'DIVERGENCE', icon: '🧭' },
+    outlierTheme: { name: 'CREED', icon: '🩸' },
+    attempts: 5,
+    dailyIntro:
+      'The interpretation you turned away now has a believer walking Marden\'s wet streets. Commit to how you answer them.',
+    briefing: {
+      summary:
+        'Decide whether The Other Reader is a human rival charting the rejected reading or the Under-Map itself mirroring Ray back.',
+      objectives: [
+        'Weigh every surfaced truth against the rival counter-marks.',
+        'Commit your Chapter 5 belief on the Theory screen.',
+        'Brace for the city to answer your sealed reading.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '005C-rival-creed',
+          imageKey: 'voice',
+          title: 'THE REJECTED LINE',
+          subtitle: 'GAINING GROUND',
+          detail:
+            'From the same cold seals and missing sheets, another reader drew the opposite conclusion and staked themselves on it.',
+        },
+        {
+          id: '005C-chalk-tally',
+          imageKey: 'sparkle',
+          title: 'COUNTER TALLY',
+          subtitle: 'MARDEN WALLS',
+          detail:
+            'Every time Ray misreads a thread, the rival lines grow sharper across the city brickwork.',
+        },
+        {
+          id: '005C-wet-glass',
+          imageKey: 'silence',
+          title: 'TWO SILHOUETTES',
+          subtitle: 'HARBOR RAIN',
+          detail:
+            'One standing on the surface curb, one leaning in the darkened window reflection across the street.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'CREED',
+        'THREAD',
+        'SIGNS',
+        'GROUND',
+        'SHADOW',
+        'GLASS',
+        'RAIN',
+        'INK',
+        'MAP',
+        'SILHOUETTE',
+        'BRICK',
+        'LIGHT',
+      ],
+      outlierWords: ['MIRROR', 'RIVAL', 'CHALK', 'TRACKED'],
+    },
+    clueSummaries: {
+      main:
+        'You are no longer the only cartographer in Marden. Name what stalks your lines.',
+      outliers: {
+        MIRROR: 'A rival believer interpreting every same clue in exact inversion.',
+        RIVAL: 'The Other Reader stepping out of rumor toward a name and face.',
+        CHALK: 'Fresh survey dust left on Ray\'s own threshold.',
+        TRACKED: 'The quiet certainty that the map is charting its mapmaker.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 6: CHASE: Margins in Silver
+  // ==========================================================================
+  {
+    id: 16,
+    caseNumber: '006A',
+    isDynamic: true,
+    day: 6,
+    title: 'Margins in Silver',
+    mainTheme: { name: 'PROVENANCE', icon: '✒️' },
+    outlierTheme: { name: 'TIMELINE', icon: '⏳' },
+    attempts: 4,
+    dailyIntro:
+      'Margot Perrin\'s name and silver marginalia surface in Marden plats decades before she supposedly arrived in the city.',
+    briefing: {
+      summary:
+        'Follow the silver marginalia from old sewer surveys into the freight-cut infrastructure before your trail closes.',
+      objectives: [
+        'Cross-reference Perrin\'s 1952 clipping against 1961 sewer margins.',
+        'Trace the pedestrian cut running under the elevated freight line.',
+        'Stay moving when doors start opening above you in the stairwell.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '006A-silver-margin',
+          imageKey: 'sparkle',
+          title: '1961 MARGINALIA',
+          subtitle: 'SILVER INK',
+          detail:
+            'Delicate silver notes in the margin of a 1961 drainage plat that shift a quarter inch left under a desk lamp.',
+        },
+        {
+          id: '006A-corliss-stair',
+          imageKey: 'default',
+          title: 'CORLISS & NINTH',
+          subtitle: 'ELEVEN TREADS',
+          detail:
+            'Eleven steps to the half-landing, eleven to the street door, and a latch opening quietly two floors above.',
+        },
+        {
+          id: '006A-freight-cut',
+          imageKey: 'silence',
+          title: 'FREIGHT CUT',
+          subtitle: '180 YARDS',
+          detail:
+            'A tiled pedestrian tunnel poured in 1988, measured on file at exactly one hundred eighty yards from mouth to mouth.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'STAIRWELL',
+        'TREADS',
+        'LANDING',
+        'LATCH',
+        'FREIGHT',
+        'TILE',
+        'SODIUM',
+        'SEWER',
+        'PLAT',
+        'BOOTS',
+        'CORLISS',
+        'NINTH',
+      ],
+      outlierWords: ['SILVER', 'DECADES', 'SLIDING', 'UNAGED'],
+    },
+    clueSummaries: {
+      main:
+        'Margot Perrin\'s ink belongs to an older Marden than public records allow. Keep moving.',
+      outliers: {
+        SILVER: 'Ink that glides across vellum like a coin submerged under moving water.',
+        DECADES: 'Signatures appearing cleanly across seventy-three years of civic files.',
+        SLIDING: 'Marginal notes refusing to stay anchored to a fixed spot on the page.',
+        UNAGED: 'The same poised silhouette photographed in 1952 and standing in Marden today.',
+      },
+    },
+  },
+  {
+    id: 17,
+    caseNumber: '006B',
+    isDynamic: true,
+    day: 6,
+    title: 'Two Hundred Fifty Yards',
+    mainTheme: { name: 'PURSUIT', icon: '🏃' },
+    outlierTheme: { name: 'DISTORTION', icon: '🚇' },
+    attempts: 4,
+    dailyIntro:
+      'Footsteps follow unhurried into the tiled pedestrian tunnel under the freight cut. Sodium lamps every twelve feet, and the count passes fifteen.',
+    briefing: {
+      summary:
+        'Outrun pursuit through distorted urban geometry where a hundred-eighty-yard tunnel keeps growing underfoot.',
+      objectives: [
+        'Count the sodium lamps inside the 1988 pedestrian tunnel.',
+        'Reach the far mouth without losing your footing in the rain.',
+        'Check which side of the freight cut you actually emerged on.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '006B-twenty-one-lamps',
+          imageKey: 'sparkle',
+          title: 'TWENTY-ONE LAMPS',
+          subtitle: '250 YARDS',
+          detail:
+            'Fifteen lamps at twelve-foot spacing equals one hundred eighty yards. Tonight Ray counted twenty-one cold tiles of sodium glare.',
+        },
+        {
+          id: '006B-wrong-side',
+          imageKey: 'silence',
+          title: 'WRONG SIDE',
+          subtitle: 'FREIGHT TRACKS',
+          detail:
+            'The freight cut sat on his left going in and stayed on his left coming out. Go under a thing and it changes sides.',
+        },
+        {
+          id: '006B-ladder-deck',
+          imageKey: 'default',
+          title: 'TRACK DECK',
+          subtitle: 'HARBOR VIEW',
+          detail:
+            'Ray climbed the wet maintenance ladder above the tunnel mouth and watched nobody emerge from the footsteps behind him.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'TUNNEL',
+        'SODIUM',
+        'TILES',
+        'RUNG',
+        'LADDER',
+        'DECK',
+        'RAIL',
+        'STEPS',
+        'RAIN',
+        'STRIDE',
+        'MOUTH',
+        'ROOFTOP',
+      ],
+      outlierWords: ['TWENTYONE', 'STRETCHED', 'LEFT', 'NOBODY'],
+    },
+    clueSummaries: {
+      main:
+        'The arithmetic comes out the same every time, and the city still refuses to obey it.',
+      outliers: {
+        TWENTYONE: 'Six extra sodium lamps stretching a 1988 concrete bore seventy yards past its plat.',
+        STRETCHED: 'Poured concrete expanding under pursuit without cracking a single tile.',
+        LEFT: 'Emerging from beneath the cut with the tracks still sitting on the wrong shoulder.',
+        NOBODY: 'Unhurried footsteps echoing clear to the mouth, followed by an empty wet exit.',
+      },
+    },
+  },
+  {
+    id: 18,
+    caseNumber: '006C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 6,
+    title: 'Wrong Side of the Cut',
+    mainTheme: { name: 'ESCAPE', icon: '🌧️' },
+    outlierTheme: { name: 'SHIFT', icon: '📐' },
+    attempts: 5,
+    dailyIntro:
+      'Standing on the humming track deck with wet boots and broken arithmetic, Ray seals what the city just proved.',
+    briefing: {
+      summary:
+        'Decide whether Marden stretches in response to attention or whether Perrin\'s older silver architecture sits permanently beneath the tracks.',
+      objectives: [
+        'Weigh the tunnel lamp count against the 1961 silver marginalia.',
+        'Choose between the geometry-shift and older-provenance readings.',
+        'Seal your Chapter 6 belief before descending beneath the viaduct.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '006C-track-hum',
+          imageKey: 'default',
+          title: 'HUMMING RAIL',
+          subtitle: 'ABOVE THE MARKET',
+          detail:
+            'Below the elevated steel line, Underbridge stalls fold down their wet tarpaulins in the dark.',
+        },
+        {
+          id: '006C-arithmetic',
+          imageKey: 'sparkle',
+          title: 'THE ARITHMETIC',
+          subtitle: '180 VS 250',
+          detail:
+            'A surveyor\'s chain does not stretch. Either the city bends to the count or the tunnel passes through somewhere else.',
+        },
+        {
+          id: '006C-silver-signature',
+          imageKey: 'silence',
+          title: 'OLDER HAND',
+          subtitle: 'MARGIN NOTES',
+          detail:
+            'Silver lines written along civic borders long before Ray ever pulled a plat.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'VIADUCT',
+        'TARPAULIN',
+        'ARITHMETIC',
+        'CHAIN',
+        'TRACKS',
+        'STEEL',
+        'CONCRETE',
+        'HARBOR',
+        'RAIN',
+        'BOOTS',
+        'HUM',
+        'DARK',
+      ],
+      outlierWords: ['TUNNEL', 'STRETCH', 'MARGIN', 'SILVER'],
+    },
+    clueSummaries: {
+      main:
+        'You survived the cut and landed on the wrong side of the rails. Name what bent the map.',
+      outliers: {
+        TUNNEL: 'The tiled passage that added seventy impossible yards under pursuit.',
+        STRETCH: 'Urban space elongating whenever Ray counts the fixtures aloud.',
+        MARGIN: 'Old silver notations mapping spaces the surface engineers paved over.',
+        SILVER: 'The cold metallic medium linking Perrin to Marden\'s earliest foundations.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 7: BETRAYAL / THE QUAKE: Underbridge Crossing
+  // ==========================================================================
+  {
+    id: 19,
+    caseNumber: '007A',
+    isDynamic: true,
+    day: 7,
+    title: 'Underbridge Crossing',
+    mainTheme: { name: 'MARKET', icon: '☂️' },
+    outlierTheme: { name: 'STALL 19', icon: '🌊' },
+    attempts: 4,
+    dailyIntro:
+      'The wet night market beneath the elevated freight viaduct opens at low tide. Between pillar eighteen and twenty sits warm concrete.',
+    briefing: {
+      summary:
+        'Cross under three separate rains into Underbridge Market and investigate the clean rectangle where Stall Nineteen belongs.',
+      objectives: [
+        'Walk the numbered concrete pillars under the freight viaduct.',
+        'Question the umbrella seller keeping her ledger beside the gap.',
+        'Touch the warm carved symbol hidden inside the pillar concrete.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '007A-three-rains',
+          imageKey: 'default',
+          title: 'UNDERBRIDGE MARKET',
+          subtitle: 'THREE RAINS',
+          detail:
+            'Water spilling off the elevated tracks onto tarps and into aisles lit like weak tea by sodium pillars.',
+        },
+        {
+          id: '007A-pillar-gap',
+          imageKey: 'sparkle',
+          title: 'NO NINETEEN',
+          subtitle: 'WARM CONCRETE',
+          detail:
+            'Stencils jump straight from eighteen to twenty, leaving a clean rectangle warm to the palm after eleven sunless days.',
+        },
+        {
+          id: '007A-black-umbrellas',
+          imageKey: 'voice',
+          title: 'STALL TWENTY',
+          subtitle: 'BLACK UMBRELLAS',
+          detail:
+            'Dozens of open black umbrellas hanging upside down like bats while their keeper insists nineteen never existed.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'PILLAR',
+        'STENCIL',
+        'TARP',
+        'UMBRELLA',
+        'AISLE',
+        'GENERATOR',
+        'BULB',
+        'PUDDLE',
+        'LEDGER',
+        'SHOEBOX',
+        'CONCRETE',
+        'VIADUCT',
+      ],
+      outlierWords: ['NINETEEN', 'WARM', 'CHISELED', 'LOWTIDE'],
+    },
+    clueSummaries: {
+      main:
+        'Even the market below the tracks dropped nineteen from its sequence. Feel the warm stone.',
+      outliers: {
+        NINETEEN: 'The missing stall matching the 1974 archive plat and Sheet Nineteen.',
+        WARM: 'Concrete holding summer heat through eleven consecutive days of cold harbor rain.',
+        CHISELED: 'Three strokes and a closed loop cut shallow into the pillar and packed with cold wax.',
+        LOWTIDE: 'The narrow harbor hour when Underbridge stalls display goods without provenance.',
+      },
+    },
+  },
+  {
+    id: 20,
+    caseNumber: '007B',
+    isDynamic: true,
+    day: 7,
+    title: 'The Quake',
+    mainTheme: { name: 'REVERSAL', icon: '⚡' },
+    outlierTheme: { name: 'MOTIF', icon: '🔮' },
+    attempts: 4,
+    dailyIntro:
+      'THE QUAKE: The oldest motif Ray trusted since November 14th turns over in his palm and reveals a darker meaning without breaking a single truth.',
+    briefing: {
+      summary:
+        'Confront the structural reversal at the heart of the season while The Other Reader gains ground from the shock.',
+      objectives: [
+        'Re-read your oldest recurring motif under Stall Nineteen\'s light.',
+        'Hold every revealed truth steady even as their frame inverts.',
+        'Track what The Other Reader just claimed while you hesitated.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '007B-inverted-motif',
+          imageKey: 'sparkle',
+          title: 'OLDEST MOTIF',
+          subtitle: 'NEW MEANING',
+          detail:
+            'Nothing Ray mapped was false, yet everything he thought was guiding him home may have been pinning him in place.',
+        },
+        {
+          id: '007B-unsent-mail',
+          imageKey: 'silence',
+          title: 'UNCLAIMED MAIL',
+          subtitle: 'NO PROVENANCE',
+          detail:
+            'Secondhand envelopes and brass keys resting on wet oilcloth beneath the swinging tungsten bulb.',
+        },
+        {
+          id: '007B-foil-gain',
+          imageKey: 'keeper',
+          title: 'GAINING GROUND',
+          subtitle: 'RIVAL READING',
+          detail:
+            'Across the aisle, a familiar dark coat moves away through the rain, already one step ahead of the reversal.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'OILCLOTH',
+        'TUNGSTEN',
+        'PROVENANCE',
+        'SHUTTER',
+        'DOORKNOB',
+        'PIGEON',
+        'ASPHALT',
+        'KEY',
+        'ENVELOPE',
+        'PALM',
+        'COAT',
+        'RAIN',
+      ],
+      outlierWords: ['QUAKE', 'INVERTED', 'STAKED', 'DARKER'],
+    },
+    clueSummaries: {
+      main:
+        'Every truth still stands, yet the whole map just tilted beneath Ray\'s boots.',
+      outliers: {
+        QUAKE: 'The mid-season turn that reframes every mark Ray has carried since Chapter 1.',
+        INVERTED: 'A familiar sign suddenly reading from the opposite side of the lock.',
+        STAKED: 'Realizing lamps along the road can also be stakes marking a lot.',
+        DARKER: 'A heavier truth hidden inside the exact evidence already surfaced.',
+      },
+    },
+  },
+  {
+    id: 21,
+    caseNumber: '007C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 7,
+    title: 'A Map Rewritten',
+    mainTheme: { name: 'UPHEAVAL', icon: '🌊' },
+    outlierTheme: { name: 'READINGS', icon: '⚖️' },
+    attempts: 5,
+    dailyIntro:
+      'Holding a map he can no longer read the old way, Ray decides what Stall Nineteen and the inverted motif truly demand.',
+    briefing: {
+      summary:
+        'Commit to your post-Quake reading of the Under-Map while low tide recedes beneath the viaduct.',
+      objectives: [
+        'Reconcile your oldest motif with tonight\'s reversal.',
+        'Choose between the survey-stake and preserved-relic readings.',
+        'Seal your Chapter 7 belief as the third act begins.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '007C-survey-stakes',
+          imageKey: 'silence',
+          title: 'SURVEY STAKES',
+          subtitle: 'FOUR CORNERS',
+          detail:
+            'Marks driven around a lot before the crew arrives to claim what stands inside.',
+        },
+        {
+          id: '007C-kept-relics',
+          imageKey: 'sparkle',
+          title: 'KEPT RELICS',
+          subtitle: 'STALL NINETEEN',
+          detail:
+            'Objects, numbers, and rooms preserved in the gap after surface Marden threw them away.',
+        },
+        {
+          id: '007C-rising-tide',
+          imageKey: 'default',
+          title: 'TURNING TIDE',
+          subtitle: 'VIADUCT PILLARS',
+          detail:
+            'Harbor water climbing the pilings while the market packs away its swinging bulbs.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'PILINGS',
+        'HARBOR',
+        'SHUTTER',
+        'TARPS',
+        'CONCRETE',
+        'MOTIF',
+        'PALM',
+        'WAX',
+        'AISLE',
+        'UMBRELLA',
+        'LANTERN',
+        'FOG',
+      ],
+      outlierWords: ['STAKES', 'VIADUCT', 'STALL', 'RELIC'],
+    },
+    clueSummaries: {
+      main:
+        'The ground shifted under the Underbridge tracks. Seal the reading you will carry forward.',
+      outliers: {
+        STAKES: 'Corner markers driven to enclose Ray inside a deliberate survey.',
+        VIADUCT: 'The riveted steel boundary where the hidden market surfaces at low tide.',
+        STALL: 'Stall Nineteen, missing from the stencil count yet warm beneath the paint.',
+        RELIC: 'Cast-off pieces of an older Marden preserved in the Under-Map.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 8: CONFRONTATION: The Fractured Glass
+  // ==========================================================================
+  {
+    id: 22,
+    caseNumber: '008A',
+    isDynamic: true,
+    day: 8,
+    title: 'The Fractured Glass',
+    mainTheme: { name: 'SKYLINE', icon: '🏙️' },
+    outlierTheme: { name: 'FRACTURE', icon: '💎' },
+    attempts: 4,
+    dailyIntro:
+      'Sealed beliefs begin to bend Marden\'s skyline. Across wet storefront glass, the harbor towers no longer match the street outside.',
+    briefing: {
+      summary:
+        'Follow the hairline fractures spreading across Marden windows toward a direct confrontation with the rival worldview.',
+      objectives: [
+        'Document how your earlier sealed beliefs are reshaping reflections.',
+        'Trace the hairline cracks appearing along harbor glass.',
+        'Prepare to face the voice carrying the opposite reading.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '008A-bent-skyline',
+          imageKey: 'sparkle',
+          title: 'BENT SKYLINE',
+          subtitle: 'WET STOREFRONT',
+          detail:
+            'When a freight train crosses the elevated line, the whole reflected grid slides two inches left and stays there.',
+        },
+        {
+          id: '008A-hairline-crack',
+          imageKey: 'silence',
+          title: 'CRIMSON FRACTURE',
+          subtitle: 'REFLECTION SEAM',
+          detail:
+            'Thin red fault lines crossing reflections wherever Ray\'s sealed reading clashes with The Other Reader\'s creed.',
+        },
+        {
+          id: '008A-harbor-towers',
+          imageKey: 'default',
+          title: 'HARBOR GLASS',
+          subtitle: 'ORANGE SMEARS',
+          detail:
+            'Rain crawling sideways across floor-to-ceiling panes high above the river seam.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'STOREFRONT',
+        'TOWER',
+        'RIVER',
+        'PANE',
+        'TRAIN',
+        'ELEVATED',
+        'HALO',
+        'REFLECTION',
+        'HARBOR',
+        'MIST',
+        'GRID',
+        'STREET',
+      ],
+      outlierWords: ['FRACTURE', 'SLIDING', 'BENT', 'TWO'],
+    },
+    clueSummaries: {
+      main:
+        'Your sealed readings are no longer private notes. They are leaning into Marden\'s glass.',
+      outliers: {
+        FRACTURE: 'Hairline cracks splitting wet reflections along contested Under-Map threads.',
+        SLIDING: 'The reflected city shifting two inches off true whenever a train passes.',
+        BENT: 'Towers and streetlamps warping subtly to fit the beliefs sealed at thresholds.',
+        TWO: 'Two competing versions of the harbor grid fighting over the same glass.',
+      },
+    },
+  },
+  {
+    id: 23,
+    caseNumber: '008B',
+    isDynamic: true,
+    day: 8,
+    title: 'The Rival Reading',
+    mainTheme: { name: 'CONFRONTATION', icon: '🗣️' },
+    outlierTheme: { name: 'CONVICTION', icon: '🔥' },
+    attempts: 4,
+    dailyIntro:
+      'Face to face with Margot Perrin or The Other Reader holding the rival worldview. Worse than threats: their reading makes sense.',
+    briefing: {
+      summary:
+        'Stand your ground in a direct clash of interpretations where the opposing case explains seams Ray could not.',
+      objectives: [
+        'Hear the rival reading out without blinking first.',
+        'Spot the one cost their clean explanation refuses to name.',
+        'Walk away with your own map intact.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '008B-unturned-glass',
+          imageKey: 'voice',
+          title: 'UNTURNED GLASS',
+          subtitle: 'STEADY HANDS',
+          detail:
+            'A glass turned a quarter turn without drinking, and eyes that arrive at the answer half a second ahead of the room.',
+        },
+        {
+          id: '008B-coherent-case',
+          imageKey: 'keeper',
+          title: 'COHERENT READING',
+          subtitle: 'RIVAL LOGIC',
+          detail:
+            'An argument sharp enough to account for every missing sheet, every vanished name, and every cold wax seal.',
+        },
+        {
+          id: '008B-rolled-corner',
+          imageKey: 'silence',
+          title: 'SOFT NOTEBOOK CORNER',
+          subtitle: 'RAY\'S TELL',
+          detail:
+            'Ray catching himself rolling the paper corner between thumb and finger, then setting his hand flat on the table.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'CHAIR',
+        'ELEVATOR',
+        'SILL',
+        'WINDOW',
+        'VOICE',
+        'ARGUMENT',
+        'QUESTION',
+        'RULE',
+        'ANSWER',
+        'SILENCE',
+        'COAT',
+        'TABLE',
+      ],
+      outlierWords: ['COHERENT', 'PERMISSION', 'LODGED', 'RIVAL'],
+    },
+    clueSummaries: {
+      main:
+        'The hardest rival is one whose map almost fits better than yours.',
+      outliers: {
+        COHERENT: 'A worldview tight enough to explain anomalies Ray left hanging.',
+        PERMISSION: 'The stinging accusation that Ray came looking for permission, not truth.',
+        LODGED: 'A shard of the rival argument that stays under Ray\'s ribs after the door closes.',
+        RIVAL: 'The voice on the far side of the Under-Map refusing to yield an inch.',
+      },
+    },
+  },
+  {
+    id: 24,
+    caseNumber: '008C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 8,
+    title: 'An Unfinished Argument',
+    mainTheme: { name: 'CLASH', icon: '⚖️' },
+    outlierTheme: { name: 'STAND', icon: '💎' },
+    attempts: 5,
+    dailyIntro:
+      'Ray leaves the glass room with the argument unfinished and something of the rival reading lodged beside his notebook.',
+    briefing: {
+      summary:
+        'Commit to how beliefs bend Marden and draw the line you refuse to cross in the final chapters.',
+      objectives: [
+        'Weigh the fractured reflections against the rival argument.',
+        'Choose between belief-refraction and active resistance.',
+        'Seal your Chapter 8 reading before entering the Records Annex.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '008C-rain-glass',
+          imageKey: 'sparkle',
+          title: 'COUNTED LAMPS',
+          subtitle: 'TWELVE FLOORS DOWN',
+          detail:
+            'Streetlights holding their orange halos steady in the mist, counted without deciding to, yielding a number Ray dislikes.',
+        },
+        {
+          id: '008C-unfinished-line',
+          imageKey: 'silence',
+          title: 'UNFINISHED LINE',
+          subtitle: 'STUBBORN INK',
+          detail:
+            'Neither side yielded the map; both walked out knowing the next meeting will settle the count.',
+        },
+        {
+          id: '008C-annex-key',
+          imageKey: 'default',
+          title: 'RECORDS ANNEX',
+          subtitle: 'NEXT LEAD',
+          detail:
+            'A single reference dropped mid-argument pointing straight back to Box Forty-Four in the restricted stacks.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'HALO',
+        'LAMPS',
+        'FLOOR',
+        'RAIN',
+        'MARDEN',
+        'NOTEBOOK',
+        'ELEVATOR',
+        'COUNT',
+        'PROMISE',
+        'RIVER',
+        'LIGHT',
+        'SEAM',
+      ],
+      outlierWords: ['GLASS', 'BEND', 'SHARD', 'STAND'],
+    },
+    clueSummaries: {
+      main:
+        'The skyline is bending under the weight of sealed beliefs. Choose where you stand.',
+      outliers: {
+        GLASS: 'Wet harbor panes showing the second city bleeding past the surface grid.',
+        BEND: 'Reality leaning subtly toward whichever reading holds the strongest claim.',
+        SHARD: 'The uncomfortable piece of rival truth Ray cannot shake loose.',
+        STAND: 'Refusing to let a neat explanation erase the people caught inside the map.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 9: BOTTLE EPISODE: The Records Annex
+  // ==========================================================================
+  {
+    id: 25,
+    caseNumber: '009A',
+    isDynamic: true,
+    day: 9,
+    title: 'The Records Annex',
+    mainTheme: { name: 'VAULT', icon: '🗃️' },
+    outlierTheme: { name: 'ERASURE', icon: '📄' },
+    attempts: 4,
+    dailyIntro:
+      'Erased civic deeds point to the heart of the Under-Map. After hours inside the locked Records Annex, one lamp burns over an oak table.',
+    briefing: {
+      summary:
+        'Stay inside the restricted annex stacks and unpack the buried files that link Marden\'s missing plats to Ray\'s own career.',
+      objectives: [
+        'Unlock the restricted flat-file vaults Ray remembers from his clerk years.',
+        'Spread the erased deeds for Bramwell and Fulton across one table.',
+        'Trace who has been accessing Box Forty-Four after hours.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '009A-annex-stacks',
+          imageKey: 'default',
+          title: 'RECORDS ANNEX',
+          subtitle: 'RESTRICTED STACKS',
+          detail:
+            'Rows of green steel cabinets smelling of damp rag paper, old paste, and fifty years of forgotten municipal signatures.',
+        },
+        {
+          id: '009A-erased-deed',
+          imageKey: 'silence',
+          title: 'ERASED DEEDS',
+          subtitle: 'SERIES NINE',
+          detail:
+            'Property transfers struck cleanly from the public registry while their linen originals stayed sealed in the basement vault.',
+        },
+        {
+          id: '009A-brass-lamp',
+          imageKey: 'sparkle',
+          title: 'GREEN SHADE',
+          subtitle: 'BOTTLE ROOM',
+          detail:
+            'One table, rain drumming on the high clerestory glass, and nowhere left to step away from the paperwork.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'VAULT',
+        'CABINET',
+        'STACKS',
+        'RAG',
+        'DEED',
+        'FOLDER',
+        'TAB',
+        'PASTE',
+        'TABLE',
+        'BRASS',
+        'CLERESTORY',
+        'KEY',
+      ],
+      outlierWords: ['ANNEX', 'RESTRICTED', 'STRUCK', 'LOCKED'],
+    },
+    clueSummaries: {
+      main:
+        'Everything Ray ever filed leads back to this quiet basement room.',
+      outliers: {
+        ANNEX: 'The damp municipal annex where erased plats sit off the public index.',
+        RESTRICTED: 'Series Nine drawers barred to ordinary searchers since 1971.',
+        STRUCK: 'Deeds removed cleanly from the open computer rolls while surviving on linen.',
+        LOCKED: 'One confined room after dark where every buried fact has to be faced.',
+      },
+    },
+  },
+  {
+    id: 26,
+    caseNumber: '009B',
+    isDynamic: true,
+    day: 9,
+    title: 'Box Forty-Four',
+    mainTheme: { name: 'SUBTEXT', icon: '📁' },
+    outlierTheme: { name: 'COUNTERSIGN', icon: '✒️' },
+    attempts: 4,
+    dailyIntro:
+      'Behind the folder tab lies a pale-green Civic Archive request slip dated March eleventh, two years ago. Below Ray\'s printed name sits a second line in silver.',
+    briefing: {
+      summary:
+        'Examine the countersigned slip from Box Forty-Four and confront what it reorders about the case two years ago.',
+      objectives: [
+        'Inspect the pale-green archive call slip dated two days too early.',
+        'Read the silver countersignature beneath Ray\'s own printed name.',
+        'Hold steady in the silence as two years of guilt rearrange themselves.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '009B-green-slip',
+          imageKey: 'sparkle',
+          title: 'CALL SLIP',
+          subtitle: 'MARCH NINTH',
+          detail:
+            'Box 44, Series 9, Bramwell Street closures. Countersigned in shifting silver ink two days before the client ever walked into Ray\'s office.',
+        },
+        {
+          id: '009B-with-thanks',
+          imageKey: 'silence',
+          title: 'WITH THANKS',
+          subtitle: 'SHIFTING SILVER',
+          detail:
+            'Tilted toward the green lamp, the letters slide a quarter inch left like a coin under water: WITH THANKS.',
+        },
+        {
+          id: '009B-bowed-paper',
+          imageKey: 'voice',
+          title: 'THE ORDER',
+          subtitle: 'TWO YEARS AGO',
+          detail:
+            'The file was pulled before the job existed. Ray had been handed a shovel and pointed at ground already prepared.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'POCKET',
+        'FOLDER',
+        'STUB',
+        'GREEN',
+        'MARCH',
+        'LINE',
+        'LAMP',
+        'COIN',
+        'WATER',
+        'SHOVEL',
+        'GROUND',
+        'THUMB',
+      ],
+      outlierWords: ['FORTYFOUR', 'COUNTERSIGNED', 'NINTH', 'THANKS'],
+    },
+    clueSummaries: {
+      main:
+        'One misplaced call slip rewrites the order of the worst case of Ray\'s life.',
+      outliers: {
+        FORTYFOUR: 'Box 44, Series 9, tying the Bramwell closures directly to Ray\'s past.',
+        COUNTERSIGNED: 'A second line inked in silver beneath Ray\'s own neat clerk printing.',
+        NINTH: 'Dated March ninth, forty-eight hours before anyone hired Ray to look.',
+        THANKS: 'Two cold silver words beneath his name: WITH THANKS.',
+      },
+    },
+  },
+  {
+    id: 27,
+    caseNumber: '009C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 9,
+    title: 'The Promise in the Plats',
+    mainTheme: { name: 'VERDICT', icon: '📜' },
+    outlierTheme: { name: 'DOSSIER', icon: '⚖️' },
+    attempts: 5,
+    dailyIntro:
+      'Before dawn unlocks the Records Annex, Ray decides whether being steered absolves a man or makes the next choice sharper.',
+    briefing: {
+      summary:
+        'Weigh the countersigned Box Forty-Four slip and commit your Chapter 9 reading before climbing toward Perrin\'s vantage.',
+      objectives: [
+        'Examine the full evidence chain inside the annex.',
+        'Choose between the prewritten-ledger and personal-reckoning readings.',
+        'Seal your Chapter 9 belief as harbor daylight begins.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '009C-dawn-annex',
+          imageKey: 'default',
+          title: 'DAWN GLASS',
+          subtitle: 'ANNEX EXIT',
+          detail:
+            'Grey harbor light thinning through the high clerestory windows as Ray closes Box Forty-Four.',
+        },
+        {
+          id: '009C-rigged-order',
+          imageKey: 'sparkle',
+          title: 'THE ORDER',
+          subtitle: 'CAUSE AND EFFECT',
+          detail:
+            'Knowing the ground was salted changes the map, yet it does not un-send the address Ray handed over.',
+        },
+        {
+          id: '009C-perrin-summons',
+          imageKey: 'silence',
+          title: 'HIGH-RISE ADDRESS',
+          subtitle: 'TWELFTH FLOOR',
+          detail:
+            'Tucked cleanly behind the last linen plat: a glass tower overlooking the wet harbor.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'DAWN',
+        'ANNEX',
+        'LINEN',
+        'PLAT',
+        'FOLDER',
+        'CLERK',
+        'SILVER',
+        'ARCHIVE',
+        'SERIES',
+        'BRAMWELL',
+        'TABLE',
+        'STACKS',
+      ],
+      outlierWords: ['SLIP', 'BOX', 'GUILT', 'OWNED'],
+    },
+    clueSummaries: {
+      main:
+        'You found the countersigned slip at the bottom of the stacks. Seal what it means.',
+      outliers: {
+        SLIP: 'The pale-green call slip pulled two days before the missing-persons job began.',
+        BOX: 'Box Forty-Four, holding the erased hinge between Ray\'s past and Marden\'s Under-Map.',
+        GUILT: 'Two years of carrying a ledger that had a second hand on the pen.',
+        OWNED: 'Choosing to answer for your own steps even inside someone else\'s design.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 10: RECKONING: Perrin's Vantage
+  // ==========================================================================
+  {
+    id: 28,
+    caseNumber: '010A',
+    isDynamic: true,
+    day: 10,
+    title: "Perrin's Vantage",
+    mainTheme: { name: 'PENTHOUSE', icon: '🌆' },
+    outlierTheme: { name: 'HARBOR', icon: '👁️' },
+    attempts: 4,
+    dailyIntro:
+      'High above the harbor in a stark glass-and-steel penthouse, Margot Perrin watches Marden\'s wet orange grid shift beneath her.',
+    briefing: {
+      summary:
+        'Step out of the private elevator into Perrin\'s penthouse and see how your committed beliefs have reshaped the city below.',
+      objectives: [
+        'Look out over Marden\'s altered shoreline from twelve floors up.',
+        'Press Margot Perrin on the countersigned slip from Box Forty-Four.',
+        'Map how the city below reflects the readings you sealed.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '010A-penthouse-glass',
+          imageKey: 'default',
+          title: "PERRIN'S PENTHOUSE",
+          subtitle: 'THREE SIDES GLASS',
+          detail:
+            'Built for watching rather than living: dark slate floors, zero clutter, and Marden stretched below in wet orange smears.',
+        },
+        {
+          id: '010A-harbor-grid',
+          imageKey: 'sparkle',
+          title: 'SHIFTED GRID',
+          subtitle: 'SEALED BELIEFS',
+          detail:
+            'Districts glowing subtly where Ray connected truths, and dark seams widening where misreadings gave the foil room.',
+        },
+        {
+          id: '010A-perrin-stillness',
+          imageKey: 'voice',
+          title: 'MARGOT PERRIN',
+          subtitle: 'AT THE WINDOW',
+          detail:
+            'Standing with her back to the elevator, waiting for Ray to name the shape he sees from above.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'ELEVATOR',
+        'SLATE',
+        'WINDOW',
+        'HARBOR',
+        'ORANGE',
+        'RIVER',
+        'TWELFTH',
+        'RAIN',
+        'CHAIR',
+        'GLASS',
+        'SKYLINE',
+        'LIGHTS',
+      ],
+      outlierWords: ['VANTAGE', 'WATCHING', 'PROMISE', 'RESPECTED'],
+    },
+    clueSummaries: {
+      main:
+        'From twelve floors up, the Under-Map is no longer a notebook diagram. It is the city.',
+      outliers: {
+        VANTAGE: 'A stark high-rise perch built to observe how Marden answers sealed readings.',
+        WATCHING: 'Floor-to-ceiling panes built for surveillance rather than shelter.',
+        PROMISE: 'Perrin\'s creed: a map is a promise, and breaking it makes the city break back.',
+        RESPECTED: 'Every surfaced truth glowing steady across the rain-washed grid below.',
+      },
+    },
+  },
+  {
+    id: 29,
+    caseNumber: '010B',
+    isDynamic: true,
+    day: 10,
+    title: 'The Five Anchors',
+    mainTheme: { name: 'TOPOGRAPHY', icon: '🧭' },
+    outlierTheme: { name: 'ANCHORS', icon: '⚓' },
+    attempts: 4,
+    dailyIntro:
+      'Five threshold sites and five vanished names lock into one deliberate geometry spanning Marden\'s waterfront and rail cuts.',
+    briefing: {
+      summary:
+        'Trace the five anchors across Marden and position every remaining active thread for the convergence.',
+      objectives: [
+        'Link Fulton Exchange, Underbridge, Pell Street, the Annex, and the Freight Cut.',
+        'Account for the five names that left Marden\'s public ledgers.',
+        'See what happens when all five anchors align at once.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '010B-five-points',
+          imageKey: 'sparkle',
+          title: 'FIVE ANCHORS',
+          subtitle: 'ONE GEOMETRY',
+          detail:
+            'Five sites across Marden forming a closed figure around the harbor, each marked by the same cold compass-and-eye.',
+        },
+        {
+          id: '010B-five-names',
+          imageKey: 'silence',
+          title: 'FIVE NAMES',
+          subtitle: 'VANISHED LIST',
+          detail:
+            'Sal\'s two vanished men, the man from two years ago, and two older entries from 1952 bound into one ledger.',
+        },
+        {
+          id: '010B-alignment',
+          imageKey: 'keeper',
+          title: 'NOVEMBER 28TH',
+          subtitle: 'CONVERGENCE',
+          detail:
+            'Fourteen days since the black envelope arrived, and every line on the Under-Map now points to tonight.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'FULTON',
+        'VIADUCT',
+        'ANNEX',
+        'CUT',
+        'PELL',
+        'HARBOR',
+        'GEOMETRY',
+        'COMPASS',
+        'NAMES',
+        'FIGURE',
+        'SITE',
+        'LEDGER',
+      ],
+      outlierWords: ['FIVE', 'ANCHORS', 'ALIGNED', 'CLOSED'],
+    },
+    clueSummaries: {
+      main:
+        'The scattered sites were never separate anomalies. They are five pins holding two cities together.',
+      outliers: {
+        FIVE: 'Five linked places and five vanished witnesses forming one complete lock.',
+        ANCHORS: 'Load-bearing thresholds keeping Marden\'s surface and under-side aligned.',
+        ALIGNED: 'Every active thread converging on the exact date stamped on Ray\'s first photo.',
+        CLOSED: 'A figure completing itself as November 28th arrives.',
+      },
+    },
+  },
+  {
+    id: 30,
+    caseNumber: '010C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 10,
+    title: 'Breaking the Promise',
+    mainTheme: { name: 'RECKONING', icon: '⚡' },
+    outlierTheme: { name: 'STAKES', icon: '🏛️' },
+    attempts: 5,
+    dailyIntro:
+      'Competing readings collide high above the harbor. Ray owns the cost of his mapping and chooses what the five anchors truly hold.',
+    briefing: {
+      summary:
+        'Decide whether the five anchors keep Marden whole or trap the city inside Margot Perrin\'s private lock.',
+      objectives: [
+        'Review every connection across your constellation Under-Map.',
+        'Choose between the five-anchors promise and the vantage-lock readings.',
+        'Seal your Chapter 10 belief before the rain begins to thin.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '010C-harbor-seam',
+          imageKey: 'sparkle',
+          title: 'RIVER SEAM',
+          subtitle: 'SHIMMERING LINE',
+          detail:
+            'The black river stitching Marden\'s districts together now carries a pale cyan edge along every bridge piling.',
+        },
+        {
+          id: '010C-perrin-offer',
+          imageKey: 'voice',
+          title: 'THE CHOICE',
+          subtitle: 'PROMISE OR LOCK',
+          detail:
+            'Perrin does not reach for a weapon; she leaves the window open and asks what Ray intends to keep.',
+        },
+        {
+          id: '010C-final-approach',
+          imageKey: 'silence',
+          title: 'DOCK ROAD',
+          subtitle: 'TONIGHT',
+          detail:
+            'Far below past the darkened canneries, the windows of Fulton Exchange begin to glow through the soap.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'PENTHOUSE',
+        'RIVER',
+        'BRIDGE',
+        'CANNERY',
+        'SOAP',
+        'GLOW',
+        'BELIEF',
+        'COST',
+        'WINDOW',
+        'MAP',
+        'CITY',
+        'NIGHT',
+      ],
+      outlierWords: ['ANCHOR', 'PROMISE', 'TOWER', 'LOCK'],
+    },
+    clueSummaries: {
+      main:
+        'Fulton Exchange is lit from inside. Seal your reading before descending to Dock Road.',
+      outliers: {
+        ANCHOR: 'One of five points keeping two overlapping layers from tearing apart.',
+        PROMISE: 'The unspoken contract binding Marden\'s citizens to the ground they walk.',
+        TOWER: 'Perrin\'s glass vantage surveying every move across the harbor.',
+        LOCK: 'A closed mechanism holding the city hostage to a single reader.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 11: CLIMAX: The Thinning Rain
+  // ==========================================================================
+  {
+    id: 31,
+    caseNumber: '011A',
+    isDynamic: true,
+    day: 11,
+    title: 'The Thinning Rain',
+    mainTheme: { name: 'CONVERGENCE', icon: '🌧️' },
+    outlierTheme: { name: 'SEAM', icon: '⚡' },
+    attempts: 4,
+    dailyIntro:
+      'Two versions of Marden fight to occupy the same wet street. Rain hangs silver between the streetlights as Ray walks toward Dock Road.',
+    briefing: {
+      summary:
+        'Cross Marden while both cities press into the same brickwork and every active thread pulls toward Fulton Exchange.',
+      objectives: [
+        'Navigate streets where older 1952 stone overlaps modern asphalt.',
+        'Hold onto the truths you surfaced as the air thins.',
+        'Reach the lit doorway past the coastal canneries.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '011A-suspended-rain',
+          imageKey: 'sparkle',
+          title: 'THINNING RAIN',
+          subtitle: 'NOVEMBER 28TH',
+          detail:
+            'Harbor rain slowing mid-fall under sodium halos, revealing double-exposed brickwork behind every wet cornice.',
+        },
+        {
+          id: '011A-double-street',
+          imageKey: 'silence',
+          title: 'TWO STREETS',
+          subtitle: 'ONE BLOCK',
+          detail:
+            'The exact watermark Ray saw on the first night now standing solid in rain-slick stone beside Tully\'s corner.',
+        },
+        {
+          id: '011A-dock-beacon',
+          imageKey: 'default',
+          title: 'LIT WINDOWS',
+          subtitle: 'FULTON EXCHANGE',
+          detail:
+            'Cold pale light shining cleanly through the soaped glass at the dead end of Dock Road.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'CORNICE',
+        'ASPHALT',
+        'COBBLESTONE',
+        'HALO',
+        'CORNER',
+        'HARBOR',
+        'FOG',
+        'STREET',
+        'STEP',
+        'COAT',
+        'RAIN',
+        'DOCK',
+      ],
+      outlierWords: ['THINNING', 'OVERLAP', 'SUSPENDED', 'DOUBLE'],
+    },
+    clueSummaries: {
+      main:
+        'November 28th has arrived, and the seam between both cities is wide open.',
+      outliers: {
+        THINNING: 'Harbor rain hanging half-suspended as the boundary wears translucent.',
+        OVERLAP: '1952 masonry and modern brick sharing the exact same street corners.',
+        SUSPENDED: 'Time and weather pausing at the edge of the threshold.',
+        DOUBLE: 'Both versions of Marden standing audible and solid on the same block.',
+      },
+    },
+  },
+  {
+    id: 32,
+    caseNumber: '011B',
+    isDynamic: true,
+    day: 11,
+    title: 'The Open Exchange',
+    mainTheme: { name: 'THRESHOLD', icon: '🚪' },
+    outlierTheme: { name: 'CROSSING', icon: '🕯️' },
+    attempts: 4,
+    dailyIntro:
+      'The rusted padlock at Fulton Exchange lies open on the cobblestones. Every thread Ray mapped converges inside the lit hall.',
+    briefing: {
+      summary:
+        'Step across the Fulton Exchange threshold where Margot Perrin, The Other Reader, and the complete Under-Map meet.',
+      objectives: [
+        'Examine the unchained doorway and the glowing compass-and-eye floor.',
+        'Face the full consequence of every belief that held or broke.',
+        'Prepare for an irreversible step inside the exchange.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '011B-open-padlock',
+          imageKey: 'silence',
+          title: 'BROKEN RUST',
+          subtitle: 'UNCHAINED DOOR',
+          detail:
+            'The orange iron padlock rests cleanly unlatched on wet stone beside the compass-and-eye jamb.',
+        },
+        {
+          id: '011B-exchange-hall',
+          imageKey: 'sparkle',
+          title: 'EXCHANGE HALL',
+          subtitle: '1952 LIGHT',
+          detail:
+            'Inside the soaped facade stands the exact lit hall from the 1952 newspaper clipping, dry, quiet, and waiting.',
+        },
+        {
+          id: '011B-waiting-figures',
+          imageKey: 'voice',
+          title: 'CONVERGENCE',
+          subtitle: 'FINAL FLOOR',
+          detail:
+            'Every thread Ray connected glows faintly in the stone mortar underfoot, ready to be answered.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'HALL',
+        'COBBLESTONE',
+        'TIMBER',
+        'MORTAR',
+        'FLOOR',
+        'LIGHT',
+        'SILENCE',
+        'ARCH',
+        'CLIPPING',
+        'DOOR',
+        'AIR',
+        'STONE',
+      ],
+      outlierWords: ['UNCHAINED', 'CONVERGED', 'DRY', 'WAITING'],
+    },
+    clueSummaries: {
+      main:
+        'The door from the letter is open. Every fragment you pinned leads inside.',
+      outliers: {
+        UNCHAINED: 'Twenty years of rust parted cleanly for November 28th.',
+        CONVERGED: 'All five anchors and every active thread meeting under one roof.',
+        DRY: 'Warm, still air inside the 1952 hall while harbor storms lash the dock.',
+        WAITING: 'The Under-Map poised for one irreversible reading.',
+      },
+    },
+  },
+  {
+    id: 33,
+    caseNumber: '011C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 11,
+    title: 'No Turning Back',
+    mainTheme: { name: 'CLIMAX', icon: '🌟' },
+    outlierTheme: { name: 'COMMITMENT', icon: '⚡' },
+    attempts: 5,
+    dailyIntro:
+      'The Under-Map completes enough to act upon, and acting on it cannot be undone. Stake yourself on what survives the night.',
+    briefing: {
+      summary:
+        'Commit to the irreversible act at Fulton Exchange: hold both maps open side by side or sever the threshold shut.',
+      objectives: [
+        'Review every truth and motif carried across eleven chapters.',
+        'Choose between dual-map synthesis and threshold severance.',
+        'Seal the penultimate belief that carries Ray into Chapter 12.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '011C-complete-map',
+          imageKey: 'sparkle',
+          title: 'COMPLETE FIGURE',
+          subtitle: 'UNDER-MAP',
+          detail:
+            'Every star, connection, and keystone glowing steady across the dark hall floor.',
+        },
+        {
+          id: '011C-synthesis-path',
+          imageKey: 'default',
+          title: 'BOTH CITIES',
+          subtitle: 'SYNTHESIS',
+          detail:
+            'Letting Marden see both of its maps at once without tearing the seam.',
+        },
+        {
+          id: '011C-severance-path',
+          imageKey: 'silence',
+          title: 'SHUT THE DOOR',
+          subtitle: 'SEVERANCE',
+          detail:
+            'Drawing the final lock across Fulton Exchange so ordinary streets stay ordinary.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'HALL',
+        'KEYSTONE',
+        'SEAM',
+        'MARDEN',
+        'FULTON',
+        'BELIEF',
+        'NIGHT',
+        'HARBOR',
+        'LIGHT',
+        'STONE',
+        'HAND',
+        'PROMISE',
+      ],
+      outlierWords: ['BOTH', 'BRIDGE', 'SEVER', 'FINAL'],
+    },
+    clueSummaries: {
+      main:
+        'What you act upon tonight cannot be unmapped. Seal the penultimate choice.',
+      outliers: {
+        BOTH: 'Allowing surface Marden and the Under-Map to resolve together.',
+        BRIDGE: 'Holding the seam steady so neither city erases the other.',
+        SEVER: 'Cutting the five-anchor geometry before the second city takes over.',
+        FINAL: 'An irreversible move that leaves Chapter 12 to settle the ledger.',
+      },
+    },
+  },
+
+  // ==========================================================================
+  // CHAPTER 12: RESOLUTION: The Closing File
+  // ==========================================================================
+  {
+    id: 34,
+    caseNumber: '012A',
+    isDynamic: true,
+    day: 12,
+    title: 'The Closing File',
+    mainTheme: { name: 'AFTERMATH', icon: '🌅' },
+    outlierTheme: { name: 'SETTLING', icon: '🗺️' },
+    attempts: 4,
+    dailyIntro:
+      'Morning light breaks thin over Marden\'s harbor as both cities settle around the weight of every reading Ray sealed.',
+    briefing: {
+      summary:
+        'Walk back through dawn-lit Marden and witness the aftermath of Fulton Exchange.',
+      objectives: [
+        'Observe how the streets, signs, and harbor reflections settled.',
+        'Trace the final state of your recurring motifs.',
+        'Prepare for the last conversation with Margot Perrin.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '012A-harbor-dawn',
+          imageKey: 'default',
+          title: 'HARBOR DAWN',
+          subtitle: 'AFTER THE RAIN',
+          detail:
+            'Rain easing over the pilings for only the second time this month, gutters emptying onto quiet brick.',
+        },
+        {
+          id: '012A-settled-map',
+          imageKey: 'sparkle',
+          title: 'SETTLED LINES',
+          subtitle: 'THE UNDER-MAP',
+          detail:
+            'Lines read true hold steady in the morning glass; lines misread flicker faintly at the edges.',
+        },
+        {
+          id: '012A-quiet-tullys',
+          imageKey: 'silence',
+          title: "ABOVE TULLY'S",
+          subtitle: 'THIRD FLOOR',
+          detail:
+            'The old 1968 zoning sheet hanging slightly low on the left, waiting for one last entry.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'DAWN',
+        'GUTTER',
+        'PIGEON',
+        'SILL',
+        'COFFEE',
+        'ZONING',
+        'PLASTER',
+        'HARBOR',
+        'BRICK',
+        'QUIET',
+        'MORNING',
+        'DESK',
+      ],
+      outlierWords: ['SETTLED', 'AFTER', 'CLEAR', 'STILL'],
+    },
+    clueSummaries: {
+      main:
+        'The rain finally stops over Marden. Walk through what remains.',
+      outliers: {
+        SETTLED: 'Two overlapping cities coming to rest along the lines Ray drew.',
+        AFTER: 'The quiet hour after November 28th when every open thread demands an answer.',
+        CLEAR: 'Harbor air turning sharp enough to see both maps at once.',
+        STILL: 'Reflections holding steady in the gutters for the first time in weeks.',
+      },
+    },
+  },
+  {
+    id: 35,
+    caseNumber: '012B',
+    isDynamic: true,
+    day: 12,
+    title: 'What the Ink Remembers',
+    mainTheme: { name: 'CLARITY', icon: '👁️' },
+    outlierTheme: { name: 'LEDGER', icon: '✒️' },
+    attempts: 4,
+    dailyIntro:
+      'Every thread, every resolved belief, and the shadow of The Other Reader come due in one final accounting with Margot Perrin.',
+    briefing: {
+      summary:
+        'Close every remaining arc thread with Margot Perrin and face the verdict of your cumulative Clarity.',
+      objectives: [
+        'Resolve the final standing between Ray Coyle and Margot Perrin.',
+        'Account for The Other Reader and the road not taken.',
+        'Carry your final truth to the last page of the file.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '012B-silver-ledger',
+          imageKey: 'sparkle',
+          title: 'SILVER LEDGER',
+          subtitle: 'FINAL ENTRY',
+          detail:
+            'An open ledger catching cool morning light, every sealed reading logged in Ray\'s own backward-leaning hand.',
+        },
+        {
+          id: '012B-perrin-farewell',
+          imageKey: 'voice',
+          title: 'MARGOT PERRIN',
+          subtitle: 'LAST MEETING',
+          detail:
+            'No further riddles, no more locked doors, only the clean arithmetic of what Ray saw true.',
+        },
+        {
+          id: '012B-other-reader',
+          imageKey: 'keeper',
+          title: 'THE OTHER READER',
+          subtitle: 'FINAL ACCOUNTING',
+          detail:
+            'Either fading back into rumor where you stood firm, or stepping forward where you let the dark flatter you.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'ACCOUNTING',
+        'PERRIN',
+        'HAND',
+        'SILVER',
+        'PAGE',
+        'WINDOW',
+        'HARBOR',
+        'LIGHT',
+        'TRUTH',
+        'MOTIF',
+        'NOTEBOOK',
+        'COYLE',
+      ],
+      outlierWords: ['CLARITY', 'EARNED', 'VERDICT', 'HELD'],
+    },
+    clueSummaries: {
+      main:
+        'The Under-Map keeps honest books. Face what your readings earned.',
+      outliers: {
+        CLARITY: 'The exact measure of how truly Ray read the hidden world.',
+        EARNED: 'Every connection drawn and every belief tested across twelve chapters.',
+        VERDICT: 'The city\'s final answer on whether Ray saw clear or reached for comfort.',
+        HELD: 'The truths that refused to bend even when the dark pushed back.',
+      },
+    },
+  },
+  {
+    id: 36,
+    caseNumber: '012C',
+    isDynamic: true,
+    isDecisionPoint: true,
+    day: 12,
+    title: 'The Final Reading',
+    mainTheme: { name: 'RESOLUTION', icon: '📖' },
+    outlierTheme: { name: 'CLOSURE', icon: '🕯️' },
+    attempts: 4,
+    dailyIntro:
+      'One final reading decides what Ray Coyle walks out of Marden with. Seal the closing line and shut the dossier.',
+    briefing: {
+      summary:
+        'Commit your final belief on the Theory board and close Season 1 of Dead Letters.',
+      objectives: [
+        'Review the complete constellation of fragments and revealed truths.',
+        'Seal the closing reading Ray Coyle will carry forward.',
+        'Cross the final threshold to your earned ending.',
+      ],
+    },
+    evidenceBoard: {
+      polaroids: [
+        {
+          id: '012C-closing-file',
+          imageKey: 'default',
+          title: 'CASE CLOSED',
+          subtitle: 'MARDEN CHRONICLE',
+          detail:
+            'Twelve chapters folded neatly inside one battered manila dossier on the scarred wooden desk above Tully\'s Bar.',
+        },
+        {
+          id: '012C-cold-seal',
+          imageKey: 'silence',
+          title: 'THE COMPASS EYE',
+          subtitle: 'FIRST AND LAST',
+          detail:
+            'The dark-red wax seal that started everything on November 14th, resting beside Ray\'s capped fountain pen.',
+        },
+        {
+          id: '012C-open-horizon',
+          imageKey: 'sparkle',
+          title: 'THE THRESHOLD',
+          subtitle: 'WALKING OUT',
+          detail:
+            'Clear-Eyed, Half-Blind, or Deceived: the harbor waits outside the glass, and the file closes in your hand.',
+        },
+      ],
+    },
+    board: {
+      mainWords: [
+        'DOSSIER',
+        'PEN',
+        'DESK',
+        'HARBOR',
+        'MARDEN',
+        'CHAPTER',
+        'SEAL',
+        'TRUTH',
+        'CONSTELLATION',
+        'GLASS',
+        'RAIN',
+        'WINDOW',
+      ],
+      outlierWords: ['CLOSURE', 'WHOLE', 'THRESHOLD', 'ECHO'],
+    },
+    clueSummaries: {
+      main:
+        'Twelve chapters mapped. Seal the final reading to close the file.',
+      outliers: {
+        CLOSURE: 'Every major thread resolved with no artificial cliffhanger left open.',
+        WHOLE: 'Both maps of Marden held cleanly in sight at the closing page.',
+        THRESHOLD: 'The final doorway deciding what Ray Coyle walks out with.',
+        ECHO: 'The quiet resonance of the beliefs that held true to the end.',
+      },
+    },
+  },
 ];
 
 const mergeBranchingMeta = (caseData) => {
@@ -2690,7 +2818,7 @@ const mergeBranchingMeta = (caseData) => {
       ? {
           name: set.theme.name || null,
           icon: set.theme.icon || null,
-          summary: set.theme.summary || null
+          summary: set.theme.summary || null,
         }
       : null;
     return {
@@ -2699,7 +2827,7 @@ const mergeBranchingMeta = (caseData) => {
       label: set.label || null,
       words: normalizedWords,
       theme,
-      descriptions: set.descriptions || {}
+      descriptions: set.descriptions || {},
     };
   });
   const dedupedWords = Array.from(
@@ -2716,7 +2844,7 @@ const mergeBranchingMeta = (caseData) => {
       ? {
           ...board,
           outlierWords: dedupedWords.length ? dedupedWords : board.outlierWords,
-          branchingOutlierSets: branchingSetsForBoard
+          branchingOutlierSets: branchingSetsForBoard,
         }
       : board;
   let clueSummaries = caseData.clueSummaries || null;
@@ -2740,7 +2868,7 @@ const mergeBranchingMeta = (caseData) => {
     });
     clueSummaries = {
       ...(caseData.clueSummaries || {}),
-      outliers: filteredOutliers
+      outliers: filteredOutliers,
     };
   }
   const branchingThemeMeta = branchingSets
@@ -2751,7 +2879,7 @@ const mergeBranchingMeta = (caseData) => {
         optionKey: set.optionKey || set.key,
         name: set.theme.name,
         icon: set.theme.icon,
-        summary: set.theme.summary
+        summary: set.theme.summary,
       };
     })
     .filter(Boolean);
@@ -2760,7 +2888,7 @@ const mergeBranchingMeta = (caseData) => {
     attempts: meta.attempts ?? caseData.attempts,
     board: updatedBoard,
     clueSummaries: clueSummaries || caseData.clueSummaries,
-    branchingOutlierThemes: branchingThemeMeta.length ? branchingThemeMeta : caseData.branchingOutlierThemes || null
+    branchingOutlierThemes: branchingThemeMeta.length ? branchingThemeMeta : caseData.branchingOutlierThemes || null,
   };
 };
 

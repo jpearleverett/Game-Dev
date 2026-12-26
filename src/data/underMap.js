@@ -304,6 +304,17 @@ const capFragments = (fragments, map) => {
   const protectedIds = new Set();
   (map.relations || []).forEach((r) => { protectedIds.add(r.a); protectedIds.add(r.b); });
   (map.connections || []).forEach((c) => { protectedIds.add(c.a); protectedIds.add(c.b); });
+  if (map.dailyStir?.fragmentId) protectedIds.add(map.dailyStir.fragmentId);
+  if (Array.isArray(map.latentRelations) && map.latentRelations.length) {
+    latentFragmentIds(map).forEach((id) => protectedIds.add(id));
+    const resolveLabel = makeLabelResolver(fragments);
+    map.latentRelations.forEach((lat) => {
+      const aId = resolveLabel(lat.aLabel);
+      const bId = resolveLabel(lat.bLabel);
+      if (aId) protectedIds.add(aId);
+      if (bId) protectedIds.add(bId);
+    });
+  }
   let over = fragments.length - MAX_FRAGMENTS;
   const dropped = new Set();
   for (let i = fragments.length - 1; i >= 0 && over > 0; i -= 1) {
@@ -599,6 +610,7 @@ export const EMPTY_DESCENT = {
   caseNumber: null,
   probesUsed: 0,
   probeBudget: 0,
+  bonusIncluded: 0,
   hadMisstep: false,
   firstMissForgiven: false,
   blockedPairs: [],
@@ -619,6 +631,7 @@ const readDescent = (d, caseNumber) => ({
   caseNumber,
   probesUsed: Number.isFinite(d.probesUsed) ? d.probesUsed : 0,
   probeBudget: Number.isFinite(d.probeBudget) ? d.probeBudget : 0,
+  bonusIncluded: Number.isFinite(d.bonusIncluded) ? Math.max(0, d.bonusIncluded) : 0,
   hadMisstep: !!d.hadMisstep,
   firstMissForgiven: !!d.firstMissForgiven,
   blockedPairs: Array.isArray(d.blockedPairs) ? d.blockedPairs : [],
@@ -631,6 +644,7 @@ const sameDescent = (a, b) => (
   && a.caseNumber === b.caseNumber
   && (a.probesUsed || 0) === (b.probesUsed || 0)
   && (a.probeBudget || 0) === (b.probeBudget || 0)
+  && (a.bonusIncluded || 0) === (b.bonusIncluded || 0)
   && !!a.hadMisstep === b.hadMisstep
   && !!a.firstMissForgiven === b.firstMissForgiven
   && (a.dayKey || null) === (b.dayKey || null)
@@ -643,8 +657,11 @@ const sameDescent = (a, b) => (
 /**
  * The persisted descent state for `caseNumber`, or a fresh one if it has none.
  * For the freeform Desk board, passing `{ dayKey, chapter }` automatically
- * grants a fresh probe budget on a new calendar day or new chapter so the
- * freeform board can never lock permanently at 0 probes.
+ * grants a fresh probe budget on a new calendar day, new chapter, or legacy
+ * exhausted entry (missing dayKey/chapter) so the freeform board can never
+ * lock permanently at 0 probes.
+ * For gated descents, any newly accrued `pendingProbeBonus` earned since the
+ * budget was frozen is added to `probeBudget` so banked probes are never lost.
  */
 export const descentStateFor = (map, caseNumber, { dayKey = null, chapter = null } = {}) => {
   const m = normalizeUnderMap(map);
@@ -658,9 +675,26 @@ export const descentStateFor = (map, caseNumber, { dayKey = null, chapter = null
     const chapterChanged = Boolean(
       Number.isFinite(chapter) && Number.isFinite(parsed.chapter) && parsed.chapter !== chapter,
     );
-    if (dayChanged || chapterChanged) {
+    const effectiveBudget = parsed.probeBudget > 0 ? parsed.probeBudget : FREEFORM_PROBE_BASE;
+    const legacyExhausted = Boolean(
+      (dayKey || Number.isFinite(chapter))
+      && parsed.dayKey == null
+      && parsed.chapter == null
+      && parsed.probesUsed >= effectiveBudget,
+    );
+    if (dayChanged || chapterChanged || legacyExhausted) {
       return { ...EMPTY_DESCENT, caseNumber, dayKey, chapter };
     }
+    return parsed;
+  }
+  const currentBonus = m.pendingProbeBonus || 0;
+  const bonusDelta = Math.max(0, currentBonus - parsed.bonusIncluded);
+  if (parsed.probeBudget > 0 && bonusDelta > 0) {
+    return {
+      ...parsed,
+      probeBudget: parsed.probeBudget + bonusDelta,
+      bonusIncluded: parsed.bonusIncluded + bonusDelta,
+    };
   }
   return parsed;
 };
@@ -680,6 +714,58 @@ export const resetFreeformDescent = (map) => {
   };
 };
 
+/**
+ * Clear blurred-pair locks (`blockedPairs`) for a descent (or all descents when
+ * `descentKey` is omitted) after the player leaves to re-read the scene in
+ * CaseFileScreen, while preserving spent probes, missteps, and forgiveness.
+ */
+export const clearBlockedPairs = (map, descentKey = null) => {
+  const m = normalizeUnderMap(map);
+  const prevDescents = m.descents || {};
+  let changed = false;
+  let nextDescents = prevDescents;
+
+  if (descentKey) {
+    const existing = prevDescents[descentKey];
+    if (existing && Array.isArray(existing.blockedPairs) && existing.blockedPairs.length > 0) {
+      nextDescents = {
+        ...prevDescents,
+        [descentKey]: { ...existing, blockedPairs: [] },
+      };
+      changed = true;
+    }
+  } else {
+    const keys = Object.keys(prevDescents);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      const existing = prevDescents[k];
+      if (existing && Array.isArray(existing.blockedPairs) && existing.blockedPairs.length > 0) {
+        if (!changed) nextDescents = { ...prevDescents };
+        nextDescents[k] = { ...existing, blockedPairs: [] };
+        changed = true;
+      }
+    }
+  }
+
+  let nextLegacy = m.descent;
+  if (
+    m.descent
+    && (!descentKey || m.descent.caseNumber === descentKey)
+    && Array.isArray(m.descent.blockedPairs)
+    && m.descent.blockedPairs.length > 0
+  ) {
+    nextLegacy = { ...m.descent, blockedPairs: [] };
+    changed = true;
+  }
+
+  if (!changed) return m;
+  return {
+    ...m,
+    descent: nextLegacy,
+    descents: nextDescents,
+  };
+};
+
 /** Merge a patch into the descent state for `caseNumber`, leaving the others alone. */
 export const updateDescentState = (map, caseNumber, patch = {}) => {
   const m = normalizeUnderMap(map);
@@ -688,7 +774,20 @@ export const updateDescentState = (map, caseNumber, patch = {}) => {
     dayKey: patch.dayKey || null,
     chapter: Number.isFinite(patch.chapter) ? patch.chapter : null,
   });
-  const next = { ...current, ...patch, caseNumber };
+  let bonusIncluded = current.bonusIncluded || 0;
+  if (Number.isFinite(patch.bonusIncluded)) {
+    bonusIncluded = Math.max(0, patch.bonusIncluded);
+  } else if (
+    caseNumber !== FREEFORM_DESCENT_KEY
+    && current.probeBudget === 0
+    && Number.isFinite(patch.probeBudget)
+    && patch.probeBudget > 0
+  ) {
+    // First persist of a gated descent: its initial probeBudget was computed
+    // from probeBudgetFor(map), which already includes current pendingProbeBonus.
+    bonusIncluded = m.pendingProbeBonus || 0;
+  }
+  const next = { ...current, ...patch, bonusIncluded, caseNumber };
   if (sameDescent(m.descents?.[caseNumber], next)) return m;
 
   const descents = { ...(m.descents || {}), [caseNumber]: next };
@@ -962,6 +1061,29 @@ export const resolveDailyStir = (map, nowIso = new Date().toISOString()) => {
     // The daily thread pays into the campaign: +1 probe banked for the next descent.
     pendingProbeBonus: Math.min(MAX_PROBE_BONUS, (m.pendingProbeBonus || 0) + 1),
   };
+};
+
+/**
+ * Settle today's Daily Stir directly (used on the Freeform Under-Map when
+ * `remaining === 0` — the board is already mapped clean — and the player
+ * inspects today's stirred fragment so they can still claim +1 probe & streak).
+ * Accepts either an ISO timestamp or a 'YYYY-MM-DD' dayKey. Draws today's stir
+ * first if none has been drawn yet. Idempotent once settled.
+ */
+export const settleDailyStir = (
+  map,
+  nowOrDayKey = new Date().toISOString(),
+  { requireCleanBoard = false, fragmentId: expectedFragmentId = null } = {},
+) => {
+  const m = normalizeUnderMap(map);
+  if (!m.fragments.length) return m;
+  if (requireCleanBoard && undiscoveredRelationCount(m) > 0) return m;
+  const withStir = drawDailyStir(m, nowOrDayKey);
+  if (expectedFragmentId && withStir.dailyStir?.fragmentId && withStir.dailyStir.fragmentId !== expectedFragmentId) {
+    return m;
+  }
+  const resolved = resolveDailyStir(withStir, nowOrDayKey);
+  return resolved === withStir ? m : resolved;
 };
 
 export const dailyStir = (map) => normalizeUnderMap(map).dailyStir || null;

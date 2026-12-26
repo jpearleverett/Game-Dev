@@ -271,4 +271,38 @@ describe('the scene is given material from the whole run, not just last chapter'
     expect(out).not.toContain('beliefResolution');
     expect(out).not.toContain('still not answered');
   });
+
+  test('Chapters 5-12 receive the newest fragments (newest-first slice) while retaining older recurring motifs', () => {
+    let m = createBlankUnderMap();
+    // Add oldest motif first and bump its seen count so it recurs across chapters
+    m = addFragments(m, [makeFragment({ label: 'Old recurring sigil', kind: 'symbol', caseNumber: '001A' })]);
+    m = addFragments(m, [makeFragment({ label: 'Old recurring sigil', kind: 'symbol', caseNumber: '002A' })]);
+    // Add 25 subsequent chapters' fragments (addFragments prepends newest-first)
+    for (let i = 1; i <= 25; i += 1) {
+      m = addFragments(m, [makeFragment({ label: `Frag-${String(i).padStart(2, '0')}`, kind: 'phenomenon', caseNumber: '006A' })]);
+    }
+    const out = promptAssemblyMethods._buildPlayerTheorySection(m, 8);
+    // Newest fragments MUST be visible (previously slice(-18) hid Frag-25..Frag-18!)
+    expect(out).toContain('Frag-25');
+    expect(out).toContain('Frag-24');
+    // Older recurring motif must also survive for cross-chapter weaving
+    expect(out).toContain('Old recurring sigil');
+    // Non-motif ancient fragments beyond the 18-fragment window should be trimmed
+    expect(out).not.toContain('Frag-01');
+  });
+
+  test('prompt sections emit zero literal em dashes that would prime the model against house style', () => {
+    const m = lateRun({ olderUnresolved: true });
+    const sections = [
+      promptAssemblyMethods._buildWorldCanonSection(),
+      promptAssemblyMethods._buildChapterPlanSection({}, 12),
+      promptAssemblyMethods._buildPlayerTheorySection(m, 7),
+      promptAssemblyMethods._buildOtherReaderSection({ ...m, foil: { belief: 'rival creed', presence: 2, fromChapter: 1 } }),
+      promptAssemblyMethods._buildContinuityAnchorSection({ underMap: m }, 12),
+      promptAssemblyMethods._buildTaskSection(12, 3, true, { lazyLayer1: true }),
+    ];
+    sections.forEach((sec) => {
+      expect(sec).not.toContain('—');
+    });
+  });
 });

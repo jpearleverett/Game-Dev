@@ -7,7 +7,6 @@ import React, {
   useState,
 } from "react";
 import {
-  Alert,
   Animated,
   Easing,
   Image,
@@ -36,6 +35,7 @@ import { GAME_STATUS, useGame } from "../context/GameContext";
 import { CLUE_SOURCE, CLUE_WEIGHT } from "../data/caseBoard";
 import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { getBoardProfile } from "../utils/caseNumbers";
+import { showAlert } from "../utils/crossPlatformAlert";
 import {
   createThumbtackMetrics,
   createThumbtackVariance,
@@ -397,7 +397,7 @@ export default function EvidenceBoardScreen({
   const handleHintRequest = useCallback((word) => {
       if (!hintsActive) return;
       const isOutlier = outlierWords.includes(word);
-      Alert.alert("Hint", isOutlier ? `${word} is an OUTLIER.` : `${word} belongs to the main theme.`);
+      showAlert("Hint", isOutlier ? `${word} is an OUTLIER.` : `${word} belongs to the main theme.`);
     }, [hintsActive, outlierWords]);
 
   const celebrationDelays = outlierCelebration.delaysById;
@@ -424,33 +424,43 @@ export default function EvidenceBoardScreen({
   const handTranslateX = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {
+    if (reducedMotion) {
+      handOpacity.setValue(0);
+      return undefined;
+    }
     // Case numbers are zero-padded strings ('001A'), so this compared a string
     // against 1 and the pointing hand never appeared for anybody.
     if (activeCase?.caseNumber === '001A' && !solved && !failed) {
-       // Delay start
-       const timer = setTimeout(() => {
-         Animated.sequence([
-           // Appear at Header
-           Animated.parallel([
-             Animated.timing(handOpacity, { toValue: 1, duration: 400, useNativeDriver: true }),
-             Animated.timing(handTranslateY, { toValue: 120, duration: 0, useNativeDriver: true }),
-             Animated.timing(handTranslateX, { toValue: 20, duration: 0, useNativeDriver: true }), // Slightly offset
-           ]),
-           // Move to Grid
-           Animated.timing(handTranslateY, { toValue: 300, duration: 1200, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-           // Pulse/Tap
-           Animated.sequence([
-             Animated.timing(handTranslateY, { toValue: 310, duration: 150, useNativeDriver: true }),
-             Animated.timing(handTranslateY, { toValue: 300, duration: 150, useNativeDriver: true }),
-           ]),
-           Animated.delay(500),
-           // Fade out
-           Animated.timing(handOpacity, { toValue: 0, duration: 400, useNativeDriver: true })
-         ]).start();
-       }, 1500);
-       return () => clearTimeout(timer);
+      let handAnim = null;
+      const timer = setTimeout(() => {
+        handAnim = Animated.sequence([
+          // Appear at Header
+          Animated.parallel([
+            Animated.timing(handOpacity, { toValue: 1, duration: 400, useNativeDriver: true }),
+            Animated.timing(handTranslateY, { toValue: 120, duration: 0, useNativeDriver: true }),
+            Animated.timing(handTranslateX, { toValue: 20, duration: 0, useNativeDriver: true }),
+          ]),
+          // Move to Grid
+          Animated.timing(handTranslateY, { toValue: 300, duration: 1200, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+          // Pulse/Tap
+          Animated.sequence([
+            Animated.timing(handTranslateY, { toValue: 310, duration: 150, useNativeDriver: true }),
+            Animated.timing(handTranslateY, { toValue: 300, duration: 150, useNativeDriver: true }),
+          ]),
+          Animated.delay(500),
+          // Fade out
+          Animated.timing(handOpacity, { toValue: 0, duration: 400, useNativeDriver: true }),
+        ]);
+        handAnim.start();
+      }, 1500);
+      return () => {
+        clearTimeout(timer);
+        if (handAnim) handAnim.stop();
+        handOpacity.setValue(0);
+      };
     }
-  }, [activeCase?.caseNumber, solved, failed]);
+    return undefined;
+  }, [activeCase?.caseNumber, solved, failed, reducedMotion, handOpacity, handTranslateX, handTranslateY]);
 
   const sizeConfig = useMemo(() => {
     if (isTablet) {
@@ -719,7 +729,7 @@ export default function EvidenceBoardScreen({
             <View style={[styles.footer, { marginTop: footerSpacing }]}>
               <Text style={[styles.selectionHelper, { fontSize: moderateScale(FONT_SIZES.sm) }]}>{selectedCount} word{selectedCount === 1 ? "" : "s"} selected · Chances {attemptsRemaining}/{totalAttempts}</Text>
               <PrimaryButton label={submitLabel} onPress={submitHandler} disabled={submitDisabled} fullWidth arrow={false} />
-              <Text style={[styles.hintHelper, { fontSize: moderateScale(FONT_SIZES.xs) }, hintsActive ? styles.hintActive : styles.hintMuted]}>{hintsActive ? "Press and hold a card to reveal a hint." : "Unlock hints with the Archive Key."}</Text>
+              <Text style={[styles.hintHelper, { fontSize: moderateScale(FONT_SIZES.xs) }, hintsActive ? styles.hintActive : styles.hintMuted]}>{hintsActive ? "Press and hold a card to reveal a hint." : "Unlock hints with the Full Season Key."}</Text>
             </View>
           </ScrollView>
         </View>
@@ -743,7 +753,7 @@ const styles = StyleSheet.create({
   boardFrame: { flex: 1, width: "100%", position: "relative", overflow: "visible" },
   boardSurface: { flex: 1, width: "100%", position: "relative", overflow: "visible" },
   boardAmbientGlow: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(255, 216, 142, 0.35)" },
-  boardNoise: { ...StyleSheet.absoluteFill, opacity: 0.15 },
+  boardNoise: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", opacity: 0.15 },
   boardCorner: { position: "absolute", width: 64, height: 64, opacity: 0.38 },
   boardCornerTl: { top: -8, left: -4 },
   boardCornerTr: { top: -8, right: -4, transform: [{ scaleX: -1 }] },

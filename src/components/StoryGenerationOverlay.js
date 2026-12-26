@@ -5,7 +5,7 @@
  * Shows progress and provides cancel option.
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
   Easing,
@@ -17,9 +17,11 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
+import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import { GENERATION_STATUS, GENERATION_TYPE } from '../hooks/useStoryGeneration';
+import { useGameStateOptional } from '../context/GameContext';
 
 const QUOTES = [
   'The map is not found. It answers.',
@@ -32,11 +34,11 @@ const QUOTES = [
   'Some doors open only after you misread them.',
 ];
 
-// Diegetic loading messages for unexpected path choices (cache misses)
+// Diegetic loading messages for unexpected path choices
 const CACHE_MISS_MESSAGES = {
   titles: [
     'Reading a New Line',
-    'The Map is Redrawing',
+    'The Map Is Redrawing',
     'Following the Road Not Taken',
     'Letting Marden Answer',
     'Tracing an Unexpected Thread',
@@ -57,57 +59,55 @@ const CACHE_MISS_MESSAGES = {
   ],
 };
 
-// Noir-themed error messages
+// Noir-themed error messages (zero em dashes per house style)
 const ERROR_MESSAGES = {
   network: [
-    "The line went dead. The city's wires don't reach this far tonight.",
-    "Static on the line. Someone doesn't want this story told.",
-    "Connection lost—like a witness who saw too much.",
+    "The line went dead. The city's wires do not reach this far tonight.",
+    "Static on the line. Someone does not want this dossier read.",
+    "Connection lost, like a witness who saw too much.",
   ],
   timeout: [
     "Time ran out, like sand through a dead man's fingers.",
-    "The clock stopped ticking. Some stories take longer to uncover.",
-    "Patience. Even the longest night has to end.",
+    "The clock stopped ticking. Some chapters take longer to surface.",
+    "Patience. Even the longest night turns eventually.",
   ],
   api: [
-    "The informant backed out. Check your credentials and try again.",
-    "Access denied. The key doesn't fit this lock anymore.",
-    "Your contact's gone cold. Verify your story engine configuration.",
+    "The informant backed out. Check your desk settings and try again.",
+    "Access denied. The key does not fit this lock tonight.",
+    "Your contact went cold. Review your connection in Settings.",
   ],
   blocked: [
-    "The story hit a wall. Some truths are too dark to tell.",
-    "Censored. The city's powers don't want this chapter written.",
-    "Content blocked—someone's pulling strings from the shadows.",
+    "The dossier hit a wall. Some truths refuse to stay on paper.",
+    "Redacted. The city is holding this page back.",
+    "The line went quiet. Pull the thread again from another angle.",
   ],
   generic: [
     "The line went dim. The map still has another angle.",
     "The descent stalled. Even hidden worlds hit locked doors.",
-    "Something went wrong in the dark. Try the reading again.",
+    "Something shifted in the dark. Try the reading again.",
   ],
 };
 
 function getNoirError(errorMessage) {
+  const lower = String(errorMessage || '').toLowerCase();
   let category = 'generic';
-  if (errorMessage?.toLowerCase().includes('network') ||
-      errorMessage?.toLowerCase().includes('fetch') ||
-      errorMessage?.toLowerCase().includes('connection')) {
+  if (lower.includes('network') || lower.includes('fetch') || lower.includes('connection')) {
     category = 'network';
-  } else if (errorMessage?.toLowerCase().includes('timeout') ||
-             errorMessage?.toLowerCase().includes('timed out')) {
+  } else if (lower.includes('timeout') || lower.includes('timed out')) {
     category = 'timeout';
-  } else if (errorMessage?.toLowerCase().includes('api') ||
-             errorMessage?.toLowerCase().includes('key') ||
-             errorMessage?.toLowerCase().includes('401') ||
-             errorMessage?.toLowerCase().includes('403')) {
+  } else if (lower.includes('api') || lower.includes('key') || lower.includes('401') || lower.includes('403')) {
     category = 'api';
-  } else if (errorMessage?.toLowerCase().includes('blocked') ||
-             errorMessage?.toLowerCase().includes('safety') ||
-             errorMessage?.toLowerCase().includes('content')) {
+  } else if (lower.includes('blocked') || lower.includes('safety') || lower.includes('content')) {
     category = 'blocked';
   }
 
   const messages = ERROR_MESSAGES[category];
-  return messages[Math.floor(Math.random() * messages.length)];
+  // Deterministic index derived from error string so memoized copy stays pure
+  let hash = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+  }
+  return messages[hash % messages.length];
 }
 
 export default function StoryGenerationOverlay({
@@ -122,12 +122,15 @@ export default function StoryGenerationOverlay({
   maxRetries = 3,
   isFallback = false,
   shouldAutoRetry = false,
+  reducedMotion = false,
   onCancel,
   onRetry,
   onAutoRetry,
   onGoToSettings,
   onBackToHub,
 }) {
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
   const autoRetryTriggeredRef = useRef(false);
 
   useEffect(() => {
@@ -141,24 +144,21 @@ export default function StoryGenerationOverlay({
     if (!shouldAutoRetry) {
       autoRetryTriggeredRef.current = false;
     }
+    return undefined;
   }, [shouldAutoRetry, onAutoRetry]);
+
   const spinAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const quoteIndex = useRef(Math.floor(Math.random() * QUOTES.length)).current;
   const cacheMissIndex = useRef(Math.floor(Math.random() * CACHE_MISS_MESSAGES.titles.length)).current;
-  const noirErrorRef = useRef(null);
 
-  if (error && !noirErrorRef.current) {
-    noirErrorRef.current = getNoirError(error);
-  } else if (!error) {
-    noirErrorRef.current = null;
-  }
+  const noirError = useMemo(() => (error ? getNoirError(error) : null), [error]);
 
   const spinLoopRef = useRef(null);
   const pulseLoopRef = useRef(null);
 
   useEffect(() => {
-    if (visible && status === GENERATION_STATUS.GENERATING) {
+    if (visible && status === GENERATION_STATUS.GENERATING && !rm) {
       spinAnim.setValue(0);
       pulseAnim.setValue(1);
 
@@ -200,6 +200,8 @@ export default function StoryGenerationOverlay({
       }
       spinAnim.stopAnimation();
       pulseAnim.stopAnimation();
+      spinAnim.setValue(0);
+      pulseAnim.setValue(1);
     }
 
     return () => {
@@ -208,7 +210,7 @@ export default function StoryGenerationOverlay({
       spinAnim.stopAnimation();
       pulseAnim.stopAnimation();
     };
-  }, [visible, status, spinAnim, pulseAnim]);
+  }, [visible, status, rm, spinAnim, pulseAnim]);
 
   const spin = spinAnim.interpolate({
     inputRange: [0, 1],
@@ -218,6 +220,7 @@ export default function StoryGenerationOverlay({
   const isGenerating = status === GENERATION_STATUS.GENERATING;
   const hasError = status === GENERATION_STATUS.ERROR;
   const notConfigured = status === GENERATION_STATUS.NOT_CONFIGURED;
+  const isDev = typeof __DEV__ !== 'undefined' && Boolean(__DEV__);
 
   const isPreloadingContent = isPreloading || generationType === GENERATION_TYPE.PRELOAD;
 
@@ -227,19 +230,19 @@ export default function StoryGenerationOverlay({
 
   let progressText;
   if (isFallback) {
-    progressText = 'Using backup story content...';
+    progressText = 'Drawing from the sealed archive...';
   } else if (progress?.total > 0) {
     if (isPreloadingContent) {
-      progressText = `Pre-loading chapter ${progress.current}/${progress.total}...`;
+      progressText = `Unsealing dossier ${progress.current}/${progress.total}...`;
     } else if (isCacheMiss) {
       progressText = CACHE_MISS_MESSAGES.progress[cacheMissIndex];
     } else {
-      progressText = `Generating story ${progress.current}/${progress.total}...`;
+      progressText = `Assembling dossier ${progress.current}/${progress.total}...`;
     }
   } else if (isCacheMiss) {
     progressText = CACHE_MISS_MESSAGES.progress[cacheMissIndex];
   } else {
-    progressText = 'Preparing story...';
+    progressText = 'Listening for Marden to answer...';
   }
 
   if (retryStatusText && !isFallback) {
@@ -247,33 +250,46 @@ export default function StoryGenerationOverlay({
   }
 
   const titleText = hasError
-    ? 'Generation Error'
+    ? 'The Line Went Dead'
     : notConfigured
-      ? 'Setup Required'
+      ? 'No Signal on the Wire'
       : isFallback
-        ? 'Using Backup Story'
+        ? 'Sealed Archive Copy'
         : isPreloadingContent
-          ? 'Loading Next Chapter'
+          ? 'Unsealing Next Dossier'
           : isCacheMiss
             ? CACHE_MISS_MESSAGES.titles[cacheMissIndex]
-            : 'Crafting Your Story';
+            : 'Marden Is Answering';
 
   const hintText = isFallback
-    ? 'Connection issues prevented custom generation. Using pre-written backup content.'
+    ? 'The wire fell quiet. Pulling the nearest sealed ledger from the archive.'
     : isPreloadingContent
-      ? 'Getting the next chapter ready while you play...'
+      ? 'Preparing the next pages while the rain holds...'
       : isCacheMiss
         ? CACHE_MISS_MESSAGES.hints[cacheMissIndex]
         : retryAttempt > 0
-          ? `Previous attempt failed. Retrying... (${maxRetries - retryAttempt} attempts remaining)`
-          : 'Gemini 4 Helium is writing your next chapter...';
+          ? `The wire slipped. Trying the line again (${maxRetries - retryAttempt} left)...`
+          : 'Ink is settling onto the next dossier in your hand...';
+
+  const handleRequestClose = () => {
+    if (isGenerating && onCancel) {
+      onCancel();
+      return;
+    }
+    if ((hasError || notConfigured) && onBackToHub) {
+      onBackToHub();
+      return;
+    }
+    onCancel?.();
+  };
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={rm ? 'none' : 'fade'}
       statusBarTranslucent
+      onRequestClose={handleRequestClose}
     >
       <View style={styles.overlay}>
         <LinearGradient
@@ -322,36 +338,53 @@ export default function StoryGenerationOverlay({
               <>
                 {shouldAutoRetry ? (
                   <>
-                    <Text style={styles.statusText}>Reconnecting...</Text>
+                    <Text style={styles.statusText}>Reconnecting the wire...</Text>
                     <Text style={styles.hintText}>
-                      Connection was interrupted. Resuming where we left off...
+                      The line broke in the storm. Picking up where you left off...
                     </Text>
                   </>
                 ) : (
                   <>
                     <Text style={styles.errorText}>
-                      {noirErrorRef.current || 'The trail went cold.'}
+                      {noirError || 'The trail went cold.'}
                     </Text>
-                    <Text style={styles.technicalError}>
-                      {error || 'Unknown error'}
-                    </Text>
+                    {isDev && error ? (
+                      <Text style={styles.technicalError}>
+                        {error}
+                      </Text>
+                    ) : null}
                     <Text style={styles.blockingText}>
-                      The story cannot continue until this is resolved.
+                      Check your connection and pull the thread again.
                     </Text>
                     <View style={styles.buttonRow}>
                       {onRetry && (
-                        <Pressable style={styles.button} onPress={onRetry}>
+                        <Pressable
+                          style={styles.button}
+                          onPress={onRetry}
+                          accessibilityRole="button"
+                          accessibilityLabel="Try again"
+                        >
                           <Text style={styles.buttonText}>Try Again</Text>
                         </Pressable>
                       )}
                       {onGoToSettings && (
-                        <Pressable style={[styles.button, styles.secondaryButton]} onPress={onGoToSettings}>
+                        <Pressable
+                          style={[styles.button, styles.secondaryButton]}
+                          onPress={onGoToSettings}
+                          accessibilityRole="button"
+                          accessibilityLabel="Open Settings"
+                        >
                           <Text style={styles.buttonText}>Settings</Text>
                         </Pressable>
                       )}
                     </View>
                     {onBackToHub && (
-                      <Pressable style={styles.backButton} onPress={onBackToHub}>
+                      <Pressable
+                        style={styles.backButton}
+                        onPress={onBackToHub}
+                        accessibilityRole="button"
+                        accessibilityLabel="Return to Case Files"
+                      >
                         <Text style={styles.backText}>Return to Case Files</Text>
                       </Pressable>
                     )}
@@ -363,21 +396,31 @@ export default function StoryGenerationOverlay({
             {notConfigured && (
               <>
                 <Text style={styles.configText}>
-                  Marden's secrets won't reveal themselves without the right connections.
+                  Marden's deeper dossiers cannot arrive while the city wire is offline.
                 </Text>
                 <Text style={styles.hintText}>
-                  Configure GEMINI_PROXY_URL or GEMINI_API_KEY to continue past Chapter 1A.
+                  Open Settings to check your archive connection before continuing past Chapter 1A.
                 </Text>
                 <Text style={styles.blockingText}>
-                  No key, no story. That's how it works in this town.
+                  No line, no letter. That is how it works in this town.
                 </Text>
                 {onGoToSettings && (
-                  <Pressable style={styles.button} onPress={onGoToSettings}>
+                  <Pressable
+                    style={styles.button}
+                    onPress={onGoToSettings}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open Settings"
+                  >
                     <Text style={styles.buttonText}>Open Settings</Text>
                   </Pressable>
                 )}
                 {onBackToHub && (
-                  <Pressable style={styles.backButton} onPress={onBackToHub}>
+                  <Pressable
+                    style={styles.backButton}
+                    onPress={onBackToHub}
+                    accessibilityRole="button"
+                    accessibilityLabel="Return to Case Files"
+                  >
                     <Text style={styles.backText}>Return to Case Files</Text>
                   </Pressable>
                 )}
@@ -385,7 +428,12 @@ export default function StoryGenerationOverlay({
             )}
 
             {isGenerating && onCancel && (
-              <Pressable style={styles.cancelButton} onPress={onCancel}>
+              <Pressable
+                style={styles.cancelButton}
+                onPress={onCancel}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+              >
                 <Text style={styles.cancelText}>Cancel</Text>
               </Pressable>
             )}
@@ -451,58 +499,54 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   hintText: {
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic,
     fontSize: FONT_SIZES.sm,
-    color: 'rgba(232, 213, 181, 0.7)',
+    color: 'rgba(232, 213, 181, 0.85)',
     textAlign: 'center',
     marginBottom: SPACING.lg,
-    fontStyle: 'italic',
   },
   quoteText: {
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic,
     fontSize: FONT_SIZES.sm,
-    color: 'rgba(232, 213, 181, 0.5)',
+    color: 'rgba(232, 213, 181, 0.78)',
     textAlign: 'center',
     marginTop: SPACING.md,
-    fontStyle: 'italic',
     paddingHorizontal: SPACING.md,
   },
   errorIcon: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: 'rgba(200, 60, 60, 0.3)',
+    backgroundColor: 'rgba(220, 98, 89, 0.25)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: SPACING.lg,
     borderWidth: 2,
-    borderColor: '#C83C3C',
+    borderColor: COLORS.bloodRed,
   },
   errorIconText: {
     fontFamily: FONTS.secondaryBold,
     fontSize: 40,
-    color: '#C83C3C',
+    color: COLORS.bloodRed,
   },
   errorText: {
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic,
     fontSize: FONT_SIZES.md,
     color: '#E8D5B5',
     textAlign: 'center',
     marginBottom: SPACING.sm,
-    fontStyle: 'italic',
   },
   technicalError: {
     fontFamily: FONTS.mono,
     fontSize: FONT_SIZES.xs,
-    color: '#C83C3C',
+    color: COLORS.bloodRed,
     textAlign: 'center',
     marginBottom: SPACING.md,
-    opacity: 0.8,
   },
   blockingText: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
-    color: 'rgba(232, 213, 181, 0.6)',
+    color: 'rgba(232, 213, 181, 0.82)',
     textAlign: 'center',
     marginBottom: SPACING.lg,
     textTransform: 'uppercase',
@@ -537,6 +581,8 @@ const styles = StyleSheet.create({
   },
   button: {
     backgroundColor: 'rgba(232, 213, 181, 0.2)',
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.md,
@@ -545,7 +591,7 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     backgroundColor: 'transparent',
-    borderColor: 'rgba(232, 213, 181, 0.5)',
+    borderColor: 'rgba(232, 213, 181, 0.6)',
   },
   buttonText: {
     fontFamily: FONTS.monoBold,
@@ -556,17 +602,21 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     marginTop: SPACING.xl,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.lg,
   },
   cancelText: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
-    color: 'rgba(232, 213, 181, 0.6)',
+    color: 'rgba(232, 213, 181, 0.82)',
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
   backButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.lg,
     borderTopWidth: 1,
@@ -579,7 +629,7 @@ const styles = StyleSheet.create({
   backText: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
-    color: 'rgba(232, 213, 181, 0.5)',
+    color: 'rgba(232, 213, 181, 0.8)',
     letterSpacing: 1,
   },
 });

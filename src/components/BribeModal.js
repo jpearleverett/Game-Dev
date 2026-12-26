@@ -2,67 +2,72 @@ import React, { useEffect, useRef } from 'react';
 import { Modal, StyleSheet, Text, View, Image, Animated, Pressable } from 'react-native';
 import PrimaryButton from './PrimaryButton';
 import SecondaryButton from './SecondaryButton';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
+import { useGameStateOptional } from '../context/GameContext';
 
-const SUSPECT_IMAGE = require('../../assets/images/characters/portraits/default.png'); // Fallback
+const ARCHIVE_ART = COMIC_SCREENS.sealed_dossier;
 
-export default function BribeModal({ visible, onClose, onBribe }) {
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+export default function BribeModal({ visible, onClose, onBribe, reducedMotion = false }) {
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
+  const fadeAnim = useRef(new Animated.Value(visible ? 1 : 0)).current;
 
   useEffect(() => {
-    if (visible) {
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
-    } else {
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
+    if (rm) {
+      fadeAnim.setValue(visible ? 1 : 0);
+      return undefined;
     }
-  }, [visible]);
+    const anim = Animated.timing(fadeAnim, {
+      toValue: visible ? 1 : 0,
+      duration: visible ? 260 : 180,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [visible, rm, fadeAnim]);
 
   if (!visible) return null;
 
   return (
     <Modal transparent visible={visible} animationType="none" onRequestClose={onClose}>
       <Animated.View style={[styles.overlay, { opacity: fadeAnim }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close dialog"
+        />
         <View style={styles.modalContainer}>
-            <View style={styles.imageContainer}>
-                <Image 
-                    source={SUSPECT_IMAGE} 
-                    style={styles.suspectImage} 
-                    blurRadius={10} 
-                />
-                <View style={styles.scrim} />
+          <View style={styles.imageContainer}>
+            <Image
+              source={ARCHIVE_ART}
+              style={styles.artworkImage}
+            />
+            <View style={styles.scrim} />
+          </View>
+
+          <View style={styles.content}>
+            <Text style={styles.title}>ARCHIVE WINDOW CLOSING</Text>
+            <Text style={styles.body}>
+              "Records close at midnight. Come back at dawn, or slide a dollar across the brass rail and I will leave the next dossier out."
+            </Text>
+
+            <View style={styles.actions}>
+              <PrimaryButton
+                label="Slide a Dollar ($0.99)"
+                onPress={onBribe}
+                fullWidth
+              />
+              <SecondaryButton
+                label="Come Back Tomorrow"
+                onPress={onClose}
+                fullWidth
+              />
             </View>
-            
-            <View style={styles.content}>
-                <Text style={styles.title}>CLERK IS CLOSING UP</Text>
-                <Text style={styles.body}>
-                    "Shift's over, detective. Come back tomorrow... or slide me a dollar and I might leave the file out."
-                </Text>
-                
-                <View style={styles.actions}>
-                    <PrimaryButton 
-                        label="Slide a Dollar ($0.99)" 
-                        onPress={onBribe}
-                        icon="💵"
-                        fullWidth 
-                    />
-                    <SecondaryButton 
-                        label="Come Back Tomorrow" 
-                        onPress={onClose}
-                        fullWidth 
-                    />
-                </View>
-            </View>
+          </View>
         </View>
       </Animated.View>
     </Modal>
@@ -92,21 +97,20 @@ const styles = StyleSheet.create({
     elevation: 20,
   },
   imageContainer: {
-    height: 200,
+    height: 185,
     width: '100%',
     position: 'relative',
     overflow: 'hidden',
   },
-  suspectImage: {
+  artworkImage: {
     width: '100%',
     height: '100%',
     resizeMode: 'cover',
-    opacity: 0.8,
+    opacity: 0.92,
   },
   scrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(26, 22, 20, 0.4)',
-    // gradient could be better here
+    backgroundColor: 'rgba(26, 22, 20, 0.28)',
   },
   content: {
     padding: SPACING.xl,
@@ -121,15 +125,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   body: {
-    fontFamily: FONTS.primary,
+    fontFamily: FONTS.sansItalic,
     fontSize: FONT_SIZES.md,
     color: COLORS.textSecondary,
     lineHeight: LINE_HEIGHTS.relaxed,
     textAlign: 'center',
-    fontStyle: 'italic',
   },
   actions: {
     width: '100%',
     gap: SPACING.md,
-  }
+  },
 });

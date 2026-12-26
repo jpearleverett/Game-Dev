@@ -55,7 +55,7 @@ function _buildWorldCanonSection() {
 
   const lines = [
     '<world_canon>',
-    `SETTING: ${setting.city} — ${setting.atmosphere}.`,
+    `SETTING: ${setting.city}: ${setting.atmosphere}.`,
     `CORE MYSTERY: ${setting.coreMystery}.`,
     'KEY LOCATIONS:',
     `- Ray's Office: ${loc.rayOffice}`,
@@ -107,7 +107,7 @@ function _buildStorySummarySection(context, options = {}) {
     })
     .sort((a, b) => (a.chapter !== b.chapter ? a.chapter - b.chapter : a.subchapter - b.subchapter));
 
-  const includeChoiceHistory = minChapter == null || minChapter <= 1;
+  const includeChoiceHistory = minChapter == null;
   const filteredChoices = includeChoiceHistory
     ? choices.filter((c) => c && (maxChapter == null || c.chapter <= maxChapter))
     : [];
@@ -118,7 +118,8 @@ function _buildStorySummarySection(context, options = {}) {
 
   const lines = [];
   if (filtered.length > 0) {
-    const tag = minChapter != null && minChapter > 1 ? 'current_chapter' : 'story_so_far';
+    // Any minChapter-scoped slice represents the current chapter delta (including Ch 1B/1C where minChapter === 1).
+    const tag = minChapter != null ? 'current_chapter' : 'story_so_far';
     lines.push(`<${tag}>`);
     filtered.forEach((ch) => {
       const subLabel = formatSubchapterLabel(ch.subchapter);
@@ -135,7 +136,7 @@ function _buildStorySummarySection(context, options = {}) {
     lines.push('PLAYER CHOICE HISTORY (canonical decisions sealed so far):');
     filteredChoices.forEach((c) => {
       const title = c.optionTitle ? `"${c.optionTitle}"` : `Option ${c.optionKey}`;
-      const focus = c.optionFocus ? ` — ${c.optionFocus}` : '';
+      const focus = c.optionFocus ? `: ${c.optionFocus}` : '';
       lines.push(`- Chapter ${c.chapter} [${c.optionKey}]: ${title}${focus}`);
     });
     lines.push('</player_choices>');
@@ -164,7 +165,7 @@ function _buildChapterPlanSection(context, chapter) {
   const lines = [
     '<chapter_plan>',
     `CHAPTER ${chapter} OF ${TOTAL_CHAPTERS} (Day ${chapter} of ${TOTAL_CHAPTERS})`,
-    `BEAT TYPE: ${beat.type} — ${beat.description}`,
+    `BEAT TYPE: ${beat.type}: ${beat.description}`,
   ];
 
   if (Array.isArray(beat.requirements) && beat.requirements.length > 0) {
@@ -221,7 +222,7 @@ function _buildActiveThreadsSection(context, chapter) {
     lines.push('CRITICAL THREADS (address through visible action or dialogue in this scene; mark resolved/failed when settled):');
     critical.forEach((t) => {
       const overdue = (t.dueChapter && chapter > t.dueChapter) || (chapter - (t.chapter || 0) >= 2);
-      const tag = overdue ? ' [OVERDUE — ADVANCE OR RESOLVE NOW]' : '';
+      const tag = overdue ? ' [OVERDUE: ADVANCE OR RESOLVE NOW]' : '';
       lines.push(`- [${t.type}] (Ch${t.chapter}.${t.subchapter || 1}) ${t.description}${tag}`);
     });
   }
@@ -257,7 +258,7 @@ function _buildPlayerTheorySection(underMap, currentChapter = null, options = {}
   }
 
   const lines = ['<under_map_state>'];
-  lines.push('This is not a whodunit — the player is mapping the hidden Under-Map beneath Marden.');
+  lines.push('This is not a whodunit; the player is mapping the hidden Under-Map beneath Marden.');
 
   // Revealed truths: newest up to 8 + all arc-spanning truths (capped at 10 bullets total).
   if (nodes.length > 0) {
@@ -276,11 +277,25 @@ function _buildPlayerTheorySection(underMap, currentChapter = null, options = {}
   }
 
   // Held fragments for cross-chapter weaving.
+  // underMap.fragments is stored newest-first (addFragments prepends incoming), so
+  // take the newest 18 and reserve slots for older recurring motifs (seen > 1).
   if (fragments.length > 0) {
     const recurring = motifFragments(underMap);
+    const MAX_PROMPT_FRAGMENTS = 18;
+    const recentFragments = fragments.slice(0, MAX_PROMPT_FRAGMENTS);
+    const recentKeys = new Set(recentFragments.map((f) => f?.id || f?.label));
+    const olderMotifs = recurring.filter((f) => !recentKeys.has(f?.id || f?.label));
+    const motifReserve = Math.min(olderMotifs.length, 6);
+    const selectedFragments = motifReserve > 0
+      ? [
+          ...recentFragments.slice(0, MAX_PROMPT_FRAGMENTS - motifReserve),
+          ...olderMotifs.slice(0, motifReserve),
+        ]
+      : recentFragments;
+
     lines.push('');
     lines.push('Fragments the player already holds (Weaving: reuse exact labels when a recurring motif returns):');
-    fragments.slice(-18).forEach((f) => {
+    selectedFragments.forEach((f) => {
       const kindTag = `[${String(f.kind || 'phenomenon').toUpperCase()}]`;
       const seenTag = (f.seen || 1) > 1 ? ` (seen x${f.seen})` : '';
       lines.push(`- ${kindTag} ${f.label}${seenTag}${f.detail ? `: ${f.detail}` : ''}`);
@@ -289,7 +304,7 @@ function _buildPlayerTheorySection(underMap, currentChapter = null, options = {}
     if (mode !== 'decisions' && Number(currentChapter) === 7 && recurring.length > 0) {
       const oldestMotif = recurring[recurring.length - 1];
       lines.push('');
-      lines.push(`THE QUAKE (Chapter 7 Reversal): Recontextualize the player's oldest recurring motif — "${oldestMotif.label}" — so it means something darker or opposite without contradicting any surfaced truth.`);
+      lines.push(`THE QUAKE (Chapter 7 Reversal): Recontextualize the player's oldest recurring motif ("${oldestMotif.label}") so it means something darker or opposite without contradicting any surfaced truth.`);
     }
   }
 
@@ -330,7 +345,7 @@ function _buildPlayerTheorySection(underMap, currentChapter = null, options = {}
       lines.push('');
       lines.push('OLDER BELIEFS STILL NOT ANSWERED (close the oldest first via `beliefResolution`):');
       olderBacklog.reverse().forEach((t) => {
-        lines.push(`- Chapter ${t.chapter} (resolvesChapter: ${t.chapter}): "${t.interpretation}" — still not answered.`);
+        lines.push(`- Chapter ${t.chapter} (resolvesChapter: ${t.chapter}): "${t.interpretation}" (still not answered).`);
       });
     }
   }
@@ -362,7 +377,7 @@ function _buildPlayerTheorySection(underMap, currentChapter = null, options = {}
 }
 
 /**
- * 10. The Other Reader (foil) section — road not taken.
+ * 10. The Other Reader (foil) section: road not taken.
  */
 function _buildOtherReaderSection(underMap) {
   const fl = foil(underMap);
@@ -371,7 +386,7 @@ function _buildOtherReaderSection(underMap) {
   const presence = foilPresence(underMap);
   const lines = [
     '<the_other_reader>',
-    `Someone else in Marden is reading the same signs the opposite way — the player's mirror.`,
+    `Someone else in Marden is reading the same signs the opposite way, acting as the player's mirror.`,
     `Their creed (the reading the player turned away from): "${fl.belief}"`,
     `Current presence: ${presence} (scale -3..+3).`,
   ];
@@ -385,16 +400,16 @@ function _buildOtherReaderSection(underMap) {
   }
 
   if (presence <= 0) {
-    lines.push('STAGE — OFFSTAGE: Keep them unseen; at most a faint chalk mark or second footprint where Ray arrives a minute late.');
+    lines.push('STAGE (OFFSTAGE): Keep them unseen; at most a faint chalk mark or second footprint where Ray arrives a minute late.');
   } else if (presence === 1) {
-    lines.push('STAGE — EDGES: Signs of their work appear at the margins of scenes (a freshly painted-over glyph, a clerk mentioning someone who asked the same question an hour ago).');
+    lines.push('STAGE (EDGES): Signs of their work appear at the margins of scenes (a freshly painted-over glyph, a clerk mentioning someone who asked the same question an hour ago).');
   } else if (presence === 2) {
-    lines.push('STAGE — MANIFEST: Bring them INTO the scene with a face and voice. Their reading actively bends Marden.');
+    lines.push('STAGE (MANIFEST): Bring them INTO the scene with a face and voice. Their reading actively bends Marden.');
     if (!fl.name) {
       lines.push('Give them a name (grounded, outside the AI-cliché ban list) and report it once in `foilName`.');
     }
   } else {
-    lines.push('STAGE — ASCENDANT: They are ahead of Ray, claiming thresholds first and forcing Ray onto the defensive.');
+    lines.push('STAGE (ASCENDANT): They are ahead of Ray, claiming thresholds first and forcing Ray onto the defensive.');
     if (!fl.name) {
       lines.push('Give them a name (grounded, outside the AI-cliché ban list) and report it once in `foilName`.');
     }
@@ -456,13 +471,13 @@ function _buildContinuityAnchorSection(context, chapter) {
       if (t.correct === true) {
         lines.push(`- ${ch} belief "${t.interpretation}" has held true; remain consistent with it.`);
       } else if (t.correct === false) {
-        lines.push(`- ${ch} belief "${t.interpretation}" was SUBVERTED — reality is NOT as they believed.`);
+        lines.push(`- ${ch} belief "${t.interpretation}" was SUBVERTED: reality is NOT as they believed.`);
       } else {
         const isOverdue = Number.isFinite(chapter) && Number.isFinite(t.chapter) && (chapter - t.chapter) >= 2;
         if (isOverdue) {
           lines.push(`- ${ch} belief "${t.interpretation}" is overdue for a verdict; answer it now.`);
         } else {
-          lines.push(`- ${ch} player staked a belief, as yet unproven: "${t.interpretation}" — let the world test it.`);
+          lines.push(`- ${ch} player staked a belief, as yet unproven: "${t.interpretation}"; let the world test it.`);
         }
       }
     });
@@ -485,7 +500,7 @@ function _buildTaskSection(chapter, subchapter, isDecisionPoint, { lazyLayer1 = 
     : subchapter === 2
       ? 'Development beat (B): escalate complications, test Ray\'s assumptions against physical evidence or another witness, and sharpen the stakes.'
       : isFinale
-        ? 'SEASON FINALE CLIMAX (12C): bring every surviving thread and Margot Perrin\'s confrontation to a resonant close. Frame the final decision as the enduring belief Ray Coyle walks out of Marden carrying — NO Chapter 13 cliffhanger.'
+        ? 'SEASON FINALE CLIMAX (12C): bring every surviving thread and Margot Perrin\'s confrontation to a resonant close. Frame the final decision as the enduring belief Ray Coyle walks out of Marden carrying, with NO Chapter 13 cliffhanger.'
         : 'Chapter Climax (C): drive the chapter\'s discoveries to a breaking point that forces Ray to commit to one of two competing declarative BELIEFS about the Under-Map.';
 
   const branchRule = lazyLayer1
@@ -495,7 +510,7 @@ function _buildTaskSection(chapter, subchapter, isDecisionPoint, { lazyLayer1 = 
   const decisionRule = isDecisionPoint
     ? isFinale
       ? 'DECISION FIELD: Author two opposed, earned final beliefs (`optionA` and `optionB`) summarizing what Ray concludes about Marden and the Under-Map after all 12 chapters.'
-      : 'DECISION FIELD: Author `decision` with two opposed DECLARATIVE BELIEFS (`optionA` and `optionB`) about what the hidden layer is doing — never imperative errands.'
+      : 'DECISION FIELD: Author `decision` with two opposed DECLARATIVE BELIEFS (`optionA` and `optionB`) about what the hidden layer is doing, never imperative errands.'
     : '';
 
   return [
@@ -520,8 +535,12 @@ function _buildDynamicPrompt(context, chapter, subchapter, isDecisionPoint, opti
 
   const sections = [];
 
-  // Current chapter subchapters (or all history if no prefix split was requested).
+  // Place chapter-constant <chapter_plan> + <voice_dna> AHEAD of mutable <current_chapter>
+  // when splitting prefix vs delta so Helium's implicit prefix cache hits across A -> B -> C.
   if (cachedHistoryMaxChapter != null) {
+    const chapterPlan = this._buildChapterPlanSection(context, chapter);
+    if (chapterPlan) sections.push(chapterPlan);
+
     const currentChSection = this._buildStorySummarySection(context, {
       minChapter: cachedHistoryMaxChapter + 1,
       maxChapter: chapter,
@@ -530,10 +549,10 @@ function _buildDynamicPrompt(context, chapter, subchapter, isDecisionPoint, opti
   } else {
     const allHistory = this._buildStorySummarySection(context, { maxChapter: chapter });
     if (allHistory) sections.push(allHistory);
-  }
 
-  const chapterPlan = this._buildChapterPlanSection(context, chapter);
-  if (chapterPlan) sections.push(chapterPlan);
+    const chapterPlan = this._buildChapterPlanSection(context, chapter);
+    if (chapterPlan) sections.push(chapterPlan);
+  }
 
   const sceneState = this._buildSceneStateSection(context, chapter, subchapter);
   if (sceneState) sections.push(`<scene_state>\n${sceneState}\n</scene_state>`);

@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Haptics from 'expo-haptics';
+import * as haptics from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { RADIUS } from '../constants/layout';
@@ -44,15 +44,49 @@ export default function PrimaryButton({
 
   const handlePressIn = useCallback(() => {
     if (disabled) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    (haptics.triggerLight || haptics.impactHaptic)?.();
     audio?.playSelect?.();
   }, [disabled, audio]);
 
+  const isArrowIcon = useMemo(() => {
+    if (!icon) return false;
+    if (typeof icon === 'string') {
+      return /[→›»➜➔]/.test(icon) || icon.trim() === '->';
+    }
+    if (React.isValidElement(icon)) {
+      const iconName = String(icon.props?.name || '').toLowerCase();
+      return iconName.includes('arrow') || iconName.includes('chevron');
+    }
+    return false;
+  }, [icon]);
+
+  const showTrailingArrow = Boolean(arrow) && !isArrowIcon;
+
+  const normalizedLabel = String(label || '');
+  const isLongLabel = normalizedLabel.length >= 18;
+
   const responsiveStyles = useMemo(() => {
-    const paddingVertical = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 14 : sizeClass === 'medium' ? 16 : 18;
-    const paddingHorizontal = sizeClass === 'xsmall' ? 18 : sizeClass === 'small' ? 22 : sizeClass === 'medium' ? 26 : 30;
-    const arrowSpacing = arrow ? (sizeClass === 'xsmall' ? 6 : 10) : 0;
-    const contentGap = sizeClass === 'xsmall' ? 6 : sizeClass === 'small' ? 8 : 10;
+    const paddingVertical = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 13 : sizeClass === 'medium' ? 14 : 16;
+    const paddingHorizontal = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 13 : sizeClass === 'medium' ? 14 : 20;
+    const arrowSpacing = showTrailingArrow ? (sizeClass === 'xsmall' ? 3 : 5) : 0;
+    const contentGap = sizeClass === 'xsmall' ? 5 : sizeClass === 'small' ? 6 : 7;
+
+    const baseFontSize =
+      sizeClass === 'xsmall'
+        ? 13
+        : sizeClass === 'small'
+          ? (isLongLabel ? 13 : 14)
+          : sizeClass === 'medium'
+            ? (isLongLabel ? 13.5 : 14.5)
+            : (isLongLabel ? 15 : 16);
+    const letterSpacing =
+      sizeClass === 'xsmall'
+        ? 0.5
+        : sizeClass === 'small'
+          ? (isLongLabel ? 0.5 : 0.7)
+          : sizeClass === 'medium'
+            ? (isLongLabel ? 0.55 : 0.8)
+            : (isLongLabel ? 0.8 : 1.1);
 
     return {
       wrapper: {
@@ -66,21 +100,42 @@ export default function PrimaryButton({
         borderRadius: scaleRadius(RADIUS.lg),
       },
       label: {
-        fontSize: moderateScale(FONT_SIZES.lg),
-        letterSpacing: sizeClass === 'xsmall' ? 1.1 : sizeClass === 'small' ? 1.6 : 2,
+        fontSize: moderateScale(baseFontSize),
+        letterSpacing,
       },
       icon: {
-        fontSize: moderateScale(FONT_SIZES.lg),
+        fontSize: moderateScale(isLongLabel ? FONT_SIZES.md : FONT_SIZES.lg),
       },
       arrow: {
-        fontSize: moderateScale(FONT_SIZES.lg),
+        fontSize: moderateScale(isLongLabel ? FONT_SIZES.md : FONT_SIZES.lg),
         marginLeft: arrowSpacing,
       },
       content: {
         gap: contentGap,
       },
     };
-  }, [arrow, moderateScale, scaleRadius, sizeClass]);
+  }, [showTrailingArrow, isLongLabel, moderateScale, scaleRadius, sizeClass]);
+
+  const iconColor = disabled ? palette.glyphDisabled : palette.glyph;
+
+  const renderedIcon = useMemo(() => {
+    if (!icon) return null;
+    if (typeof icon === 'string') {
+      return (
+        <Text style={[styles.icon, responsiveStyles.icon, { color: iconColor }]}>
+          {icon}
+        </Text>
+      );
+    }
+    if (React.isValidElement(icon)) {
+      return (
+        <View style={styles.iconWrapper}>
+          {React.cloneElement(icon, { color: iconColor })}
+        </View>
+      );
+    }
+    return <View style={styles.iconWrapper}>{icon}</View>;
+  }, [icon, iconColor, responsiveStyles.icon]);
 
   return (
     <Pressable
@@ -111,26 +166,18 @@ export default function PrimaryButton({
           >
             <View style={styles.gloss} pointerEvents="none" />
             <View style={[styles.content, responsiveStyles.content]}>
-              {icon ? (
-                typeof icon === 'string' ? (
-                  <Text style={[styles.icon, responsiveStyles.icon, { color: disabled ? palette.glyphDisabled : palette.glyph }]}>
-                    {icon}
-                  </Text>
-                ) : (
-                  <View style={styles.iconWrapper}>{icon}</View>
-                )
-              ) : null}
+              {renderedIcon}
               <Text
                 style={[styles.label, responsiveStyles.label, { color: disabled ? palette.textDisabled : palette.text }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.7}
+                minimumFontScale={0.68}
               >
-                {label.toUpperCase()}
+                {String(label || '').toUpperCase()}
               </Text>
-              {arrow ? (
+              {showTrailingArrow ? (
                 <Text
-                  style={[styles.arrow, responsiveStyles.arrow, { color: disabled ? palette.glyphDisabled : palette.glyph }]}
+                  style={[styles.arrow, responsiveStyles.arrow, { color: iconColor }]}
                 >
                   ›
                 </Text>
@@ -148,6 +195,10 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
     elevation: 6,
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: '100%',
+    minHeight: 44,
   },
   wrapperFull: {
     alignSelf: 'stretch',
@@ -163,20 +214,31 @@ const styles = StyleSheet.create({
   gradient: {
     borderRadius: RADIUS.lg,
     justifyContent: 'center',
+    minWidth: 0,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  iconWrapper: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     fontFamily: FONTS.primaryBold,
+    flexShrink: 1,
   },
   icon: {
     fontFamily: FONTS.primaryBold,
+    flexShrink: 0,
   },
   arrow: {
     fontFamily: FONTS.primaryBold,
+    flexShrink: 0,
   },
   gloss: {
     position: 'absolute',

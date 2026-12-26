@@ -23,7 +23,10 @@ function StatBar({ value, index = 0, reducedMotion = false }) {
   const target = Math.max(0.08, Math.min(1, value / 12));
   const w = useRef(new Animated.Value(reducedMotion ? target : 0)).current;
   useEffect(() => {
-    if (reducedMotion) return undefined;
+    if (reducedMotion) {
+      w.setValue(target);
+      return undefined;
+    }
     const anim = Animated.timing(w, {
       toValue: target,
       duration: DURATION.scene,
@@ -34,7 +37,7 @@ function StatBar({ value, index = 0, reducedMotion = false }) {
     anim.start();
     return () => anim.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target]);
+  }, [target, reducedMotion]);
   const width = w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
   return <Animated.View style={[styles.barFill, { width }]} />;
 }
@@ -49,13 +52,13 @@ export default function StatsScreen({ progress, onBack }) {
     fail: 'Failed',
   };
 
-  const solvedCount = progress.solvedCaseIds.length;
-  const failedCount = progress.failedCaseIds.length;
+  const solvedCount = progress?.solvedCaseIds?.length || 0;
+  const failedCount = progress?.failedCaseIds?.length || 0;
   const attemptedCount = solvedCount + failedCount;
   const accuracy = attemptedCount ? Math.round((solvedCount / attemptedCount) * 100) : 0;
   const reducedMotion = !!progress?.settings?.reducedMotion;
 
-  const campaign = normalizeStoryCampaignShape(progress.storyCampaign);
+  const campaign = normalizeStoryCampaignShape(progress?.storyCampaign);
   const map = campaign.underMap;
   const cl = clarity(map);
   const surfacedTruthsCount = (Array.isArray(map?.nodes) ? map.nodes : [])
@@ -64,7 +67,7 @@ export default function StatsScreen({ progress, onBack }) {
     ? new Set(campaign.completedCaseNumbers.map((c) => String(c).slice(0, 3))).size
     : 0;
   const hasCampaign = Boolean(campaign.startedAt || chaptersRead > 0 || fragmentCount(map) > 0);
-  const hasDailyRecord = attemptedCount > 0 || progress.streak > 0 || progress.bestStreak > 0;
+  const hasDailyRecord = attemptedCount > 0 || (progress?.streak || 0) > 0 || (progress?.bestStreak || 0) > 0;
 
   return (
     <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>

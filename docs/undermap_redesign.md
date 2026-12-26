@@ -57,7 +57,7 @@ that already ingests the map). The problems are:
 The redesign is one reframe and five moves:
 
 > **The Under-Map is the game's deduction engine and its collection artifact: connecting is
-> reasoning made visible, and every connection visibly rewrites what Jack sees next.**
+> reasoning made visible, and every connection visibly rewrites what Ray sees next.**
 
 - **Move 1 — Deduction with stakes** (P0): probes + streak + choose-the-truth + kind-bonds.
 - **Move 2 — The ECHO** (P0): the next scene opens with a visible callback to what you mapped.
@@ -233,7 +233,7 @@ The map already steers generation; make the payoff **visible**.
   banner above/within the opening, linking back to the node.
 - **Inverse (loss aversion):** if the player left a relation **sensed/unfound** last beat, the
   model may surface `unmappedCost: { fragmentLabel, line }` — *"You never worked out the silver
-  ink; it costs Jack here."* Drives completionism next descent.
+  ink; it costs Ray here."* Drives completionism next descent.
 
 ### 4.1 Plumbing
 - `schemas.js`: add `echoes` (and optional `unmappedCost`) to the subchapter schema.

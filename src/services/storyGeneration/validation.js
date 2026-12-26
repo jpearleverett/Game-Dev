@@ -2467,12 +2467,47 @@ Example texture to emulate:
 "Marden looked ordinary until you stared long enough. Reflections did not match their sources. A street sign held a curve that belonged on paper, not metal. The city kept pretending nothing was happening."
 ` : '';
 
+    const serializeDecisionForSchema = (dec) => {
+      if (!dec || typeof dec !== 'object') return undefined;
+      const intro = Array.isArray(dec.intro)
+        ? dec.intro.filter(Boolean).join(' ')
+        : String(dec.intro || '');
+      const optA = dec.optionA || dec.options?.[0];
+      const optB = dec.optionB || dec.options?.[1];
+      return {
+        intro,
+        ...(optA ? {
+          optionA: {
+            key: 'A',
+            title: optA.title || '',
+            focus: optA.focus || '',
+            personalityAlignment: optA.personalityAlignment || 'balanced',
+          },
+        } : {}),
+        ...(optB ? {
+          optionB: {
+            key: 'B',
+            title: optB.title || '',
+            focus: optB.focus || '',
+            personalityAlignment: optB.personalityAlignment || 'balanced',
+          },
+        } : {}),
+      };
+    };
+
     const contentForPrompt = {
       title: content?.title,
       bridge: content?.bridgeText || content?.bridge,
       previously: content?.previously,
-      ...(content?.decision ? { decision: content.decision } : {}),
+      ...(content?.decision ? { decision: serializeDecisionForSchema(content.decision) } : {}),
+      ...(content?.briefing ? { briefing: content.briefing } : {}),
+      ...(Array.isArray(content?.narrativeThreads) ? { narrativeThreads: content.narrativeThreads } : {}),
       branchingNarrative: content?.branchingNarrative,
+      ...(Array.isArray(content?.fragments) ? { fragments: content.fragments } : {}),
+      ...(Array.isArray(content?.relations) ? { relations: content.relations } : {}),
+      ...(Array.isArray(content?.echoes) && content.echoes.length ? { echoes: content.echoes } : {}),
+      ...(content?.beliefResolution ? { beliefResolution: content.beliefResolution } : {}),
+      ...(content?.foilName ? { foilName: content.foilName } : {}),
     };
 
     const fixPrompt = `The following generated story content contains violations that must be fixed.
@@ -2488,6 +2523,7 @@ ${proseGuidance}
 4. Stay in third-person limited past tense (close on Ray Coyle)
 5. Never use em dashes or forbidden words: delve, unravel, tapestry, myriad, whilst, realm
 6. Preserve every visualBeat object on opening and branch options
+7. Preserve existing fragments, relations, echoes, beliefResolution, foilName, briefing, and narrativeThreads verbatim unless a listed issue specifically requires fixing them
 
 ## ORIGINAL CONTENT:
 ${JSON.stringify(contentForPrompt, null, 2)}
@@ -2805,18 +2841,47 @@ Rewrite the narrative to fix ALL issues while maintaining the story's thriller t
 
   /**
    * Log the complete prompt sent to the LLM for debugging.
-   * This outputs the EXACT prompt the LLM receives, including system instruction,
-   * cached content, and dynamic prompt.
+   * Controlled by Settings' "Log Full LLM Prompts" toggle (`fullPromptLoggingEnabled`).
    *
    * @param {Object} options - Logging options
    * @param {string} options.caseNumber - Case being generated
    * @param {number} options.chapter - Chapter number
    * @param {number} options.subchapter - Subchapter number
-   * @param {string} options.cacheKey - Cache key if using cached generation
-   * @param {string} options.dynamicPrompt - Dynamic prompt content
-   * @param {string} options.fullPrompt - Full prompt for non-cached generation
-   * @param {boolean} options.isCached - Whether using cached generation
+   * @param {string} [options.cacheKey] - Cache key if using cached generation
+   * @param {string} [options.dynamicPrompt] - Dynamic prompt content
+   * @param {string} [options.fullPrompt] - Full prompt for non-cached generation
+   * @param {string} [options.systemInstruction] - Optional system instruction
+   * @param {boolean} [options.isCached] - Whether using cached generation
    */
+  _logCompletePrompt(options = {}) {
+    if (!this.fullPromptLoggingEnabled) return;
+    const {
+      caseNumber,
+      chapter,
+      subchapter,
+      cacheKey = null,
+      dynamicPrompt = '',
+      fullPrompt = '',
+      systemInstruction = '',
+      isCached = false,
+    } = options || {};
+    const label = caseNumber || `Ch${chapter ?? '?'}.${subchapter ?? '?'}`;
+    const body = fullPrompt || dynamicPrompt || '';
+    const cachedEntry = cacheKey && this.chapterStartCacheContent?.get?.(cacheKey);
+    const effectiveSystem = systemInstruction || cachedEntry?.systemInstruction || '';
+    const approxTokens = Math.round((effectiveSystem.length + body.length) / 4);
+
+    console.log(
+      `[StoryGen][FullPrompt] === ${label} (${isCached ? 'cached' : 'helium-implicit'}, ~${approxTokens} tok, ${body.length} chars) ===`,
+    );
+    if (effectiveSystem) {
+      console.log(`[StoryGen][FullPrompt][System]\n${effectiveSystem}`);
+    }
+    if (body) {
+      console.log(`[StoryGen][FullPrompt][User]\n${body}`);
+    }
+    console.log(`[StoryGen][FullPrompt] === END ${label} ===`);
+  }
 }
 
 const validationMethods = {};

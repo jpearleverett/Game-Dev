@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useGame, GAME_STATUS } from '../context/GameContext';
@@ -286,7 +286,7 @@ function CaseFileRoute({ navigation, route }) {
         actions.handleStoryContinue();
       }}
       onBack={() => {
-        if (status === GAME_STATUS.SOLVED || status === GAME_STATUS.FAILED) {
+        if (!effectivelyStoryMode && (status === GAME_STATUS.SOLVED || status === GAME_STATUS.FAILED)) {
           navigation.navigate('Solved');
         } else {
           navigation.navigate(isStoryMode ? 'Story' : 'Desk');
@@ -316,7 +316,7 @@ function StatsRoute({ navigation }) {
   return (
     <StatsScreen
       progress={game.progress}
-      onBack={() => navigation.navigate('Desk')}
+      onBack={() => (navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('Desk'))}
     />
   );
 }
@@ -334,6 +334,8 @@ function MenuRoute({ navigation }) {
       onBack={() => navigation.navigate('Desk')}
       onReplayTutorial={actions.handleReplayTutorial}
       onShare={actions.handleShareResults}
+      onOpenArchive={() => navigation.navigate('Archive')}
+      onOpenStats={() => navigation.navigate('Stats')}
       onOpenEndingGallery={() => navigation.navigate('EndingGallery')}
       onOpenAchievements={() => navigation.navigate('Achievements')}
       onOpenChapterSelect={() => navigation.navigate('ChapterSelect')}
@@ -433,12 +435,16 @@ function AchievementsRoute({ navigation }) {
 }
 
 export default function AppNavigator({ fontsReady, audio }) {
-  const { hydrationComplete } = useGame();
+  const { hydrationComplete, progress } = useGame();
+  const reducedMotion = Boolean(progress?.settings?.reducedMotion);
+  const navigatorDeps = useMemo(() => ({ fontsReady, audio }), [fontsReady, audio]);
+  const fadeAnimation = reducedMotion ? 'none' : 'fade';
+  const modalAnimation = reducedMotion ? 'none' : 'slide_from_bottom';
 
   if (!fontsReady) {
     return (
       <View style={styles.loadingSurface}>
-        <Text style={styles.loadingText}>Loading Noir...</Text>
+        <Text style={styles.loadingTextFallback}>Loading Noir...</Text>
       </View>
     );
   }
@@ -452,11 +458,11 @@ export default function AppNavigator({ fontsReady, audio }) {
   }
 
   return (
-    <NavigatorDepsContext.Provider value={{ fontsReady, audio }}>
+    <NavigatorDepsContext.Provider value={navigatorDeps}>
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
-          animation: 'fade',
+          animation: fadeAnimation,
           contentStyle: { backgroundColor: COLORS.background },
         }}
         initialRouteName="Splash"
@@ -465,12 +471,12 @@ export default function AppNavigator({ fontsReady, audio }) {
         <Stack.Screen name="Prologue" component={PrologueRoute} />
         <Stack.Screen name="Tutorial" component={TutorialRoute} />
         <Stack.Screen name="Desk" component={DeskRoute} />
-        <Stack.Screen name="Board" component={BoardRoute} options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="UnderMap" component={UnderMapScreen} options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="Codex" component={CodexScreen} options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="Theory" component={TheoryScreen} options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="Ending" component={EndingScreen} options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="Sealed" component={SealedScreen} options={{ animation: 'fade' }} />
+        <Stack.Screen name="Board" component={BoardRoute} options={{ animation: modalAnimation }} />
+        <Stack.Screen name="UnderMap" component={UnderMapScreen} options={{ animation: modalAnimation }} />
+        <Stack.Screen name="Codex" component={CodexScreen} options={{ animation: modalAnimation }} />
+        <Stack.Screen name="Theory" component={TheoryScreen} options={{ animation: modalAnimation }} />
+        <Stack.Screen name="Ending" component={EndingScreen} options={{ animation: modalAnimation }} />
+        <Stack.Screen name="Sealed" component={SealedScreen} options={{ animation: fadeAnimation }} />
         <Stack.Screen name="Solved" component={SolvedRoute} />
         <Stack.Screen name="CaseFile" component={CaseFileRoute} />
         <Stack.Screen name="Archive" component={ArchiveRoute} />
@@ -492,6 +498,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  loadingTextFallback: {
+    color: COLORS.textSecondary,
+    letterSpacing: 2.4,
   },
   loadingText: {
     color: COLORS.textSecondary,

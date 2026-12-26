@@ -168,7 +168,7 @@ Main-pass reference (inspiration, not constraint):
 </canonical_decision_reference>
 
 <examples>
-Example 1 (Path 1A-2A — courier carried a seal-marked envelope):
+Example 1 (Path 1A-2A: courier carried a seal-marked envelope):
 {
   "pathKey": "1A-2A",
   "intro": "The courier carried the same compass-and-eye mark as the threshold. Whatever Perrin is, she wanted Ray to find this.",
@@ -189,7 +189,7 @@ Example 1 (Path 1A-2A — courier carried a seal-marked envelope):
   "groundedKey": "A"
 }
 
-Example 2 (Path 1B-2C — threshold flickered when Ray spoke the name):
+Example 2 (Path 1B-2C: threshold flickered when Ray spoke the name):
 {
   "pathKey": "1B-2C",
   "intro": "The brickwork answered to the name. The Under-Map is not dead ink; it is listening.",

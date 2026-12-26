@@ -24,6 +24,9 @@ export function useGameLogic(cases, progress, updateProgress) {
       if (state.hydrationComplete) return; // Already hydrated
   }, []);
 
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+
   // Memoize story campaign to prevent unnecessary re-calcs if only timestamp changed
   const storyCampaign = progress.storyCampaign || createBlankStoryCampaign();
   const storyCampaignRef = useRef(storyCampaign);
@@ -37,6 +40,9 @@ export function useGameLogic(cases, progress, updateProgress) {
         current.subchapter !== prev.subchapter ||
         current.activeCaseNumber !== prev.activeCaseNumber ||
         current.currentPathKey !== prev.currentPathKey ||
+        Boolean(current.completed) !== Boolean(prev.completed) ||
+        (current.ngPlus || 0) !== (prev.ngPlus || 0) ||
+        current.startedAt !== prev.startedAt ||
         (current.completedCaseNumbers || []).length !== (prev.completedCaseNumbers || []).length ||
         (current.choiceHistory || []).length !== (prev.choiceHistory || []).length ||
         (current.branchingChoices || []).length !== (prev.branchingChoices || []).length
@@ -45,7 +51,18 @@ export function useGameLogic(cases, progress, updateProgress) {
         return current;
     }
     return prev;
-  }, [storyCampaign.chapter, storyCampaign.subchapter, storyCampaign.activeCaseNumber, storyCampaign.currentPathKey, (storyCampaign.completedCaseNumbers || []).length, (storyCampaign.choiceHistory || []).length, (storyCampaign.branchingChoices || []).length]);
+  }, [
+    storyCampaign.chapter,
+    storyCampaign.subchapter,
+    storyCampaign.activeCaseNumber,
+    storyCampaign.currentPathKey,
+    storyCampaign.completed,
+    storyCampaign.ngPlus,
+    storyCampaign.startedAt,
+    (storyCampaign.completedCaseNumbers || []).length,
+    (storyCampaign.choiceHistory || []).length,
+    (storyCampaign.branchingChoices || []).length,
+  ]);
 
   // Derived Active Case (re-evaluates whenever generatedStoryCache changes!)
   const activeCase = useMemo(() => {
@@ -203,6 +220,44 @@ export function useGameLogic(cases, progress, updateProgress) {
         },
       });
   }, [cases]);
+
+  // Reset reducer back to Case 1 (001A) / IN_PROGRESS during full wipe or campaign restart
+  const resetGameState = useCallback((freshProgress = null) => {
+      const firstCase = cases.find((c) => c.id === 1) || cases[0];
+      if (!firstCase) return;
+
+      const freshCampaign = freshProgress?.storyCampaign || createBlankStoryCampaign();
+      storyCampaignRef.current = freshCampaign;
+      const merged = mergeCaseWithStory(firstCase, freshCampaign, getStoryEntry);
+      const initialGrid = generateBoardGrid(merged);
+
+      dispatch({
+        type: 'SET_BOARD_LAYOUT',
+        payload: {
+          caseId: firstCase.id,
+          grid: initialGrid,
+        },
+      });
+
+      const nextProgress = freshProgress
+        || (progressRef.current
+          ? { ...progressRef.current, storyCampaign: freshCampaign }
+          : { storyCampaign: freshCampaign });
+
+      dispatch({
+        type: 'HYDRATE',
+        payload: {
+          progress: nextProgress,
+          activeCaseId: firstCase.id,
+          attemptsRemaining: merged.attempts,
+          selectedWords: [],
+          confirmedOutliers: [],
+          lockedMainWords: [],
+          submissionHistory: [],
+          status: STATUS.IN_PROGRESS,
+        },
+      });
+  }, [cases]);
   
   const setActiveCaseInternal = useCallback((caseId) => {
       let targetCase = cases.find(c => c.id === caseId);
@@ -229,6 +284,7 @@ export function useGameLogic(cases, progress, updateProgress) {
     submitGuess,
     resetBoardForCase,
     initializeGame,
+    resetGameState,
     setActiveCaseInternal,
     gameDispatch: dispatch
   };

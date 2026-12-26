@@ -16,6 +16,12 @@ const transformIgnorePatterns = [
 ];
 
 module.exports = {
+  collectCoverageFrom: [
+    'src/**/*.{js,jsx}',
+    'proxy/api/gemini.js',
+    '!**/__tests__/**',
+    '!**/__mocks__/**',
+  ],
   projects: [
     {
       displayName: 'logic',
@@ -37,12 +43,16 @@ module.exports = {
       transformIgnorePatterns,
       setupFilesAfterEnv: ['<rootDir>/jest-setup.js'],
       // No expo stub here: the preset supplies its own mocks, and shadowing
-      // them is what made rendering impossible.
+      // them is what made rendering impossible. Asset tests live here too so
+      // comicAssets.test.js can resolve static require('...jpg') imports cleanly
+      // without duplicating runs across projects.
       testMatch: [
+        '<rootDir>/src/assets/**/__tests__/**/*.test.js',
         '<rootDir>/src/components/**/__tests__/**/*.test.js',
         '<rootDir>/src/screens/**/__tests__/**/*.test.js',
         '<rootDir>/src/hooks/**/__tests__/**/*.test.js',
         '<rootDir>/src/context/**/__tests__/**/*.test.js',
+        '<rootDir>/src/navigation/**/__tests__/**/*.test.js',
       ],
     },
   ],

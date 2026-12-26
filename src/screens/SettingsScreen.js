@@ -1,9 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
 import PrimaryButton from '../components/PrimaryButton';
+import { useAudioOptional } from '../context/AudioContext';
+import { showConfirm } from '../utils/crossPlatformAlert';
+import {
+  notificationsAvailable,
+  scheduleDailyStirReminder,
+  cancelDailyStirReminder,
+} from '../services/dailyStirNotifications';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
@@ -19,6 +26,12 @@ export default function SettingsScreen({
   onBack,
   llmConfigured = false,
 }) {
+  const audio = useAudioOptional();
+  const [notifFeedback, setNotifFeedback] = useState(null);
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [iapBusy, setIapBusy] = useState(false);
+  const [iapFeedback, setIapFeedback] = useState(null);
+
   const handleVolumeChange = (key) => (rawValue) => {
     const normalized = formatVolumeValue(rawValue);
     const currentValue = typeof settings?.[key] === 'number' ? settings[key] : 0;
@@ -26,24 +39,117 @@ export default function SettingsScreen({
       return;
     }
     onUpdateSettings?.({ [key]: normalized });
+    if (key === 'sfxVolume' && normalized > 0) {
+      audio?.playSelect?.();
+    }
   };
 
   const handleToggle = (key) => () => {
     onUpdateSettings?.({ [key]: !settings[key] });
   };
 
+  const handleNotificationToggle = async () => {
+    if (notifBusy) return;
+    const nextValue = !settings?.notificationsEnabled;
+    if (!nextValue) {
+      setNotifFeedback(null);
+      onUpdateSettings?.({ notificationsEnabled: false });
+      try {
+        await cancelDailyStirReminder();
+      } catch (_e) {
+        // Best-effort cancellation.
+      }
+      return;
+    }
+
+    if (!notificationsAvailable()) {
+      setNotifFeedback({
+        tone: 'warn',
+        text: 'Daily reminders are unavailable on web or Expo Go for Android. Use a native build to receive local reminders.',
+      });
+      onUpdateSettings?.({ notificationsEnabled: false });
+      return;
+    }
+
+    setNotifBusy(true);
+    setNotifFeedback(null);
+    try {
+      const scheduled = await scheduleDailyStirReminder({ force: true });
+      if (scheduled) {
+        onUpdateSettings?.({ notificationsEnabled: true });
+        setNotifFeedback({ tone: 'ok', text: 'Daily reminders are active.' });
+      } else {
+        onUpdateSettings?.({ notificationsEnabled: false });
+        setNotifFeedback({
+          tone: 'warn',
+          text: 'Notification permission was not granted. Enable notifications for Dead Letters in your device settings to receive reminders.',
+        });
+      }
+    } catch (_e) {
+      onUpdateSettings?.({ notificationsEnabled: false });
+      setNotifFeedback({
+        tone: 'warn',
+        text: 'Could not enable daily reminders right now. Check your device notification settings and try again.',
+      });
+    } finally {
+      setNotifBusy(false);
+    }
+  };
+
+  const handlePurchasePress = async () => {
+    if (iapBusy || premiumUnlocked) return;
+    if (typeof onPurchasePremium !== 'function') {
+      setIapFeedback({ tone: 'warn', text: 'Store purchases are unavailable right now.' });
+      return;
+    }
+    setIapBusy(true);
+    setIapFeedback(null);
+    try {
+      const ok = await onPurchasePremium();
+      if (ok) {
+        setIapFeedback({ tone: 'ok', text: 'Full Season Key unlocked. Pacing timers bypassed and hints enabled.' });
+      } else {
+        setIapFeedback({ tone: 'warn', text: 'Purchase could not be completed. Check your store account or try again later.' });
+      }
+    } catch (_e) {
+      setIapFeedback({ tone: 'warn', text: 'Store purchase failed. Check your connection and try again.' });
+    } finally {
+      setIapBusy(false);
+    }
+  };
+
+  const handleRestorePress = async () => {
+    if (iapBusy) return;
+    if (typeof onRestorePremium !== 'function') {
+      setIapFeedback({ tone: 'warn', text: 'Purchase restoration is unavailable right now.' });
+      return;
+    }
+    setIapBusy(true);
+    setIapFeedback(null);
+    try {
+      const ok = await onRestorePremium();
+      if (ok) {
+        setIapFeedback({ tone: 'ok', text: 'Full Season Key restored on this device.' });
+      } else {
+        setIapFeedback({ tone: 'warn', text: 'No previous Full Season purchase was found for this account.' });
+      }
+    } catch (_e) {
+      setIapFeedback({ tone: 'warn', text: 'Could not reach the store to restore purchases. Try again shortly.' });
+    } finally {
+      setIapBusy(false);
+    }
+  };
+
   const handleConfirmReset = () => {
-    Alert.alert(
+    showConfirm(
       'Reset All Progress',
       'This erases your saved chapters, Under-Map threads, generated story cache, and comic panel cache. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Everything',
-          style: 'destructive',
-          onPress: () => onResetProgress?.(),
-        },
-      ],
+      () => onResetProgress?.(),
+      {
+        confirmText: 'Reset Everything',
+        cancelText: 'Cancel',
+        destructive: true,
+      },
     );
   };
 
@@ -55,28 +161,28 @@ export default function SettingsScreen({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-          <View style={styles.container}>
-            <SecondaryButton label="Back" arrow onPress={onBack} />
-            <Text style={styles.title}>Settings</Text>
+        <View style={styles.container}>
+          <SecondaryButton label="Back" arrow onPress={onBack} />
+          <Text style={styles.title}>Settings</Text>
 
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Audio</Text>
-              <SettingStepper
-                label="Sound Effects"
-                value={settings.sfxVolume}
-                onValueChange={handleVolumeChange('sfxVolume')}
-              />
-              <SettingStepper
-                label="Music"
-                value={settings.musicVolume}
-                onValueChange={handleVolumeChange('musicVolume')}
-              />
-              <SettingStepper
-                label="Rain Ambience"
-                value={settings.ambienceVolume}
-                onValueChange={handleVolumeChange('ambienceVolume')}
-              />
-            </View>
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Audio</Text>
+            <SettingStepper
+              label="Sound Effects"
+              value={settings.sfxVolume}
+              onValueChange={handleVolumeChange('sfxVolume')}
+            />
+            <SettingStepper
+              label="Music"
+              value={settings.musicVolume}
+              onValueChange={handleVolumeChange('musicVolume')}
+            />
+            <SettingStepper
+              label="Rain Ambience"
+              value={settings.ambienceVolume}
+              onValueChange={handleVolumeChange('ambienceVolume')}
+            />
+          </View>
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Gameplay</Text>
@@ -88,11 +194,11 @@ export default function SettingsScreen({
             <Text style={styles.metaText}>
               {settings.dailyPacingEnabled
                 ? 'Chapters unlock on a suspenseful 6–12 hour cadence after each threshold.'
-                : 'Off by default — all 12 chapters play straight through without wait timers.'}
+                : 'Off by default: all 12 chapters play straight through without wait timers.'}
             </Text>
             <SettingToggle
               label="Hints Enabled"
-              value={settings.hintsEnabled}
+              value={Boolean(settings.hintsEnabled)}
               onToggle={handleToggle('hintsEnabled')}
               disabled={!premiumUnlocked}
             />
@@ -103,17 +209,17 @@ export default function SettingsScreen({
             <Text style={styles.sectionTitle}>Accessibility</Text>
             <SettingToggle
               label="Reduced Motion"
-              value={settings.reducedMotion}
+              value={Boolean(settings.reducedMotion)}
               onToggle={handleToggle('reducedMotion')}
             />
             <SettingToggle
               label="Colorblind Mode"
-              value={settings.colorBlindMode}
+              value={Boolean(settings.colorBlindMode)}
               onToggle={handleToggle('colorBlindMode')}
             />
             <SettingToggle
               label="High Contrast"
-              value={settings.highContrast}
+              value={Boolean(settings.highContrast)}
               onToggle={handleToggle('highContrast')}
             />
           </View>
@@ -126,9 +232,15 @@ export default function SettingsScreen({
             </Text>
             <SettingToggle
               label="Daily Reminders"
-              value={settings.notificationsEnabled}
-              onToggle={handleToggle('notificationsEnabled')}
+              value={Boolean(settings.notificationsEnabled)}
+              onToggle={handleNotificationToggle}
+              disabled={notifBusy}
             />
+            {notifFeedback ? (
+              <Text style={[styles.feedbackText, notifFeedback.tone === 'ok' ? styles.feedbackOk : styles.feedbackWarn]}>
+                {notifFeedback.text}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.section}>
@@ -141,17 +253,30 @@ export default function SettingsScreen({
             {premiumUnlocked ? (
               <PrimaryButton label="Full Season Active" disabled arrow={false} />
             ) : (
-              <PrimaryButton label="Unlock Full Season ($6.99)" onPress={onPurchasePremium} />
+              <PrimaryButton
+                label={iapBusy ? 'Contacting Store…' : 'Unlock Full Season ($6.99)'}
+                onPress={handlePurchasePress}
+                disabled={iapBusy}
+              />
             )}
-            <SecondaryButton label="Restore Purchase" onPress={onRestorePremium} />
+            <SecondaryButton
+              label={iapBusy ? 'Please Wait…' : 'Restore Purchase'}
+              onPress={handleRestorePress}
+              disabled={iapBusy}
+            />
+            {iapFeedback ? (
+              <Text style={[styles.feedbackText, iapFeedback.tone === 'ok' ? styles.feedbackOk : styles.feedbackWarn]}>
+                {iapFeedback.text}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Gemini 4 Story & Art Engine</Text>
+            <Text style={styles.sectionTitle}>Story & Illustration Engine</Text>
             <Text style={styles.metaText}>
               {llmConfigured
-                ? 'Gemini 4 Helium & Nano Banana 3 are connected to generate chapters 1B–12C and live graphic-novel panels.'
-                : 'Story engine is not configured. Chapter 1A plays offline with bundled graphic-novel panels.'}
+                ? 'Connected to the live story server to generate chapters 1B–12C and graphic-novel panels.'
+                : 'Story server is not configured. Chapter 1A plays offline with bundled graphic-novel panels.'}
             </Text>
             <View style={[styles.llmStatus, !llmConfigured && styles.llmStatusError]}>
               <Text style={[styles.llmStatusText, !llmConfigured && styles.llmStatusTextError]}>
@@ -162,27 +287,27 @@ export default function SettingsScreen({
               <>
                 <SettingToggle
                   label="Verbose Mode"
-                  value={settings.verboseMode}
+                  value={Boolean(settings.verboseMode)}
                   onToggle={handleToggle('verboseMode')}
                 />
                 <SettingToggle
                   label="Log Full LLM Prompts"
-                  value={settings.logFullPrompts ?? false}
+                  value={Boolean(settings.logFullPrompts ?? false)}
                   onToggle={handleToggle('logFullPrompts')}
                 />
                 <SettingToggle
                   label="Prose Quality Checks"
-                  value={settings.enableProseQualityValidation ?? true}
+                  value={Boolean(settings.enableProseQualityValidation ?? true)}
                   onToggle={handleToggle('enableProseQualityValidation')}
                 />
                 <SettingToggle
                   label="Sentence Variety Checks"
-                  value={settings.enableSentenceVarietyValidation ?? true}
+                  value={Boolean(settings.enableSentenceVarietyValidation ?? true)}
                   onToggle={handleToggle('enableSentenceVarietyValidation')}
                 />
                 <SettingToggle
                   label="LLM Semantic Validation"
-                  value={settings.enableLLMValidation ?? false}
+                  value={Boolean(settings.enableLLMValidation ?? false)}
                   onToggle={handleToggle('enableLLMValidation')}
                 />
               </>
@@ -309,13 +434,30 @@ function AdjustButton({ label, onPress, disabled, accessibilityLabel, position }
 }
 
 function SettingToggle({ label, value, onToggle, disabled = false }) {
+  const checked = Boolean(value);
   return (
     <View style={styles.toggleRow}>
       <Text style={styles.toggleLabel}>{label}</Text>
       {disabled ? (
         <Text style={styles.toggleDisabled}>Locked</Text>
       ) : (
-        <SecondaryButton label={value ? 'On' : 'Off'} onPress={onToggle} />
+        <Pressable
+          onPress={onToggle}
+          accessibilityRole="switch"
+          accessibilityLabel={label}
+          accessibilityState={{ checked, disabled }}
+          aria-checked={checked}
+          style={({ pressed }) => [
+            styles.switchPill,
+            checked ? styles.switchPillOn : styles.switchPillOff,
+            pressed && styles.switchPillPressed,
+          ]}
+        >
+          <View style={[styles.switchDot, checked ? styles.switchDotOn : styles.switchDotOff]} />
+          <Text style={[styles.switchText, checked ? styles.switchTextOn : styles.switchTextOff]}>
+            {checked ? 'ON' : 'OFF'}
+          </Text>
+        </Pressable>
       )}
     </View>
   );
@@ -396,6 +538,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
   },
   adjustButton: {
+    flex: 1,
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.xs + 4,
     justifyContent: 'center',
@@ -422,7 +565,8 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.secondaryBold,
     fontSize: FONT_SIZES.lg,
     color: COLORS.textPrimary,
-    letterSpacing: 1,
+    textAlign: 'center',
+    letterSpacing: 0,
   },
   adjustLabelDisabled: {
     color: COLORS.textMuted,
@@ -431,8 +575,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.md,
+    minHeight: 44,
   },
   toggleLabel: {
+    flex: 1,
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
@@ -443,6 +590,62 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     letterSpacing: 1.4,
     textTransform: 'uppercase',
+  },
+  switchPill: {
+    minWidth: 78,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  switchPillOn: {
+    backgroundColor: 'rgba(241, 197, 114, 0.2)',
+    borderColor: COLORS.amberLight,
+  },
+  switchPillOff: {
+    backgroundColor: 'rgba(16, 13, 10, 0.72)',
+    borderColor: 'rgba(246, 236, 219, 0.2)',
+  },
+  switchPillPressed: {
+    opacity: 0.85,
+  },
+  switchDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  switchDotOn: {
+    backgroundColor: COLORS.amberLight,
+  },
+  switchDotOff: {
+    backgroundColor: COLORS.textMuted,
+  },
+  switchText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11.5,
+    letterSpacing: 1.4,
+  },
+  switchTextOn: {
+    color: COLORS.amberLight,
+  },
+  switchTextOff: {
+    color: COLORS.textMuted,
+  },
+  feedbackText: {
+    fontFamily: FONTS.primary,
+    fontSize: FONT_SIZES.xs,
+    lineHeight: LINE_HEIGHTS.tight,
+    marginTop: 2,
+  },
+  feedbackOk: {
+    color: COLORS.successGreen,
+  },
+  feedbackWarn: {
+    color: COLORS.amberLight,
   },
   metaText: {
     fontFamily: FONTS.primary,

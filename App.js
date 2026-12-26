@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { StatusBar, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GameProvider, useGame } from './src/context/GameContext';
 import { AudioProvider } from './src/context/AudioContext';
 import { StoryProvider } from './src/context/StoryContext';
@@ -14,36 +15,33 @@ import LLMDebugOverlay from './src/components/LLMDebugOverlay';
 import AchievementToast from './src/components/AchievementToast';
 import { usePersistence } from './src/hooks/usePersistence';
 import { installGlobalErrorReporting } from './src/services/ErrorReporting';
+import * as haptics from './src/utils/haptics';
 
-// Capture uncaught errors / unhandled rejections into a persisted ring buffer
-// (production failures must be diagnosable, not vanish into console.error).
-installGlobalErrorReporting();
-
-// Every route in AppNavigator maps to an audio bed. Anything missing here falls
-// back to 'desk', which is why the Under-Map, the Theory climax and the Story hub
-// used to play menu music; LogicPuzzle is a route that no longer exists.
+// Every route in AppNavigator maps to a clean audio key recognized by useAudioController.
 const ROUTE_TO_AUDIO_KEY = {
-  Splash: 'splash',
-  Prologue: 'prologue',
+  Splash: 'desk',
+  Prologue: 'desk',
   Desk: 'desk',
-  Menu: 'menu',
-  Settings: 'settings',
-  Archive: 'archive',
-  Stats: 'stats',
-  Story: 'story',
-  ChapterSelect: 'story',
-  Achievements: 'stats',
-  Codex: 'archive',
-  EndingGallery: 'archive',
-  // Reading and the beats that follow it
+  Menu: 'desk',
+  Settings: 'desk',
+  Stats: 'desk',
+  Story: 'desk',
+  ChapterSelect: 'desk',
+  Achievements: 'desk',
+  Codex: 'desk',
+  EndingGallery: 'desk',
+  // Reading, Under-Map, and finale beats
   CaseFile: 'caseFile',
-  UnderMap: 'caseFile',
-  Theory: 'caseFile',
-  Sealed: 'solved',
+  UnderMap: 'undermap',
+  Theory: 'undermap',
+  Sealed: 'ending',
+  Ending: 'ending',
   Solved: 'solved',
-  Ending: 'solved',
-  // Daily word puzzle
+  CaseSolved: 'solved',
+  // Daily word puzzle & archive
   Board: 'board',
+  EvidenceBoard: 'board',
+  Archive: 'board',
   Tutorial: 'board',
 };
 
@@ -55,10 +53,20 @@ function GameWrapper({ fontsReady }) {
     hydrationComplete,
   } = persistence;
 
-  // Initialize Audio Controller (needs settings from persistence)
+  const settings = progress?.settings;
+  const reducedMotion = Boolean(settings?.reducedMotion);
+
+  useEffect(() => {
+    haptics.setHapticsReducedMotion?.(reducedMotion);
+  }, [reducedMotion]);
+
+  // Initialize Audio Controller only after persisted settings hydrate and user leaves Splash
   const [currentRoute, setCurrentRoute] = useState('Splash');
-  const audioKey = ROUTE_TO_AUDIO_KEY[currentRoute] || 'desk';
-  const audio = useAudioController(audioKey, progress.settings || {});
+  const audioKey =
+    hydrationComplete && currentRoute !== 'Splash'
+      ? (ROUTE_TO_AUDIO_KEY[currentRoute] || 'desk')
+      : null;
+  const audio = useAudioController(audioKey, settings || {});
 
   // Handle Navigation State Changes to update audio
   const handleStateChange = useCallback((state) => {
@@ -72,7 +80,7 @@ function GameWrapper({ fontsReady }) {
   }
 
   return (
-    <AudioProvider controller={audio} settings={progress.settings}>
+    <AudioProvider controller={audio}>
       <StoryProvider progress={progress} updateProgress={persistence.updateProgress}>
         <GameProvider {...persistence}>
           <AppContent
@@ -91,7 +99,6 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
   const {
     progress,
     unlockNextCaseIfReady,
-    // setAudioController, // Removed from GameContext API
     storyGeneration,
     cancelGeneration,
     clearGenerationError,
@@ -103,6 +110,7 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
 
   const navigationRef = useRef(null);
   const verboseMode = progress?.settings?.verboseMode || false;
+  const reducedMotion = Boolean(progress?.settings?.reducedMotion);
 
   // Global Game Loop: Check for case unlocks
   useEffect(() => {
@@ -172,6 +180,7 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
         error={storyGeneration?.error}
         generationType={storyGeneration?.generationType}
         isPreloading={storyGeneration?.isPreloading}
+        reducedMotion={reducedMotion}
         onCancel={handleCancelGeneration}
         onRetry={handleRetry}
         onGoToSettings={handleGoToSettings}
@@ -180,7 +189,7 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
       <AchievementToast
         toast={achievementToast}
         onDismiss={dismissAchievementToast}
-        reducedMotion={!!progress?.settings?.reducedMotion}
+        reducedMotion={reducedMotion}
       />
     </View>
   );
@@ -189,13 +198,21 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
 export default function App() {
   const isLoadingComplete = useCachedResources();
 
+  // Capture uncaught errors / unhandled rejections into a persisted ring buffer
+  // inside an effect rather than at module import time.
+  useEffect(() => {
+    installGlobalErrorReporting();
+  }, []);
+
   if (!isLoadingComplete) {
     return null;
   }
 
   return (
-    <ErrorBoundary>
-      <GameWrapper fontsReady={true} />
-    </ErrorBoundary>
+    <SafeAreaProvider>
+      <ErrorBoundary>
+        <GameWrapper fontsReady={true} />
+      </ErrorBoundary>
+    </SafeAreaProvider>
   );
 }

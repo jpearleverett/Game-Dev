@@ -25,8 +25,15 @@ const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-helium';
 const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3';
 const API_KEY = process.env.GEMINI_API_KEY || '';
 const PROXY_URL = process.env.GEMINI_PROXY_URL || '';
-const APP_TOKEN = process.env.GEMINI_APP_TOKEN || '';
+const APP_TOKEN = process.env.APP_TOKEN || process.env.GEMINI_APP_TOKEN || '';
 const TEXT_ONLY = process.argv.includes('--text-only');
+
+const SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
+];
 
 if (!API_KEY && !PROXY_URL) {
   console.error('Set GEMINI_API_KEY or GEMINI_PROXY_URL to run smoke-test-gemini.mjs.');
@@ -35,6 +42,7 @@ if (!API_KEY && !PROXY_URL) {
 
 async function testHeliumJson() {
   const prompt = 'Return JSON for a single nocturnal noir scene opening in Marden featuring private investigator Ray Coyle inspecting a rain-slick doorway.';
+  const systemPrompt = 'You are the noir narrative director for Dead Letters in Marden. Reply with valid JSON only.';
   const schema = {
     type: 'OBJECT',
     required: ['title', 'opening', 'visualBeat'],
@@ -69,19 +77,17 @@ async function testHeliumJson() {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        operation: 'generate',
         model: TEXT_MODEL,
-        systemPrompt: 'You are the noir narrative director for Dead Letters in Marden. Reply with valid JSON only.',
-        prompt,
-        temperature: 1.0,
+        systemPrompt,
+        messages: [{ role: 'user', content: prompt }],
         maxTokens: 1024,
         thinkingLevel: 'low',
-        jsonMode: true,
         responseSchema: schema,
+        stream: false,
       }),
     });
     const body = await res.json();
-    if (!res.ok || !body?.success) {
+    if (!res.ok || !body?.success || typeof body?.content !== 'string') {
       throw new Error(`Helium proxy failed (${res.status}): ${body?.error || JSON.stringify(body)}`);
     }
     text = body.content;
@@ -95,15 +101,15 @@ async function testHeliumJson() {
           'x-goog-api-key': API_KEY,
         },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: 'You are the noir narrative director for Dead Letters in Marden. Reply with valid JSON only.' }] },
+          systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 1.0,
             maxOutputTokens: 1024,
             responseMimeType: 'application/json',
             responseSchema: schema,
             thinkingConfig: { thinkingLevel: 'low' },
           },
+          safetySettings: SAFETY_SETTINGS,
         }),
       },
     );
@@ -155,10 +161,11 @@ async function testNanoBananaPanel(visualBeat) {
       }),
     });
     const body = await res.json();
-    if (!res.ok || !body?.success || !body?.base64) {
+    const imgB64 = body?.base64 || body?.data || '';
+    if (!res.ok || !body?.success || !imgB64) {
       throw new Error(`Nano Banana 3 proxy failed (${res.status}): ${body?.error || JSON.stringify(body)}`);
     }
-    base64 = body.base64;
+    base64 = imgB64;
   } else {
     const parts = refs.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.data } }));
     parts.push({ text: prompt });
@@ -177,6 +184,7 @@ async function testNanoBananaPanel(visualBeat) {
             imageConfig: { aspectRatio: '3:4', imageSize: '1K' },
             thinkingConfig: { thinkingLevel: 'minimal' },
           },
+          safetySettings: SAFETY_SETTINGS,
         }),
       },
     );
@@ -191,6 +199,9 @@ async function testNanoBananaPanel(visualBeat) {
   }
 
   const bytes = Buffer.from(base64, 'base64').length;
+  if (bytes === 0) {
+    throw new Error('Decoded image payload was empty');
+  }
   console.log(`  OK (${Date.now() - t0} ms) -> received ${(bytes / 1024).toFixed(1)} KB image (${refs.length} ref sheets attached)`);
 }
 

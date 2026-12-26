@@ -7,7 +7,7 @@
  * Self-contained modal: <ShareCard visible map chapter ending? onClose />.
  * Fully defensive — capture/share failures degrade to a soft message.
  */
-import React, { useRef, useState, useCallback } from 'react';
+import React, { useRef, useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
@@ -16,21 +16,47 @@ import { normalizeUnderMap, clarity, mapDepth, foil, foilIsManifest } from '../d
 import { analytics } from '../services/AnalyticsService';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
+import { useGameStateOptional } from '../context/GameContext';
 
-export default function ShareCard({ visible, map: rawMap, chapter = null, ending = null, onClose }) {
+export default function ShareCard({
+  visible,
+  map: rawMap,
+  chapter = null,
+  ending = null,
+  onClose,
+  reducedMotion = false,
+}) {
   const shotRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
-  const map = normalizeUnderMap(rawMap);
-  const cl = clarity(map);
-  const depth = mapDepth(map);
-  const fl = foil(map);
-  const latestBelief = map.theories[0]?.interpretation || null;
-  const clarityPct = Math.round(cl.ratio * 100);
+  const gameState = useGameStateOptional();
+  const rm = reducedMotion || Boolean(gameState?.progress?.settings?.reducedMotion);
+
+  const summary = useMemo(() => {
+    if (!visible) return null;
+    const map = normalizeUnderMap(rawMap);
+    const cl = clarity(map);
+    const depth = mapDepth(map);
+    const fl = foil(map);
+    const latestBelief = map.theories[0]?.interpretation || null;
+    const clarityPct = Math.round(cl.ratio * 100);
+    return {
+      map,
+      cl,
+      depth,
+      fl,
+      manifest: Boolean(fl?.belief && foilIsManifest(map)),
+      latestBelief,
+      clarityPct,
+    };
+  }, [visible, rawMap]);
+
+  const clarityPct = summary?.clarityPct ?? 0;
 
   const handleShare = useCallback(async () => {
     if (busy) return;
-    setBusy(true); setNote(null);
+    setBusy(true);
+    setNote(null);
     try {
       const uri = await shotRef.current?.capture?.();
       if (!uri) throw new Error('capture failed');
@@ -42,16 +68,24 @@ export default function ShareCard({ visible, map: rawMap, chapter = null, ending
         dialogTitle: 'Share your reading of Marden',
       });
     } catch (_e) {
-      setNote('Couldn’t open the share sheet on this device.');
+      setNote('Could not open the share sheet on this device.');
     } finally {
       setBusy(false);
     }
   }, [busy, chapter, ending, clarityPct]);
 
-  if (!visible) return null;
+  const handleRequestClose = useCallback(() => {
+    if (!busy) {
+      onClose?.();
+    }
+  }, [busy, onClose]);
+
+  if (!visible || !summary) return null;
+
+  const { map, cl, depth, fl, manifest, latestBelief } = summary;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType={rm ? 'none' : 'fade'} onRequestClose={handleRequestClose}>
       <View style={styles.backdrop}>
         <ViewShot ref={shotRef} options={{ format: 'png', quality: 0.95 }} style={styles.shot}>
           <View style={styles.card}>
@@ -75,8 +109,8 @@ export default function ShareCard({ visible, map: rawMap, chapter = null, ending
             {latestBelief ? (
               <Text style={styles.belief}>“{latestBelief}”</Text>
             ) : null}
-            {fl?.belief && foilIsManifest(map) ? (
-              <Text style={styles.foilLine}>The Other Reader{fl.name ? ` — ${fl.name} —` : ''} is still out there.</Text>
+            {manifest ? (
+              <Text style={styles.foilLine}>The Other Reader{fl.name ? `, ${fl.name},` : ''} is still out there.</Text>
             ) : null}
             <Text style={styles.tagline}>map the city beneath the city</Text>
           </View>
@@ -84,10 +118,22 @@ export default function ShareCard({ visible, map: rawMap, chapter = null, ending
 
         {note ? <Text style={styles.note}>{note}</Text> : null}
         <View style={styles.btnRow}>
-          <Pressable style={[styles.btn, styles.btnGhost]} onPress={onClose} disabled={busy}>
+          <Pressable
+            style={[styles.btn, styles.btnGhost]}
+            onPress={handleRequestClose}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Close share card"
+          >
             <Text style={styles.btnGhostText}>Close</Text>
           </Pressable>
-          <Pressable style={[styles.btn, styles.btnPrimary, busy && { opacity: 0.6 }]} onPress={handleShare} disabled={busy}>
+          <Pressable
+            style={[styles.btn, styles.btnPrimary, busy && { opacity: 0.6 }]}
+            onPress={handleShare}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Share card"
+          >
             <Text style={styles.btnPrimaryText}>{busy ? 'Preparing…' : 'Share'}</Text>
           </Pressable>
         </View>
@@ -106,20 +152,20 @@ const styles = StyleSheet.create({
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   wordmark: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: 24, letterSpacing: 2, color: '#f3eeff', textAlign: 'center', textShadowColor: COLORS.underGlow, textShadowRadius: 18, textShadowOffset: { width: 0, height: 0 } },
-  sub: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 2.4, color: COLORS.underCyan, textAlign: 'center' },
+  sub: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.underCyan, textAlign: 'center' },
   constWrap: { borderRadius: 14, overflow: 'hidden', backgroundColor: 'rgba(10,8,18,0.8)', marginTop: 4 },
   statRow: { flexDirection: 'row', justifyContent: 'center', gap: 18, marginTop: 4 },
   stat: { alignItems: 'center' },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 20, color: COLORS.amberLight },
-  statLabel: { fontFamily: FONTS.mono, fontSize: 8.5, letterSpacing: 1.4, color: COLORS.textSubtle, marginTop: 1 },
-  belief: { fontFamily: FONTS.secondary, fontStyle: 'italic', fontSize: 14, lineHeight: 20, color: COLORS.textPrimary, textAlign: 'center', marginTop: 4 },
-  foilLine: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.6, color: COLORS.bloodRed, textAlign: 'center' },
-  tagline: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 2, color: COLORS.textSubtle, textAlign: 'center', marginTop: 6 },
-  note: { fontFamily: FONTS.mono, fontSize: 11, color: COLORS.bloodRed, marginTop: 12 },
+  statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.2, color: COLORS.textSubtle, marginTop: 2 },
+  belief: { fontFamily: FONTS.secondaryItalic, fontSize: 14, lineHeight: 20, color: COLORS.textPrimary, textAlign: 'center', marginTop: 4 },
+  foilLine: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.6, color: COLORS.bloodRed, textAlign: 'center' },
+  tagline: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.8, color: COLORS.textSubtle, textAlign: 'center', marginTop: 6 },
+  note: { fontFamily: FONTS.mono, fontSize: 11.5, color: COLORS.bloodRed, marginTop: 12 },
   btnRow: { flexDirection: 'row', gap: 12, marginTop: 16 },
-  btn: { paddingVertical: 13, paddingHorizontal: 28, borderRadius: 12 },
+  btn: { minHeight: 44, justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 28, borderRadius: 12 },
   btnPrimary: { backgroundColor: COLORS.underViolet },
   btnPrimaryText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#15101f' },
-  btnGhost: { borderWidth: 1, borderColor: 'rgba(245,230,205,0.25)' },
+  btnGhost: { borderWidth: 1, borderColor: 'rgba(245,230,205,0.32)' },
   btnGhostText: { fontFamily: FONTS.primarySemiBold, fontSize: 14, color: COLORS.textPrimary },
 });

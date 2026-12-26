@@ -22,6 +22,8 @@ export const preferredRegion = 'auto';
 // is NOT supported), and no legacy sampling parameters (temperature/topP/topK).
 const DEFAULT_MODEL = 'gemini-helium';
 const DEFAULT_IMAGE_MODEL = 'gemini-nano-banana-3';
+const ALLOWED_TEXT_MODELS = new Set([DEFAULT_MODEL]);
+const ALLOWED_IMAGE_MODELS = new Set([DEFAULT_IMAGE_MODEL]);
 const GEMINI_API_VERSION = 'v1beta';
 const GEMINI_API_BASE = `https://generativelanguage.googleapis.com/${GEMINI_API_VERSION}`;
 const MAX_OUTPUT_TOKENS = 65536;
@@ -29,6 +31,16 @@ const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 const IMAGE_THINKING_LEVELS = ['minimal', 'medium', 'high'];
 const ALLOWED_ASPECT_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9']);
 const ALLOWED_IMAGE_SIZES = new Set(['1K', '2K', '4K']);
+
+// Payload bounds to prevent abuse / Edge isolate memory exhaustion while
+// comfortably accommodating full 12-chapter Dead Letters verbatim prompts.
+const MAX_MESSAGES = 50;
+const MAX_TOTAL_MESSAGE_CHARS = 1500000;
+const MAX_SYSTEM_PROMPT_CHARS = 100000;
+const MAX_IMAGE_PROMPT_CHARS = 16000;
+const MAX_REF_IMAGES = 6;
+const MAX_REF_IMAGE_B64_CHARS = 8 * 1024 * 1024;
+const MAX_TOTAL_REF_IMAGES_B64_CHARS = 20 * 1024 * 1024;
 
 const SAFETY_SETTINGS = [
   { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
@@ -134,6 +146,42 @@ function clampMaxOutputTokens(maxTokens) {
   return Math.min(Math.floor(n), MAX_OUTPUT_TOKENS);
 }
 
+/**
+ * Constant-time string comparison safe for Edge Runtime (no Node crypto dependency).
+ */
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const encoder = new TextEncoder();
+  const aBytes = encoder.encode(a);
+  const bBytes = encoder.encode(b);
+  const maxLen = Math.max(aBytes.length, bBytes.length);
+  let diff = aBytes.length ^ bBytes.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (aBytes[i] || 0) ^ (bBytes[i] || 0);
+  }
+  return diff === 0;
+}
+
+function isDevRuntime() {
+  return process.env.NODE_ENV === 'development' || process.env.VERCEL_ENV === 'development';
+}
+
+function optionalDetails(raw) {
+  if (!isDevRuntime() || !raw) return {};
+  return { details: String(raw).slice(0, 200) };
+}
+
+function parseRetryAfter(res, fallback = 60) {
+  const headerVal = res?.headers?.get?.('retry-after');
+  if (headerVal) {
+    const parsed = parseInt(headerVal, 10);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.min(parsed, 120);
+    }
+  }
+  return fallback;
+}
+
 export const config = {
   runtime: 'edge',
   supportsResponseStreaming: true,
@@ -154,34 +202,51 @@ const geminiHeaders = () => ({
 });
 
 const rateLimitStore = new Map();
+const imageRateLimitStore = new Map();
 const RATE_LIMIT_MAX_KEYS = 5000;
 const RATE_LIMIT = 45; // Allows story + chosen-path comic panels without false positives
+const IMAGE_RATE_LIMIT = 12; // Tighter per-IP cap for expensive image generation
 const RATE_WINDOW_MS = 60 * 1000;
 
-function isRateLimited(ip) {
+function checkRateLimit(store, ip, limit) {
   const now = Date.now();
-  const record = rateLimitStore.get(ip);
+  const record = store.get(ip);
 
   if (!record || now > record.resetAt) {
-    if (rateLimitStore.size > RATE_LIMIT_MAX_KEYS) {
-      for (const [k, v] of rateLimitStore) {
-        if (now > v.resetAt) rateLimitStore.delete(k);
+    if (record) {
+      store.delete(ip);
+    }
+    if (store.size >= RATE_LIMIT_MAX_KEYS) {
+      // First sweep expired keys
+      for (const [k, v] of store) {
+        if (now > v.resetAt) store.delete(k);
+      }
+      // Hard LRU eviction cap so unique/spoofed IPs within a window cannot grow memory unboundedly
+      while (store.size >= RATE_LIMIT_MAX_KEYS) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey === undefined) break;
+        store.delete(oldestKey);
       }
     }
-    rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return false;
+    store.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return { limited: false, retryAfter: 0 };
   }
 
-  if (record.count >= RATE_LIMIT) {
-    return true;
+  // Refresh LRU recency for active IP
+  store.delete(ip);
+  store.set(ip, record);
+
+  if (record.count >= limit) {
+    const retryAfter = Math.max(1, Math.ceil((record.resetAt - now) / 1000));
+    return { limited: true, retryAfter };
   }
 
   record.count++;
-  return false;
+  return { limited: false, retryAfter: 0 };
 }
 
 function generateRequestId() {
-  return `req_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 6)}`;
+  return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export default async function handler(request) {
@@ -213,16 +278,26 @@ export default async function handler(request) {
     );
   }
 
-  const clientIP = request.headers.get('x-vercel-forwarded-for')
+  const clientIP = (
+    request.headers.get('x-vercel-forwarded-for')
     || request.headers.get('x-real-ip')
     || request.headers.get('cf-connecting-ip')
     || request.headers.get('x-forwarded-for')?.split(',')[0]
-    || 'unknown';
-  if (isRateLimited(clientIP)) {
+    || 'unknown'
+  ).trim();
+  const generalRate = checkRateLimit(rateLimitStore, clientIP, RATE_LIMIT);
+  if (generalRate.limited) {
     console.warn(`[${requestId}] Rate limited: ${clientIP}`);
     return Response.json(
-      { error: 'Rate limit exceeded. Please wait before making more requests.', retryAfter: 60, requestId },
-      { status: 429, headers: corsHeaders }
+      {
+        error: 'Rate limit exceeded. Please wait before making more requests.',
+        retryAfter: generalRate.retryAfter,
+        requestId,
+      },
+      {
+        status: 429,
+        headers: { ...corsHeaders, 'Retry-After': String(generalRate.retryAfter) },
+      }
     );
   }
 
@@ -237,7 +312,7 @@ export default async function handler(request) {
   }
   if (appToken) {
     const providedToken = request.headers.get('x-app-token');
-    if (providedToken !== appToken) {
+    if (!constantTimeEqual(providedToken, appToken)) {
       console.warn(`[${requestId}] Unauthorized request`);
       return Response.json(
         { error: 'Unauthorized', requestId },
@@ -256,11 +331,42 @@ export default async function handler(request) {
     );
   }
 
+  let body;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch (_parseErr) {
+    return Response.json(
+      { error: 'Invalid JSON request body', requestId },
+      { status: 400, headers: corsHeaders }
+    );
+  }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return Response.json(
+      { error: 'Request body must be a JSON object', requestId },
+      { status: 400, headers: corsHeaders }
+    );
+  }
+
+  try {
     // ========== IMAGE GENERATION REQUEST (Gemini Nano Banana 3) ==========
     if (body.operation === 'generateImage') {
+      const imageRate = checkRateLimit(imageRateLimitStore, clientIP, IMAGE_RATE_LIMIT);
+      if (imageRate.limited) {
+        console.warn(`[${requestId}] Image rate limited: ${clientIP}`);
+        return Response.json(
+          {
+            error: 'Image generation rate limit exceeded. Please wait before making more requests.',
+            retryAfter: imageRate.retryAfter,
+            requestId,
+          },
+          {
+            status: 429,
+            headers: { ...corsHeaders, 'Retry-After': String(imageRate.retryAfter) },
+          }
+        );
+      }
+
       const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
       if (!prompt) {
         return Response.json(
@@ -268,24 +374,65 @@ export default async function handler(request) {
           { status: 400, headers: corsHeaders }
         );
       }
+      if (prompt.length > MAX_IMAGE_PROMPT_CHARS) {
+        return Response.json(
+          { error: `Image prompt exceeds maximum length (${MAX_IMAGE_PROMPT_CHARS} chars)`, requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
 
-      const imageModel = body.model || DEFAULT_IMAGE_MODEL;
+      const requestedImageModel = body.model == null || body.model === '' ? DEFAULT_IMAGE_MODEL : body.model;
+      if (typeof requestedImageModel !== 'string' || !ALLOWED_IMAGE_MODELS.has(requestedImageModel)) {
+        return Response.json(
+          { error: 'Unsupported or invalid image model', requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      const imageModel = requestedImageModel;
       const aspectRatio = ALLOWED_ASPECT_RATIOS.has(body.aspectRatio) ? body.aspectRatio : '3:4';
       const imageSize = ALLOWED_IMAGE_SIZES.has(body.imageSize) ? body.imageSize : '1K';
       const thinkingLevel = normalizeImageThinkingLevel(body.thinkingLevel);
 
+      if (body.referenceImages != null && !Array.isArray(body.referenceImages)) {
+        return Response.json(
+          { error: 'referenceImages must be an array', requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
       const rawRefs = Array.isArray(body.referenceImages) ? body.referenceImages : [];
-      const refParts = rawRefs
-        .slice(0, 6)
-        .filter((img) => img && typeof img.data === 'string' && img.data.length > 0)
-        .map((img) => ({
+      if (rawRefs.length > MAX_REF_IMAGES) {
+        return Response.json(
+          { error: `Too many reference images (max ${MAX_REF_IMAGES})`, requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+
+      let totalRefChars = 0;
+      const refParts = [];
+      for (const img of rawRefs) {
+        if (!img || typeof img.data !== 'string' || img.data.length === 0) continue;
+        if (img.data.length > MAX_REF_IMAGE_B64_CHARS) {
+          return Response.json(
+            { error: 'Reference image exceeds maximum allowed size', requestId },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        totalRefChars += img.data.length;
+        if (totalRefChars > MAX_TOTAL_REF_IMAGES_B64_CHARS) {
+          return Response.json(
+            { error: 'Total reference images payload exceeds maximum allowed size', requestId },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        refParts.push({
           inlineData: {
             mimeType: typeof img.mimeType === 'string' && img.mimeType.startsWith('image/')
               ? img.mimeType
               : 'image/jpeg',
             data: img.data,
           },
-        }));
+        });
+      }
 
       const imageUrl = `${GEMINI_API_BASE}/models/${imageModel}:generateContent`;
       const imageBody = {
@@ -326,15 +473,21 @@ export default async function handler(request) {
           const errorText = await imgRes.text();
           console.error(`[${requestId}] Image generation error: ${imgRes.status} - ${errorText.substring(0, 200)}`);
           const status = imgRes.status === 429 ? 429 : imgRes.status === 403 ? 503 : imgRes.status >= 400 && imgRes.status < 500 ? imgRes.status : 502;
+          const retryAfter = imgRes.status === 429 ? parseRetryAfter(imgRes, 60) : null;
           return Response.json(
             {
               error: imgRes.status === 429 ? 'API rate limit exceeded' : 'Image generation failed',
               requestId,
               geminiStatus: imgRes.status,
-              ...(imgRes.status === 429 ? { retryAfter: 60 } : {}),
-              details: errorText.substring(0, 200),
+              ...(retryAfter != null ? { retryAfter } : {}),
+              ...optionalDetails(errorText),
             },
-            { status, headers: corsHeaders }
+            {
+              status,
+              headers: retryAfter != null
+                ? { ...corsHeaders, 'Retry-After': String(retryAfter) }
+                : corsHeaders,
+            }
           );
         }
 
@@ -367,7 +520,6 @@ export default async function handler(request) {
             success: true,
             mimeType: extracted.mimeType,
             base64: extracted.data,
-            data: extracted.data,
             model: imageModel,
             finishReason,
             usage: {
@@ -382,11 +534,15 @@ export default async function handler(request) {
         );
       } catch (error) {
         clearTimeout(timeoutId);
-        const isTimeout = error.name === 'AbortError';
-        console.error(`[${requestId}] Image generation exception: ${error.message}`);
+        const isTimeout = error?.name === 'AbortError';
+        console.error(`[${requestId}] Image generation exception: ${error?.message || error}`);
         return Response.json(
-          { error: isTimeout ? 'Image generation timed out' : 'Image generation failed', requestId, details: error.message },
-          { status: 500, headers: corsHeaders }
+          {
+            error: isTimeout ? 'Image generation timed out' : 'Image generation failed',
+            requestId,
+            ...optionalDetails(error?.message),
+          },
+          { status: isTimeout ? 504 : 502, headers: corsHeaders }
         );
       }
     }
@@ -394,7 +550,14 @@ export default async function handler(request) {
     // ========== CACHE CREATION REQUEST (Legacy models only; Helium uses implicit caching) ==========
     if (body.operation === 'createCache') {
       const { cacheKey, model, systemInstruction, content, ttl } = body;
-      const cacheModel = model || DEFAULT_MODEL;
+      const cacheModel = model == null || model === '' ? DEFAULT_MODEL : model;
+
+      if (typeof cacheModel !== 'string' || !ALLOWED_TEXT_MODELS.has(cacheModel)) {
+        return Response.json(
+          { error: 'Unsupported or invalid model', requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
 
       if (!supportsExplicitCaching(cacheModel)) {
         return Response.json(
@@ -408,7 +571,7 @@ export default async function handler(request) {
 
       console.log(`[${requestId}] Cache creation request: ${cacheKey}`);
 
-      if (!model || !systemInstruction || !content) {
+      if (!systemInstruction || !content) {
         return Response.json(
           { error: 'Missing required cache parameters (model, systemInstruction, content)', requestId },
           { status: 400, headers: corsHeaders }
@@ -424,7 +587,7 @@ export default async function handler(request) {
           method: 'POST',
           headers: geminiHeaders(),
           body: JSON.stringify({
-            model: `models/${model}`,
+            model: `models/${cacheModel}`,
             system_instruction: { parts: [{ text: systemInstruction }] },
             contents: [{ role: 'user', parts: [{ text: content }] }],
             ttl: ttl || '3600s',
@@ -438,9 +601,20 @@ export default async function handler(request) {
         if (!cacheResponse.ok) {
           const errorText = await cacheResponse.text();
           console.error(`[${requestId}] Cache creation failed: ${cacheResponse.status} - ${errorText.substring(0, 200)}`);
+          const retryAfter = cacheResponse.status === 429 ? parseRetryAfter(cacheResponse, 60) : null;
           return Response.json(
-            { error: 'Cache creation failed', requestId, details: errorText.substring(0, 200) },
-            { status: cacheResponse.status, headers: corsHeaders }
+            {
+              error: 'Cache creation failed',
+              requestId,
+              ...(retryAfter != null ? { retryAfter } : {}),
+              ...optionalDetails(errorText),
+            },
+            {
+              status: cacheResponse.status,
+              headers: retryAfter != null
+                ? { ...corsHeaders, 'Retry-After': String(retryAfter) }
+                : corsHeaders,
+            }
           );
         }
 
@@ -461,11 +635,15 @@ export default async function handler(request) {
 
       } catch (error) {
         clearTimeout(timeoutId);
-        const isTimeout = error.name === 'AbortError';
-        console.error(`[${requestId}] Cache creation error: ${error.message}`);
+        const isTimeout = error?.name === 'AbortError';
+        console.error(`[${requestId}] Cache creation error: ${error?.message || error}`);
         return Response.json(
-          { error: isTimeout ? 'Cache creation timed out' : 'Cache creation failed', requestId, details: error.message },
-          { status: 500, headers: corsHeaders }
+          {
+            error: isTimeout ? 'Cache creation timed out' : 'Cache creation failed',
+            requestId,
+            ...optionalDetails(error?.message),
+          },
+          { status: isTimeout ? 504 : 500, headers: corsHeaders }
         );
       }
     }
@@ -497,9 +675,20 @@ export default async function handler(request) {
         if (!res.ok && !(isDelete && res.status === 404)) {
           const errorText = await res.text();
           console.error(`[${requestId}] Cache ${body.operation} failed: ${res.status} - ${errorText.substring(0, 200)}`);
+          const retryAfter = res.status === 429 ? parseRetryAfter(res, 60) : null;
           return Response.json(
-            { error: `Cache ${body.operation} failed`, requestId, details: errorText.substring(0, 200) },
-            { status: res.status, headers: corsHeaders }
+            {
+              error: `Cache ${body.operation} failed`,
+              requestId,
+              ...(retryAfter != null ? { retryAfter } : {}),
+              ...optionalDetails(errorText),
+            },
+            {
+              status: res.status,
+              headers: retryAfter != null
+                ? { ...corsHeaders, 'Retry-After': String(retryAfter) }
+                : corsHeaders,
+            }
           );
         }
 
@@ -508,11 +697,15 @@ export default async function handler(request) {
         return Response.json({ success: true, cache, requestId }, { headers: corsHeaders });
       } catch (error) {
         clearTimeout(timeoutId);
-        const isTimeout = error.name === 'AbortError';
-        console.error(`[${requestId}] Cache ${body.operation} error: ${error.message}`);
+        const isTimeout = error?.name === 'AbortError';
+        console.error(`[${requestId}] Cache ${body.operation} error: ${error?.message || error}`);
         return Response.json(
-          { error: isTimeout ? `Cache ${body.operation} timed out` : `Cache ${body.operation} failed`, requestId, details: error.message },
-          { status: 500, headers: corsHeaders }
+          {
+            error: isTimeout ? `Cache ${body.operation} timed out` : `Cache ${body.operation} failed`,
+            requestId,
+            ...optionalDetails(error?.message),
+          },
+          { status: isTimeout ? 504 : 500, headers: corsHeaders }
         );
       }
     }
@@ -525,8 +718,54 @@ export default async function handler(request) {
         { status: 400, headers: corsHeaders }
       );
     }
+    if (body.messages.length > MAX_MESSAGES) {
+      return Response.json(
+        { error: `Too many messages (max ${MAX_MESSAGES})`, requestId },
+        { status: 400, headers: corsHeaders }
+      );
+    }
 
-    const model = body.model || DEFAULT_MODEL;
+    let totalMessageChars = 0;
+    for (const msg of body.messages) {
+      if (!msg || typeof msg !== 'object' || typeof msg.content !== 'string') {
+        return Response.json(
+          { error: 'Each message must be an object with string content', requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      totalMessageChars += msg.content.length;
+      if (totalMessageChars > MAX_TOTAL_MESSAGE_CHARS) {
+        return Response.json(
+          { error: `Total message payload exceeds maximum length (${MAX_TOTAL_MESSAGE_CHARS} chars)`, requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+    }
+
+    if (body.systemPrompt != null) {
+      if (typeof body.systemPrompt !== 'string') {
+        return Response.json(
+          { error: 'systemPrompt must be a string', requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      if (body.systemPrompt.length > MAX_SYSTEM_PROMPT_CHARS) {
+        return Response.json(
+          { error: `systemPrompt exceeds maximum length (${MAX_SYSTEM_PROMPT_CHARS} chars)`, requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+    }
+
+    const requestedModel = body.model == null || body.model === '' ? DEFAULT_MODEL : body.model;
+    if (typeof requestedModel !== 'string' || !ALLOWED_TEXT_MODELS.has(requestedModel)) {
+      console.warn(`[${requestId}] Rejected disallowed model`);
+      return Response.json(
+        { error: 'Unsupported or invalid model', requestId },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+    const model = requestedModel;
     const usesThinking = isThinkingModel(model);
     const allowExplicitCache = supportsExplicitCaching(model);
     const hasSchema = !!body.responseSchema;
@@ -601,26 +840,44 @@ export default async function handler(request) {
         }
       };
 
+      const safeWrite = async (payload) => {
+        if (clientGone) return false;
+        try {
+          await writer.write(encoder.encode(payload));
+          return true;
+        } catch (e) {
+          console.warn(`[${requestId}] Client disconnected (${e?.message || e}); aborting upstream call`);
+          clientGone = true;
+          cleanup();
+          try { geminiController?.abort(); } catch (_e) { /* already settled */ }
+          return false;
+        }
+      };
+
+      const safeClose = async () => {
+        try {
+          await writer.close();
+        } catch (_e) { /* already closed/aborted */ }
+      };
+
       const sendHeartbeat = async () => {
+        if (clientGone) return;
         heartbeatCount++;
         const heartbeat = `data: ${JSON.stringify({
           type: 'heartbeat',
           seq: heartbeatCount,
           elapsed: Date.now() - startTime,
         })}\n\n`;
-        try {
-          await writer.write(encoder.encode(heartbeat));
-        } catch (e) {
-          console.warn(`[${requestId}] Client disconnected (${e.message}); aborting upstream call`);
-          clientGone = true;
-          cleanup();
-          try { geminiController?.abort(); } catch (_e) { /* already settled */ }
-        }
+        await safeWrite(heartbeat);
       };
 
       (async () => {
         try {
           await sendHeartbeat();
+          if (clientGone) {
+            cleanup();
+            return;
+          }
           heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
 
           const geminiStartTime = Date.now();
@@ -643,9 +900,15 @@ export default async function handler(request) {
           const geminiDuration = Date.now() - geminiStartTime;
           cleanup();
 
+          if (clientGone) {
+            console.warn(`[${requestId}] Client gone before upstream response finished; discarding`);
+            return;
+          }
+
           if (!geminiResponse.ok) {
             const errorText = await geminiResponse.text();
             console.error(`[${requestId}] Gemini error after ${geminiDuration}ms: ${geminiResponse.status}`);
+            const retryAfter = geminiResponse.status === 429 ? parseRetryAfter(geminiResponse, 60) : null;
 
             const errorResponse = `data: ${JSON.stringify({
               type: 'error',
@@ -654,11 +917,12 @@ export default async function handler(request) {
                 : 'Failed to generate content',
               requestId,
               geminiStatus: geminiResponse.status,
-              ...(geminiResponse.status === 429 ? { retryAfter: 60 } : {}),
-              details: errorText.substring(0, 200),
+              ...(retryAfter != null ? { retryAfter } : {}),
+              ...optionalDetails(errorText),
             })}\n\n`;
-            await writer.write(encoder.encode(errorResponse));
-            await writer.close();
+            if (await safeWrite(errorResponse)) {
+              await safeClose();
+            }
             return;
           }
 
@@ -678,8 +942,9 @@ export default async function handler(request) {
               geminiStatus: 200,
               permanent: true,
             })}\n\n`;
-            await writer.write(encoder.encode(blockedError));
-            await writer.close();
+            if (await safeWrite(blockedError)) {
+              await safeClose();
+            }
             return;
           }
 
@@ -707,32 +972,32 @@ export default async function handler(request) {
             console.warn(`[${requestId}] Client gone before response was ready; discarding`);
             return;
           }
-          await writer.write(encoder.encode(finalResponse));
-          await writer.close();
+          if (await safeWrite(finalResponse)) {
+            await safeClose();
+          }
 
         } catch (error) {
           cleanup();
+          if (clientGone) {
+            return;
+          }
           const totalDuration = Date.now() - startTime;
-          const isTimeout = error.name === 'AbortError';
+          const isTimeout = error?.name === 'AbortError';
           const errorMessage = isTimeout
             ? `Gemini API timed out after ${GEMINI_FETCH_TIMEOUT_MS / 1000}s`
             : 'Internal server error';
 
-          console.error(`[${requestId}] Error after ${totalDuration}ms: ${error.message}`);
+          console.error(`[${requestId}] Error after ${totalDuration}ms: ${error?.message || error}`);
 
-          try {
-            const errorResponse = `data: ${JSON.stringify({
-              type: 'error',
-              error: errorMessage,
-              requestId,
-              details: error.message,
-              isTimeout,
-            })}\n\n`;
-            await writer.write(encoder.encode(errorResponse));
-            await writer.close();
-          } catch (writeError) {
-            console.error(`[${requestId}] Failed to write error: ${writeError.message}`);
-            try { await writer.close(); } catch (_e) { /* ignore */ }
+          const errorResponse = `data: ${JSON.stringify({
+            type: 'error',
+            error: errorMessage,
+            requestId,
+            ...optionalDetails(error?.message),
+            isTimeout,
+          })}\n\n`;
+          if (await safeWrite(errorResponse)) {
+            await safeClose();
           }
         }
       })();
@@ -768,9 +1033,10 @@ export default async function handler(request) {
         console.error(`[${requestId}] Gemini error: ${geminiResponse.status}`);
 
         if (geminiResponse.status === 429) {
+          const retryAfter = parseRetryAfter(geminiResponse, 60);
           return Response.json(
-            { error: 'API rate limit exceeded', retryAfter: 60, requestId, geminiStatus: 429 },
-            { status: 429, headers: corsHeaders }
+            { error: 'API rate limit exceeded', retryAfter, requestId, geminiStatus: 429 },
+            { status: 429, headers: { ...corsHeaders, 'Retry-After': String(retryAfter) } }
           );
         }
         if (geminiResponse.status === 403) {
@@ -780,7 +1046,12 @@ export default async function handler(request) {
           );
         }
         return Response.json(
-          { error: 'Failed to generate content', requestId, geminiStatus: geminiResponse.status, details: errorText.substring(0, 200) },
+          {
+            error: 'Failed to generate content',
+            requestId,
+            geminiStatus: geminiResponse.status,
+            ...optionalDetails(errorText),
+          },
           { status: 502, headers: corsHeaders }
         );
       }
@@ -821,19 +1092,27 @@ export default async function handler(request) {
 
     } catch (error) {
       clearTimeout(timeoutId);
-      const isTimeout = error.name === 'AbortError';
-      console.error(`[${requestId}] Error: ${error.message}`);
+      const isTimeout = error?.name === 'AbortError';
+      console.error(`[${requestId}] Error: ${error?.message || error}`);
       return Response.json(
-        { error: isTimeout ? 'Request timed out' : 'Internal server error', requestId, details: error.message },
-        { status: 500, headers: corsHeaders }
+        {
+          error: isTimeout ? 'Request timed out' : 'Internal server error',
+          requestId,
+          ...optionalDetails(error?.message),
+        },
+        { status: isTimeout ? 504 : 500, headers: corsHeaders }
       );
     }
 
   } catch (error) {
     const totalDuration = Date.now() - startTime;
-    console.error(`[${requestId}] Proxy error after ${totalDuration}ms:`, error.message);
+    console.error(`[${requestId}] Proxy error after ${totalDuration}ms:`, error?.message || error);
     return Response.json(
-      { error: 'Internal server error', requestId, details: error.message },
+      {
+        error: 'Internal server error',
+        requestId,
+        ...optionalDetails(error?.message),
+      },
       { status: 500, headers: corsHeaders }
     );
   }

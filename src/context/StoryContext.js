@@ -58,24 +58,45 @@ export function StoryProvider({ children, progress, updateProgress }) {
     // NOTE: speculativePrefetchForFirstChoice removed - no longer needed with narrative-first flow
     cancelGeneration,
     clearError: clearGenerationError,
+    resetGenerationTracking,
   } = useStoryGeneration(storyCampaign, progress?.settings);
 
-  // Keep refs in sync to avoid stale closures
+  // Keep refs in sync synchronously so dispatch callbacks remain stable across campaign updates
   const branchingChoicesRef = useRef([]);
+  const storyCampaignRef = useRef(storyCampaign);
+  storyCampaignRef.current = storyCampaign;
+  choiceHistoryRef.current = storyCampaign?.choiceHistory || [];
+  branchingChoicesRef.current = storyCampaign?.branchingChoices || [];
 
-  useEffect(() => {
-    choiceHistoryRef.current = storyCampaign?.choiceHistory || [];
-  }, [storyCampaign?.choiceHistory]);
+  // Track retry setTimeout handles and a monotonic run epoch so unmount or campaign
+  // reset cancels pending retries and prevents stale old-run writes into a new run.
+  const retryTimeoutsRef = useRef(new Set());
+  const runEpochRef = useRef(0);
 
-  useEffect(() => {
-    branchingChoicesRef.current = storyCampaign?.branchingChoices || [];
-  }, [storyCampaign?.branchingChoices]);
+  const clearStoryRetryTimers = useCallback(() => {
+    runEpochRef.current += 1;
+    retryTimeoutsRef.current.forEach((timeoutId) => clearTimeout(timeoutId));
+    retryTimeoutsRef.current.clear();
+  }, []);
+
+  useEffect(() => () => {
+    clearStoryRetryTimers();
+  }, [clearStoryRetryTimers]);
+
+  const resetStorySession = useCallback(() => {
+    clearStoryRetryTimers();
+    resetGenerationTracking?.();
+    setBackgroundGenerationError(null);
+    choiceHistoryRef.current = [];
+    branchingChoicesRef.current = [];
+  }, [clearStoryRetryTimers, resetGenerationTracking]);
 
   // Helper to get current path key for analytics
   const getCurrentPathKey = useCallback((caseNumber) => {
-      if (!progress.storyCampaign || !caseNumber) return ROOT_PATH_KEY;
-      return resolveStoryPathKey(caseNumber, progress.storyCampaign);
-  }, [progress.storyCampaign]);
+      const currentCampaign = storyCampaignRef.current;
+      if (!currentCampaign || !caseNumber) return ROOT_PATH_KEY;
+      return resolveStoryPathKey(caseNumber, currentCampaign);
+  }, []);
 
   // Helper to parse case number
   const parseCaseNumber = useCallback((caseNumber) => {
@@ -208,7 +229,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
       }, 'error');
       return { ok: false, reason: 'generation-error', error: error.message };
     }
-  }, [isLLMConfigured, generateForCase]);
+  }, [isLLMConfigured, generateForCase, parseCaseNumber]);
 
   /**
    * Handle background generation logic seamlessly
@@ -237,52 +258,26 @@ export function StoryProvider({ children, progress, updateProgress }) {
       choiceHistoryLength: choiceHistory?.length || 0,
       branchingChoicesLength: branchingChoices?.length || 0,
     }, 'debug');
-
-    // Strategy (updated for TRUE INFINITE BRANCHING):
-    // 1. For subchapters A and B: Do NOT prefetch siblings here - wait for branching choice
-    // 2. For subchapter C (decision point): Prefetch BOTH possible next chapter paths
-    //
-    // OLD BEHAVIOR (disabled):
-    // For subchapters A and B, we used to call pregenerateCurrentChapterSiblings immediately.
-    // This no longer works with branching narratives because the next subchapter's context
-    // depends on which path the player took through the branching narrative.
-    //
-    // NEW BEHAVIOR:
-    // Prefetching is now triggered by triggerPrefetchAfterBranchingComplete() which is called
-    // when the player completes the branching narrative and saveBranchingChoice() is invoked.
-
-    // SUBCHAPTER C FLOW: Do NOT prefetch when entering C anymore
-    // With the new narrative-first flow for C:
-    // 1. Player reads branching narrative first
-    // 2. After branching complete, prefetch is triggered via triggerPrefetchAfterBranchingComplete()
-    // 3. Player solves puzzle (gives LLM time to generate)
-    // 4. Player makes chapter decision
-    //
-    // The prefetch now happens AFTER narrative complete, when we have the player's
-    // complete branching path through C for proper context.
-    // See: triggerPrefetchAfterBranchingComplete() in useStoryGeneration.js
-
-    // NOTE: For chapters 2+, sibling prefetch now happens via triggerPrefetchAfterBranchingComplete()
-    // This ensures the context includes the player's realized narrative from their branching choices.
   }, [isLLMConfigured, parseCaseNumber]);
 
   const selectStoryDecision = useCallback(async (optionKey) => {
-    const traceId = createTraceId(`decision_${storyCampaign?.pendingDecisionCase || 'unknown'}`);
+    const currentCampaign = storyCampaignRef.current;
+    const traceId = createTraceId(`decision_${currentCampaign?.pendingDecisionCase || 'unknown'}`);
     llmTrace('StoryContext', traceId, 'decision.select.start', {
       optionKey,
-      pendingDecisionCase: storyCampaign?.pendingDecisionCase,
-      currentChapter: storyCampaign?.chapter,
-      currentSubchapter: storyCampaign?.subchapter,
-      currentPathKey: storyCampaign?.currentPathKey,
-      choiceHistoryLength: storyCampaign?.choiceHistory?.length || 0,
+      pendingDecisionCase: currentCampaign?.pendingDecisionCase,
+      currentChapter: currentCampaign?.chapter,
+      currentSubchapter: currentCampaign?.subchapter,
+      currentPathKey: currentCampaign?.currentPathKey,
+      choiceHistoryLength: currentCampaign?.choiceHistory?.length || 0,
     }, 'info');
     // Clear any previous background generation error when starting a new decision
     setBackgroundGenerationError(null);
 
     // Get chapter info before making the decision
-    const currentChapter = storyCampaign?.chapter || 1;
+    const currentChapter = currentCampaign?.chapter || 1;
     // Current choice history before update
-    const currentHistory = storyCampaign?.choiceHistory || [];
+    const currentHistory = currentCampaign?.choiceHistory || [];
 
     // Make the decision (updates state/persistence asynchronously)
     storySelectDecisionCore(optionKey);
@@ -301,7 +296,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
       // Using raw keys causes cache mismatches and apparent scene skips.
 
       // Construct optimistic history including the choice just made
-      const pendingOptions = storyCampaign?.pendingDecisionOptions || {};
+      const pendingOptions = currentCampaign?.pendingDecisionOptions || {};
       const selectedOption = pendingOptions?.[optionKey] || {};
       const optimisticChoiceHistory = [
         ...currentHistory,
@@ -320,6 +315,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
       // With root causes fixed (typos, word count, stylistic warnings), fewer retries needed
       const maxAttempts = 3;
       const bgGenId = `bg_${Date.now().toString(36)}`;
+      const epoch = runEpochRef.current;
 
       log.debug('StoryContext', `[${bgGenId}] Starting background generation for ${nextCaseNumber}`);
       llmTrace('StoryContext', traceId, 'decision.post.prefetchChosen.start', {
@@ -330,6 +326,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
       }, 'info');
 
       const attemptGeneration = async (attempt = 1) => {
+        if (epoch !== runEpochRef.current) return;
         const attemptStart = Date.now();
         log.debug('StoryContext', `[${bgGenId}] Attempt ${attempt}/${maxAttempts} for ${nextCaseNumber}`);
 
@@ -339,9 +336,11 @@ export function StoryProvider({ children, progress, updateProgress }) {
           // when generating dependent content (e.g., 002B which needs 002A for context)
           const { flushPendingWrites } = await import('../storage/generatedStoryStorage');
           await flushPendingWrites();
+          if (epoch !== runEpochRef.current) return;
 
           // TRUE INFINITE BRANCHING: Pass branchingChoices for realized narrative context
           const result = await ensureStoryContent(nextCaseNumber, nextPathKey, optimisticChoiceHistory, branchingChoicesRef.current);
+          if (epoch !== runEpochRef.current) return;
           const attemptDuration = Date.now() - attemptStart;
 
           if (result.ok) {
@@ -378,9 +377,12 @@ export function StoryProvider({ children, progress, updateProgress }) {
             const delay = Math.pow(2, attempt) * 1000;
             console.warn(`[StoryContext] [${bgGenId}] Attempt ${attempt} failed (${result.reason}) after ${attemptDuration}ms, retrying in ${delay/1000}s...`);
 
-            setTimeout(() => {
+            const tid = setTimeout(() => {
+              retryTimeoutsRef.current.delete(tid);
+              if (epoch !== runEpochRef.current) return;
               attemptGeneration(attempt + 1);
             }, delay);
+            retryTimeoutsRef.current.add(tid);
           } else {
             // All retries exhausted
             setBackgroundGenerationError({
@@ -401,15 +403,19 @@ export function StoryProvider({ children, progress, updateProgress }) {
             }, 'error');
           }
         } catch (err) {
+          if (epoch !== runEpochRef.current) return;
           const attemptDuration = Date.now() - attemptStart;
 
           if (attempt < maxAttempts) {
             const delay = Math.pow(2, attempt) * 1000;
             console.warn(`[StoryContext] [${bgGenId}] Attempt ${attempt} threw after ${attemptDuration}ms: ${err.message}. Retrying in ${delay/1000}s...`);
 
-            setTimeout(() => {
+            const tid = setTimeout(() => {
+              retryTimeoutsRef.current.delete(tid);
+              if (epoch !== runEpochRef.current) return;
               attemptGeneration(attempt + 1);
             }, delay);
+            retryTimeoutsRef.current.add(tid);
           } else {
             setBackgroundGenerationError({
               caseNumber: nextCaseNumber,
@@ -434,7 +440,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
       // Start background generation (non-blocking)
       attemptGeneration();
     }
-  }, [storySelectDecisionCore, storyCampaign, isLLMConfigured, ensureStoryContent]);
+  }, [storySelectDecisionCore, isLLMConfigured, ensureStoryContent]);
 
   // Clear background generation error
   const clearBackgroundGenerationError = useCallback(() => {
@@ -482,7 +488,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
     }
 
     // Get current state for prefetching
-    const currentCampaign = normalizeStoryCampaignShape(progress.storyCampaign);
+    const currentCampaign = normalizeStoryCampaignShape(storyCampaignRef.current);
     const pathKey = resolveStoryPathKey(caseNumber, currentCampaign);
     const choiceHistory = currentCampaign.choiceHistory || [];
 
@@ -505,7 +511,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
         underMapSnapshot: options?.underMapSnapshot || null,
       });
     }
-  }, [saveBranchingChoice, progress.storyCampaign, isLLMConfigured, triggerPrefetchAfterBranchingComplete]);
+  }, [saveBranchingChoice, isLLMConfigured, triggerPrefetchAfterBranchingComplete]);
 
   /**
    * NARRATIVE-FIRST FLOW: Wrapper that stores pre-puzzle decision AND triggers next chapter generation.
@@ -519,7 +525,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
    */
   const prefetchAfterUnderMapReveal = useCallback((caseNumber, underMapSnapshot = null) => {
     if (!isLLMConfigured || !caseNumber || !underMapSnapshot) return;
-    const currentCampaign = normalizeStoryCampaignShape(progress.storyCampaign);
+    const currentCampaign = normalizeStoryCampaignShape(storyCampaignRef.current);
     const { subchapter } = parseCaseNumber(caseNumber);
     if (subchapter >= 3) return;
     const pathKey = resolveStoryPathKey(caseNumber, currentCampaign);
@@ -530,11 +536,11 @@ export function StoryProvider({ children, progress, updateProgress }) {
       currentCampaign.branchingChoices || [],
       underMapSnapshot,
     );
-  }, [isLLMConfigured, parseCaseNumber, progress.storyCampaign, prefetchNextSubchapterWithUnderMap]);
+  }, [isLLMConfigured, parseCaseNumber, prefetchNextSubchapterWithUnderMap]);
 
   const prefetchTheoryBranches = useCallback((caseNumber, underMapByOption = {}) => {
     if (!isLLMConfigured || !caseNumber) return;
-    const currentCampaign = normalizeStoryCampaignShape(progress.storyCampaign);
+    const currentCampaign = normalizeStoryCampaignShape(storyCampaignRef.current);
     const { chapter, subchapter } = parseCaseNumber(caseNumber);
     if (subchapter !== 3) return;
     prefetchNextChapterBranchesAfterC(
@@ -544,13 +550,13 @@ export function StoryProvider({ children, progress, updateProgress }) {
       currentCampaign.branchingChoices || [],
       { underMapByOption },
     );
-  }, [isLLMConfigured, parseCaseNumber, progress.storyCampaign, prefetchNextChapterBranchesAfterC]);
+  }, [isLLMConfigured, parseCaseNumber, prefetchNextChapterBranchesAfterC]);
 
   const selectDecisionBeforePuzzleAndGenerate = useCallback((optionKey, optionDetails = {}, explicitCaseNumber = null, generationOptions = {}) => {
     if (!optionKey) return;
 
     // STALE STATE FIX: Use explicit caseNumber from UI if provided, fall back to state
-    const currentCampaign = normalizeStoryCampaignShape(progress.storyCampaign);
+    const currentCampaign = normalizeStoryCampaignShape(storyCampaignRef.current);
     const caseNumber = explicitCaseNumber || currentCampaign.activeCaseNumber;
 
     if (!caseNumber) return;
@@ -612,7 +618,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
           console.warn(`[StoryContext] Pre-puzzle generation failed for ${nextCaseNumber}:`, err.message);
         });
     }
-  }, [selectDecisionBeforePuzzle, progress.storyCampaign, isLLMConfigured, generateForCase]);
+  }, [selectDecisionBeforePuzzle, isLLMConfigured, generateForCase, parseCaseNumber]);
 
   // NOTE: speculativePrefetchForFirstChoice has been removed
   // With NARRATIVE-FIRST FLOW, we no longer need speculative prefetch after first choice
@@ -639,6 +645,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
     clearGenerationError,
     clearBackgroundGenerationError,
     clearAutoRetry, // Clear auto-retry flag after handling
+    resetStorySession,
   }), [
     activateStoryCase,
     selectStoryDecision,
@@ -660,6 +667,7 @@ export function StoryProvider({ children, progress, updateProgress }) {
     clearGenerationError,
     clearBackgroundGenerationError,
     clearAutoRetry,
+    resetStorySession,
   ]);
 
   return (
@@ -688,5 +696,7 @@ export function useStoryDispatch() {
 }
 
 export function useStory() {
-  return { ...useStoryState(), ...useStoryDispatch() };
+  const state = useStoryState();
+  const dispatch = useStoryDispatch();
+  return useMemo(() => ({ ...state, ...dispatch }), [state, dispatch]);
 }

@@ -3,14 +3,11 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "description": "Vercel Edge Functions proxy for Dead Letters Gemini API",
-  "main": "index.js",
+  "description": "Vercel Edge Functions proxy for Dead Letters Gemini 4 Helium and Nano Banana 3 APIs",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "tail": "wrangler tail"
-  },
-  "devDependencies": {
-    "wrangler": "^4.56.0"
+    "dev": "vercel dev",
+    "deploy": "vercel --prod",
+    "deploy:preview": "vercel",
+    "test": "npm --prefix .. test -- src/services/__tests__/proxyHandler.test.js"
   }
 }

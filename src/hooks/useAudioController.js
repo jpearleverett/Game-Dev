@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useMemo } from 'react';
+import { AppState } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 
 /**
@@ -31,6 +32,12 @@ import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
  * muted behind the iOS silent switch.
  */
 
+const DEFAULT_MUSIC_VOLUME = 0.6;
+const DEFAULT_AMBIENCE_VOLUME = 0.4;
+const DEFAULT_SFX_VOLUME = 0.8;
+
+const DESK_SCREENS = ['splash', 'desk', 'prologue', 'menu', 'archive', 'stats', 'settings', 'story'];
+
 const SOUND_FILES = {
   deskMusic: require('../../assets/audio/music/menu-ambient.mp3'),
   boardMusic: require('../../assets/audio/music/game-dark-layer1.mp3'),
@@ -41,22 +48,58 @@ const SOUND_FILES = {
   select: require('../../assets/audio/sfx/ui/button-click.mp3'),
   submit: require('../../assets/audio/sfx/game/word-valid.mp3'),
   failure: require('../../assets/audio/sfx/ui/menu-close.mp3'),
+  pageFlip: require('../../assets/audio/sfx/ui/page-flip.mp3'),
 };
 
-export function useAudioController(activeScreen, settings) {
+function resolveVolume(value, fallback) {
+  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.max(0, Math.min(1, numeric));
+}
+
+function isAppStateActive(state) {
+  return state !== 'background' && state !== 'inactive';
+}
+
+function safePlay(player) {
+  const maybePromise = player.play();
+  if (maybePromise && typeof maybePromise.catch === 'function') {
+    maybePromise.catch(() => {});
+  }
+}
+
+export function useAudioController(activeScreen, settings = {}) {
   const deskMusicRef = useRef(null);
   const boardMusicRef = useRef(null);
   const narrativeMusicRef = useRef(null);
   const rainRef = useRef(null);
   const lampRef = useRef(null);
   const victoryRef = useRef(null);
+  const revealRef = useRef(null);
   const selectRef = useRef(null);
   const submitRef = useRef(null);
   const failureRef = useRef(null);
+  const pageFlipRef = useRef(null);
 
   // Set once the hook unmounts, so an async play() that was already in flight
   // cannot resurrect a player we have just released.
   const releasedRef = useRef(false);
+  const appActiveRef = useRef(isAppStateActive(AppState?.currentState));
+  const manuallyStoppedRef = useRef(false);
+
+  const musicVolume = resolveVolume(settings?.musicVolume, DEFAULT_MUSIC_VOLUME);
+  const ambienceVolume = resolveVolume(settings?.ambienceVolume, DEFAULT_AMBIENCE_VOLUME);
+  const sfxVolume = resolveVolume(settings?.sfxVolume, DEFAULT_SFX_VOLUME);
+
+  const latestStateRef = useRef({ activeScreen, musicVolume, ambienceVolume });
+  latestStateRef.current = { activeScreen, musicVolume, ambienceVolume };
+
+  const loopRefs = useMemo(() => [
+    deskMusicRef,
+    boardMusicRef,
+    narrativeMusicRef,
+    rainRef,
+    lampRef,
+  ], []);
 
   const allRefs = useMemo(() => [
     deskMusicRef,
@@ -65,9 +108,11 @@ export function useAudioController(activeScreen, settings) {
     rainRef,
     lampRef,
     victoryRef,
+    revealRef,
     selectRef,
     submitRef,
     failureRef,
+    pageFlipRef,
   ], []);
 
   useEffect(() => {
@@ -104,11 +149,13 @@ export function useAudioController(activeScreen, settings) {
    * background, so there is no window in which two callers race to create the
    * same player.
    */
-  const ensureSound = useCallback((ref, key, source, { isLooping = false } = {}) => {
+  const ensureSound = useCallback((ref, key, source, { isLooping = false, keepAudioSessionActive = false } = {}) => {
     if (releasedRef.current) return null;
     if (ref.current) return ref.current;
     try {
-      const player = createAudioPlayer(source);
+      const player = keepAudioSessionActive
+        ? createAudioPlayer(source, { keepAudioSessionActive: true })
+        : createAudioPlayer(source);
       player.loop = isLooping;
       ref.current = player;
       return player;
@@ -134,8 +181,13 @@ export function useAudioController(activeScreen, settings) {
     }
   }, []);
 
+  const stopAllLoops = useCallback(() => {
+    loopRefs.forEach((ref) => stopLoop(ref));
+  }, [loopRefs, stopLoop]);
+
   const startLoop = useCallback((ref, key, file, volume) => {
-    if (volume <= 0) {
+    const safeVolume = resolveVolume(volume, 0);
+    if (safeVolume <= 0) {
       stopLoop(ref);
       return;
     }
@@ -143,109 +195,152 @@ export function useAudioController(activeScreen, settings) {
     if (!player) return;
     try {
       player.loop = true;
-      player.volume = volume;
+      player.volume = safeVolume;
       // Also unconditional, for the same reason: play() on an already-playing
       // player is a no-op (it sets playWhenReady, it does not seek).
-      player.play();
+      safePlay(player);
     } catch (e) {
       // ignore
     }
   }, [ensureSound, stopLoop]);
 
+  const applyScreenBeds = useCallback((screen, musicVol, ambienceVol) => {
+    if (releasedRef.current) return;
+
+    if (!appActiveRef.current || screen === 'solved') {
+      stopAllLoops();
+      return;
+    }
+
+    const isDeskScreen = DESK_SCREENS.includes(screen);
+    const isNarrativeScreen = screen === 'caseFile';
+    const isUnderMapScreen = screen === 'undermap';
+    const isBoardScreen = screen === 'board';
+    const isEndingScreen = screen === 'ending';
+
+    if (isDeskScreen) {
+      // Warm noir ambient bed + subtle vintage desk-lamp hum
+      startLoop(deskMusicRef, 'deskMusic', SOUND_FILES.deskMusic, musicVol);
+      stopLoop(boardMusicRef);
+      stopLoop(narrativeMusicRef);
+      stopLoop(rainRef);
+      startLoop(lampRef, 'lampHum', SOUND_FILES.lampHum, ambienceVol * 0.5);
+    } else if (isNarrativeScreen) {
+      // Dark noir narrative pad + steady soft window rain
+      stopLoop(deskMusicRef);
+      stopLoop(boardMusicRef);
+      startLoop(narrativeMusicRef, 'narrativeMusic', SOUND_FILES.narrativeMusic, musicVol * 0.85);
+      startLoop(rainRef, 'rainAmbience', SOUND_FILES.rainAmbience, ambienceVol * 0.6);
+      stopLoop(lampRef);
+    } else if (isUnderMapScreen) {
+      // Deep Under-Map cello/sub-bass investigation drone + rain ambience
+      stopLoop(deskMusicRef);
+      startLoop(boardMusicRef, 'boardMusic', SOUND_FILES.boardMusic, musicVol * 0.9);
+      stopLoop(narrativeMusicRef);
+      startLoop(rainRef, 'rainAmbience', SOUND_FILES.rainAmbience, ambienceVol * 0.75);
+      stopLoop(lampRef);
+    } else if (isBoardScreen) {
+      // Investigation drone + subtle desk-lamp hum
+      stopLoop(deskMusicRef);
+      startLoop(boardMusicRef, 'boardMusic', SOUND_FILES.boardMusic, musicVol);
+      stopLoop(narrativeMusicRef);
+      stopLoop(rainRef);
+      startLoop(lampRef, 'lampHum', SOUND_FILES.lampHum, ambienceVol * 0.5);
+    } else if (isEndingScreen) {
+      // Quiet reflective noir bed + soft rain (no dead silence on the finale)
+      startLoop(deskMusicRef, 'deskMusic', SOUND_FILES.deskMusic, musicVol * 0.65);
+      stopLoop(boardMusicRef);
+      stopLoop(narrativeMusicRef);
+      startLoop(rainRef, 'rainAmbience', SOUND_FILES.rainAmbience, ambienceVol * 0.5);
+      stopLoop(lampRef);
+    } else {
+      stopAllLoops();
+    }
+  }, [startLoop, stopLoop, stopAllLoops]);
+
   useEffect(() => {
-    const musicVolume = settings.musicVolume ?? 0.6;
-    const ambienceVolume = settings.ambienceVolume ?? 0.4;
+    manuallyStoppedRef.current = false;
+    applyScreenBeds(activeScreen, musicVolume, ambienceVolume);
+  }, [activeScreen, musicVolume, ambienceVolume, applyScreenBeds]);
 
-    // 'story' was missing, so the Story hub (and everything mapped to it) sat
-    // in silence rather than under the desk bed.
-    const DESK_SCREENS = ['desk', 'prologue', 'menu', 'archive', 'stats', 'settings', 'story'];
-    const isDeskScreen = DESK_SCREENS.includes(activeScreen);
-    const isBoardScreen = activeScreen === 'board';
-    const isNarrativeScreen = activeScreen === 'caseFile';
-
-    // Music
-    if (isDeskScreen) {
-      startLoop(deskMusicRef, 'deskMusic', SOUND_FILES.deskMusic, musicVolume);
-      stopLoop(boardMusicRef);
-      stopLoop(narrativeMusicRef);
-    } else if (isBoardScreen) {
-      stopLoop(deskMusicRef);
-      startLoop(boardMusicRef, 'boardMusic', SOUND_FILES.boardMusic, musicVolume);
-      stopLoop(narrativeMusicRef);
-    } else if (isNarrativeScreen) {
-      stopLoop(deskMusicRef);
-      stopLoop(boardMusicRef);
-      startLoop(narrativeMusicRef, 'narrativeMusic', SOUND_FILES.narrativeMusic, musicVolume * 0.8);
-    } else {
-      stopLoop(deskMusicRef);
-      stopLoop(boardMusicRef);
-      stopLoop(narrativeMusicRef);
-    }
-
-    // Ambience
-    if (isDeskScreen) {
-      startLoop(rainRef, 'rainAmbience', SOUND_FILES.rainAmbience, ambienceVolume * 0.6);
-      startLoop(lampRef, 'lampHum', SOUND_FILES.lampHum, ambienceVolume * 0.4);
-    } else if (isBoardScreen) {
-      startLoop(rainRef, 'rainAmbience', SOUND_FILES.rainAmbience, ambienceVolume);
-      stopLoop(lampRef);
-    } else if (isNarrativeScreen) {
-      startLoop(rainRef, 'rainAmbience', SOUND_FILES.rainAmbience, ambienceVolume * 0.5);
-      stopLoop(lampRef);
-    } else {
-      stopLoop(rainRef);
-      stopLoop(lampRef);
-    }
-
-    if (activeScreen === 'solved' || activeScreen === 'splash') {
-      stopLoop(deskMusicRef);
-      stopLoop(boardMusicRef);
-      stopLoop(narrativeMusicRef);
-      stopLoop(rainRef);
-      stopLoop(lampRef);
-    }
-  }, [activeScreen, settings.musicVolume, settings.ambienceVolume, startLoop, stopLoop]);
+  // Pause active looping beds when app goes to background/inactive and resume
+  // cleanly on foreground return at the latest screen and volume settings.
+  useEffect(() => {
+    if (!AppState?.addEventListener) return undefined;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const active = isAppStateActive(nextState);
+      appActiveRef.current = active;
+      if (!active) {
+        stopAllLoops();
+      } else if (!manuallyStoppedRef.current) {
+        const { activeScreen: screen, musicVolume: mVol, ambienceVolume: aVol } = latestStateRef.current;
+        applyScreenBeds(screen, mVol, aVol);
+      }
+    });
+    return () => {
+      try {
+        subscription?.remove?.();
+      } catch (e) {
+        // ignore
+      }
+    };
+  }, [applyScreenBeds, stopAllLoops]);
 
   /** One-shots restart from 0 even if the previous play is still ringing out. */
   const fireOneShot = useCallback(async (ref, key, file, volume) => {
-    if (volume <= 0) return;
-    const player = ensureSound(ref, key, file, { isLooping: false });
+    const safeVolume = resolveVolume(volume, DEFAULT_SFX_VOLUME);
+    if (safeVolume <= 0) return;
+    const player = ensureSound(ref, key, file, {
+      isLooping: false,
+      keepAudioSessionActive: true,
+    });
     if (!player) return;
     try {
-      player.volume = volume;
+      player.volume = safeVolume;
       await player.seekTo(0);
       if (releasedRef.current || ref.current !== player) return;
-      player.play();
+      safePlay(player);
     } catch (e) {
       // ignore
     }
   }, [ensureSound]);
 
+  /** Victory sting ONLY for solved/end-state screens: clears looping beds first. */
   const playVictory = useCallback(async () => {
-    stopLoop(deskMusicRef);
-    stopLoop(boardMusicRef);
-    stopLoop(narrativeMusicRef);
-    stopLoop(rainRef);
-    stopLoop(lampRef);
-    await fireOneShot(victoryRef, 'victory', SOUND_FILES.victory, settings.musicVolume);
-  }, [settings.musicVolume, fireOneShot, stopLoop]);
+    manuallyStoppedRef.current = true;
+    stopAllLoops();
+    await fireOneShot(victoryRef, 'victory', SOUND_FILES.victory, sfxVolume);
+  }, [sfxVolume, fireOneShot, stopAllLoops]);
+
+  /** Revelation sting layered over active beds without stopping music or ambience. */
+  const playReveal = useCallback(
+    () => fireOneShot(revealRef, 'reveal', SOUND_FILES.victory, sfxVolume),
+    [sfxVolume, fireOneShot]
+  );
+
+  /** Page-turn paper rustle layered over active narrative beds. */
+  const playPageFlip = useCallback(
+    () => fireOneShot(pageFlipRef, 'pageFlip', SOUND_FILES.pageFlip, sfxVolume),
+    [sfxVolume, fireOneShot]
+  );
 
   const playSelect = useCallback(
-    () => fireOneShot(selectRef, 'select', SOUND_FILES.select, settings.sfxVolume),
-    [settings.sfxVolume, fireOneShot]
+    () => fireOneShot(selectRef, 'select', SOUND_FILES.select, sfxVolume),
+    [sfxVolume, fireOneShot]
   );
 
   const playSubmit = useCallback(
-    () => fireOneShot(submitRef, 'submit', SOUND_FILES.submit, settings.sfxVolume),
-    [settings.sfxVolume, fireOneShot]
+    () => fireOneShot(submitRef, 'submit', SOUND_FILES.submit, sfxVolume),
+    [sfxVolume, fireOneShot]
   );
 
   const playFailure = useCallback(
-    () => fireOneShot(failureRef, 'failure', SOUND_FILES.failure, settings.sfxVolume),
-    [settings.sfxVolume, fireOneShot]
+    () => fireOneShot(failureRef, 'failure', SOUND_FILES.failure, sfxVolume),
+    [sfxVolume, fireOneShot]
   );
 
   const stopAll = useCallback(async () => {
+    manuallyStoppedRef.current = true;
     allRefs.forEach((ref) => {
       const player = ref.current;
       if (!player) return;
@@ -259,9 +354,12 @@ export function useAudioController(activeScreen, settings) {
 
   return useMemo(() => ({
     playVictory,
+    playReveal,
+    playPageFlip,
     playSelect,
     playSubmit,
     playFailure,
     stopAll,
-  }), [playVictory, playSelect, playSubmit, playFailure, stopAll]);
+  }), [playVictory, playReveal, playPageFlip, playSelect, playSubmit, playFailure, stopAll]);
 }
+

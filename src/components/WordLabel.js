@@ -87,6 +87,7 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(12, 13, 18, 0.35)',
     textShadowRadius: 4,
     textShadowOffset: { width: 0, height: 2 },
+    overflow: 'visible',
   },
   muted: {
     color: COLORS.textMuted,

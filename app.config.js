@@ -11,10 +11,10 @@
  * 2. Leave GEMINI_PROXY_URL empty
  *
  * Production (proxy - secure):
- * 1. Deploy the Cloudflare Worker (see proxy/README.md)
- * 2. Set GEMINI_PROXY_URL to your worker URL
+ * 1. Deploy the Vercel Edge proxy (see proxy/README.md)
+ * 2. Set GEMINI_PROXY_URL to your Vercel proxy URL
  * 3. Optionally set APP_TOKEN for extra security
- * 4. GEMINI_API_KEY is NOT needed (it's in Cloudflare secrets)
+ * 4. GEMINI_API_KEY is NOT needed (it's in Vercel environment variables)
  */
 
 /**
@@ -62,9 +62,13 @@ export default {
     assetBundlePatterns: ['assets/**/*'],
     ios: {
       supportsTablet: true,
+      requireFullScreen: true,
       bundleIdentifier: 'com.deadletters.app',
       buildNumber: '1.0.0',
       icon: './assets/icon.png',
+      infoPlist: {
+        ITSAppUsesNonExemptEncryption: false,
+      },
     },
     android: {
       adaptiveIcon: {
@@ -96,9 +100,9 @@ export default {
         enableBackgroundRecording: false,
       }],
       'expo-image',
+      'expo-notifications',
       'expo-sharing',
       'expo-splash-screen',
-      'expo-status-bar',
     ],
     extra: {
       eas: {

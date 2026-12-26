@@ -1,13 +1,16 @@
 # Dead Letters — Cloud Agent Guide
 
-Supplements `CLAUDE.md` with environment-specific notes for Cursor Cloud Agents.
+Supplements `CLAUDE.md` with environment-specific notes for Cloud Agents.
 
 ## Quick verification (no device required)
 
 | Command | Purpose |
 |---------|---------|
-| `npm install` | Install dependencies (`postinstall` runs `patch-package`) |
-| `npm test` | Run all 137 Jest tests (21 suites) — primary CI verification |
+| `npm install` | Install dependencies |
+| `npm test` | Run all 72 Jest test suites (672 tests) across `logic` & `ui` projects (incl. `src/assets/__tests__/` & `src/screens/__tests__/`) |
+| `npm run test:ci` | Run Jest in CI mode with project-wide coverage (`jest --ci --coverage` — 60.23% stmts / 48.05% branches / 63.62% funcs / 61.81% lines) |
+| `npm run doctor` | Run `npx expo-doctor` (SDK 57 dependency & config verification — 21/21) |
+| `npm run smoke-test` | Live Gemini proxy smoke test (`scripts/smoke-test-gemini.mjs`) |
 | `node -e 'require("@babel/core").transformFileSync("src/screens/DeskScreen.js")'` | Babel parse-check after editing RN files |
 
 There is **no ESLint/Prettier** configured in this repo.
@@ -29,15 +32,19 @@ The shared dev proxy is documented in `CLAUDE.md`. Do **not** commit `.env`.
 ### Expo web (browser preview)
 
 ```bash
-# Web bundling requires the Lottie web peer (not in package.json by default):
-npm install @lottiefiles/dotlottie-react
-
 npx expo start --web --port 8081
 ```
 
 Open `http://localhost:8081`. Use **tmux** for long-running dev servers.
 
-**Hello-world path:** Splash → tap to enter → Prologue → "BEGIN INVESTIGATION" → skip tutorial → **Desk** screen (shows Case 001-A "The Visitor").
+**Hello-world path:** Splash → tap to enter → Prologue → "BEGIN INVESTIGATION" → skip tutorial → **Desk** screen (shows Case 001-A "The Letter He Never Wrote").
+
+### Export bundle checks (CI-matched)
+
+```bash
+npx expo export --platform android --output-dir /tmp/dl-android   # ~5.1 MiB (5.3 MB) .hbc bundle, 18 MB total
+npx expo export --platform web --output-dir /tmp/dl-web           # ~3.3 MiB (3.4 MB) .js bundle, 16 MB total
+```
 
 ### Metro without web
 
@@ -51,7 +58,6 @@ Open `http://localhost:8081`. Use **tmux** for long-running dev servers.
 | `npm install` (root) | Tests + Expo | `package-lock.json` → npm |
 | `.env` with `GEMINI_PROXY_URL` | LLM story generation | Static chapter 001A works without |
 | Gemini proxy (Vercel) | Generated chapters | `proxy/` subproject; deploy separately |
-| `@lottiefiles/dotlottie-react` | **Web target only** | Peer of `lottie-react-native`; install ad hoc |
 
 ## Proxy subproject
 

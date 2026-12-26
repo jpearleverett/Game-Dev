@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
@@ -19,12 +19,15 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
     () =>
       cases
         .map((caseData) => {
-          const unlocked = progress.unlockedCaseIds.includes(caseData.id)
+          const unlockedIds = progress?.unlockedCaseIds || [];
+          const solvedIds = progress?.solvedCaseIds || [];
+          const failedIds = progress?.failedCaseIds || [];
+          const unlocked = unlockedIds.includes(caseData.id)
             || completedCaseNumbers.includes(caseData.caseNumber)
             || caseData.caseNumber === activeCaseNumber;
-          const solved = progress.solvedCaseIds.includes(caseData.id)
+          const solved = solvedIds.includes(caseData.id)
             || completedCaseNumbers.includes(caseData.caseNumber);
-          const failed = progress.failedCaseIds.includes(caseData.id);
+          const failed = failedIds.includes(caseData.id);
           return { ...caseData, unlocked, solved, failed };
         })
         .filter((c) => c.unlocked || c.solved || c.caseNumber === '001A'),
@@ -47,7 +50,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
           source={COMIC_LOCATIONS.civic_archive}
           issueTag="RECORDS ANNEX · OPEN DOSSIERS"
           anomalyLevel="subtle"
-          aspectRatio={16 / 9}
+          aspectRatio={4 / 3}
           compact
           reducedMotion={reducedMotion}
         />

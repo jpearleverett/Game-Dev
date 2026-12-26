@@ -5,7 +5,7 @@
  * for generating dynamic story content after Chapter 1.
  *
  * Supports two modes:
- * 1. Proxy mode (secure): Calls your Cloudflare Worker proxy
+ * 1. Proxy mode (secure): Calls your Vercel Edge proxy
  * 2. Direct mode (dev): Calls Gemini API directly with embedded key
  */
 
@@ -37,9 +37,18 @@ const BLOCKED_FINISH_REASONS = new Set([
   'BLOCKLIST',
   'SPII',
   'MALFORMED_FUNCTION_CALL',
+  'IMAGE_SAFETY',
+  'IMAGE_PROHIBITED_CONTENT',
 ]);
 
-// Get configuration from environment (baked in at build time).
+const SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
+];
+
+// Get configuration from environment lazily (avoid reading Constants.expoConfig at module import time).
 // Coerced to a non-empty string, never merely truthy: Expo's config
 // normalization used to serialize an unset `extra` value as `{}`, which is
 // truthy, so `|| null` kept it and `X-App-Token` went out as
@@ -47,21 +56,45 @@ const BLOCKED_FINISH_REASONS = new Set([
 // this is the second line of defense, since a manifest cached by an older
 // build can still carry the old shape.
 const envString = (value) => (typeof value === 'string' && value.trim().length ? value.trim() : null);
-const ENV_API_KEY = envString(Constants.expoConfig?.extra?.geminiApiKey);
-const ENV_PROXY_URL = envString(Constants.expoConfig?.extra?.geminiProxyUrl);
-const ENV_APP_TOKEN = envString(Constants.expoConfig?.extra?.appToken);
 
-// Default configuration - model id lives in src/constants/gemini.js
-const DEFAULT_CONFIG = {
+function getExpoExtra() {
+  try {
+    return Constants?.expoConfig?.extra
+      || Constants?.manifest2?.extra?.expoClient?.extra
+      || Constants?.manifest?.extra
+      || {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+function getEnvConfig() {
+  const extra = getExpoExtra();
+  return {
+    apiKey: envString(extra.geminiApiKey),
+    proxyUrl: envString(extra.geminiProxyUrl),
+    appToken: envString(extra.appToken),
+  };
+}
+
+// Base configuration defaults without eager Constants access at module load
+const BASE_DEFAULT_CONFIG = {
   provider: 'gemini',
   model: GEMINI_MODEL, // See src/constants/gemini.js for the model contract
-  apiKey: ENV_API_KEY, // Only used in direct mode (dev)
-  proxyUrl: ENV_PROXY_URL, // Vercel Edge proxy URL (production)
-  appToken: ENV_APP_TOKEN, // Optional auth token for proxy
+  apiKey: null, // Hydrated lazily from Constants; only used in direct mode (dev)
+  proxyUrl: null, // Hydrated lazily from Constants; Vercel Edge proxy URL (production)
+  appToken: null, // Hydrated lazily from Constants; optional auth token for proxy
   baseUrl: null, // For custom endpoints (direct mode only)
   maxRetries: 4, // 4 retries for mobile network resilience
   timeout: 300000, // 300 seconds (5 min) - matches Vercel maxDuration for long generations
 };
+
+function getDefaultConfig() {
+  return {
+    ...BASE_DEFAULT_CONFIG,
+    ...getEnvConfig(),
+  };
+}
 
 /**
  * HTTP statuses worth retrying. Everything else from the API is deterministic:
@@ -138,13 +171,16 @@ function extractCandidateContent(candidate) {
 
 class LLMService {
   constructor() {
-    this.config = { ...DEFAULT_CONFIG };
+    this.config = { ...BASE_DEFAULT_CONFIG };
+    this._envHydrated = false;
     this.initialized = false;
+    this._initPromise = null;
 
     // ========== RATE LIMITING ==========
     // Prevents burst requests from overwhelming the API during preloading
     this.requestQueue = [];
     this.isProcessingQueue = false;
+    this._queueTimer = null;
     this.lastRequestTime = 0;
     this.minRequestInterval = 500; // Minimum 500ms between requests
     this.maxConcurrentRequests = 2; // Max concurrent API calls
@@ -163,6 +199,19 @@ class LLMService {
     // Explicit context caching for cost optimization
     this.caches = new Map(); // In-memory cache registry: cacheKey -> { name, expireTime, metadata }
     this.cacheInitialized = false;
+  }
+
+  /**
+   * Lazily hydrate build-time environment config from expo-constants on first use
+   * (rather than at module import time). Preserves any values already set in memory.
+   */
+  _hydrateEnvConfig() {
+    if (this._envHydrated) return;
+    const env = getEnvConfig();
+    if (this.config.apiKey == null && env.apiKey) this.config.apiKey = env.apiKey;
+    if (this.config.proxyUrl == null && env.proxyUrl) this.config.proxyUrl = env.proxyUrl;
+    if (this.config.appToken == null && env.appToken) this.config.appToken = env.appToken;
+    this._envHydrated = true;
   }
 
   /**
@@ -231,7 +280,7 @@ class LLMService {
     const safeData = { ...(requestData || {}) };
     if (typeof safeData.callback === 'function') {
       // Register callback for this session and persist only an id.
-      const callbackId = safeData.callbackId || `${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+      const callbackId = safeData.callbackId || `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       this.offlineCallbackRegistry.set(callbackId, safeData.callback);
       safeData.callbackId = callbackId;
       delete safeData.callback;
@@ -241,7 +290,7 @@ class LLMService {
     }
 
     const queueItem = {
-      id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
       timestamp: Date.now(),
       data: safeData,
       retryCount: 0,
@@ -367,6 +416,10 @@ class LLMService {
    * Cleanup on service destruction
    */
   destroy() {
+    if (this._queueTimer) {
+      clearTimeout(this._queueTimer);
+      this._queueTimer = null;
+    }
     if (this.networkUnsubscribe) {
       this.networkUnsubscribe();
       this.networkUnsubscribe = null;
@@ -387,97 +440,139 @@ class LLMService {
   }
 
   /**
-   * Process the request queue with rate limiting
+   * Event-driven queue drainer (no 100ms busy-polling).
+   * Dispatches up to maxConcurrentRequests, spacing starts by minRequestInterval,
+   * and immediately drains the next queued item when an active request settles.
    */
-  async _processQueue() {
+  _processQueue() {
     if (this.isProcessingQueue) return;
-    this.isProcessingQueue = true;
+    if (this.requestQueue.length === 0) return;
+    if (this.activeRequests >= this.maxConcurrentRequests) return;
 
-    while (this.requestQueue.length > 0) {
-      // Wait if we're at max concurrent requests
-      if (this.activeRequests >= this.maxConcurrentRequests) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        continue;
+    const timeSinceLastRequest = Date.now() - this.lastRequestTime;
+    if (this.minRequestInterval > 0 && timeSinceLastRequest < this.minRequestInterval) {
+      if (!this._queueTimer) {
+        const delay = this.minRequestInterval - timeSinceLastRequest;
+        this._queueTimer = setTimeout(() => {
+          this._queueTimer = null;
+          this._processQueue();
+        }, delay);
       }
-
-      // Enforce minimum interval between requests
-      const timeSinceLastRequest = Date.now() - this.lastRequestTime;
-      if (timeSinceLastRequest < this.minRequestInterval) {
-        await new Promise(resolve => setTimeout(resolve, this.minRequestInterval - timeSinceLastRequest));
-      }
-
-      const { requestFn, resolve, reject } = this.requestQueue.shift();
-      this.activeRequests++;
-      this.lastRequestTime = Date.now();
-
-      // Execute the request
-      requestFn()
-        .then(result => {
-          this.activeRequests--;
-          resolve(result);
-        })
-        .catch(error => {
-          this.activeRequests--;
-          reject(error);
-        });
+      return;
     }
 
-    this.isProcessingQueue = false;
+    this.isProcessingQueue = true;
+    try {
+      while (this.requestQueue.length > 0 && this.activeRequests < this.maxConcurrentRequests) {
+        const elapsed = Date.now() - this.lastRequestTime;
+        if (this.minRequestInterval > 0 && elapsed < this.minRequestInterval) {
+          if (!this._queueTimer) {
+            this._queueTimer = setTimeout(() => {
+              this._queueTimer = null;
+              this._processQueue();
+            }, this.minRequestInterval - elapsed);
+          }
+          break;
+        }
+
+        const { requestFn, resolve, reject } = this.requestQueue.shift();
+        this.activeRequests++;
+        this.lastRequestTime = Date.now();
+
+        Promise.resolve()
+          .then(() => requestFn())
+          .then(
+            (result) => {
+              this.activeRequests = Math.max(0, this.activeRequests - 1);
+              resolve(result);
+              this._processQueue();
+            },
+            (error) => {
+              this.activeRequests = Math.max(0, this.activeRequests - 1);
+              reject(error);
+              this._processQueue();
+            },
+          );
+      }
+    } finally {
+      this.isProcessingQueue = false;
+    }
   }
 
   /**
-   * Initialize the service with saved configuration
+   * Initialize the service with saved configuration.
+   * Deduplicates concurrent callers with an in-flight promise.
    */
   async init() {
     if (this.initialized) return;
+    if (this._initPromise) return this._initPromise;
 
-    try {
-      const savedConfig = await AsyncStorage.getItem(LLM_CONFIG_KEY);
-      if (savedConfig) {
-        this.config = { ...DEFAULT_CONFIG, ...JSON.parse(savedConfig) };
-      }
-
-      // Enforce Gemini-only configuration for this app.
-      if (this.config.provider !== 'gemini') {
-        console.warn('[LLMService] Non-gemini provider found in saved config. Forcing provider="gemini".');
-        this.config.provider = 'gemini';
-      }
-      // The model id is owned by src/constants/gemini.js, not by the save file.
-      // A persisted id from a previous build would otherwise outlive a model
-      // upgrade and split the app across two models — the uncached calls on the
-      // stale one, the cached ones on the new one.
-      if (this.config.model !== GEMINI_MODEL) {
-        if (this.config.model) {
-          console.warn(`[LLMService] Persisted model "${this.config.model}" != "${GEMINI_MODEL}"; using the current model.`);
+    this._initPromise = (async () => {
+      try {
+        this._hydrateEnvConfig();
+        const envDefaults = getDefaultConfig();
+        const savedConfig = await AsyncStorage.getItem(LLM_CONFIG_KEY);
+        if (savedConfig) {
+          const parsed = JSON.parse(savedConfig);
+          const { apiKey: _ignoredKey, appToken: _ignoredToken, ...safeSaved } =
+            parsed && typeof parsed === 'object' ? parsed : {};
+          this.config = {
+            ...envDefaults,
+            ...safeSaved,
+            // Never restore plaintext secrets from AsyncStorage; keep build-time env or explicit in-memory overrides
+            apiKey: this.config.apiKey ?? envDefaults.apiKey,
+            appToken: this.config.appToken ?? envDefaults.appToken,
+            proxyUrl: safeSaved.proxyUrl || this.config.proxyUrl || envDefaults.proxyUrl,
+          };
         }
-        this.config.model = GEMINI_MODEL;
+
+        // Enforce Gemini-only configuration for this app.
+        if (this.config.provider !== 'gemini') {
+          console.warn('[LLMService] Non-gemini provider found in saved config. Forcing provider="gemini".');
+          this.config.provider = 'gemini';
+        }
+        // The model id is owned by src/constants/gemini.js, not by the save file.
+        // A persisted id from a previous build would otherwise outlive a model
+        // upgrade and split the app across two models — the uncached calls on the
+        // stale one, the cached ones on the new one.
+        if (this.config.model !== GEMINI_MODEL) {
+          if (this.config.model) {
+            console.warn(`[LLMService] Persisted model "${this.config.model}" != "${GEMINI_MODEL}"; using the current model.`);
+          }
+          this.config.model = GEMINI_MODEL;
+        }
+
+        // Load any persisted offline queue
+        await this._loadOfflineQueue();
+
+        // Check initial network state
+        await this.checkOnline();
+
+        this.initialized = true;
+
+        // Sweep the local cache registry. Nothing called this, so the persisted
+        // map of context caches only ever grew: entries whose remote cache expired
+        // hours ago stayed on disk and were still offered to completeWithCache,
+        // which then had to discover the 404 the slow way.
+        this.cleanExpiredCaches().catch((e) => {
+          log.debug('LLMService', `Cache sweep skipped: ${e?.message}`);
+        });
+      } catch (error) {
+        console.warn('[LLMService] Failed to load config:', error);
+        this.initialized = true;
+      } finally {
+        this._initPromise = null;
       }
+    })();
 
-      // Load any persisted offline queue
-      await this._loadOfflineQueue();
-
-      // Check initial network state
-      await this.checkOnline();
-
-      this.initialized = true;
-
-      // Sweep the local cache registry. Nothing called this, so the persisted
-      // map of context caches only ever grew: entries whose remote cache expired
-      // hours ago stayed on disk and were still offered to completeWithCache,
-      // which then had to discover the 404 the slow way.
-      this.cleanExpiredCaches().catch((e) => {
-        log.debug('LLMService', `Cache sweep skipped: ${e?.message}`);
-      });
-    } catch (error) {
-      console.warn('[LLMService] Failed to load config:', error);
-      this.initialized = true;
-    }
+    return this._initPromise;
   }
 
   /**
-   * Update configuration
+   * Update configuration (strips secrets before persisting to AsyncStorage)
    */
   async setConfig(newConfig) {
+    this._hydrateEnvConfig();
     this.config = { ...this.config, ...newConfig };
     // The model id is owned by src/constants/gemini.js. init() enforces this
     // against the save file, but setConfig could put any id straight on the
@@ -490,8 +585,8 @@ class LLMService {
       this.config.model = GEMINI_MODEL;
     }
     try {
-      // Don't persist the API key in plain text - in production use secure storage
-      const configToSave = { ...this.config };
+      // Never persist API keys or app tokens in plain text in AsyncStorage
+      const { apiKey: _apiKey, appToken: _appToken, ...configToSave } = this.config;
       await AsyncStorage.setItem(LLM_CONFIG_KEY, JSON.stringify(configToSave));
     } catch (error) {
       console.warn('[LLMService] Failed to save config:', error);
@@ -499,9 +594,10 @@ class LLMService {
   }
 
   /**
-   * Set API key
+   * Set API key (in memory only)
    */
   setApiKey(apiKey) {
+    this._hydrateEnvConfig();
     this.config.apiKey = apiKey;
   }
 
@@ -509,6 +605,7 @@ class LLMService {
    * Check if service is configured and ready
    */
   isConfigured() {
+    this._hydrateEnvConfig();
     // Proxy mode (production) does not require an API key on-device.
     // Direct mode requires a key.
     return !!this.config.proxyUrl || !!this.config.apiKey;
@@ -843,10 +940,54 @@ class LLMService {
   }
 
   /**
+   * Read response.text() while honoring an AbortSignal so a stalled body read
+   * cannot hang indefinitely after headers arrive.
+   */
+  _readResponseTextWithSignal(response, signal) {
+    if (!signal) return response.text();
+    if (signal.aborted) {
+      const abortErr = new Error('Request timed out');
+      abortErr.name = 'AbortError';
+      abortErr.isTimeout = true;
+      return Promise.reject(abortErr);
+    }
+    if (typeof signal.addEventListener !== 'function') {
+      return response.text();
+    }
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        const abortErr = new Error('Request timed out');
+        abortErr.name = 'AbortError';
+        abortErr.isTimeout = true;
+        reject(abortErr);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      Promise.resolve()
+        .then(() => response.text())
+        .then(
+          (text) => {
+            signal.removeEventListener('abort', onAbort);
+            resolve(text);
+          },
+          (err) => {
+            signal.removeEventListener('abort', onAbort);
+            reject(err);
+          },
+        );
+    });
+  }
+
+  /**
    * Try SSE streaming using react-native-sse (XMLHttpRequest-based)
    * More reliable on Android than fetch-based streaming
    */
   async _trySSEStreaming(url, requestBody, headers, localRequestId, bodyReadStart, overallTimeoutMs = null) {
+    if (typeof XMLHttpRequest === 'undefined') {
+      const err = new Error('XMLHttpRequest is not defined');
+      err.isTransportIncompatible = true;
+      throw err;
+    }
+
     return new Promise((resolve, reject) => {
       const chunks = [];
       let heartbeatCount = 0;
@@ -874,7 +1015,9 @@ class LLMService {
         if (timeSinceData > 45000 && !hasCompleted) {
           console.error(`[LLMService] [${localRequestId}] SSE timeout: no data for ${Math.round(timeSinceData/1000)}s`);
           cleanup();
-          reject(new Error('SSE stream timeout: no data received for 45 seconds'));
+          const timeoutErr = new Error('SSE stream timeout: no data received for 45 seconds');
+          timeoutErr.isTimeout = true;
+          reject(timeoutErr);
         }
       }, 5000);
 
@@ -888,7 +1031,10 @@ class LLMService {
             if (hasCompleted) return;
             console.error(`[LLMService] [${localRequestId}] SSE deadline reached after ${Math.round(overallTimeoutMs / 1000)}s`);
             cleanup();
-            reject(new Error('Request timed out'));
+            const timeoutErr = new Error('Request timed out');
+            timeoutErr.name = 'AbortError';
+            timeoutErr.isTimeout = true;
+            reject(timeoutErr);
           }, overallTimeoutMs)
         : null;
 
@@ -1028,8 +1174,8 @@ class LLMService {
   }
 
   /**
-   * Try to read response body using expo/fetch streaming
-   * Expo SDK 52+ has native streaming support
+   * Try to read response body using expo/fetch streaming (or response.text() on the
+   * same HTTP response when ReadableStream is unsupported, avoiding duplicate upstream calls).
    */
   async _tryExpoFetchStreaming(url, requestBody, headers, signal, localRequestId, bodyReadStart) {
     console.log(`[LLMService] [${localRequestId}] Trying expo/fetch streaming...`);
@@ -1046,10 +1192,37 @@ class LLMService {
       signal,
     });
 
-    // Check if streaming is available
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const headerRetry = response.headers?.get?.('Retry-After');
+      throw applicationError(errBody.error || `Proxy HTTP ${response.status}`, {
+        status: errBody.geminiStatus ?? response.status,
+        details: errBody.details ?? response.statusText ?? null,
+        permanent: errBody.permanent === true,
+        retryAfter: errBody.retryAfter ?? (headerRetry ? parseInt(headerRetry, 10) : null),
+      });
+    }
+
+    // Check if streaming is available; if not, read the already-fetched response via text()
+    // without launching a duplicate request to the proxy.
     const reader = response.body?.getReader?.();
     if (!reader) {
-      throw new Error('expo/fetch does not support streaming on this platform');
+      log.debug('LLMService', `[${localRequestId}] expo/fetch streaming unavailable, reading body with response.text()...`);
+      const progressInterval = setInterval(() => {
+        const elapsed = Date.now() - bodyReadStart;
+        log.debug('LLMService', `[${localRequestId}] Still waiting for response body... (${Math.round(elapsed/1000)}s elapsed)`);
+      }, 10000);
+      try {
+        const responseText = await this._readResponseTextWithSignal(response, signal);
+        return {
+          responseText,
+          heartbeatCount: 0,
+          streamingMethod: 'expoFetch-text',
+          response,
+        };
+      } finally {
+        clearInterval(progressInterval);
+      }
     }
 
     console.log(`[LLMService] [${localRequestId}] expo/fetch streaming available, reading...`);
@@ -1064,7 +1237,11 @@ class LLMService {
         let timeoutHandle;
         const readPromise = reader.read();
         const timeoutPromise = new Promise((_, reject) => {
-          timeoutHandle = setTimeout(() => reject(new Error('No data received for 30 seconds')), chunkTimeout);
+          timeoutHandle = setTimeout(() => {
+            const err = new Error('No data received for 30 seconds');
+            err.isTimeout = true;
+            reject(err);
+          }, chunkTimeout);
         });
 
         let result;
@@ -1111,7 +1288,7 @@ class LLMService {
     const MAX_RATE_LIMIT_WAITS = 3;
     let rateLimitWaits = 0;
     const operationStart = Date.now();
-    const localRequestId = `llm_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 4)}`;
+    const localRequestId = `llm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
     console.log(`[LLMService] [${localRequestId}] Starting: ${model}, ${messages.length} msgs${responseSchema ? ', structured' : ''}`);
 
@@ -1206,14 +1383,17 @@ class LLMService {
           response = result.response;
           clearTimeout(timeoutId);
         } catch (sseError) {
-          if (sseError.isApplicationError) {
+          // Never fall through to Method 2/3 on application errors or deadline/AbortError timeouts
+          // (falling through on timeout would launch a duplicate upstream Gemini call).
+          if (sseError.isApplicationError || sseError.isTimeout || sseError.name === 'AbortError') {
             clearTimeout(timeoutId);
             throw sseError;
           }
 
           console.warn(`[LLMService] [${localRequestId}] SSE streaming failed: ${sseError.message}, trying expo/fetch...`);
 
-          // Method 2: Try expo/fetch streaming
+          // Method 2: Try expo/fetch streaming (falls back to response.text() on the SAME
+          // response when ReadableStream is unavailable, keeping timeoutId armed through body read).
           try {
             const result = await this._tryExpoFetchStreaming(
               this.config.proxyUrl,
@@ -1229,9 +1409,14 @@ class LLMService {
             response = result.response;
             clearTimeout(timeoutId);
           } catch (expoError) {
+            if (expoError.isApplicationError || expoError.isTimeout || expoError.name === 'AbortError') {
+              clearTimeout(timeoutId);
+              throw expoError;
+            }
+
             console.warn(`[LLMService] [${localRequestId}] expo/fetch streaming failed: ${expoError.message}, using response.text() fallback...`);
 
-            // Method 3: Fallback to expoFetch with response.text()
+            // Method 3: Fallback to expoFetch with response.text() (keep timeoutId armed until body read finishes)
             streamingMethod = 'expoFetch-text';
 
             const headersObj = new Headers(headers);
@@ -1242,9 +1427,8 @@ class LLMService {
               signal: controller.signal,
             });
 
-            clearTimeout(timeoutId);
-
             if (!response.ok) {
+              clearTimeout(timeoutId);
               const errBody = await response.json().catch(() => ({}));
               const headerRetry = response.headers?.get?.('Retry-After');
               throw applicationError(errBody.error || `Proxy HTTP ${response.status}`, {
@@ -1263,9 +1447,10 @@ class LLMService {
             }, 10000);
 
             try {
-              responseText = await response.text();
+              responseText = await this._readResponseTextWithSignal(response, controller.signal);
             } finally {
               clearInterval(progressInterval);
+              clearTimeout(timeoutId);
             }
           }
         }
@@ -2286,6 +2471,18 @@ class LLMService {
     const maxAttempts = 2;
     let lastError = null;
 
+    const extractRetryAfter = (response, errBody) => {
+      if (errBody && Number.isFinite(Number(errBody.retryAfter)) && Number(errBody.retryAfter) > 0) {
+        return Number(errBody.retryAfter);
+      }
+      const headerVal = response?.headers?.get?.('Retry-After');
+      if (headerVal) {
+        const parsed = parseInt(headerVal, 10);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      return null;
+    };
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       let controller;
       let timeoutId;
@@ -2315,18 +2512,19 @@ class LLMService {
             signal: controller.signal,
           });
 
-          clearTimeout(timeoutId);
-
           if (!response.ok) {
             const errBody = await response.json().catch(() => ({}));
+            clearTimeout(timeoutId);
             throw applicationError(errBody.error || `Image proxy HTTP ${response.status}`, {
               status: errBody.geminiStatus ?? response.status,
               details: errBody.details ?? null,
               permanent: errBody.permanent === true,
+              retryAfter: extractRetryAfter(response, errBody),
             });
           }
 
           const result = await response.json();
+          clearTimeout(timeoutId);
           const imageBase64 = result?.base64 || result?.data;
           if (!result?.success || !imageBase64) {
             throw applicationError(result?.error || 'Proxy returned no image data', {
@@ -2375,22 +2573,26 @@ class LLMService {
                   thinkingLevel,
                 },
               },
+              safetySettings: SAFETY_SETTINGS,
             }),
             signal: controller.signal,
           }
         );
 
-        clearTimeout(timeoutId);
-
         if (!response.ok) {
           const errBody = await response.json().catch(() => ({}));
+          clearTimeout(timeoutId);
           throw applicationError(
             `Gemini image API error: ${errBody.error?.message || `HTTP ${response.status}`}`,
-            { status: response.status }
+            {
+              status: response.status,
+              retryAfter: extractRetryAfter(response, errBody),
+            }
           );
         }
 
         const data = await response.json();
+        clearTimeout(timeoutId);
         if (data.promptFeedback?.blockReason) {
           throw applicationError(`Image blocked: ${data.promptFeedback.blockReason}`, { permanent: true });
         }
@@ -2431,7 +2633,11 @@ class LLMService {
           throw error;
         }
         if (attempt + 1 < maxAttempts) {
-          await this._sleep(withJitter(1500));
+          const retryAfterSec = Number(error.retryAfter);
+          const delayMs = error.geminiStatus === 429 && Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.min(retryAfterSec, 60) * 1000
+            : (error.geminiStatus === 429 ? withJitter(5000) : withJitter(1500));
+          await this._sleep(delayMs);
         }
       }
     }
