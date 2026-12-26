@@ -1,3 +1,4 @@
+import { GEMINI_MODEL } from '../../constants/gemini';
 import { llmService } from '../LLMService';
 import { CHARACTER_REFERENCE } from '../../data/characterReference';
 import { isKeystone } from '../../data/underMap';
@@ -55,6 +56,21 @@ function _buildExtendedStyleExamplesForCache() {
   }
 }
 
+// A Gemini cachedContents handle is bound to the model that created it, so the
+// model id has to be part of every cache key: after a model upgrade the old
+// caches must miss rather than be handed to the new model (which rejects them).
+const MODEL_CACHE_TAG = GEMINI_MODEL.replace(/[^a-zA-Z0-9]/g, '');
+
+// The chapter-start cache key prefix, in one place. Callers ask whether a cache
+// key is a chapter-start cache for a given chapter (to know the story history is
+// already cached and must not be repeated in the dynamic prompt); building that
+// prefix by hand at the call site is how it silently drifted once already.
+export const chapterStartCacheKeyPrefix = (chapter) =>
+  `story_chStart_${MODEL_CACHE_TAG}_c${chapter}_`;
+
+export const isChapterStartCacheKey = (cacheKey, chapter) =>
+  typeof cacheKey === 'string' && cacheKey.startsWith(chapterStartCacheKeyPrefix(chapter));
+
 const sanitizeCacheKeyPart = (value, fallback = 'default') => {
   const safe = String(value || '')
     .replace(/[^A-Za-z0-9_-]/g, '_')
@@ -65,10 +81,14 @@ const sanitizeCacheKeyPart = (value, fallback = 'default') => {
 };
 
 const getManyShotSignature = (beatType, chapterBeatType, hasExamples, rotationSeed = null) => {
+  // With the many-shot corpus retired there are no examples, so the static
+  // prefix is byte-identical for every beat type and every rotation. Varying
+  // the signature anyway would create (and pay to create) a separate Gemini
+  // context cache per beat type for identical content.
+  if (!hasExamples) return 'ms_none_r0';
   const { categories } = getManyShotCategories(beatType, chapterBeatType);
-  const signature = hasExamples ? categories.join('_') : 'none';
   const rotationTag = Number.isFinite(rotationSeed) ? `r${Math.abs(Math.floor(rotationSeed))}` : 'r0';
-  return sanitizeCacheKeyPart(`ms_${signature}_${rotationTag}`, 'ms_none');
+  return sanitizeCacheKeyPart(`ms_${categories.join('_')}_${rotationTag}`, 'ms_none');
 };
 
 /**
@@ -132,12 +152,13 @@ ${extendedExamples}
 }
 
 /**
- * Get or create cache for static content (beat-specific many-shot cached)
+ * Get or create the cache for static content (story bible, characters, craft,
+ * style exemplars).
  */
 async function _ensureStaticCache(beatType, chapterBeatType) {
   const manyShotExamples = buildManyShotExamples(beatType, chapterBeatType, 15);
   const manyShotSignature = getManyShotSignature(beatType, chapterBeatType, Boolean(manyShotExamples));
-  const cacheKey = `story_static_${manyShotSignature}_v${this.staticCacheVersion}`;
+  const cacheKey = `story_static_${MODEL_CACHE_TAG}_${manyShotSignature}_v${this.staticCacheVersion}`;
 
   const cachedKey = this.staticCacheKeysBySignature?.get(manyShotSignature);
   if (cachedKey) {
@@ -161,9 +182,6 @@ async function _ensureStaticCache(beatType, chapterBeatType) {
   // Create new cache
   console.log('[StoryGenerationService] 🔧 Creating static content cache...');
 
-  // Per Gemini implicit caching docs: "put large and common contents at the beginning"
-  // Many-shot examples (~20k tokens) are the largest stable content, so they go FIRST.
-  // This maximizes implicit cache hits across requests with similar prefixes.
   const staticParts = [];
   if (manyShotExamples) {
     staticParts.push('<many_shot_examples>');
@@ -175,10 +193,10 @@ async function _ensureStaticCache(beatType, chapterBeatType) {
 
   await llmService.createCache({
     key: cacheKey,
-    model: 'gemini-3.5-flash',
+    model: GEMINI_MODEL,
     systemInstruction: buildMasterSystemPrompt(),
     content: staticContent,
-    ttl: '7200s', // 2 hours (story sessions typically < 2 hours)
+    ttl: '57600s', // 16h: the static content is small and never varies per run
     metadata: {
       version: this.staticCacheVersion,
       created: new Date().toISOString(),
@@ -196,15 +214,24 @@ async function _ensureStaticCache(beatType, chapterBeatType) {
 
 /**
  * Get or create a chapter-start cache.
- * Includes the full static cache content PLUS beat-specific many-shot examples
- * and the story-so-far up to the end of the previous chapter.
+ * Includes the full static cache content plus the story-so-far up to the end of
+ * the previous chapter and this chapter's arc and outline.
  *
  * This reduces per-subchapter prompt size by moving the large shared prefix into an explicit cache.
+ *
+ * Note on cardinality: the many-shot exemplars are chosen per beat (A/B/C map to
+ * different categories), so this is one cache per (chapter, subchapter), not one
+ * per chapter. Each is reused across every request for that subchapter, the
+ * scene, its lazy second-choice bodies, and the path decisions.
  */
 async function _ensureChapterStartCache(chapter, subchapter, effectivePathKey, choiceHistory, context) {
   const beatType = this._getBeatType(chapter, subchapter);
   const chapterBeatType = STORY_STRUCTURE.chapterBeatTypes?.[chapter];
-  const rotationSeed = (Number.isFinite(chapter) ? chapter : 0) * 10 + (Number.isFinite(subchapter) ? subchapter : 0);
+  // Chapter-scoped, not subchapter-scoped. The cached content (static bible +
+  // the story up to the previous chapter + this chapter's arc and outline) is
+  // identical for A, B and C, so a per-subchapter seed built three byte-identical
+  // ~28k-token caches per chapter and paid for two of them on the critical path.
+  const rotationSeed = Number.isFinite(chapter) ? chapter : 0;
   const manyShotExamples = buildManyShotExamples(beatType, chapterBeatType, 15, { rotationSeed });
   const manyShotSignature = getManyShotSignature(beatType, chapterBeatType, Boolean(manyShotExamples), rotationSeed);
 
@@ -218,8 +245,27 @@ async function _ensureChapterStartCache(chapter, subchapter, effectivePathKey, c
     : [];
   const priorChoicesHash = this._hashChoiceHistoryForCache(priorChoices);
 
+  // The cached content includes the REALIZED prose of the prior chapters, which
+  // depends on the in-scene branches the player took (1A/1B/1C and 2A/2B/2C), // not just the A/B decisions priorChoicesHash covers. Without the branch in
+  // the key, a restart or NG+ inside the cache TTL that reaches the same
+  // decisions by different branches gets a byte-identical key and is handed the
+  // PREVIOUS run's story as its canon.
+  const priorBranches = (Array.isArray(context?.branchingChoices) ? context.branchingChoices : (Array.isArray(this.currentBranchingChoices) ? this.currentBranchingChoices : []))
+    .filter((bc) => {
+      const ch = this._extractChapterFromCase(bc?.caseNumber);
+      return Number.isFinite(ch) ? ch < chapter : false;
+    })
+    .map((bc) => `${bc.caseNumber}:${bc.secondChoice || bc.firstChoice || ''}`)
+    .sort();
+  const priorBranchHash = this._hashChoiceHistoryForCache(
+    priorBranches.map((entry) => {
+      const [caseNumber, optionKey] = entry.split(':');
+      return { caseNumber, optionKey };
+    })
+  );
+
   // Use a logical key to avoid collisions; store the actual cache key separately.
-  const logicalKey = `chStart:${chapter}:path:${effectivePathKey}:beat:${manyShotSignature}:choices:${priorChoicesHash}:sv${this.staticCacheVersion}:v${this.chapterStartCacheVersion}`;
+  const logicalKey = `chStart:${MODEL_CACHE_TAG}:${chapter}:path:${effectivePathKey}:beat:${manyShotSignature}:choices:${priorChoicesHash}:branches:${priorBranchHash}:sv${this.staticCacheVersion}:v${this.chapterStartCacheVersion}`;
   const existingKey = this.chapterStartCacheKeys.get(logicalKey);
   if (existingKey) {
     const existing = await llmService.getCache(existingKey);
@@ -228,7 +274,7 @@ async function _ensureChapterStartCache(chapter, subchapter, effectivePathKey, c
   }
 
   const safePath = String(effectivePathKey || 'ZZ').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'ZZ';
-  const cacheKey = `story_chStart_c${chapter}_${safePath}_${manyShotSignature}_sv${this.staticCacheVersion}_cv${this.chapterStartCacheVersion}_${priorChoicesHash}`;
+  const cacheKey = `${chapterStartCacheKeyPrefix(chapter)}${safePath}_${manyShotSignature}_sv${this.staticCacheVersion}_cv${this.chapterStartCacheVersion}_${priorChoicesHash}_${priorBranchHash}`;
 
   const existing = await llmService.getCache(cacheKey);
   if (existing) {
@@ -260,8 +306,6 @@ Opening mood: ${chapterOutline.openingMood || 'Unknown'}
 ${Array.isArray(chapterOutline.mustReference) && chapterOutline.mustReference.length ? `Must reference:\n${chapterOutline.mustReference.slice(0, 8).map((x) => `- ${x}`).join('\n')}` : ''}` : '### Chapter Outline\n- (Not available)'}
 `;
 
-  // Per Gemini implicit caching docs: "put large and common contents at the beginning"
-  // Many-shot examples (~20k tokens) are the largest stable content, so they go FIRST.
   const chapterCacheParts = [];
   if (manyShotExamples) {
     chapterCacheParts.push('<many_shot_examples>');
@@ -282,10 +326,15 @@ ${Array.isArray(chapterOutline.mustReference) && chapterOutline.mustReference.le
 
   await llmService.createCache({
     key: cacheKey,
-    model: 'gemini-3.5-flash',
+    model: GEMINI_MODEL,
     systemInstruction: buildMasterSystemPrompt(),
     content: chapterCacheContent,
-    ttl: '7200s',
+    // Must outlive the chapter gate. Gates run 6h (chapters 3-5) and 12h (6+),
+    // so at the old 2h TTL this prefix was GUARANTEED expired on every gated
+    // return: the first generation after every wait re-uploaded a ~200k-char
+    // cache from the phone before the scene could start, at exactly the moment
+    // the player came back to read.
+    ttl: '57600s', // 16h, past the longest gate
     metadata: {
       version: this.chapterStartCacheVersion,
       staticVersion: this.staticCacheVersion,
@@ -298,11 +347,16 @@ ${Array.isArray(chapterOutline.mustReference) && chapterOutline.mustReference.le
     },
   });
 
-  // Store cache content locally for prompt logging
-  this.chapterStartCacheContent.set(cacheKey, {
-    systemInstruction: buildMasterSystemPrompt(),
-    content: chapterCacheContent,
-  });
+  // Store cache content locally for prompt logging — only when logging is ON.
+  // This kept a full copy of every chapter-start prefix (tens of thousands of
+  // tokens each) for the life of the session, for a debug reader that is off by
+  // default and never read them.
+  if (this.fullPromptLoggingEnabled) {
+    this.chapterStartCacheContent.set(cacheKey, {
+      systemInstruction: buildMasterSystemPrompt(),
+      content: chapterCacheContent,
+    });
+  }
 
   this.chapterStartCacheKeys.set(logicalKey, cacheKey);
   console.log(`[StoryGenerationService] ✅ Chapter-start cache created: ${cacheKey}`);
@@ -310,15 +364,30 @@ ${Array.isArray(chapterOutline.mustReference) && chapterOutline.mustReference.le
 }
 
 
-function _buildPlayerTheorySection(underMap, currentChapter = null) {
+function _buildPlayerTheorySection(underMap, currentChapter = null, { mode = 'narrative' } = {}) {
+  // mode 'narrative', the scene-writing call, which authors fragments/relations
+  // and can resolve a belief.
+  // mode 'decisions', the pathDecisions call, which emits only 9 belief pairs.
+  // It needs the player's held fragments, revealed truths and sealed belief to
+  // ground groundedKey/evidence, and nothing else: every authoring instruction
+  // below names a field (beliefResolution, relations, falseReadings, echoes)
+  // that the pathDecisions schema does not have, so sending them asks a
+  // low-thinking call to reconcile impossible work.
+  const forNarrative = mode !== 'decisions';
   // Surfaces the player's living Under-Map so each new scene WEAVES into it: the
   // fragments they've collected (so the model can link new anomalies back to old
   // ones across chapters), the hidden-world nodes they've revealed by connecting
   // them (so the prose builds on what they've uncovered), recurring motifs to
-  // deepen, and the theory they sealed. Soft steering — never breaks canon.
+  // deepen, and the theory they sealed. Soft steering, never breaks canon.
   if (!underMap || typeof underMap !== 'object') return '';
   const fragments = Array.isArray(underMap.fragments) ? underMap.fragments : [];
-  const nodes = Array.isArray(underMap.nodes) ? underMap.nodes : [];
+  // Only truths the player actually READ TRUE. A node blurred by a wrong reading,
+  // and every thread The Other Reader has claimed, still stores the true
+  // revelation — so listing them here fed the model the answers the player has
+  // not surfaced, and the very next scene built on truths they were still being
+  // told to go back and earn. Matches _buildContinuityAnchorSection.
+  const nodes = (Array.isArray(underMap.nodes) ? underMap.nodes : [])
+    .filter((n) => n && n.revelation && !n.unresolvedReading);
   const theories = Array.isArray(underMap.theories) ? underMap.theories : [];
   const latest = theories.length ? theories[0] : null;
   if (!fragments.length && !nodes.length && !latest) return '';
@@ -329,38 +398,80 @@ function _buildPlayerTheorySection(underMap, currentChapter = null) {
   if (latest?.interpretation) {
     const sealedChapter = Number.isFinite(latest.chapter) ? latest.chapter : null;
     lines.push(`- The player just sealed this theory of the hidden world${sealedChapter ? ` (chapter ${sealedChapter})` : ''}: "${latest.interpretation}". Let this chapter answer it: confirm it, complicate it, or reveal its cost.`);
-    lines.push(`- If this scene reveals whether that belief was right, set \`beliefResolution\` { resolvesChapter: ${sealedChapter ?? 'the sealed chapter'}, correct, line }. Feel free to subvert a wrong reading; it makes a richer story and steers the player's ending.`);
+    if (forNarrative) {
+      lines.push(`- If this scene reveals whether that belief was right, set \`beliefResolution\` { resolvesChapter: ${sealedChapter ?? 'the sealed chapter'}, correct, line }. Feel free to subvert a wrong reading; it makes a richer story and steers the player's ending.`);
+    }
     // EVIDENCE-GROUNDED RESOLUTION: the player's mapping must causally buy clarity.
     // `grounded` records whether they chose the reading their revealed truths
     // supported (set at seal time from the decision's groundedKey).
-    if (latest.grounded === true) {
-      lines.push('- The player chose the reading their revealed truths SUPPORTED. When this belief resolves, it should normally HOLD (`beliefResolution.correct: true`). Subvert it only for a strong, earned story reason — never casually; mapping well must pay off.');
-    } else if (latest.grounded === false) {
-      lines.push('- The player chose AGAINST the weight of the truths they had revealed. When this belief resolves, it should normally be SUBVERTED (`beliefResolution.correct: false`) — the evidence already pointed the other way. Let the truth they ignored be the one that answers them.');
+    if (forNarrative && latest.grounded === true) {
+      lines.push('- The player chose the reading their revealed truths SUPPORTED. When this belief resolves, it should normally HOLD (`beliefResolution.correct: true`). Subvert it only for a strong, earned story reason, never casually; mapping well must pay off.');
+    } else if (forNarrative && latest.grounded === false) {
+      lines.push('- The player chose AGAINST the weight of the truths they had revealed. When this belief resolves, it should normally be SUBVERTED (`beliefResolution.correct: false`), the evidence already pointed the other way. Let the truth they ignored be the one that answers them.');
     }
     // BELIEF LIFECYCLE: a sealed reading must never be left permanently hanging.
     const staleness = Number.isFinite(currentChapter) && Number.isFinite(latest.chapter)
       ? currentChapter - latest.chapter
       : null;
-    if (latest.correct == null && staleness != null && staleness >= 2) {
-      lines.push(`- This belief has gone unanswered since chapter ${latest.chapter}. Resolve it in THIS chapter — emit \`beliefResolution\`. A sealed reading left hanging cheats the player of their verdict.`);
-    } else if (latest.correct == null) {
+    if (forNarrative && latest.correct == null && staleness != null && staleness >= 2) {
+      lines.push(`- This belief has gone unanswered since chapter ${latest.chapter}. Resolve it in THIS chapter, emit \`beliefResolution\`. A sealed reading left hanging cheats the player of their verdict.`);
+    } else if (forNarrative && latest.correct == null) {
       lines.push('- Resolve a sealed belief within a chapter or two of its sealing. Do not leave it permanently unanswered.');
     }
     // The verdict is the player's re-entry reward after the chapter gate: when a
     // chapter answers a sealed belief, land the answer EARLY.
-    lines.push('- When this chapter answers the sealed belief, deliver the verdict in the OPENING of the chapter (the A-beat, ideally its first scene) — the player returns specifically to learn whether they read the city true; do not make them wait pages for it.');
+    if (forNarrative) lines.push('- When this chapter answers the sealed belief, deliver the verdict in the OPENING of the chapter (the A-beat, ideally its first scene), the player returns specifically to learn whether they read the city true; do not make them wait pages for it.');
+
+    // Older beliefs the story still owes an answer. Only the NEWEST was ever
+    // named here, so a belief that slipped past its two-chapter window became
+    // structurally unresolvable: the model was never told it existed, and the
+    // player waited out a campaign for a verdict that could not arrive.
+    if (forNarrative) {
+      const olderUnresolved = theories.filter(
+        (t) => t && t !== latest && t.interpretation && t.correct == null && Number.isFinite(t.chapter),
+      );
+      if (olderUnresolved.length) {
+        lines.push('- Beliefs the player sealed earlier that the story has still not answered. Close one of these here if the scene can carry it, oldest first:');
+        olderUnresolved.slice(-3).reverse().forEach((t) => {
+          lines.push(`  • chapter ${t.chapter}: "${t.interpretation}" (emit \`beliefResolution\` with resolvesChapter: ${t.chapter} to answer it)`);
+        });
+      }
+    }
   }
 
   if (nodes.length) {
     lines.push('- Truths the player has already pulled out of the Under-Map (treat these as established and build the scene on them):');
-    nodes.slice(0, 6).forEach((n) => { if (n?.revelation) lines.push(`  • ${n.revelation}`); });
+    // Priority, not recency — the same lesson the fragment list below already
+    // learned. A flat "newest six" meant that from about chapter three onward the
+    // material the scene was told to BUILD ON was always the last chapter's, and
+    // an arc-spanning truth surfaced in chapter 1 could only ever appear as a
+    // prohibition in <continuity_anchors>, never as fuel. Arc-scoped truths span
+    // chapters by definition, so they lead and they stay.
+    const arc = nodes.filter((n) => n.scope === 'arc');
+    const rest = nodes.filter((n) => n.scope !== 'arc');
+    [...arc, ...rest].slice(0, THEORY_TRUTH_LIMIT).forEach((n) => {
+      if (n?.revelation) lines.push(`  • ${n.revelation}${n.scope === 'arc' ? ' (spans chapters)' : ''}`);
+    });
   }
 
   let hasKeystone = false;
   if (fragments.length) {
     lines.push('- Fragments the player already holds (reference any of these by their exact label to weave this chapter into the map):');
-    fragments.slice(0, 14).forEach((f) => {
+    // Priority, not recency. Fragments are stored newest-first and the schema
+    // asks for 3-5 per scene, so a plain "newest 14" window was exhausted within
+    // about three scenes: from chapter 2 onward the model could not see, and so
+    // could not name, any of the motifs the weaving and QUAKE instructions are
+    // about. Keystones and recurring motifs are listed first and always.
+    const byPriority = [
+      ...fragments.filter((f) => f && (isKeystone(f) || (f.seen || 1) > 1)),
+      ...fragments.filter((f) => f && !(isKeystone(f) || (f.seen || 1) > 1)),
+    ];
+    const seenIds = new Set();
+    byPriority.filter((f) => {
+      if (!f?.id || seenIds.has(f.id)) return !f?.id;
+      seenIds.add(f.id);
+      return true;
+    }).slice(0, 20).forEach((f) => {
       if (!f?.label) return;
       const keystone = isKeystone(f);
       if (keystone) hasKeystone = true;
@@ -371,41 +482,55 @@ function _buildPlayerTheorySection(underMap, currentChapter = null) {
   // DANGLING THREADS the story has promised but not yet paid: a prior scene
   // authored a relation whose other endpoint the player does not hold. Deliver
   // the missing fragment soon (by EXACTLY this label) so the thread resolves.
-  const latents = Array.isArray(underMap.latentRelations) ? underMap.latentRelations : [];
+  const latents = forNarrative && Array.isArray(underMap.latentRelations) ? underMap.latentRelations : [];
   if (latents.length) {
     const heldNorm = new Set(fragments.map((f) => String(f.label || '').trim().toLowerCase()));
     lines.push('- Threads left hanging (PAY THESE OFF: introduce the missing fragment in this scene or the next, using EXACTLY the label given, so the dangling thread connects):');
     latents.slice(0, 4).forEach((lat) => {
       const aHeld = heldNorm.has(String(lat.aLabel || '').trim().toLowerCase());
+      const bHeld = heldNorm.has(String(lat.bLabel || '').trim().toLowerCase());
+      if (aHeld === bHeld) {
+        // Neither endpoint is held (the usual cause: the scene drifted on both
+        // labels). Naming one of them as already on the player's map would be a
+        // lie the model then writes around, so ask for the pair.
+        lines.push(`  • missing BOTH: "${lat.aLabel}" and "${lat.bLabel}" (introduce both, using exactly these labels, so the thread can close)`);
+        return;
+      }
       const missing = aHeld ? lat.bLabel : lat.aLabel;
       const present = aHeld ? lat.aLabel : lat.bLabel;
-      lines.push(`  • missing: "${missing}" (its thread runs to "${present}")`);
+      lines.push(`  • missing: "${missing}" (its thread runs to "${present}", which the player already holds)`);
     });
   }
 
   // THE QUAKE (chapter 7): the season's recontextualization. The player's oldest
-  // recurring motif is revealed to have meant something else all along — reframe,
+  // recurring motif is revealed to have meant something else all along, reframe,
   // never contradict, the node truths already revealed.
-  if (Number.isFinite(currentChapter) && currentChapter === 7) {
+  if (forNarrative && Number.isFinite(currentChapter) && currentChapter === 7) {
     const oldestMotif = [...fragments]
       .filter((f) => (f.seen || 1) > 1)
       .sort((a, b) => String(a.firstCaseNumber || '999').localeCompare(String(b.firstCaseNumber || '999')))[0];
     if (oldestMotif?.label) {
-      lines.push(`- THE QUAKE: this chapter delivers the season's recontextualization. What "${oldestMotif.label}" has meant since it first appeared is revealed to be a misreading — the same sign, read from the other side, means something larger and stranger. Do NOT contradict any revealed node truth; reframe what those truths were always pointing at. Let the player feel the floor of their map tilt.`);
+      lines.push(`- THE QUAKE: this chapter delivers the season's recontextualization. What "${oldestMotif.label}" has meant since it first appeared is revealed to be a misreading, the same sign, read from the other side, means something larger and stranger. Do NOT contradict any revealed node truth; reframe what those truths were always pointing at. Let the player feel the floor of their map tilt.`);
     }
   }
 
   if (!lines.length) return '';
 
+  const preamble = forNarrative
+    ? "The player is assembling a hidden map of reality on their Under-Map (this is not a whodunit). Each chapter should make that map feel more interconnected, without contradicting established canon or the Story Bible."
+    : "The player is assembling a hidden map of reality on their Under-Map (this is not a whodunit). What they have surfaced so far is what the competing readings below must be grounded in.";
+
+  if (!forNarrative) {
+    return [preamble, ...lines].join('\n');
+  }
+
   return [
-    "The player is assembling a hidden map of reality on their Under-Map (this is not a whodunit). Each chapter should make that map feel more interconnected, without contradicting established canon or the Story Bible.",
+    preamble,
     ...lines,
     'Weaving (important):',
-    '- Always give the player something to connect: author at least two relations whose endpoints are both fragments introduced in this scene (reference them by exact label), so the CONNECT beat is never empty.',
-    '- Then author at least one more connection that links a new fragment to a fragment the player already holds above (by its exact label). This is how the map threads across chapters.',
-    '- Also author ONE dangling thread: a relation between a fragment in THIS scene and a named fragment the player does NOT hold yet (one that should arrive within the next scene or two). The thread "dives deeper" and resolves when its other end surfaces — this is the open loop that pulls the player forward. Name the future fragment carefully; a later scene must introduce it by exactly that label.',
+    '- The `relations` schema states how many connections to author and what each is for. What matters here is which fragments they reach for: the cross-chapter one must name a fragment listed above by its exact label, and the dangling thread must name a fragment a later scene can introduce by exactly the label you choose, that open loop is what pulls the player forward.',
     '- Re-surface a recurring motif when it fits: reuse the exact label of an earlier fragment so it deepens rather than spawning a duplicate, and let its meaning grow.',
-    '- When a motif recurs, let the prose register its DRIFT in one line: how its meaning has changed since the player last saw it (the seal again — but this time the wax was warm). Recurrence without drift is repetition; drift is what makes the motif feel alive.',
+    '- When a motif recurs, let the prose register its DRIFT in one line: how its meaning has changed since the player last saw it (the seal again, but this time the wax was warm). Recurrence without drift is repetition; drift is what makes the motif feel alive.',
     '- For each relation, also author its two `falseReadings`: tempting but false one-sentence interpretations of the same pair that a careful player might wrongly believe (the player picks the true reading from among them, so make the wrong ones plausible, never absurd).',
     '- Let the prose pay off the established truths above so the player feels their discoveries are driving the story.',
     '- Echo: when this scene builds on one of the truths the player has already revealed (listed above), add an `echoes` entry: `nodeRef` quoting that truth, `line` = the exact sentence in this scene that pays it off, so the player sees their mapping reshaping the story.',
@@ -416,7 +541,7 @@ function _buildPlayerTheorySection(underMap, currentChapter = null) {
 }
 
 /**
- * "The Other Reader" — the foil born from the interpretation the player REJECTED at
+ * "The Other Reader", the foil born from the interpretation the player REJECTED at
  * a C-beat (see underMap.foil). Gives the road-not-taken a recurring face whose
  * presence in Ashport escalates as the player's beliefs are subverted. This is a
  * generative steering block (like <under_map_state>), not hard canon. Returns '' when
@@ -431,7 +556,7 @@ function _buildOtherReaderSection(underMap) {
 
   // Naming: keep the foil's identity stable across chapters once it has a name.
   const nameRule = foil.name
-    ? `- They are known as ${foil.name}. Use exactly this name — do not rename them.`
+    ? `- They are known as ${foil.name}. Use exactly this name, do not rename them.`
     : (presence >= 2
         ? '- Give them a name and use it consistently within the scene.'
         : null);
@@ -442,24 +567,24 @@ function _buildOtherReaderSection(underMap) {
   const named = !!foil.name;
   let intensity;
   if (presence <= 0) {
-    intensity = `- Keep them OFFSTAGE: a rumor, a secondhand mention, a trace at most — one light touch. The player has not been proven wrong, so this reading has no purchase yet. ${named ? 'Do not bring them onstage.' : 'Do not name them or bring them into the scene.'}`;
+    intensity = `- Keep them OFFSTAGE: a rumor, a secondhand mention, a trace at most, one light touch. The player has not been proven wrong, so this reading has no purchase yet. ${named ? 'Do not bring them onstage.' : 'Do not name them or bring them into the scene.'}`;
   } else if (presence === 1) {
-    intensity = `- Let them recur at the EDGES of this scene: a figure glimpsed twice, a mark left behind, a stranger's certainty — someone quietly acting on this reading. Unsettling, not yet confronted${named ? '.' : '; keep them unnamed.'}`;
+    intensity = `- Let them recur at the EDGES of this scene: a figure glimpsed twice, a mark left behind, a stranger's certainty, someone quietly acting on this reading. Unsettling, not yet confronted${named ? '.' : '; keep them unnamed.'}`;
   } else if (presence === 2) {
     intensity = '- Bring them INTO the scene with a face. The player\'s readings have been proven wrong more than once, and Ashport is bending toward this one. Let Jack feel the city increasingly belongs to their version of events.';
   } else {
-    intensity = '- They are ASCENDANT: this rejected reading is becoming the dominant truth of the hidden world, and they speak for it. Let them confront Jack directly — not a villain, but the man he would have been one wrong turn ago. The cost of his misreadings should feel inevitable.';
+    intensity = '- They are ASCENDANT: this rejected reading is becoming the dominant truth of the hidden world, and they speak for it. Let them confront Jack directly, not a villain, but the man he would have been one wrong turn ago. The cost of his misreadings should feel inevitable.';
   }
 
   // NEW GAME+: fromChapter === null marks a foil carried over from a previous,
-  // completed run — a reader who has crossed a whole season with Jack before.
+  // completed run, a reader who has crossed a whole season with Jack before.
   const priorSeason = foil.fromChapter == null && presence >= 1
-    ? '- They have read this city alongside Jack before, in a season the map no longer remembers. Let them feel unsettlingly familiar — they know how Jack reads.'
+    ? '- They have read this city alongside Jack before, in a season the map no longer remembers. Let them feel unsettlingly familiar, they know how Jack reads.'
     : null;
 
   return [
     `The road the player did NOT take has a person walking down it. From the same signs Jack reads, they concluded: "${belief}".`,
-    `They are the player's mirror — vindicated a little more each time the player's belief is subverted. Current presence: ${presence}.`,
+    `They are the player's mirror, vindicated a little more each time the player's belief is subverted. Current presence: ${presence}.`,
     intensity,
     ...(nameRule ? [nameRule] : []),
     ...(priorSeason ? [priorSeason] : []),
@@ -469,13 +594,23 @@ function _buildOtherReaderSection(underMap) {
 
 /**
  * Build a compact, high-salience continuity anchor for the END of the prompt
- * (right before <task>). Gemini 3.5 Flash's long-context recall is a relative
+ * (right before <task>). Gemini 3.x Flash's long-context recall is a relative
  * soft spot (MRCR v2 @128k ~77%), and immutable facts get diluted across the
  * full story text dumped earlier. Restating the core canon in the highest-
  * attention end position keeps names / roles / timeline from drifting across a
  * 12-chapter campaign. Kept short on purpose: this anchors, it does not
  * duplicate the full ESTABLISHED FACTS ledger above.
  */
+// How much canon the anchor block carries. Sized to hold a WHOLE season: twelve
+// beliefs is every belief a run can seal, and forty truths covers a thorough
+// player, at roughly ninety characters a line.
+const ANCHOR_NODE_LIMIT = 40;
+// How many revealed truths the GENERATIVE block offers as material to build on.
+// Smaller than the canon limit on purpose: this is what one scene can weave in,
+// not everything it must not contradict.
+const THEORY_TRUTH_LIMIT = 10;
+const ANCHOR_BELIEF_LIMIT = 12;
+
 function _buildContinuityAnchorSection(context, chapter) {
   const { protagonist, antagonist, setting } = ABSOLUTE_FACTS || {};
   const lines = [];
@@ -497,24 +632,52 @@ function _buildContinuityAnchorSection(context, chapter) {
   // player has surfaced; sealed theories are beliefs they've committed. This is the
   // dynamic fact spine (the old model-emitted consistencyFacts ledger is retired):
   // it sits in the high-attention END position as HARD "do not contradict"
-  // constraints — distinct from <under_map_state> above, which is a generative
+  // constraints, distinct from <under_map_state> above, which is a generative
   // "weave this in" instruction. The Under-Map model manages lifecycle (path-scoped;
   // a subverted belief is flagged correct=false), so there is no stale-fact bug.
-  const um = this.currentUnderMap;
+  const um = context?.underMap || this.currentUnderMap;
   if (um) {
     const nodes = (Array.isArray(um.nodes) ? um.nodes : [])
       .filter((n) => n && n.revelation && !n.unresolvedReading);
-    nodes.slice(-8).forEach((n) => {
+    // underMap.js stores nodes and theories NEWEST-FIRST, so take from the head.
+    // slice(-8) took the oldest eight, which is the opposite of what an anchor
+    // block is for: it kept stale canon salient and dropped what the next scene
+    // actually has to stay consistent with. Reversed so the newest lands last,
+    // closest to <task>.
+    // The block calls itself immutable canon, so it has to CARRY the canon. Eight
+    // truths and three beliefs meant that by chapter 12 the model was told nothing
+    // about what the player had believed in chapters 1-8: the beliefs that shaped
+    // the run were silently outside the one block that says "do not contradict".
+    // A season holds at most twelve beliefs and MAX_NODES truths, each about ninety
+    // characters, so the whole canon is under 4k characters against a 1M window.
+    // Arc-scoped truths (the ones that span chapters) are guaranteed a place.
+    const arcTruths = nodes.filter((n) => n.scope === 'arc');
+    const anchorNodes = arcTruths.length >= ANCHOR_NODE_LIMIT
+      ? arcTruths.slice(0, ANCHOR_NODE_LIMIT)
+      : [...arcTruths, ...nodes.filter((n) => n.scope !== 'arc')].slice(0, ANCHOR_NODE_LIMIT);
+    // Restore campaign order (underMap stores newest-first) so the newest canon
+    // lands last, closest to <task>.
+    const orderedNodes = nodes.filter((n) => anchorNodes.includes(n)).reverse();
+    orderedNodes.forEach((n) => {
       lines.push(`- Established truth the player has surfaced (do not contradict): ${n.revelation}${n.scope === 'arc' ? ' (a truth that spans chapters)' : ''}`);
     });
+    // EVERY sealed belief. This is the player's record of the run; a season has
+    // twelve of them at most.
     const sealed = (Array.isArray(um.theories) ? um.theories : []).filter((t) => t && t.interpretation);
-    sealed.slice(-3).forEach((t) => {
+    sealed.slice(0, ANCHOR_BELIEF_LIMIT).reverse().forEach((t) => {
       if (t.correct === false) {
-        lines.push(`- The player believed: "${t.interpretation}" — but this was SUBVERTED. The hidden world is NOT as they believed; reflect the truth, not the false belief.`);
+        lines.push(`- The player believed: "${t.interpretation}", but this was SUBVERTED. The hidden world is NOT as they believed; reflect the truth, not the false belief.`);
       } else if (t.correct === true) {
         lines.push(`- The player's belief has held true: "${t.interpretation}". Stay consistent with it.`);
       } else {
-        lines.push(`- The player has staked a belief, as yet unproven: "${t.interpretation}". Do not silently confirm or deny it; let the world test it.`);
+        // An unproven belief past its window is OVERDUE, not scenery. Saying
+        // "let the world test it" about every unanswered belief contradicted the
+        // instruction in <under_map_state> to close the old ones, and left the
+        // model with two rules pointing opposite ways on the same reading.
+        const overdue = Number.isFinite(chapter) && Number.isFinite(t.chapter) && (chapter - t.chapter) >= 2;
+        lines.push(overdue
+          ? `- The player staked this belief in chapter ${t.chapter} and the story still has not answered it: "${t.interpretation}". It is overdue. Answer it here if the scene can carry it.`
+          : `- The player has staked a belief, as yet unproven: "${t.interpretation}". Do not silently confirm or deny it; let the world test it.`);
       }
     });
   }
@@ -537,7 +700,7 @@ function _buildDynamicPrompt(
   // The includeManyShot parameter was removed to prevent duplication.
   const parts = [];
 
-  // Per Gemini 3.5 Flash docs: use XML tags for structure clarity, and
+  // Per Gemini 3.x Flash docs: use XML tags for structure clarity, and
   // "place your specific instructions or questions at the end of the prompt, after the data context"
 
   // Dynamic Part 1: Story context
@@ -574,7 +737,7 @@ function _buildDynamicPrompt(
   // NOTE: Many-shot examples are included in the cache (static or chapter-start).
   // They are NOT included here to avoid duplication. This is per Gemini best practices:
   // "put large and common contents at the beginning of your prompt" for implicit cache hits.
-  // The many-shot examples (~20k tokens) are the largest stable content, so they go in cache.
+  // Style exemplars live in the cache, not here.
 
   // NOTE: Dramatic irony section removed - LLM has creative freedom
 
@@ -585,7 +748,7 @@ function _buildDynamicPrompt(
 
   // Dynamic Part 4.6: Player's living Under-Map (collected fragments, revealed
   // nodes, sealed theory) so this scene WEAVES into it across chapters.
-  const theorySection = this._buildPlayerTheorySection?.(this.currentUnderMap, chapter);
+  const theorySection = this._buildPlayerTheorySection?.(context?.underMap || this.currentUnderMap, chapter);
   if (theorySection) {
     parts.push('<under_map_state>');
     parts.push(theorySection);
@@ -594,7 +757,7 @@ function _buildDynamicPrompt(
 
   // The Other Reader: the foil born from the player's rejected reading, escalating
   // with foilPresence (the Station-Eleven "Prophet" mirror).
-  const otherReader = this._buildOtherReaderSection?.(this.currentUnderMap);
+  const otherReader = this._buildOtherReaderSection?.(context?.underMap || this.currentUnderMap);
   if (otherReader) {
     parts.push('<the_other_reader>');
     parts.push(otherReader);
@@ -630,7 +793,7 @@ function _buildDynamicPrompt(
   }
 
   // Dynamic Part 7.5: Continuity anchor (immutable canon) in the high-attention
-  // end position, to counter Gemini 3.5 Flash's long-context dilution as the
+  // end position, to counter Gemini 3.x Flash's long-context dilution as the
   // story grows across chapters.
   const continuityAnchor = this._buildContinuityAnchorSection(context, chapter);
   if (continuityAnchor) {
@@ -639,21 +802,19 @@ function _buildDynamicPrompt(
     parts.push('</continuity_anchors>');
   }
 
-  // Dynamic Part 8: Current Task Specification (LAST per Gemini 3.5 Flash best practice)
+  // Dynamic Part 8: Current Task Specification (LAST per Gemini 3.x Flash best practice)
   const taskSpec = this._buildTaskSection(context, chapter, subchapter, isDecisionPoint);
   // Note: beatType already declared earlier for many-shot examples.
 
   // Anchor reasoning to the context above with a transition phrase.
-  // NOTE: Self-critique checklist was moved to system prompt's <craft_quality_checklist>
+  // NOTE: quality bar lives in the system prompt's <scene_requirements>
   // to avoid duplication. The model's native thinking handles quality validation internally.
   parts.push(`
 <task>
-Based on all the context provided above (story_bible, character_reference, character_knowledge, voice_dna, many_shot_examples, story_context, active_threads, scene_state, continuity_anchors, engagement_guidance), write subchapter ${chapter}.${subchapter} (${beatType}; chapter beat: ${chapterBeatLabel}).
+Based on all the preceding context blocks, write subchapter ${chapter}.${subchapter} (${beatType}; chapter beat: ${chapterBeatLabel}).
 
-Before writing, plan internally (do not output the plan):
-1. What narrative threads from ACTIVE_THREADS must be addressed?
-2. What is the emotional anchor for this subchapter?
-3. How does this advance the chapter beat (${chapterBeatLabel})?
+It must address the critical threads in <active_threads>, land the emotional anchor for this
+subchapter, and advance the chapter beat (${chapterBeatLabel}).
 
 ${taskSpec}
 </task>`);
@@ -729,7 +890,7 @@ function _buildGenerationPrompt(context, chapter, subchapter, isDecisionPoint) {
   parts.push('</active_threads>');
 
   // Part 6.6: Player's living Under-Map so this scene WEAVES into it across chapters.
-  const theorySectionGen = this._buildPlayerTheorySection?.(this.currentUnderMap, chapter);
+  const theorySectionGen = this._buildPlayerTheorySection?.(context?.underMap || this.currentUnderMap, chapter);
   if (theorySectionGen) {
     parts.push('<under_map_state>');
     parts.push(theorySectionGen);
@@ -737,7 +898,7 @@ function _buildGenerationPrompt(context, chapter, subchapter, isDecisionPoint) {
   }
 
   // The Other Reader: keep the rejected reading's champion steering path-decisions too.
-  const otherReaderGen = this._buildOtherReaderSection?.(this.currentUnderMap);
+  const otherReaderGen = this._buildOtherReaderSection?.(context?.underMap || this.currentUnderMap);
   if (otherReaderGen) {
     parts.push('<the_other_reader>');
     parts.push(otherReaderGen);
@@ -765,18 +926,28 @@ function _buildGenerationPrompt(context, chapter, subchapter, isDecisionPoint) {
   parts.push(this._buildCraftTechniquesSection());
   parts.push('</craft_techniques>');
 
+  // Part 9.5: Continuity anchor. This is the dynamic canon spine (revealed node
+  // truths + sealed-belief status) and it is the only thing standing between a
+  // 12-chapter campaign and a scene that contradicts a truth the player mapped.
+  // It was missing here, so whenever caching failed and generation fell back to
+  // this builder the whole spine was silently dropped.
+  const continuityAnchor = this._buildContinuityAnchorSection(context, chapter);
+  if (continuityAnchor) {
+    parts.push('<continuity_anchors>');
+    parts.push(continuityAnchor);
+    parts.push('</continuity_anchors>');
+  }
+
   // Part 10: Current Task Specification (LAST for recency effect)
   // Gemini 3 best practice: Anchor reasoning to context with transition phrase
-  // NOTE: Self-critique checklist is in system prompt's <craft_quality_checklist>
+  // NOTE: quality bar lives in the system prompt's <scene_requirements>
   const taskSpec = this._buildTaskSection(context, chapter, subchapter, isDecisionPoint);
   parts.push(`
 <task>
-Based on all the context provided above (story_bible, character_reference, character_knowledge, voice_dna, many_shot_examples, story_context, active_threads, scene_state, engagement_guidance), write subchapter ${chapter}.${subchapter} (${beatType}; chapter beat: ${chapterBeatLabel}).
+Based on all the preceding context blocks, write subchapter ${chapter}.${subchapter} (${beatType}; chapter beat: ${chapterBeatLabel}).
 
-Before writing, plan internally (do not output the plan):
-1. What narrative threads from ACTIVE_THREADS must be addressed?
-2. What is the emotional anchor for this subchapter?
-3. How does this advance the chapter beat (${chapterBeatLabel})?
+It must address the critical threads in <active_threads>, land the emotional anchor for this
+subchapter, and advance the chapter beat (${chapterBeatLabel}).
 
 ${taskSpec}
 </task>`);
@@ -869,7 +1040,7 @@ When generating branching choices (firstChoice options 1A/1B/1C and secondChoice
   - Using humor, misdirection, or an unorthodox tactic
   - Acting on intuition rather than logic
   - Making an unexpected alliance or revealing hidden information
-- The wildcard should still be IN CHARACTER for Jack (noir detective, not silly)
+- The wildcard should still be IN CHARACTER for Jack (a burnt-out investigator who trusts paper, not a wisecracking noir detective)
 - It should feel like a "what if I tried THIS?" moment
 - The response should deliver on the promise of the unexpected choice
 
@@ -928,31 +1099,22 @@ function _buildEngagementGuidanceSection(context, chapter, subchapter) {
   if (this.storyArc?.chapterArcs) {
     const chapterArc = this.storyArc.chapterArcs.find(a => a.chapter === chapter);
     if (chapterArc) {
-      section += `### CHAPTER ${chapter} FOCUS\n`;
-      section += `**Phase:** ${chapterArc.phase}\n`;
-      section += `**Primary Focus:** ${chapterArc.primaryFocus}\n`;
-      section += `**Tension Level:** ${chapterArc.tensionLevel}/10\n`;
-
+      // The chapter's phase, focus, tension, key revelation and ending hook are
+      // stated in <task> under STORY ARC GUIDANCE. Repeating them here gave the
+      // model the same facts under three headings across one prompt, which is
+      // the redundancy Gemini 3.x over-analyzes. This block keeps only what is
+      // unique to it.
       if (chapterArc.personalStakes) {
-        section += `\n### PERSONAL STAKES (What Jack loses if he fails HERE)\n`;
+        section += `### PERSONAL STAKES (What Jack loses if he fails HERE)\n`;
         section += `${chapterArc.personalStakes}\n`;
-        section += `\n**Make the reader FEEL this is at risk. Show it, don't tell it.**\n`;
+        section += `\nThe reader should feel this is at risk through what happens, not be told it is.\n`;
       }
 
       if (chapterArc.emotionalAnchor) {
         section += `\n### EMOTIONAL ANCHOR (The gut-punch moment for this chapter)\n`;
         section += `${chapterArc.emotionalAnchor}\n`;
-        section += `\n**This is not plot. This is FEELING. Write it to hit the reader in the chest.**\n`;
+        section += `\nThis is feeling rather than plot; write it to land in the chest.\n`;
       }
-
-      if (chapterArc.keyRevelation) {
-        section += `\n### KEY REVELATION\n`;
-        section += `${chapterArc.keyRevelation}\n`;
-      }
-
-      section += `\n### ENDING HOOK\n`;
-      section += `This chapter should end with: "${chapterArc.endingHook}"\n`;
-      section += `\n**For subchapter ${['A', 'B', 'C'][subchapter - 1]}: Build toward this ending while creating micro-hooks at the end of your subchapter.**\n`;
     }
   }
 
@@ -965,13 +1127,13 @@ function _buildEngagementGuidanceSection(context, chapter, subchapter) {
     section += `- Hook: End with a question or complication that demands continuation\n`;
   } else if (subchapter === 2) {
     section += `- This is the MIDDLE of the chapter\n`;
-    section += `- Continue DIRECTLY from the final moment of the previous subchapter (see "Immediately previous subchapter (continue from here)" above) — same scene, same continuous moment. No time-skip, no relocation, no recap, no re-introduction.\n`;
+    section += `- Continue DIRECTLY from the final moment of the previous subchapter (see "Immediately previous subchapter (continue from here)" above), same scene, same continuous moment. No time-skip, no relocation, no recap, no re-introduction.\n`;
     section += `- Escalate the tension established in A\n`;
     section += `- Deliver at least one micro-revelation\n`;
     section += `- Hook: End with raised stakes or a turning point\n`;
   } else {
     section += `- This is the CLIMAX/DECISION of the chapter\n`;
-    section += `- Continue DIRECTLY from the final moment of the previous subchapter (see "Immediately previous subchapter (continue from here)" above) — same scene, same continuous moment. No time-skip, no relocation, no recap, no re-introduction.\n`;
+    section += `- Continue DIRECTLY from the final moment of the previous subchapter (see "Immediately previous subchapter (continue from here)" above), same scene, same continuous moment. No time-skip, no relocation, no recap, no re-introduction.\n`;
     section += `- Deliver the emotional anchor moment\n`;
     section += `- Build to an impossible choice\n`;
     section += `- Hook: The decision itself is the ultimate cliffhanger\n`;
@@ -1027,13 +1189,20 @@ function _buildGroundingSection(context, { includeStyle = true } = {}) {
         .filter(n => Number.isFinite(n))
         .sort((a, b) => b - a);
 
+      // The keys ARE years-ago (18 = eighteen years before the story starts,
+      // 1 = the present day). Rendering them as an unlabelled "Timeline marker
+      // 18" put a bare number directly under "Jack's age at story start: 35",
+      // inside a block headed "Use exact numbers; never approximate" - so the
+      // one load-bearing fact in Jack's backstory, the burnout two years ago,
+      // was ambiguous exactly where the prompt forbids ambiguity.
       for (const k of numericKeys) {
         const entry = jackHistory[k];
+        const when = k === 1 ? 'Present day' : `${k} years before the story starts`;
         if (Array.isArray(entry)) {
-          timelineLines.push(`- Timeline marker ${k}:`);
+          timelineLines.push(`- ${when}:`);
           entry.forEach(e => timelineLines.push(`  - ${safe(e)}`));
         } else {
-          timelineLines.push(`- Timeline marker ${k}: ${safe(entry)}`);
+          timelineLines.push(`- ${when}: ${safe(entry)}`);
         }
       }
     }
@@ -1094,23 +1263,33 @@ ${WRITING_STYLE.absolutelyForbidden.map(item => `- ${item}`).join('\n')}`;
  * This ensures the LLM has full context for proper continuation.
  */
 function _buildStorySummarySection(context, { minChapter = 1, maxChapter = Infinity } = {}) {
+  // Only the window that actually reaches the current position may mark the
+  // continuation point.
+  const marksContinuation = !Number.isFinite(maxChapter)
+    || maxChapter >= (context?.currentPosition?.chapter ?? 1);
   const clampMin = Number.isFinite(minChapter) ? minChapter : 1;
   const clampMax = Number.isFinite(maxChapter) ? maxChapter : Infinity;
 
-  // Guard: If maxChapter < minChapter (e.g., chapter 1 with maxChapter=0), no previous story exists
+  // Guard: If maxChapter < minChapter (e.g. chapter 1 with maxChapter=0), no previous story exists
   if (clampMax < clampMin) {
     return '## STORY CONTEXT\n\n**This is the beginning of the story. No previous chapters exist.**\n';
   }
 
   const isFiltered = clampMin !== 1 || clampMax !== Infinity;
+  const hasAnyChapterInWindow = (context.previousChapters || []).some(
+    (ch) => Number.isFinite(ch?.chapter) && ch.chapter >= clampMin && ch.chapter <= clampMax
+  );
+  if (isFiltered && !hasAnyChapterInWindow) {
+    // The chapter-start cache already carries the story up to the previous
+    // chapter, so on an A-beat this window is empty. Announcing "FULL TEXT,
+    // chapters N to N" over nothing tells the model its context is missing.
+    return `## STORY CONTEXT\n\nNo subchapter of chapter ${clampMin} has been written yet; the story so far is in <chapter_start_story_context>.\n`;
+  }
   const header = isFiltered
     ? `## STORY CONTEXT (FULL TEXT)\n\n**Included chapters:** ${clampMin} to ${clampMax === Infinity ? 'latest' : clampMax}\n\n`
     : '## COMPLETE STORY SO FAR (FULL TEXT)\n\n';
 
   let summary = header;
-  summary += 'You are continuing an ongoing story; read all of it carefully.\n';
-  summary += 'Your new subchapter should continue exactly from where the previous subchapter ended.\n';
-  summary += 'Do not summarize, skip, or rehash events. Pick up the narrative mid-scene if needed.\n\n';
 
   // Build quick lookup: decision chapter -> choice object (from choice history)
   const choicesByChapter = new Map();
@@ -1159,7 +1338,9 @@ function _buildStorySummarySection(context, { minChapter = 1, maxChapter = Infin
     // Chapter header with emphasis for immediately previous
     if (isImmediatelyPrevious) {
       summary += `\n${'='.repeat(80)}\n`;
-      summary += '### Immediately previous subchapter (continue from here)\n';
+      summary += marksContinuation
+        ? '### Immediately previous subchapter (continue from here)\n'
+        : '### Previous subchapter\n';
       summary += `### Chapter ${ch.chapter}, Subchapter ${ch.subchapter} (${['A', 'B', 'C'][ch.subchapter - 1]}): "${ch.title}"\n`;
       summary += `${'='.repeat(80)}\n\n`;
     } else {
@@ -1182,8 +1363,7 @@ function _buildStorySummarySection(context, { minChapter = 1, maxChapter = Infin
 
         // If this is the most recent decision affecting current chapter
         if (ch.chapter === currentChapter - 1) {
-          summary += '\n   *** THIS CHOICE MUST DRIVE THE OPENING OF YOUR NARRATIVE ***';
-          summary += '\n   *** SHOW THIS SCENE HAPPENING - DO NOT SKIP OR SUMMARIZE IT ***';
+          summary += '\n   (this is the decision the current subchapter opens on)';
         }
         summary += ']\n';
       }
@@ -1220,24 +1400,25 @@ function _buildStorySummarySection(context, { minChapter = 1, maxChapter = Infin
 
     // Emphasize continuation point
     if (isImmediatelyPrevious) {
-      summary += `\n${'='.repeat(80)}\n`;
-      summary += 'Continue your narrative from the end of this text.\n';
-
-      // Extract and highlight the last few sentences
-      const sentences = ch.narrative?.match(/[^.!?]+[.!?]+/g) || [];
-      if (sentences.length > 0) {
-        const lastSentences = sentences.slice(-3).join(' ').trim();
-        summary += `\nThe story ended with:\n"${lastSentences}"\n`;
-        summary += '\nPick up exactly here: what happens next?\n';
-      }
-      summary += `${'='.repeat(80)}\n`;
+      // Marked, not instructed: <scene_state> already carries the exact last
+      // sentence and the "pick up from here" rule, and the system prompt's
+      // <constraints> carries it a second time. A third copy inside the data
+      // block is the repetition Gemini 3.x over-analyzes.
+      summary += '\n(end of the immediately previous subchapter)\n';
     }
 
     summary += '\n---\n';
   }
 
-  // Add explicit player choice history section
-  if (context.playerChoices.length > 0) {
+  // Add explicit player choice history section — ONCE.
+  //
+  // With a chapter-start cache in play this builder runs twice for one request:
+  // over chapters 1..N-1 for the cached prefix, and over chapter N for the
+  // dynamic delta. This block ignored the window, so the complete decision list
+  // was emitted in both halves and the model read the player's whole history
+  // twice in a single prompt — the repetition Gemini 3.x over-analyzes, growing
+  // with the campaign. It belongs with the half that starts at the beginning.
+  if (minChapter <= 1 && context.playerChoices.length > 0) {
     summary += '\n### PLAYER CHOICE HISTORY (All decisions made)\n';
     context.playerChoices.forEach(choice => {
       const title = choice.optionTitle ? `: "${choice.optionTitle}"` : '';
@@ -1257,7 +1438,7 @@ function _buildStorySummarySection(context, { minChapter = 1, maxChapter = Infin
  * Build character reference section
  */
 function _buildCharacterSection() {
-  const { protagonist, antagonist } = CHARACTER_REFERENCE;
+  const { protagonist, antagonist, locations, themes } = CHARACTER_REFERENCE;
 
   // Helper to format example phrases
   const formatExamples = (phrases) => {
@@ -1268,6 +1449,7 @@ function _buildCharacterSection() {
 
 ### JACK HALLOWAY (Protagonist - Narration is close third-person on Jack)
 Role: ${protagonist.role}, ${protagonist.age}
+Body: ${protagonist.physicalDescription.appearance}. ${protagonist.physicalDescription.build}. ${protagonist.physicalDescription.distinctiveFeatures}
 Voice: ${protagonist.voiceAndStyle.narrative}
 Internal Monologue: ${protagonist.voiceAndStyle.internalMonologue}
 Dialogue: ${protagonist.voiceAndStyle.dialogue}
@@ -1284,7 +1466,14 @@ ${formatExamples(antagonist.voiceAndStyle.examplePhrases)}
 
 ### OTHER CHARACTERS
 The LLM has creative freedom to generate any supporting characters as the story requires.
-Create distinctive voices for any new characters that serve the narrative.`;
+Create distinctive voices for any new characters that serve the narrative.
+
+### ASHPORT (recurring places - reuse these by name rather than inventing a new one each chapter)
+${locations.ashport.description}
+${locations.ashport.landmarks.map(l => `- ${l}`).join('\n')}
+
+### SEASON MOTIFS (the images this story returns to; a scene that reuses one deepens it)
+${Object.values(themes.motifs).map((m, i) => `- ${Object.keys(themes.motifs)[i]}: ${m}`).join('\n')}`;
 }
 
 /**
@@ -1316,21 +1505,19 @@ function _buildTaskSection(context, chapter, subchapter, isDecisionPoint) {
   );
   const segmentMinWords = 380; // target floor shown in-prompt (hard validation floor is 300/segment)
   const segmentMaxWords = 420;
-  const totalSegments = 13; // opening + 3 firstChoice + 9 endings
+  // How many full-prose segments THIS call is responsible for. Under lazy
+  // branching (the default) the model writes the opening and the three
+  // first-choice responses; the nine ending bodies are generated later, on
+  // demand, so quoting the 13-segment budget here would ask for roughly three
+  // times the prose the schema accepts.
+  const lazyBranching = typeof context.lazyBranchGeneration === 'boolean'
+    ? context.lazyBranchGeneration
+    : (GENERATION_CONFIG?.qualitySettings?.lazyBranchGeneration !== false);
+  const totalSegments = lazyBranching ? 4 : 13; // opening + 3 firstChoice [+ 9 endings]
 
   let task = `## CURRENT TASK
 
 Write **Chapter ${chapter}, Subchapter ${subchapter} (${subchapterLabel})**
-
-### Requirements (read first)
-Meet these before writing:
-
-1. **Length:** each narrative segment is ${segmentMinWords}-${segmentMaxWords} words. The style examples are shorter than this on purpose — match their craft, not their length. If a drafted segment is under ${segmentMinWords} words, develop its thinnest beat further until it reaches the target.
-2. **POV/tense:** third-person limited, past tense, aligned to Jack Halloway
-3. **Dialogue:** all dialogue uses double quotes ("Like this," Jack said)
-4. **Continuation:** start immediately after the last sentence, with no recap, restart, or summary
-5. **Output:** valid JSON only, with no commentary or markdown wrapping
-6. **Branching keys:** use the full format (1A-2A, 1B-2B), not the abbreviated form (2A/2B/2C)
 
 ### STORY POSITION
 - Chapter ${chapter} of ${TOTAL_CHAPTERS} (${chaptersRemaining} remaining)
@@ -1380,11 +1567,11 @@ ${beatType.requirements.map(r => `- ${r}`).join('\n')}`;
 - Every word in the dialogue carries weight
 - Physical descriptions of tension (clenched jaw, white knuckles)
 - Allow for emotional gut-punches with space to breathe after`;
-    } else if (beatType.wordCountModifier < 1.0) {
+    } else if (beatType.tempoModifier < 1.0) {
       task += `
 
 **PACING NOTE:** This is a FAST-PACED chapter. Keep scenes short and punchy. Less exposition, more action.`;
-    } else if (beatType.wordCountModifier > 1.0) {
+    } else if (beatType.tempoModifier > 1.0) {
       task += `
 
 **PACING NOTE:** This is a DEEP chapter. Take time for dialogue and character exploration. Don't rush.`;
@@ -1432,7 +1619,7 @@ ${outline.openingCausality}`;
     task += `
 
 ### MUST-REFERENCE ANCHORS (Mandatory)
-${outline.mustReference.slice(0, 6).map((x) => `- ${x}`).join('\n')}`;
+${outline.mustReference.slice(0, 8).map((x) => `- ${x}`).join('\n')}`;
   }
 
   // ========== NEW: Narrative Thread Continuity ==========
@@ -1491,7 +1678,13 @@ Jack adapts his approach to the situation. He can be patient when it serves him,
 ${context.decisionConsequences?.immediate?.length > 0 ? context.decisionConsequences.immediate.map(c => `- ${c}`).join('\n') : '- No previous decisions yet'}
 
 ### ONGOING EFFECTS FROM CHOICES
-${context.decisionConsequences?.ongoing?.length > 0 ? [...new Set(context.decisionConsequences.ongoing)].slice(0, 5).map(e => `- ${e}`).join('\n') : '- Starting fresh'}
+${context.decisionConsequences?.ongoing?.length > 0
+  // The list is built in chapter order, so slicing the FIRST five froze this
+  // block on chapters 1 and 2 for the rest of the run: by chapter 12 every
+  // mid-campaign choice's ongoing effect was invisible here. Keep the most
+  // RECENT, which is what a scene has to carry forward.
+  ? [...new Set(context.decisionConsequences.ongoing)].slice(-12).map(e => `- ${e}`).join('\n')
+  : '- Starting fresh'}
 
 ### Most recent player decision (let this drive this subchapter)
 ${context.lastDecision
@@ -1505,18 +1698,12 @@ ${context.lastDecision
 ${pacing.requirements.map(r => `- ${r}`).join('\n')}
 
 ### WRITING REQUIREMENTS
-1. **PLAN FIRST:** Internally outline 3-5 major beats before writing. Do NOT output the outline.
-2. **BRANCHING LENGTH REQUIREMENTS:**
-   - Each narrative segment (opening + each response) must be ${segmentMinWords}-${segmentMaxWords} words.
-   - Each complete path (opening + firstChoice response + ending response) must be >= ${MIN_WORDS_PER_SUBCHAPTER} words (target ~${targetWords}).
-   - Total output across all segments should land around ${totalMinWords}-${totalMaxWords} words.
-3. Continue DIRECTLY from where the last subchapter ended
-4. Maintain third-person limited voice throughout (no first-person narration)
-5. Reference specific events from previous chapters (show continuity)
-6. Include: atmospheric description, internal monologue, dialogue
-7. Build tension appropriate to ${pacing.phase} phase
-8. **ENSURE the protagonist's behavior matches the path personality above**
-9. **FOLLOW the story arc and chapter outline guidance above**`;
+1. This call produces ${totalSegments} prose segments${lazyBranching ? ' (the opening and the three first-choice responses; the second-choice options need labels and summaries only)' : ' (the opening, three first-choice responses, and nine endings)'} of ${segmentMinWords}-${segmentMaxWords} words each, so the whole response runs about ${totalMinWords}-${totalMaxWords} words.${lazyBranching ? '' : ` Any single path a player reads through this subchapter (opening + one first-choice response + one ending) must clear ${MIN_WORDS_PER_SUBCHAPTER} words, target ~${targetWords}.`}
+2. Reference specific events from previous chapters, so continuity shows on the page
+3. Carry atmospheric description, internal monologue, and dialogue in every segment
+4. Build tension appropriate to the ${pacing.phase} phase
+5. Jack's behavior matches the path personality above
+6. Follow the story arc and chapter outline guidance above`;
 
   // Add emphasis on recent decision if applicable (beginning of new chapter)
   if (subchapter === 1 && context.playerChoices.length > 0) {
@@ -1545,7 +1732,8 @@ Prefer: "The salt wind cut through Jack's coat as he stepped onto the weathered 
   }
 
   if (isDecisionPoint) {
-    const heldFragments = (Array.isArray(this.currentUnderMap?.fragments) ? this.currentUnderMap.fragments : [])
+    const requestMap = context?.underMap || this.currentUnderMap;
+    const heldFragments = (Array.isArray(requestMap?.fragments) ? requestMap.fragments : [])
       .filter((f) => f?.label)
       .slice(0, 5)
       .map((f) => `- [${String(f.kind || 'anomaly').toUpperCase()}] ${f.label}${f.detail ? `: ${String(f.detail).slice(0, 120)}` : ''}`)
@@ -1577,7 +1765,7 @@ ${heldFragments ? `6. Ground the options in the player's held fragments. At leas
 
 ### Patterns to avoid
 Do not use these in your narrative:
-- Em dashes (—). Use commas, periods, or semicolons instead.
+- The em dash character \u2014. Use commas, periods, or semicolons instead.
 - "It wasn't just X; it was Y" / "It didn't just X; it Y" constructions (common AI pattern).
 - "not just...but" or "more than just" formulations with semicolons
 - "somehow" (vague, lazy writing)
@@ -1588,21 +1776,11 @@ Do not use these in your narrative:
 - "suddenly" at sentence start
 - Stating emotions directly ("He felt angry") instead of showing them`;
 
-  // ========== FINAL CHECKLIST (Per Gemini 3.5 Flash best practice: restate task at end) ==========
-  task += `
-
-### Final checklist (verify before submitting)
-Before outputting JSON, confirm:
-□ Each narrative segment reaches ${segmentMinWords}-${segmentMaxWords} words — re-read each one; if any is short, develop its thinnest beat before submitting
-□ Written in third-person limited, past tense
-□ All dialogue uses double quotes ("Like this")
-□ Continues directly from the previous subchapter, with no restart or recap
-□ No avoided phrases used (see list above)
-□ Critical threads from ACTIVE_THREADS addressed through action/dialogue
-□ Branching keys in full format (1A-2A, 1B-2C, etc.)
-□ Valid JSON output with no commentary or markdown wrapping
-
-Length target: ${segmentMinWords}-${segmentMaxWords} words per segment, every segment.`;
+  // ========== FINAL CHECKLIST (Per Gemini 3.x Flash best practice: restate task at end) ==========
+  // NOTE: no closing checklist. The output rules live once in the system
+  // prompt's <constraints> and once in the schema field descriptions that
+  // actually enforce them; restating them a third time here is the redundancy
+  // Gemini 3.x over-analyzes rather than obeys.
 
   return task;
 }
@@ -1684,13 +1862,13 @@ ${context.establishedFacts.slice(0, maxFacts).map(f => `- ${f}`).join('\n')}`;
     // ========== REQUIRED THREAD COVERAGE (highest-priority threads) ==========
     if (mandatoryThreads.length > 0) {
       section += `\n\n${'='.repeat(60)}`;
-      section += '\n### Threads to address this scene';
+      section += '\n### CRITICAL THREADS (urgency: critical, address every one of these in this scene)';
       section += `\n${'='.repeat(60)}`;
       section += '\nAddress each of these threads in your narrative; leaving one untouched is a continuity gap.\n';
 
       mandatoryThreads.forEach((t, idx) => {
-        const overdueTag = t.isOverdue ? '⚠️ OVERDUE' : '';
-        const priorityTag = t.urgency === 'critical' ? '🔴 CRITICAL' : '🟡 URGENT';
+        const overdueTag = t.isOverdue ? 'overdue' : '';
+        const priorityTag = t.urgency === 'critical' ? 'urgency: critical' : 'urgency: urgent';
         const desc = t.description || t.excerpt || '';
         const truncatedDesc = desc.length > TRUNCATE_DESCRIPTION ? desc.slice(0, TRUNCATE_DESCRIPTION) + '...' : desc;
 
@@ -1711,7 +1889,7 @@ ${context.establishedFacts.slice(0, maxFacts).map(f => `- ${f}`).join('\n')}`;
 
     // ========== ACTIVE THREADS (Should address if possible) ==========
     if (optionalThreads.length > 0) {
-      section += '\n\n### ACTIVE THREADS (Address if narratively appropriate)';
+      section += '\n\n### OPTIONAL THREADS (urgency: normal, address only if narratively appropriate)';
 
       const threadsByType = {};
       optionalThreads.forEach(t => {

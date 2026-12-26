@@ -73,8 +73,17 @@ export default function SealedScreen({ navigation, route }) {
   const auraScale = aura.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
   const auraOpacity = aura.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] });
 
+  // The gate the campaign just set. Crossing here used to walk straight through
+  // it: the primary amber CTA jumped into the next chapter with no wait, so the
+  // 6h/12h cadence never fired once for a player who tapped the obvious button,
+  // and nextStoryUnlockAt stayed set behind them so every other screen reported
+  // a lock they had already passed.
+  const unlockAt = progress?.storyCampaign?.nextStoryUnlockAt;
+  const unlockMs = unlockAt ? new Date(unlockAt).getTime() : 0;
+  const gateHolds = Number.isFinite(unlockMs) && unlockMs > Date.now();
+
   const goNext = () => {
-    if (nextCaseNumber) navigation.replace('CaseFile', { caseNumber: nextCaseNumber });
+    if (nextCaseNumber && !gateHolds) navigation.replace('CaseFile', { caseNumber: nextCaseNumber });
     else navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
   };
   const goDesk = () => navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
@@ -119,11 +128,20 @@ export default function SealedScreen({ navigation, route }) {
         </View>
 
         <View style={styles.actions}>
+          {gateHolds ? (
+            <Text style={styles.gateLine}>
+              The city is still working through your reading. Come back to the desk when it answers.
+            </Text>
+          ) : null}
           <PrimaryButton
-            label={nextCaseNumber ? `Cross into Chapter ${String(nextChapter).padStart(3, '0')}` : 'Return to the desk'}
+            label={nextCaseNumber && !gateHolds
+              ? `Cross into Chapter ${String(nextChapter).padStart(3, '0')}`
+              : 'Return to the desk'}
             onPress={goNext}
           />
-          <SecondaryButton label="Return to the desk" onPress={goDesk} style={{ marginTop: 10 }} />
+          {nextCaseNumber && !gateHolds ? (
+            <SecondaryButton label="Return to the desk" onPress={goDesk} style={{ marginTop: 10 }} />
+          ) : null}
         </View>
       </View>
     </ScreenSurface>
@@ -131,6 +149,7 @@ export default function SealedScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
+  gateLine: { color: COLORS.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: 14, paddingHorizontal: 8 },
   surface: { paddingHorizontal: 0 },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26, paddingVertical: 30 },
 
@@ -142,7 +161,7 @@ const styles = StyleSheet.create({
     shadowColor: '#c44a32', shadowOpacity: 0.5, shadowRadius: 30, shadowOffset: { width: 0, height: 12 }, elevation: 14,
     alignItems: 'center', justifyContent: 'center',
   },
-  waxTex: { ...StyleSheet.absoluteFillObject, opacity: 0.18 },
+  waxTex: { ...StyleSheet.absoluteFill, opacity: 0.18 },
   waxHighlight: { position: 'absolute', top: 14, left: 22, width: 54, height: 38, borderRadius: 30, backgroundColor: 'rgba(255,190,160,0.35)' },
   emboss: { alignItems: 'center', justifyContent: 'center' },
   sealCh: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 3.4, color: '#f7cab8', opacity: 0.85 },

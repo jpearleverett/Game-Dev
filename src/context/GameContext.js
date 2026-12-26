@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useEffect, useCallback, useState, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { SEASON_ONE_CASES } from '../data/cases';
 import { STATUS, getCaseByNumber, formatCaseNumber, normalizeStoryCampaignShape } from '../utils/gameLogic';
 import { resolveStoryPathKey, ROOT_PATH_KEY, isDynamicChapter } from '../data/storyContent';
 import { advanceWithDecision, advanceSubchapter, caseOrder } from '../utils/storyAdvance';
+import storyGenerationService from '../services/StoryGenerationService';
 import {
   addClue as boardAddClue,
   addClues as boardAddClues,
@@ -20,6 +21,8 @@ import {
   nameFoil as umNameFoil,
   drawDailyStir as umDrawStir,
   resolveDailyStir as umResolveStir,
+  updateDescentState as umUpdateDescentState,
+  descentStateFor as umDescentStateFor,
   touchUnderMap as umTouch,
   claimByFoil as umClaimByFoil,
   seedNewGamePlus as umSeedNewGamePlus,
@@ -38,6 +41,7 @@ import { createTraceId, llmTrace, log } from '../utils/llmTrace';
 import { purchaseService } from '../services/PurchaseService';
 import {
   scheduleDailyStirReminder,
+  cancelDailyStirReminder,
   scheduleUnlockNotification,
   cancelUnlockNotification,
   installNotificationOpenListener,
@@ -73,10 +77,17 @@ export function GameProvider({
   }, []);
 
   // RETENTION: local notifications (fully defensive no-ops on web / denial).
+  // Gated on an explicit opt-in. These used to fire a system permission prompt
+  // on the first launch that finished hydrating, before the player had seen the
+  // game, with no way to turn them off afterwards: a denial there is permanent
+  // on iOS and takes both hooks down with it.
+  const notificationsEnabled = !!progress?.settings?.notificationsEnabled;
   // 1) Daily stir reminder — the once-a-day "the map stirred" habit hook.
   useEffect(() => {
-    if (hydrationComplete) scheduleDailyStirReminder();
-  }, [hydrationComplete]);
+    if (!hydrationComplete) return;
+    if (notificationsEnabled) scheduleDailyStirReminder();
+    else cancelDailyStirReminder();
+  }, [hydrationComplete, notificationsEnabled]);
   // 2) The unlock VERDICT hook: coming back to a verdict on your own sealed
   // reading is a far stronger re-entry than "next chapter available". Scheduled
   // at nextStoryUnlockAt; cancelled if the lock is consumed early (trail/bribe)
@@ -85,9 +96,9 @@ export function GameProvider({
   const latestSealedBelief = progress?.storyCampaign?.underMap?.theories?.[0]?.interpretation || null;
   useEffect(() => {
     if (!hydrationComplete) return;
-    if (nextStoryUnlockAtIso) scheduleUnlockNotification(nextStoryUnlockAtIso, latestSealedBelief);
+    if (notificationsEnabled && nextStoryUnlockAtIso) scheduleUnlockNotification(nextStoryUnlockAtIso, latestSealedBelief);
     else cancelUnlockNotification();
-  }, [hydrationComplete, nextStoryUnlockAtIso, latestSealedBelief]);
+  }, [hydrationComplete, notificationsEnabled, nextStoryUnlockAtIso, latestSealedBelief]);
   // 3) Measure whether the hooks WORK: app opens that came from a notification.
   useEffect(() => installNotificationOpenListener(({ kind }) => {
     analytics.logEvent('notification_open', { kind });
@@ -235,19 +246,29 @@ export function GameProvider({
 
   const enterStoryCampaign = useCallback(({ reset = false } = {}) => {
     if (reset) {
+        // A restart has to drop the previous run's generated chapters. They are
+        // keyed by (caseNumber, pathKey), so a New Game+ that retraced the same
+        // choices was served the identical prose it had already read — with the
+        // fresh Under-Map and the carried-over foil steering nothing. Fire and
+        // forget: the campaign write below must not wait on storage.
+        storyGenerationService.resetGeneratedContent?.().catch(() => {});
         // NEW GAME+: restarting after a COMPLETED run carries The Other Reader
         // over (named, presence 1) — the city remembers being read. A restart
         // mid-campaign stays a clean slate.
+        // An updater must be pure: React may call it more than once (and does
+        // under StrictMode), so a logEvent inside it double-counted the run.
+        let ngPlusRun = null;
         updateProgress((prev) => {
           const old = normalizeStoryCampaignShape(prev.storyCampaign);
           const fresh = normalizeStoryCampaignShape(null);
           if (old.completed) {
             fresh.underMap = umSeedNewGamePlus(old.underMap);
             fresh.ngPlus = (old.ngPlus || 0) + 1;
-            analytics.logEvent('ng_plus_start', { run: fresh.ngPlus });
+            ngPlusRun = fresh.ngPlus;
           }
           return { storyCampaign: fresh };
         });
+        if (ngPlusRun != null) analytics.logEvent('ng_plus_start', { run: ngPlusRun });
         return true;
     }
     return activateStoryCase({ mode: 'story' });
@@ -260,15 +281,18 @@ export function GameProvider({
   // Daily-hook: free bypass of the soft cadence. Clears the unlock timer and
   // continues immediately (skipLock), so an engaged player is never hard-walled.
   const pickUpTrailNow = useCallback(() => {
-    const current = normalizeStoryCampaignShape(progress.storyCampaign);
-    if (current.nextStoryUnlockAt) {
-      updateProgress({
+    // Functional: this rewrote the entire campaign from a render-time snapshot to
+    // clear one timestamp, reverting any Under-Map write that landed since.
+    updateProgress((prev) => {
+      const current = normalizeStoryCampaignShape(prev.storyCampaign);
+      if (!current.nextStoryUnlockAt) return null;
+      return {
         storyCampaign: { ...current, nextStoryUnlockAt: null },
         nextUnlockAt: null,
-      });
-    }
+      };
+    });
     return activateStoryCase({ mode: 'story', skipLock: true });
-  }, [progress.storyCampaign, updateProgress, activateStoryCase]);
+  }, [updateProgress, activateStoryCase]);
 
   const openStoryCase = useCallback((caseId) => {
       const targetCase = SEASON_ONE_CASES.find(c => c.id === caseId);
@@ -314,23 +338,26 @@ export function GameProvider({
           const { customerInfo } = await purchaseService.purchasePackage(bribePackage);
           
           if (customerInfo.entitlements.active['com.deadletters.bribe_clerk']?.isActive) {
-               const currentStory = normalizeStoryCampaignShape(progress.storyCampaign);
-               let updates = {
-                   storyCampaign: {
-                       ...currentStory,
-                       nextStoryUnlockAt: null 
+               // Read the campaign INSIDE the updater. The purchase flow above is
+               // an unbounded await during which the app can be backgrounded and
+               // generation can complete; writing back a snapshot taken before it
+               // discarded everything that landed in between.
+               let caseIdToActivate = null;
+               updateProgress((prev) => {
+                   const currentStory = normalizeStoryCampaignShape(prev.storyCampaign);
+                   const updates = {
+                       storyCampaign: { ...currentStory, nextStoryUnlockAt: null },
+                   };
+                   if (currentStory.activeCaseNumber) {
+                       const nextCase = SEASON_ONE_CASES.find(c => c.caseNumber === currentStory.activeCaseNumber);
+                       if (nextCase) {
+                           caseIdToActivate = nextCase.id;
+                           updates.currentCaseId = nextCase.id;
+                       }
                    }
-               };
-
-               if (currentStory.activeCaseNumber) {
-                   const nextCase = SEASON_ONE_CASES.find(c => c.caseNumber === currentStory.activeCaseNumber);
-                   if (nextCase) {
-                       setActiveCaseInternal(nextCase.id);
-                       updates.currentCaseId = nextCase.id;
-                   }
-               }
-               
-               updateProgress(updates);
+                   return updates;
+               });
+               if (caseIdToActivate) setActiveCaseInternal(caseIdToActivate);
                notificationHaptic(Haptics.NotificationFeedbackType.Success);
                return true;
           }
@@ -341,7 +368,7 @@ export function GameProvider({
           }
           return false;
       }
-  }, [progress.storyCampaign, updateProgress, setActiveCaseInternal]);
+  }, [updateProgress, setActiveCaseInternal]);
 
   const purchaseFullUnlock = useCallback(async () => {
        try {
@@ -355,14 +382,14 @@ export function GameProvider({
           const { customerInfo } = await purchaseService.purchasePackage(fullPackage);
           
           if (customerInfo.entitlements.active['com.deadletters.full_unlock']?.isActive) {
-               updateProgress({
+               updateProgress((prev) => ({
                    premiumUnlocked: true,
                    storyCampaign: {
-                       ...normalizeStoryCampaignShape(progress.storyCampaign),
+                       ...normalizeStoryCampaignShape(prev.storyCampaign),
                        fullUnlock: true,
-                       nextStoryUnlockAt: null
-                   }
-               });
+                       nextStoryUnlockAt: null,
+                   },
+               }));
                notificationHaptic(Haptics.NotificationFeedbackType.Success);
                return true;
           }
@@ -379,15 +406,16 @@ export function GameProvider({
       if (!progress.nextUnlockAt) return;
       const nowIso = new Date().toISOString();
       if (nowIso >= progress.nextUnlockAt) {
-          const currentUnlocked = progress.unlockedCaseIds || [];
-          const seasonCount = SEASON_ONE_CASES.length; 
-          if (currentUnlocked.length < seasonCount) {
-               const nextId = currentUnlocked.length + 1;
-               updateProgress({
-                   unlockedCaseIds: Array.from(new Set([...currentUnlocked, nextId])),
-                   nextUnlockAt: null
-               });
-          }
+          const seasonCount = SEASON_ONE_CASES.length;
+          updateProgress((prev) => {
+              const currentUnlocked = prev.unlockedCaseIds || [];
+              if (currentUnlocked.length >= seasonCount) return null;
+              const nextId = currentUnlocked.length + 1;
+              return {
+                  unlockedCaseIds: Array.from(new Set([...currentUnlocked, nextId])),
+                  nextUnlockAt: null,
+              };
+          });
       }
   }, [progress, updateProgress]);
 
@@ -436,17 +464,12 @@ export function GameProvider({
           // Only update story state if we're solving the ACTUAL current story case.
           // This prevents state corruption when solving a non-story case while in story mode.
           if (isStoryCase && (mode === 'story' || nextStatus === STATUS.SOLVED)) {
-              const completedCaseNumbers = Array.from(
-                  new Set([...(currentStory.completedCaseNumbers || []), activeCase.caseNumber])
-              );
-              
-              const isFinalSubchapter = currentStory.subchapter >= 3; 
-              
-              let updatedStory = {
-                  ...currentStory,
-                  completedCaseNumbers,
-                  startedAt: currentStory.startedAt || nowIso,
-              };
+              // Derived from the case that was actually completed, not from the
+              // campaign's own position, for the same reason the advance is.
+              const isFinalSubchapter = parseCaseNumber(activeCase.caseNumber).subchapter >= 3;
+
+              let updatedStory = null;
+              let pendingDecisionOptions = {};
 
               if (isFinalSubchapter) {
                   // NARRATIVE-FIRST FLOW: Check if a pre-puzzle decision was made
@@ -464,7 +487,7 @@ export function GameProvider({
                   // No pre-decision: fall back to original flow (show decision after puzzle)
                   // Store the decision options so we can include title/focus in choice history
                   // This enables the LLM to know WHAT the player chose, not just "A" or "B"
-                  const pendingDecisionOptions = {};
+                  pendingDecisionOptions = {};
                   if (activeCase.storyDecision?.optionA) {
                     pendingDecisionOptions.A = {
                       title: activeCase.storyDecision.optionA.title,
@@ -494,28 +517,42 @@ export function GameProvider({
                       pendingDecisionOptions, // Store decision titles for LLM context
                       lastDecision: null,
                   };
-              } else {
-                  const nextSubchapter = currentStory.subchapter + 1;
-                  const nextCaseNumber = formatCaseNumber(currentStory.chapter, nextSubchapter);
-                  updatedStory = {
-                      ...updatedStory,
-                      subchapter: nextSubchapter,
-                      activeCaseNumber: nextCaseNumber,
-                      awaitingDecision: false,
-                      pendingDecisionCase: null,
-                  };
               }
 
-              updateProgress({
-                  storyCampaign: updatedStory,
-                  nextUnlockAt: updatedStory.nextStoryUnlockAt
+              // Functional, and derived from the COMPLETED case: this is the
+              // pair of invariants in CLAUDE.md §5, both of which this path was
+              // breaking. The object-merge write rebuilt the whole campaign from
+              // a render-time snapshot, so any Under-Map write that landed since
+              // (an EXAMINE tap, a probe, a descent) was silently reverted; and
+              // the next position came from current.subchapter rather than the
+              // case just finished, which makes any nav/campaign drift permanent.
+              updateProgress((prev) => {
+                  const latest = normalizeStoryCampaignShape(prev.storyCampaign);
+                  const merged = {
+                      ...latest,
+                      completedCaseNumbers: Array.from(
+                          new Set([...(latest.completedCaseNumbers || []), activeCase.caseNumber])
+                      ),
+                      startedAt: latest.startedAt || nowIso,
+                  };
+                  const advanced = isFinalSubchapter
+                      ? {
+                          ...merged,
+                          awaitingDecision: true,
+                          pendingDecisionCase: activeCase.caseNumber,
+                          pendingDecisionOptions,
+                          lastDecision: null,
+                      }
+                      : advanceSubchapter(merged, activeCase.caseNumber, { startedAt: nowIso });
+                  updatedStory = advanced;
+                  return { storyCampaign: advanced, nextUnlockAt: advanced.nextStoryUnlockAt };
               });
 
               // Keep the reducer's active case id in sync with the story position.
               // The evidence-board path previously advanced storyCampaign without
               // updating activeCaseId (unlike the logic-puzzle path), which left the
               // active case stale and could snap the player back to 001A.
-              if (updatedStory.activeCaseNumber && !updatedStory.awaitingDecision) {
+              if (updatedStory?.activeCaseNumber && !updatedStory.awaitingDecision) {
                   const advancedCase = getCaseByNumber(updatedStory.activeCaseNumber);
                   if (advancedCase?.id) {
                       setActiveCaseInternal(advancedCase.id);
@@ -596,7 +633,16 @@ export function GameProvider({
       if (!pendingDecisionOptions.A && sd?.options?.[0]) pendingDecisionOptions[sd.options[0].key || 'A'] = { title: sd.options[0].title, focus: sd.options[0].focus };
       if (!pendingDecisionOptions.B && sd?.options?.[1]) pendingDecisionOptions[sd.options[1].key || 'B'] = { title: sd.options[1].title, focus: sd.options[1].focus };
 
+      // Where the advance WILL land, derived from the completed case before the
+      // write. Reading it out of the updater assumed the updater had run by the
+      // time the next line executed, which React does not promise: a batched or
+      // deferred commit left this null and the active case was never switched.
+      const targetCaseNumber = isFinalSubchapter
+        ? formatCaseNumber(chapter + 1, 1)
+        : formatCaseNumber(chapter, subchapter + 1);
+      let didAdvance = false;
       let advancedCaseNumber = null;
+      let checkpointPathKey = null;
 
       // FUNCTIONAL + FORWARD-ONLY: read the latest campaign, derive the next position
       // from the COMPLETED case, and only ever move forward. This is robust to the
@@ -616,7 +662,9 @@ export function GameProvider({
               optionFocus: pre.optionFocus,
               timestamp: pre.timestamp,
             });
+            didAdvance = true;
             advancedCaseNumber = updatedStory.activeCaseNumber;
+            checkpointPathKey = updatedStory.currentPathKey;
             return { storyCampaign: updatedStory, nextUnlockAt: updatedStory.nextStoryUnlockAt };
           }
           // No pre-decision: surface the post-puzzle decision panel (only if we
@@ -637,13 +685,23 @@ export function GameProvider({
 
         if (targetOrder <= curOrder) return null; // already advanced past this subchapter
         const updatedStory = advanceSubchapter(current, caseNumber, { startedAt: nowIso });
+        didAdvance = true;
         advancedCaseNumber = updatedStory.activeCaseNumber;
         return { storyCampaign: updatedStory, nextUnlockAt: updatedStory.nextStoryUnlockAt };
       });
 
-      if (advancedCaseNumber) {
-        const nextCase = getCaseByNumber(advancedCaseNumber);
+      if (didAdvance || advancedCaseNumber) {
+        const landedOn = advancedCaseNumber || targetCaseNumber;
+        const nextCase = getCaseByNumber(landedOn);
         if (nextCase?.id) setActiveCaseInternal(nextCase.id);
+        // Record the chapter boundary the player just crossed. Chapter Select
+        // unlocks after the finale and lists all twelve chapters, but nothing
+        // ever wrote a checkpoint, so every tap there found an empty list and
+        // did nothing at all: no navigation, no message.
+        const advanced = parseCaseNumber(landedOn);
+        if (advanced.subchapter === 1 && advanced.chapter > 1) {
+          saveChapterCheckpointRef.current?.(advanced.chapter, 1, checkpointPathKey || 'ROOT');
+        }
       }
   }, [mode, updateProgress, story, audio, setActiveCaseInternal, activeCase]);
 
@@ -717,18 +775,34 @@ export function GameProvider({
 
   // Commit a connection with the player's chosen reading. Returns the result
   // (node, correctReading, alreadyConnected, upgraded) for the reveal UI.
-  const resolveUnderMapReading = useCallback((aId, bId, chosenRevelation) => {
+  // `settlesDailyStir` is passed by the FREEFORM board only (the one the Desk's
+  // stir card opens). §8.1 bridge: today's thread is paid for by MAPPING, not by
+  // tapping the card — that used to bank the probe and the streak before any
+  // thread was drawn, so the real gates always found it already settled.
+  // Deliberately NOT applied during a gated A/B descent: settling deepens the
+  // drifted fragment (seen + 1), which moves the Under-Map generation signature
+  // and would invalidate the very prefetch that descent exists to cover.
+  const resolveUnderMapReading = useCallback((aId, bId, chosenRevelation, { settlesDailyStir = false } = {}) => {
     const current = normalizeStoryCampaignShape(progress.storyCampaign);
     const result = umResolveReading(current.underMap, aId, bId, chosenRevelation);
     if (result.map !== current.underMap) {
+      const mappedTruth = !!(result.correctReading && (result.revealed?.node || result.upgraded));
+      const settles = settlesDailyStir && mappedTruth;
       updateProgress((prev) => {
         const c = normalizeStoryCampaignShape(prev.storyCampaign);
         const r = umResolveReading(c.underMap, aId, bId, chosenRevelation);
         if (r.map === c.underMap) return null;
-        return { storyCampaign: { ...c, underMap: r.map } };
+        const um = settles ? umResolveStir(r.map) : r.map;
+        return { storyCampaign: { ...c, underMap: um } };
       });
-      if (result.correctReading && (result.revealed?.node || result.upgraded)) {
-        story.prefetchAfterUnderMapReveal?.(current.activeCaseNumber, result.map);
+      if (mappedTruth) {
+        // Prefetch against the map the player will actually carry forward,
+        // stir included, or the speculative scene is signed for a map that no
+        // longer exists and is thrown away at the gate.
+        story.prefetchAfterUnderMapReveal?.(
+          current.activeCaseNumber,
+          settles ? umResolveStir(result.map) : result.map,
+        );
       }
     }
     return result;
@@ -738,12 +812,14 @@ export function GameProvider({
   // Screens check progress.seenLessons[key] before surfacing a card.
   const markLessonSeen = useCallback((key) => {
     if (!key) return;
+    let shown = false;
     updateProgress((prev) => {
       const seen = prev.seenLessons || {};
       if (seen[key]) return null;
-      analytics.logEvent('field_note_shown', { key });
+      shown = true;
       return { seenLessons: { ...seen, [key]: new Date().toISOString() } };
     });
+    if (shown) analytics.logEvent('field_note_shown', { key });
   }, [updateProgress]);
 
   // FOIL INCURSION: at presence >= 2, The Other Reader claims one hidden thread
@@ -763,12 +839,30 @@ export function GameProvider({
     return probe.claimed;
   }, [progress.storyCampaign, updateProgress]);
 
-  // Record a completed descent for the flawless-mapping streak (tense-but-forgiving).
-  const recordUnderMapDescent = useCallback(({ hadMisstep = false } = {}) => {
+  // Persist the per-descent economy (probes spent, misstep, DEEPSIGHT
+  // forgiveness, blurred pairs) so it survives leaving to re-read the scene,
+  // which the game explicitly invites the player to do.
+  const updateUnderMapDescent = useCallback((caseNumber, patch) => {
+    if (!caseNumber || !patch) return;
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
-      const afterDescent = umRecordDescent(current.underMap, { hadMisstep });
-      const um = umResolveStir(afterDescent);
+      const um = umUpdateDescentState(current.underMap, caseNumber, patch);
+      if (um === current.underMap) return null;
+      return { storyCampaign: { ...current, underMap: um } };
+    });
+  }, [updateProgress]);
+
+  // Record a completed descent for the flawless-mapping streak (tense-but-forgiving).
+  const recordUnderMapDescent = useCallback(({ hadMisstep = false, used = true, caseNumber = null } = {}) => {
+    updateProgress((prev) => {
+      const current = normalizeStoryCampaignShape(prev.storyCampaign);
+      // Only the descent. This used to chain resolveDailyStir, so finishing a
+      // CONNECT beat paid the campaign the daily word-puzzle's probe bonus and
+      // advanced the daily streak without the player having played it — and the
+      // stir's motif deepening mutated the Under-Map generation signature, which
+      // invalidated the prefetch this very beat exists to cover. The stir is
+      // settled by the FREEFORM board and by solving the daily word puzzle.
+      const um = umRecordDescent(current.underMap, { hadMisstep, used, caseNumber });
       if (um === current.underMap) return null;
       return { storyCampaign: { ...current, underMap: um } };
     });
@@ -779,6 +873,11 @@ export function GameProvider({
   // chapter, so re-applying the same scene's resolution is a safe no-op.
   const resolveUnderMapBelief = useCallback(({ chapter, correct } = {}) => {
     if (!Number.isFinite(chapter) || typeof correct !== 'boolean') return;
+    // Analytics has to follow the WRITE, not the call: the scene's verdict banner
+    // re-applies on every mount of that case file, so logging unconditionally
+    // counted one resolution many times and inflated the funnel it exists to
+    // measure. Same pattern completeLogicPuzzle already uses.
+    let didResolve = false;
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       const um = current.underMap;
@@ -787,9 +886,10 @@ export function GameProvider({
       const hasUnresolved = Array.isArray(um?.theories)
         && um.theories.some((t) => t.chapter === chapter && t.correct == null);
       if (!hasUnresolved) return null;
+      didResolve = true;
       return { storyCampaign: { ...current, underMap: umResolveTheory(um, chapter, correct) } };
     });
-    analytics.logEvent('belief_resolved', { chapter, correct });
+    if (didResolve) analytics.logEvent('belief_resolved', { chapter, correct });
   }, [updateProgress]);
 
   // THE OTHER READER: pin the foil's name the first time a scene names them.
@@ -859,16 +959,17 @@ export function GameProvider({
   // Functional + idempotent (clobber-safe, per the campaign-advance invariant).
   const markCampaignComplete = useCallback(({ caseNumber, endingId = null } = {}) => {
     const nowIso = new Date().toISOString();
+    let completionEvent = null;
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       if (current.completed) return null;
       const cl = umClarity(current.underMap);
-      analytics.logEvent('campaign_complete', {
+      completionEvent = {
         endingId: endingId || null,
         clarityRatio: cl.ratio,
         resolvedBeliefs: cl.resolved,
         ngPlus: current.ngPlus || 0,
-      });
+      };
       return {
         storyCampaign: {
           ...current,
@@ -888,43 +989,51 @@ export function GameProvider({
         nextUnlockAt: null,
       };
     });
+    if (completionEvent) analytics.logEvent('campaign_complete', completionEvent);
   }, [updateProgress]);
 
   // ========== ENDINGS & ACHIEVEMENTS SYSTEM ==========
 
   const unlockEnding = useCallback((endingId, playthroughDetails = {}) => {
     const nowIso = new Date().toISOString();
-    const currentEndings = progress.endings || { unlockedEndingIds: [], endingDetails: {}, totalEndingsReached: 0 };
-    
-    const alreadyUnlocked = currentEndings.unlockedEndingIds.includes(endingId);
-    
-    const updatedEndings = {
-      ...currentEndings,
-      unlockedEndingIds: alreadyUnlocked 
-        ? currentEndings.unlockedEndingIds 
-        : [...currentEndings.unlockedEndingIds, endingId],
-      endingDetails: {
-        ...currentEndings.endingDetails,
-        [endingId]: {
-          unlockedAt: currentEndings.endingDetails[endingId]?.unlockedAt || nowIso,
-          lastReachedAt: nowIso,
-          reachCount: (currentEndings.endingDetails[endingId]?.reachCount || 0) + 1,
-          ...playthroughDetails,
+    const alreadyUnlocked = !!(progress.endings?.unlockedEndingIds || []).includes(endingId);
+
+    // Functional: the finale writes this while the campaign is still settling,
+    // and a merge built from a render-time snapshot drops whatever landed in
+    // between (the same class of write that once reset the campaign).
+    updateProgress((prev) => {
+      const currentEndings = prev.endings || { unlockedEndingIds: [], endingDetails: {}, totalEndingsReached: 0 };
+      const seen = currentEndings.unlockedEndingIds.includes(endingId);
+      return {
+        endings: {
+          ...currentEndings,
+          unlockedEndingIds: seen
+            ? currentEndings.unlockedEndingIds
+            : [...currentEndings.unlockedEndingIds, endingId],
+          endingDetails: {
+            ...currentEndings.endingDetails,
+            [endingId]: {
+              unlockedAt: currentEndings.endingDetails[endingId]?.unlockedAt || nowIso,
+              lastReachedAt: nowIso,
+              reachCount: (currentEndings.endingDetails[endingId]?.reachCount || 0) + 1,
+              ...playthroughDetails,
+            },
+          },
+          // Reached-COUNT, not a call count. This incremented on every call, and
+          // the Ending screen mounts it again on every revisit, so a player who
+          // looked at their ending twice was credited with three endings out of
+          // three variants.
+          totalEndingsReached: seen
+            ? currentEndings.totalEndingsReached
+            : (currentEndings.totalEndingsReached || 0) + 1,
+          firstEndingId: currentEndings.firstEndingId || endingId,
+          firstEndingAt: currentEndings.firstEndingAt || nowIso,
         },
-      },
-      totalEndingsReached: currentEndings.totalEndingsReached + 1,
-      firstEndingId: currentEndings.firstEndingId || endingId,
-      firstEndingAt: currentEndings.firstEndingAt || nowIso,
-    };
-
-    const updatedCheckpoints = {
-      ...(progress.chapterCheckpoints || {}),
-      unlocked: true,
-    };
-
-    updateProgress({ 
-      endings: updatedEndings,
-      chapterCheckpoints: updatedCheckpoints,
+        chapterCheckpoints: {
+          ...(prev.chapterCheckpoints || {}),
+          unlocked: true,
+        },
+      };
     });
 
     analytics.logEvent?.('ending_unlocked', { endingId, isNew: !alreadyUnlocked });
@@ -1048,38 +1157,35 @@ export function GameProvider({
     progress.endings,
   ]);
 
+  // Held in a ref so completeLogicPuzzle can record a checkpoint without
+  // depending on a callback declared below it.
+  const saveChapterCheckpointRef = useRef(null);
+
   const saveChapterCheckpoint = useCallback((chapter, subchapter, pathKey) => {
     const nowIso = new Date().toISOString();
-    const currentCheckpoints = progress.chapterCheckpoints || { checkpoints: [], unlocked: false };
-    
-    const checkpoint = {
-      id: `${chapter}-${subchapter}-${pathKey}-${Date.now()}`,
-      chapter,
-      subchapter,
-      pathKey,
-      savedAt: nowIso,
-      storyCampaignSnapshot: { ...progress.storyCampaign },
-    };
-
-    const existingIndex = currentCheckpoints.checkpoints.findIndex(
-      cp => cp.chapter === chapter && cp.pathKey === pathKey
-    );
-
-    let updatedCheckpoints;
-    if (existingIndex >= 0) {
-      updatedCheckpoints = [...currentCheckpoints.checkpoints];
-      updatedCheckpoints[existingIndex] = checkpoint;
-    } else {
-      updatedCheckpoints = [...currentCheckpoints.checkpoints, checkpoint];
-    }
-
-    updateProgress({
-      chapterCheckpoints: {
-        ...currentCheckpoints,
-        checkpoints: updatedCheckpoints,
-      },
+    // Functional, and snapshots the campaign at write time: this used to read
+    // both the checkpoint list and the campaign from a render-time closure.
+    updateProgress((prev) => {
+      const currentCheckpoints = prev.chapterCheckpoints || { checkpoints: [], unlocked: false };
+      const list = Array.isArray(currentCheckpoints.checkpoints) ? currentCheckpoints.checkpoints : [];
+      const checkpoint = {
+        id: `${chapter}-${subchapter}-${pathKey}`,
+        chapter,
+        subchapter,
+        pathKey,
+        savedAt: nowIso,
+        storyCampaignSnapshot: { ...normalizeStoryCampaignShape(prev.storyCampaign) },
+      };
+      const existingIndex = list.findIndex((cp) => cp.chapter === chapter && cp.pathKey === pathKey);
+      const updatedCheckpoints = existingIndex >= 0
+        ? list.map((cp, i) => (i === existingIndex ? checkpoint : cp))
+        : [...list, checkpoint];
+      return {
+        chapterCheckpoints: { ...currentCheckpoints, checkpoints: updatedCheckpoints },
+      };
     });
-  }, [progress.chapterCheckpoints, progress.storyCampaign, updateProgress]);
+  }, [updateProgress]);
+  saveChapterCheckpointRef.current = saveChapterCheckpoint;
 
   const startFromChapter = useCallback((checkpoint) => {
     if (!checkpoint?.storyCampaignSnapshot) return false;
@@ -1093,26 +1199,28 @@ export function GameProvider({
       replayFromChapter: checkpoint.chapter,
     };
 
-    updateProgress({
+    // Functional: this writes the CAMPAIGN, and it also merged the checkpoint map
+    // from a render-time snapshot. Per the campaign-advance invariant, a write
+    // built from a closure loses whatever landed between render and commit.
+    updateProgress((prev) => ({
       storyCampaign: restoredCampaign,
       chapterCheckpoints: {
-        ...progress.chapterCheckpoints,
+        ...(prev.chapterCheckpoints || {}),
         activeReplayBranch: checkpoint.id,
       },
-    });
+    }));
 
     return true;
-  }, [progress.chapterCheckpoints, updateProgress]);
+  }, [updateProgress]);
 
   const updateGameplayStats = useCallback((updates) => {
-    const currentStats = progress.gameplayStats || {};
-    updateProgress({
+    updateProgress((prev) => ({
       gameplayStats: {
-        ...currentStats,
+        ...(prev.gameplayStats || {}),
         ...updates,
       },
-    });
-  }, [progress.gameplayStats, updateProgress]);
+    }));
+  }, [updateProgress]);
 
   const stateValue = useMemo(() => ({
     ...gameState,
@@ -1171,6 +1279,7 @@ export function GameProvider({
     senseUnderMap,
     resolveUnderMapReading,
     recordUnderMapDescent,
+    updateUnderMapDescent,
     claimUnderMapByFoil,
     markLessonSeen,
     resolveUnderMapBelief,
@@ -1196,6 +1305,7 @@ export function GameProvider({
     senseUnderMap,
     resolveUnderMapReading,
     recordUnderMapDescent,
+    updateUnderMapDescent,
     claimUnderMapByFoil,
     markLessonSeen,
     resolveUnderMapBelief,
@@ -1242,6 +1352,7 @@ export function GameProvider({
     senseUnderMap,
     resolveUnderMapReading,
     recordUnderMapDescent,
+    updateUnderMapDescent,
     claimUnderMapByFoil,
     markLessonSeen,
     resolveUnderMapBelief,

@@ -8,15 +8,23 @@ the pre-redesign game (the whodunit/alibi version) have been removed.
 
 ## 1. What this is (current state)
 
-**Dead Letters** is an Expo / React Native (SDK 54, React 19) mobile game. The
+**Dead Letters** is an Expo / React Native (SDK 57, RN 0.86, React 19.2) mobile game. The
 player is **Jack Halloway**, a former-detective PI in rain-soaked **Ashport** who
 is pulled into a hidden, mystical layer of reality called **the Under-Map**. It
 is **science-fiction mystery, NOT a detective whodunit** — there are no suspects,
 alibis, or culprits. The fantasy is *mapping a reality that doesn't want to be
 seen*, and slowly revealing its secrets.
 
-Story content is **generated on-device by Google Gemini** (`gemini-3.5-flash`)
+Story content is **generated on-device by Google Gemini** (`gemini-3.8-flash`)
 through a Vercel proxy, with branching narrative and infinite path divergence.
+The model contract lives in **one place**: `src/constants/gemini.js`
+(`GEMINI_MODEL`, `GEMINI_API_VERSION` = `v1beta`, `GEMINI_MAX_OUTPUT_TOKENS` =
+65,536, `THINKING_LEVELS`, `normalizeThinkingLevel`, `clampMaxOutputTokens`,
+`isGemini3Model`). No caller passes a model id; `proxy/api/gemini.js` mirrors the
+same constants (it deploys separately, so `geminiModelContract.test.js` asserts
+the two stay in step). 3.x rejects `thinkingLevel: 'minimal'` and ignores
+`temperature`/`topP`/`topK`/`candidateCount`/`thinkingBudget`, so the client
+normalizes the first and never sends the rest.
 
 > **History note:** the game was refactored from an older "noir detective +
 > word-puzzle + alibi deduction" design into the Under-Map design. The whodunit
@@ -76,7 +84,7 @@ Shape: `{ fragments, relations, latentRelations, connections, nodes, theories, f
 - **theory**: `{ chapter, fragmentIds, interpretation, rejected, correct, grounded, at }` — the sealed C-beat belief. `correct` is tri-state (null = unproven, true = held, false = subverted); `rejected` is the competing readings the player turned away from; `grounded` is tri-state (did the player choose the reading the revealed truths supported? — drives resolution steering, see §8 "Evidence-grounded beliefs").
 - **foil**: `{ belief, fromChapter, presence, name } | null` — "The Other Reader," a single evolving antagonist born from the rejected reading. `presence` (clamped [-3,3]) grows when a belief is subverted, recedes when it holds. **Wired end to end:** `TheoryScreen` seals `rejected` → `recordTheory` sets the creed → `resolveTheory` moves `presence` → `promptAssembly._buildOtherReaderSection` steers generation (presence-scaled) → the model names them (`foilName` → captured by `nameFoil`, pinned thereafter) → surfaced in the verdict banner, the Codex card, and the ending. Selectors `foil`/`foilPresence`/`foilIsManifest`/`nameFoil` in `underMap.js`.
 
-Key helpers: `makeFragment`, `addFragments` (dedups by id; **re-collecting deepens a motif** — bumps `seen`), `addRelations` (resolves labels→ids, re-resolves as more fragments arrive; **console-warns when a relation drops because a label fails to resolve** — label-drift telemetry), `connectFragments` (returns `{ map, revealed:{node}|null, valid, alreadyConnected }`), `recordTheory` (stores `grounded`). Selectors: `isMotif`, `motifCount`, `mapDepth` (share of relations drawn), `undiscoveredRelationCount`, plus mastery/economy selectors: `senseTier` (0-3 from truths drawn, thresholds `SENSE_TIER_THRESHOLDS=[3,8,15]`), `attunedPartners`, `missWhisper`, `foilThreadsAhead`, `pendingProbeBonus` (daily-stir probe bank, cap `MAX_PROBE_BONUS=2`: granted by `resolveDailyStir`, included in `probeBudgetFor`, consumed/zeroed by `recordDescent`). NOTE: the generation cache signature (`src/utils/underMapGeneration.js`) deliberately excludes `pendingProbeBonus` and `theory.grounded`, so economy/grounding changes never cause spurious regenerations.
+Key helpers: `makeFragment`, `addFragments` (dedups by id; **re-collecting deepens a motif** — bumps `seen`), `addRelations` (resolves labels→ids, re-resolves as more fragments arrive; **console-DEBUGs when a relation is held latent** — a latent hold is the designed open loop, not a fault, and it fires on nearly every EXAMINE (twice, since `ingestSceneFragments` computes the map synchronously AND in the functional updater), so it must never be a `warn`), `connectFragments` (returns `{ map, revealed:{node}|null, valid, alreadyConnected }`), `recordTheory` (stores `grounded`). Selectors: `isMotif`, `motifCount`, `mapDepth` (share of relations drawn), `undiscoveredRelationCount`, plus mastery/economy selectors: `senseTier` (0-3 from truths drawn, thresholds `SENSE_TIER_THRESHOLDS=[3,8,15]`), `attunedPartners`, `missWhisper`, `foilThreadsAhead`, `pendingProbeBonus` (daily-stir probe bank, cap `MAX_PROBE_BONUS=2`: granted by `resolveDailyStir`, included in `probeBudgetFor`, consumed/zeroed by `recordDescent`). NOTE: the generation cache signature (`src/utils/underMapGeneration.js`) deliberately excludes `pendingProbeBonus` and `theory.grounded`, so economy/grounding changes never cause spurious regenerations.
 
 **Screens:** `src/screens/UnderMapScreen.js` (CONNECT board — also opened freeform from the Desk), `src/screens/TheoryScreen.js` (C climax belief commit). `GameContext` exposes `ingestSceneFragments`, `connectUnderMap`, `recordUnderMapTheory` (takes `rejected` → seeds the foil), `resolveUnderMapBelief`, `nameUnderMapFoil`, `touchUnderMap`.
 
@@ -90,7 +98,16 @@ Key helpers: `makeFragment`, `addFragments` (dedups by id; **re-collecting deepe
 - **Hook:** `src/hooks/useStoryGeneration.js` → `src/context/StoryContext.js` (`ensureStoryContent`) → `src/hooks/useStoryEngine.js`.
 - **Proxy:** `proxy/` (Vercel Edge function at `https://game-dev-tan.vercel.app/api/gemini`), SSE streaming with heartbeats. Configured via `GEMINI_PROXY_URL` (see `.env.example`).
 - **Caching:** Gemini context caching (chapter-start prefix cache, ~24-28k cached tokens) + an in-memory `generatedCache` in `src/data/storyContent.js` + persisted `src/storage/generatedStoryStorage.js` (with pruning).
-- **Many-shot:** `src/data/manyShot/` (scene-type exemplars) is **live** — `promptAssembly.js` injects them for quality. (Built by `scripts/` + `MANY_SHOT_WORKFLOW.md`.)
+- **Many-shot: RETIRED and deleted.** `src/data/manyShot/` injected ~4,700 words per
+  request of verbatim excerpts from a published crime novel, introduced to the model as
+  the scenes to absorb patterns from. Wrong register (1990s Boston working-class crime
+  drama, not science-fiction mystery), a recitation risk, and third-party text on the
+  wire. `buildManyShotExamples()` now returns `''` and keeps the rationale in a comment;
+  the directory, the build scripts and `MANY_SHOT_WORKFLOW.md` are gone. **The prose
+  corpus is now the game's own:** 14 native Ashport exemplars at the segment target
+  (`EXAMPLE_PASSAGES` ×10, `EXTENDED_STYLE_GROUNDING` ×4), guarded by
+  `promptCorpus.test.js` (register, length, paragraph structure, the em dash ban, and
+  that the negative examples quote their own text).
 - **Thinking level:** narrative uses `medium`; path-decisions / personality use `low`. No temperature/topP. Latency is dominated by thinking (TTFT).
 
 ### Under-Map steers generation (`<under_map_state>`)
@@ -114,7 +131,7 @@ Alongside it, `_buildOtherReaderSection(underMap)` injects a separate, presence-
 (promptAssembly.js) injects the player's **revealed node truths** and **sealed
 beliefs** (with their resolved status: held / subverted / unproven) into the
 end-of-prompt `<continuity_anchors>` block as HARD "do not contradict" canon — the
-high-attention position that counters Gemini 3.5 Flash's long-context dilution.
+high-attention position that counters Gemini 3.x Flash's long-context dilution.
 This is distinct from `<under_map_state>` (a generative "weave this in" instruction).
 Note: the old model-emitted `consistencyFacts` ledger is **retired** — it was
 removed from the schemas (`schemas.js`), so the model no longer emits facts and the
@@ -181,13 +198,13 @@ src/
     DeskScreen.js, StoryCampaignScreen.js, CaseSolvedScreen.js, ... (menus/meta)
   components/
     BranchingNarrativeReader.js  branching reader + inline tappable EXAMINE phrases
+  constants/gemini.js            THE model contract (id, api version, token ceiling, thinking levels)
   data/
     underMap.js                  Under-Map pure model (the spine)
     storyContent.js              getStoryEntry, generatedCache, path keys, parseCaseNumber, computeBranchPathKey
     storyNarrative.json          STATIC chapter-1A content (full 13-node branch tree, written in the Under-Map register; seeded fragments/relations). Only 001A.ROOT is authored; other keys are generated/cached.
     cases.js                     SEASON_ONE_CASES placeholders
     caseBoard.js                 LEGACY (retired alibi board) — kept only for save back-compat + EvidenceBoard constants
-    manyShot/                    live generation exemplars
   utils/
     storyAdvance.js              pure advance helpers (advanceWithDecision/advanceSubchapter/caseOrder)
     storyDecision.js             resolveStoryDecision / decisionOptionsFrom (shared by CaseFile + Theory)
@@ -197,17 +214,83 @@ src/
   storage/                       AsyncStorage progress + generated-story persistence
 proxy/                           Vercel Gemini proxy (Edge function)
 docs/gemini_*.md                 Gemini API reference (caching/structured-output/thinking/etc.) — keep
-scripts/, MANY_SHOT_WORKFLOW.md  many-shot data tooling (live data, one-time tooling)
 ```
 
 ---
 
 ## 7. Running, building, and testing
 
-- **Run on device:** Expo Go (tested on Pixel 10 Pro via Termux, and iOS). `npx expo start -c` (the `-c` clears the cache — needed after content/prompt changes so chapters regenerate). Requires the proxy URL in `.env` (`GEMINI_PROXY_URL=https://game-dev-tan.vercel.app/api/gemini`).
+- **Run on device (Termux / Android, same-device Expo Go):**
+  ```sh
+  git pull origin <branch>
+  npm install                 # postinstall runs patch-package; "No patch files found" is expected (exit 0, there is no patches/ dir)
+  printf 'GEMINI_PROXY_URL=https://game-dev-tan.vercel.app/api/gemini\n' > .env   # .env is gitignored, so a pull never brings it
+  npx expo start -c --localhost
+  ```
+  Then in Expo Go tap **Enter URL manually** and type `exp://127.0.0.1:8081`.
+  - `--localhost` matters on Termux: the default `--host lan` advertises a LAN IP, which
+    breaks when wifi is off or the interface isn't visible from the Termux namespace.
+    Same-device Expo Go always reaches `127.0.0.1`. (`-m/--host`, `--lan`, `--localhost`,
+    `--tunnel`, `-p/--port` are the relevant flags.)
+  - There is no `adb` in Termux, so the CLI's `a` key / `npm run android` cannot launch
+    Expo Go — open the `exp://` URL by hand.
+  - The `-c` clears the bundler cache; needed after content/prompt changes.
+  - Expo Go must be the **SDK 57** build (the current store build). Expo Go refuses
+    to open a project whose SDK does not match it — that is what an
+    "incompatible with this version of Expo Go" screen means.
+  - ⚠️ **Two Termux-specific startup messages, both understood:**
+    - *"It looks like you're trying to use TypeScript…"* — Expo globs the project for
+      `**/*.@(ts|tsx)` (ignoring `node_modules` and `*.d.ts`,
+      `TypeScriptProjectPrerequisite.js`). ONE stray `.ts` anywhere triggers it, and
+      **declining does not proceed** — it raises a `CommandError` and the server
+      exits. This project is pure JS, so either delete the stray file
+      (`find . -path ./node_modules -prune -o -name '*.ts' -print`) or set
+      `EXPO_NO_TYPESCRIPT_SETUP=1` in `.env` (verified: the server starts and serves
+      a correct SDK 57 manifest even with a stray `.ts` present).
+    - *"An unknown error occurred while installing React Native DevTools …
+      reading 'arm64'"* — **cosmetic, ignore it.** Termux reports
+      `process.platform === 'android'`, which is absent from the DevTools shell's
+      platform table, so the lookup throws. `dev-middleware` logs it and continues
+      (`createDevMiddleware.js`, the `fusebox_shell_preparation_attempt` /
+      `unexpected_error` branch); Metro starts normally. There is no opt-out flag.
+      The only thing lost is the RN DevTools debugger UI, which the game does not need.
+  - A **fresh run** is required after generation/content changes (see the last bullet) —
+    cached chapters replay the old prose.
+- **Verified boot facts (this pass, run rather than reasoned):**
+  - `npx expo export --platform android` bundles clean — 6.54 MB Hermes bytecode, zero
+    warnings. That is the cheapest whole-graph check that every import resolves; run it
+    after a broad refactor.
+  - Expo Go's bundled native modules are listed in `expo/bundledNativeModules.json`.
+    `react-native-view-shot@4.0.3` and `lottie-react-native ~7.3.1` are **in** it (so
+    ShareCard and LottieEffect work in Expo Go). `react-native-purchases` is **not** —
+    see the lazy-import note below. `react-native-sse` / `react-native-confetti-cannon`
+    are absent from the list because they are pure JS, which is fine.
+  - ⚠️ **`extra` must OMIT unset values, never set them to `null`.** Expo's config
+    normalization serializes a `null` inside `extra` as `{}` in the manifest it serves
+    (confirmed by fetching the dev-server manifest; the same manifest shows
+    `"staticConfigPath": {}`). `{}` is **truthy**, so every `extra.foo || null` read kept
+    it: `LLMService` sent `X-App-Token: [object Object]` on every request, which would
+    have 401'd **100% of generations** the day an operator set `APP_TOKEN` in Vercel, and
+    a production build would have handed `Purchases.configure` a `{}` apiKey instead of
+    falling back to the mock. `app.config.js` now builds `extra` through `optional()` +
+    `compact()`; `LLMService`/`PurchaseService` additionally coerce to a non-empty string.
+    Guarded by `appConfigExtra.test.js`. `AnalyticsService` already did this correctly
+    (`typeof key === 'string'`) — copy that pattern for any new `extra` key.
+  - ⚠️ **`react-native-purchases` is imported lazily** (`loadPurchases()` in
+    `PurchaseService.js`) and must stay that way. Its module body runs
+    `new NativeEventEmitter(NativeModules.RNPurchases)` at import time, and RN's
+    constructor asserts non-null **when `Platform.OS === 'ios'`** — so a static import
+    white-screened iOS Expo Go at boot before any game code ran. Android was unaffected
+    because that invariant is iOS-only, which is why a Pixel playtest never caught it.
 - **Cursor Cloud can run the RN UI and live model when the environment is configured.** Use Expo (`npx expo start -c`) for UI/manual testing and the configured `GEMINI_PROXY_URL` for live generation checks when a task needs end-to-end validation.
 - Baseline automated verification still applies:
-  - `npx jest` — unit/integration tests (incl. a real `usePersistence`+`useStoryEngine` advance test via `react-test-renderer`).
+  - `npx jest` — **two projects** (`jest.config.js`): `logic` (babel-jest, node env, expo
+    stubbed) covers `src/data|services|storage|utils/**/__tests__`; `ui` (`jest-expo`
+    preset, no expo stub) covers `src/components|screens|hooks|context/**/__tests__` and
+    can actually MOUNT React Native components. A test's project is decided by its PATH,
+    so a test that imports the RN module graph belongs under `hooks/`, `components/`,
+    `screens/` or `context/`. Note `react-test-renderer` produces no layout, so anything
+    driven by measured width (the reader's pagination) can't be asserted on rendered text.
   - Babel parse-check any RN file you edit: `node -e 'require("@babel/core").transformFileSync("<path>")'`.
 - After changing generation/content, the player must start a **fresh** run (cached pre-change entries won't reflect changes).
 
@@ -253,9 +336,41 @@ behind cover the player is already spending:
 The cache-key contract these rely on lives in `src/utils/underMapGeneration.js`
 (`underMapGenerationSignature`).
 
+**GENERATION ECONOMY (measured on-device, 3.8 Flash).** A single A-beat transition
+generated the SAME scene THREE times in 51s and the player still waited 30s. Three
+independent mechanisms, all now fixed and guarded by `generationSlotPriority.test.js`:
+- **The A/B chain prefetch was unsigned.** `triggerPrefetchAfterBranchingComplete`
+  passed an `underMap` but no `refreshKey`, and never wrote to
+  `generatedUnderMapSignaturesRef`. Both halves were fatal to its own purpose: its
+  generation key stayed the bare `NNNX_PATH` so a later signed prefetch could not
+  dedupe onto it, and because no signature was recorded the freshness-gated read
+  could never ACCEPT its output. Every A→B and B→C burned a full ~25s generation
+  that was structurally unusable, while holding one of only two slots.
+- **The wait queue was strictly FIFO**, so the player's blocking request sat behind
+  speculative prefetches (5.2s of the 30s) — pure loss. `_releaseGenerationSlot` now
+  drains a `isUserFacing` waiter first. (The flag already existed and only affected
+  logging.) Do NOT "fix" this by raising `maxConcurrentGenerations`; 2 is the mobile
+  ceiling. Ordering is the lever.
+- **`forceRegenerate` skipped the post-wait existence re-check**, so a scene that
+  landed 2ms before the slot was granted was refused unseen and a third full
+  generation ran (25s of the 30s). What the gate actually needs is not "regenerate
+  regardless" but "an entry written against at least this Under-Map state", so the
+  signature is now stamped ONTO the stored entry (`storyEntry.underMapSignature` —
+  it is a field whitelist, invariant §5.3) and the re-check asks that question. This
+  also makes freshness survive a restart: it used to live only in a session-lifetime
+  ref, so every reload regenerated scenes already on disk.
+- ⚠️ **A canon-only signature (nodes/theories/foil, dropping fragments) was proposed
+  and REJECTED after review.** During a gated descent `resolveReading` touches only
+  nodes and connections, so canon and the full signature move in lockstep at exactly
+  the CONNECT gate the split was meant to fix — it would have loosened a real guard
+  and measured zero improvement. An empty map, however, genuinely constrains nothing,
+  so the `'empty'` sentinel is now treated as "no freshness requirement" (it is
+  truthy, and it is every gate in chapters 1-2).
+
 **LATENCY REALITY (on-device, 2026-06-09):** the above only hides generation when the
 generation FITS inside the cover window. On a Pixel 10 Pro a single scene takes **~70s**
-(`gemini-3.5-flash`, `thinkingLevel: 'medium'`, ~84% cached prompt, ~3.9k completion tokens),
+(measured on `gemini-3.5-flash`; `thinkingLevel: 'medium'`, ~84% cached prompt, ~3.9k completion
+tokens), not yet re-measured on 3.8 Flash,
 nearly all of it model *thinking* (TTFT). Cover windows (a CONNECT puzzle, a THEORY
 deliberation) are ~20-40s — so the prefetch is *correct* (logs show all duplicate requests
 dedupe onto one in-flight generation) but starts only ~1 beat ahead and **cannot fully cover
@@ -412,10 +527,247 @@ rationale as rejecting deeper lookahead). First-session cover instead relies on
 prefetch-at-second-choice (already in place) + the DescentHold. Season 2 scaffolding:
 `docs/SEASON_2_ARCHITECTURE.md`.
 
+**MODEL UPGRADE + END-TO-END SWEEP (this pass).** Everything below is code-complete
+and green (`npx jest`), and none of it has been through an on-device playtest yet.
+
+- **Model:** `gemini-3.8-flash` everywhere, behind `src/constants/gemini.js` (see §1).
+  API surface moved `v1alpha` → `v1beta`; a model id persisted by an older build is
+  overridden at `init()`; `maxOutputTokens` is omitted when unset and clamped to 65,536;
+  multi-part candidates are joined instead of taking part[0]; permanent 4xx are no longer
+  retried; 429 is honoured; the SSE read has an overall deadline.
+- **Prompts, per Gemini 3.x guidance:** chain-of-thought scaffolding and self-critique
+  checklists removed (thinking does that work now), instructions moved after bulk context,
+  consistent XML delimiters, and the same rule stated once instead of four times.
+  Redundancy actively degrades these models.
+- **The evidence-grounded belief chain was inert and is repaired.** The pathDecisions
+  merge rebuilt each decision from a literal that dropped `groundedKey`, so every belief
+  reached the Theory screen ungrounded. Do not reintroduce a hand-rolled merge there;
+  it must go through `_convertDecisionFormat`.
+- **The repair pass no longer eats data.** `_fixContent` regenerates against a schema
+  with no `pathDecisions` and, on a C beat, none of the Under-Map fields; whatever the
+  in-force schema cannot re-emit is carried across in `preservedAcrossRepair`, and the
+  canonical narrative is rebuilt (`ensureCanonicalNarrative`) instead of being stored empty.
+- **Rewards are earned, not granted.** The Desk's daily-stir card only opens the board;
+  the +1 probe and the days-mapped streak are paid by drawing a true reading on the
+  FREEFORM board or by solving the daily word puzzle. Settling deepens the drifted
+  fragment (`seen` + 1), which moves the generation signature, so it must never happen
+  inside a gated A/B descent - that would invalidate the prefetch the descent exists to cover.
+- **Restarts are real restarts.** `storyGenerationService.resetGeneratedContent()` drops
+  the AsyncStorage keys, `storyContent`'s in-memory `generatedCache`, the service's
+  `generatedStory` mirror and the chapter-start prefix caches. Called from
+  `usePersistence.clearProgress` and from `enterStoryCampaign({reset:true})`. Clearing
+  storage alone replayed the previous run's prose.
+- **Under-Map model:** the fragment cap is soft for load-bearing fragments (an evicted
+  endpoint used to orphan a relation forever, capping depth below 100%); the label
+  resolver prefers the newest fragment carrying a label; New Game+ keeps the player's
+  streak record; a carried-over foil keeps `fromChapter: null`; the empty-signature
+  sentinel actually fires.
+- **`intro` is rendered.** Nine path-specific climax framings a chapter were generated,
+  validated, persisted and shown nowhere. The Theory screen renders it above the readings.
+- **Prompt corpus:** see §4 (many-shot retired, native exemplars in). The chapter beat
+  types, the revelation gradient, a subtext example and two schema field examples were
+  still describing the retired whodunit and are rewritten to the Under-Map design.
+  `tempoModifier` (was `wordCountModifier`) selects a pacing note; it never multiplied a
+  word count, since segment length is fixed at 380-420 by the schema.
+- **Second pass (the game itself).** The audit's game-quality, CONNECT/THEORY and
+  rest-of-app dimensions turned up loop-level defects that are now fixed: ATTUNED
+  named the exact partner for free (it glimmers a superset that narrows by tier —
+  `attunedGlimmer`); the Desk board was unmetered, so the campaign puzzle could be
+  brute-forced from the Desk (it meters under `FREEFORM_DESCENT_KEY`); the probe
+  budget was recomputed per mount while the used count was persisted, so re-reading
+  shrank it (frozen into `descent.probeBudget`); `mapDepth` counted blurred and
+  foil-claimed connections as drawn; blurred readings were rendered nowhere; the
+  gate countdown returned the literal string "Unlocking soon" forever, in two
+  copies of one helper. Also: notifications are opt-in (`settings.notificationsEnabled`),
+  the ending is revisited by its recorded id (`selectEndingById`), and the
+  chapter-12 belief now counts as a half vote toward the ending it was previously
+  unable to affect. **Descents are stored per key** (`underMap.descents`, keyed by
+  gate case number or `FREEFORM_DESCENT_KEY`) — with one slot, opening the Desk's
+  board mid-gate refunded the gated descent's probes. `campaignSimulation.test.js`
+  walks a whole run through the model in call order, which is where a change that
+  is locally right but breaks the sequence now shows up.
+- **Tests: 316, two projects.** New: `geminiModelContract`, `promptCorpus`,
+  `storyEntryShape`, `rewardWiring`, `campaignAdvanceInvariants`, `proxyHandler`
+  (which RUNS the real proxy handler rather than grepping it), `normalizeStoryCampaign`,
+  `BranchingNarrativeReader` (the first test that mounts a component), plus additions
+  to `underMap`, `endings`, `storyDecision`, `storyAdvance`, `promptCorpus`,
+  `validation.deriveFragments`, `playerTheoryPrompt`, `underMapGenerationSignature`.
+
+**MEMORY-CHAIN AUDIT (follow-up pass).** A dedicated audit of "does chapter 12 still
+know what I did in chapter 1?" found the promise was NOT being kept. All fixed, all
+guarded by `lateChapterMemory.test.js`, which builds a real chapter-12 prompt from a
+full-season state and asserts on the sentinels that come out:
+- **The canon block carried a window, not the canon.** `<continuity_anchors>` heads
+  itself "Immutable canon — do not contradict" and carried the newest 8 truths and 3
+  beliefs, so chapters 1-8's beliefs were outside it entirely. Limits are now
+  `ANCHOR_NODE_LIMIT`/`ANCHOR_BELIEF_LIMIT` (40/12), sized to hold a whole season
+  (~4k chars against a 1M window), arc-scoped truths guaranteed.
+- **Chapter 1 was the first thing pruned.** It is stored under pathKey `ROOT`, and
+  `'AABBA…'.startsWith('ROOT')` is false, so the opening scored 0 from the on-path
+  bonus against a never-prune threshold of 500 — the lowest-scored entry in the save.
+  `generatedStoryStorage` treats ROOT as the prefix it is.
+- **`narrativeThreads` never reached the extractor.** The field is REQUIRED by the
+  output schema and persisted on every entry, but all four `previousChapters.push`
+  whitelists in `context.js` dropped it, so the structured-thread branch (its stated
+  first priority) was dead and 100% of threads came from a regex over prose — no
+  urgency, no dueChapter, nothing ever CRITICAL. Also fixed the regex's ungrouped
+  alternation, which was yielding bare stubs like "Jack promised".
+- **The consequences block reported a template.** `constants.js` ships a whodunit-era
+  `001C` entry that was consulted BEFORE derivation, so every run asserted "Jack chose
+  the methodical, evidence-focused approach" whatever the player sealed. Derivation now
+  runs first, off `choiceHistory.optionTitle/optionFocus`; the templates are fallbacks.
+  ONGOING EFFECTS also sliced the FIRST five of a chapter-ordered list (frozen on
+  chapters 1-2 forever) and the phrasing was built for imperative titles.
+- **The climax call had no record of the run.** `pathDecisions` authors the nine
+  competing readings and starts a fresh conversation with no story text (correct — that
+  is the recitation guard), but it also had no anchors, so it could offer a reading the
+  story contradicted five chapters back. It gets `<continuity_anchors>` now.
+- **The generative block was recency-only.** `<under_map_state>` offered the newest 6
+  truths and only `theories[0]`, so from ~ch3 the material a scene was BUILT ON was
+  always last chapter's, and a belief that slipped its window became unresolvable.
+  Truths lead with arc-scoped (`THEORY_TRUTH_LIMIT`); older unanswered beliefs are
+  listed with the `resolvesChapter` they need.
+- **A restart could be grounded on the previous run.** `resetGeneratedContent` cleared
+  the local key maps but not `llmService.caches`, whose keys are deterministic and live
+  16h — so a restart in that window repeating the same choices generated on top of run
+  one's prose. It deletes the `story_static_`/`story_chStart_` caches it owns.
+- **The CONNECT gate served stale scenes.** `ensureStoryContent` honours a cached scene
+  unless the caller ASKS for freshness; the A/B gates passed the map without asking, so
+  a descent could reveal two truths and be handed a scene written before they existed.
+- **Unresolved beliefs counted for nothing.** `beliefResolution` is optional with no
+  floor and `clarity()` drops an unproven belief from numerator AND denominator. The
+  half-vote that rescued the ch-12 belief now covers every untested one (via `grounded`).
+  The anchor block also said "let the world test it" about beliefs years overdue, which
+  contradicted the instruction to close them.
+- **The verdict could land on the wrong belief.** `_normalizeBeliefResolution` snapped an
+  unmatched chapter to `theories[0]`; with two outstanding that is a coin flip, and the
+  prompt now asks for the OVERDUE one. It snaps only when unambiguous, else drops.
+- **Tests: 401.** New: `generationSlotPriority` (the slot economy + the three
+  fixes below), `notificationsExpoGo` (pins the lazy expo-notifications import),
+  `audioController.expoAudio` (pins the expo-audio migration),
+  `absoluteFillContract` (guards the removed `StyleSheet.absoluteFillObject`),
+  `appConfigExtra` (the `extra` null-→-`{}` manifest contract), `lateChapterMemory`, `threadLedger`,
+  `decisionConsequences.derivation`, plus additions to `continuityAnchorUnderMap`,
+  `playerTheoryPrompt`, `endings`, `generatedStoryStorage.prune`,
+  `validation.deriveFragments`.
+
+**EXPO SDK 54 → 57 UPGRADE (this pass).** Expo Go ships SDK 57 and refuses to open
+an SDK 54 project, so the project moved rather than pinning an old client.
+`expo` 54.0.30→57.0.19, `react-native` 0.81.5→0.86.3, `react`/`react-dom` 19.1→19.2.3,
+`@react-native-community/netinfo` 11→12, `react-native-view-shot` 4→5, every `expo-*`
+to its SDK 57 pin. Verified: 377 tests green, `expo export --platform android` bundles
+clean with zero warnings, `expo-doctor` 21/21, dev server advertises `exposdk:57.0.0`.
+- **`expo-av` was REMOVED from the SDK** (its npm `latest`, 16.0.8, is an SDK 54 build).
+  All audio moved to **`expo-audio`**, which differs in SHAPE, not just names — the
+  mapping is documented at the top of `src/hooks/useAudioController.js` and pinned by
+  `src/hooks/__tests__/audioController.expoAudio.test.js`. The traps: `volume`/`loop`/
+  `playing` are synchronous PROPERTIES (not `await set*Async`); there is **no `stop()`**
+  (use `pause()`); there is **no `replayAsync()`** (use `await seekTo(0)` then `play()`);
+  release is `remove()`. `setAudioModeAsync` is a top-level export and its fields were
+  renamed (`allowsRecordingIOS`→`allowsRecording`, `staysActiveInBackground`→
+  `shouldPlayInBackground`, `playsInSilentModeIOS`→`playsInSilentMode`) — the old names
+  are accepted and IGNORED, which silently mutes the game behind the iOS silent switch.
+  The hook swallows player errors (audio is non-critical), so every one of these fails
+  SILENTLY rather than crashing.
+- **`createAudioPlayer` is synchronous**, so two pieces of machinery that existed only
+  to manage async loads are gone: the in-flight promise-dedup map in `useAudioController`,
+  and the `cancelled` flag in `CaseFileScreen` that guarded a real leak (cleanup running
+  before the sound handle existed). That race is now structurally impossible — do not
+  reintroduce an async create there.
+- **`@expo/vector-icons` was never declared as a dependency.** It resolved only because
+  `expo` hoisted it in SDK 54; SDK 57 does not. 15 files import it, including most
+  top-level screens, so this was a hard boot failure that 365 green tests sailed past.
+  It is the reason `npx expo export` belongs in the verification loop: it is the only
+  check that exercises the whole module graph the way the device does.
+- RN 0.86 moved its Jest preset to `@react-native/jest-preset`, now a devDependency.
+- Checked and needing NO change: `netinfo` v12 keeps `fetch`/`addEventListener`;
+  `react-native-view-shot` v5 explicitly preserves `ref.current.capture()`;
+  `react-native-sse` still exposes the private `_xhr` that `LLMService` watches, and
+  RN 0.86's `XMLHttpRequest` still dispatches `loadend` (the SSE end-of-stream guard).
+- ⚠️ **`StyleSheet.absoluteFillObject` was DELETED in RN 0.85.** Only `absoluteFill`
+  remains (zero occurrences of the old name in the whole published 0.86.3 package).
+  This repo spread it into 39 overlay styles across 22 files, and `{...undefined}` is
+  legal JS that yields `{}` — so Metro, Babel, both Jest projects and `expo export`
+  were ALL silent while every overlay lost `position/top/right/bottom/left` and became
+  an in-flow flex child (the CONNECT node-reveal card, the DescentHold/ThresholdHold
+  covers, an input-blocking scrim). All 39 now use `absoluteFill`, guarded by
+  `absoluteFillContract.test.js`.
+- ⚠️ **`player.remove()` is NOT teardown.** expo-audio's `AudioModule.kt` defines
+  `Function("remove") { players.remove(player.id) }` — registry bookkeeping only. It
+  neither stops playback nor frees the native ExoPlayer. The real teardown is
+  `pause()` → `remove()` → `release()`, in that order (releasing first strands the
+  registry entry). Without it the Case File ambient bed looped under every later
+  screen, and since that effect is keyed on `[ambienceVolume]`, every drag of the
+  Settings slider leaked another copy.
+- ⚠️ **`player.playing` is ExoPlayer's `isPlaying`, which is FALSE while buffering.**
+  Guarding a stop on it let a fast screen change skip the pause, so the bed faded up
+  under the next screen and looped there. `stopLoop`/`stopAll` now pause
+  unconditionally (harmless on an idle player) and `startLoop` plays unconditionally
+  (`play()` is idempotent — it sets playWhenReady, it does not seek).
+- ⚠️ **`interruptionMode` must be passed explicitly** (`'duckOthers'`). Unset, Android
+  takes exclusive focus: a notification chime PAUSES the music and ambience outright
+  instead of dipping them, and launching the game hard-stops the player's own music.
+- ⚠️ **RN 0.85 defaults every `<Text>` to `overflow: 'hidden'`**
+  (`defaultTextToOverflowHidden`, on by default; `Text.js` prepends
+  `styles.default`). That clips `textShadow` glows to the text box — the neon
+  Under-Map look. Because RN *prepends*, an app-level `overflow: 'visible'` wins; the
+  18 glow styles with `textShadowRadius >= 6` now set it. Do NOT blanket-apply this:
+  View styles like `nodeCard` use `overflow: 'hidden'` deliberately.
+- The `expo-audio` config plugin defaults to `recordAudioAndroid: true` and
+  `enableBackgroundPlayback: true`, which put a **Microphone** permission on the store
+  listing for a game that never records. It is configured off in `app.config.js`.
+- ⚠️ **`expo-notifications` must be imported LAZILY** (`getNotifications()` in
+  `src/services/dailyStirNotifications.js`) and must stay that way. Importing it AT
+  ALL red-screens the app at boot in Expo Go on Android — "[runtime not ready]",
+  before a pixel renders. The throw is nowhere near anything this game calls: it is a
+  module-scope SIDE EFFECT. `DevicePushTokenAutoRegistration.fx.js` registers a global
+  push-token subscription when it loads (`addPushTokenListener(...)` at ~line 78,
+  guarded only by the native module existing), `index.js` re-exports from that module,
+  and `addPushTokenListener` calls `warnOfExpoGoPushUsage()`, which throws on Android
+  in Expo Go because remote push left Expo Go in SDK 53. So the game crashed over a
+  push feature it never uses. Deferring the require keeps that module from evaluating
+  at startup; in Expo Go on Android the service reports `notificationsAvailable()`
+  false and every entry point degrades to the silent no-op it already had for a denied
+  permission (the reminder and unlock verdict are lost, the game is not). A
+  development build has no such restriction. Guarded by `notificationsExpoGo.test.js`,
+  which makes the module throw on require and asserts the service still imports.
+  (An earlier pass recorded the OPPOSITE conclusion here — that this was checked and
+  fine — by verifying only that the GAME calls none of the four throwing functions,
+  and never checking whether expo-notifications calls them itself at import. It does.)
+- **Unverified on device:** the audio migration is behavioral. Listen for the desk/board/
+  narrative music beds, the rain/lamp ambience, the page-flip SFX and the Settings volume
+  sliders actually taking effect.
+
+**OPS: a 401 from the proxy means APP_TOKEN mismatch, nothing else.** The proxy
+returns 401 for exactly one reason — `APP_TOKEN` is set on the Vercel deployment and
+the token the client sent did not match (`proxy/api/gemini.js`: `if (appToken) { if
+(providedToken !== appToken) 401 }`). It hits EVERY path identically (SSE stream,
+`createCache`, cache lifecycle), so the logs look like an outage while the real fix is
+one line of config: `APP_TOKEN=<value>` in `.env` (reaching the app through
+`app.config.js` → `extra.appToken`), or the matching EAS secret for a build. All five
+proxy request sites already attach `X-App-Token` when it is set — the code was never
+the problem. ⚠️ **A Vercel env var marked Sensitive cannot be read back** — not by
+`vercel env ls`, `vercel env pull`, or the dashboard. `vercel env pull` happily writes
+`APP_TOKEN=""` for one, and an empty value is OMITTED from `extra` by `optional()`, so
+the app sends no header and the 401 looks identical to never having configured it. The
+only fix for a lost token is to ROTATE it (`vercel env rm` + `vercel env add` for BOTH
+production and preview) and then **redeploy** — Vercel injects env vars at deploy time,
+so changing the setting alone leaves the running deployment on the old value. `applicationError` in `LLMService` now prints that remedy once per
+session on any 401/403 instead of leaving a bare "Unauthorized" in the log.
+
 **Open / candidate next work:**
+- **On-device playtest of the whole sweep above** — it is all LLM- and feel-dependent:
+  does 3.8 Flash hold the prose register with the native corpus, is the latency envelope
+  different, do the rewritten beat types read as the Under-Map rather than a procedural.
 - **On-device playtest of the new loop mechanics** (all code-complete but LLM/feel-dependent): evidence echoes + groundedKey fairness at a C-beat; sense-tier pacing (do tiers land ~ch2/ch4/ch7?); the unlock-verdict notification firing on a real device; the post-game Desk after finishing chapter 12.
 - **Tune cross-chapter weaving strength.** The model is *instructed* to link new fragments to earlier ones; it's LLM-driven, so verify on device whether links actually recur and feel meaningful. If weak, increase prompt pressure or add a deterministic "seed an earlier fragment into each scene" step. (The new `addRelations` console warning makes dropped/unresolved relations visible.)
 - **Generation length.** Scenes generate ~600-650 words (below the 900 minimum; expansion is disabled for speed). Revisit if quality/length needs to rise.
+- **Legacy cleanup (optional):** the retired `consistencyFacts` ledger still has
+  inert plumbing in `context.js`/`validation.js`/`decisionConsequences.js` (the model
+  emits none, so every branch is a no-op). Its test file is gone; the two live tests
+  in it moved to `StoryGenerationService.pathContext.test.js`. Removing the plumbing
+  touches the generation hot path for no player-visible gain, so it was left marked
+  rather than deleted.
 - **Legacy cleanup (optional):** `caseBoard.js` and the `GameContext` case-board actions are retired but kept for save back-compat; `EvidenceBoardScreen`/daily mode is independent. Remove only with intent.
 
 **Diagnostics:** the `[ADV]`/`[FRAG]`/`[EXAMINE]` console logs used to debug the reset and fragment flow have been removed.

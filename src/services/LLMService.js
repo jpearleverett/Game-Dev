@@ -14,28 +14,35 @@ import NetInfo from '@react-native-community/netinfo';
 import Constants from 'expo-constants';
 import { fetch as expoFetch } from 'expo/fetch';
 import EventSource from 'react-native-sse';
+import {
+  GEMINI_API_BASE,
+  GEMINI_MODEL,
+  clampMaxOutputTokens,
+  isGemini3Model,
+  normalizeThinkingLevel,
+} from '../constants/gemini';
 import { llmTrace, log } from '../utils/llmTrace';
 
 const LLM_CONFIG_KEY = 'dead_letters_llm_config';
 const OFFLINE_QUEUE_KEY = 'dead_letters_offline_queue';
 const CACHE_STORAGE_KEY = 'dead_letters_llm_caches';
 
-// Get configuration from environment (baked in at build time)
-const ENV_API_KEY = Constants.expoConfig?.extra?.geminiApiKey || null;
-const ENV_PROXY_URL = Constants.expoConfig?.extra?.geminiProxyUrl || null;
-const ENV_APP_TOKEN = Constants.expoConfig?.extra?.appToken || null;
+// Get configuration from environment (baked in at build time).
+// Coerced to a non-empty string, never merely truthy: Expo's config
+// normalization used to serialize an unset `extra` value as `{}`, which is
+// truthy, so `|| null` kept it and `X-App-Token` went out as
+// "[object Object]" on every request. app.config.js now omits unset keys;
+// this is the second line of defense, since a manifest cached by an older
+// build can still carry the old shape.
+const envString = (value) => (typeof value === 'string' && value.trim().length ? value.trim() : null);
+const ENV_API_KEY = envString(Constants.expoConfig?.extra?.geminiApiKey);
+const ENV_PROXY_URL = envString(Constants.expoConfig?.extra?.geminiProxyUrl);
+const ENV_APP_TOKEN = envString(Constants.expoConfig?.extra?.appToken);
 
-// DEBUG: Log what was loaded from environment
-console.log('[LLMService] Environment loaded:', {
-  hasProxyUrl: !!ENV_PROXY_URL,
-  proxyUrl: ENV_PROXY_URL,
-  hasApiKey: !!ENV_API_KEY,
-});
-
-// Default configuration - using Gemini 3.5 Flash
+// Default configuration - model id lives in src/constants/gemini.js
 const DEFAULT_CONFIG = {
   provider: 'gemini',
-  model: 'gemini-3.5-flash', // Gemini 3.5 Flash (GA, released May 2026)
+  model: GEMINI_MODEL, // See src/constants/gemini.js for the model contract
   apiKey: ENV_API_KEY, // Only used in direct mode (dev)
   proxyUrl: ENV_PROXY_URL, // Cloudflare Worker URL (production)
   appToken: ENV_APP_TOKEN, // Optional auth token for proxy
@@ -43,6 +50,78 @@ const DEFAULT_CONFIG = {
   maxRetries: 4, // 4 retries for mobile network resilience
   timeout: 300000, // 300 seconds (5 min) - matches Vercel maxDuration for long generations
 };
+
+/**
+ * HTTP statuses worth retrying. Everything else from the API is deterministic:
+ * a bad model id, an unsupported thinkingLevel, a deprecated generationConfig
+ * field or a malformed schema will fail identically on every attempt, so
+ * retrying one turns a single 400 into a dozen full requests, minutes of
+ * backoff, and a burned rate-limit budget before the player sees the failure.
+ */
+const RETRYABLE_HTTP_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+
+function isPermanentApiStatus(status) {
+  return typeof status === 'number' && status >= 400 && status < 600 && !RETRYABLE_HTTP_STATUSES.has(status);
+}
+
+/** +/-25% so concurrent retries spread out instead of synchronizing. */
+const withJitter = (ms) => Math.round(ms * (0.75 + Math.random() * 0.5));
+
+/**
+ * A bare "Unauthorized" says nothing about what to change, and it arrives
+ * identically from every path (stream, cache creation, cache lifecycle), so the
+ * logs fill with 401s that look like a server outage. The proxy returns 401 for
+ * exactly one reason: APP_TOKEN is set on the deployment and the token this
+ * client sent did not match it. Say that once, with the fix.
+ */
+let explainedAuthFailure = false;
+function explainAuthFailureOnce() {
+  if (explainedAuthFailure) return;
+  explainedAuthFailure = true;
+  console.error(
+    '[LLMService] The proxy rejected this app (401/403). That means APP_TOKEN is set on '
+    + 'the Vercel deployment and this build sent no matching token. Fix: add the same '
+    + 'APP_TOKEN=<value> to .env (it reaches the app via app.config.js extra.appToken) '
+    + 'and restart with `npx expo start -c`; or set EAS secret APP_TOKEN for a build. '
+    + 'Every generation will keep failing until the tokens match.'
+  );
+}
+
+/** Tag an error with the API status so the retry loop can stop on permanent failures. */
+function applicationError(message, { status = null, details = null, permanent = null } = {}) {
+  const err = new Error(message || 'Server returned error');
+  err.isApplicationError = true;
+  if (status != null) err.geminiStatus = status;
+  if (details) err.details = details;
+  if (status === 401 || status === 403) explainAuthFailureOnce();
+  // `permanent` lets the server mark a refusal that carries a 200: a safety or
+  // recitation block is the model's answer, and retrying the same prompt only
+  // buys the same refusal again.
+  err.isPermanent = permanent === true || isPermanentApiStatus(status);
+  return err;
+}
+
+/**
+ * Join the answer text across every part of a candidate.
+ *
+ * A thinking model can return the answer split over several text parts, and can
+ * put a thought part first. Reading parts[0].text alone therefore yields either
+ * a fragment or an empty string — and a truncated fragment only gets JSON repair
+ * when finishReason says MAX_TOKENS, so the loss is silent. Thought parts are
+ * skipped; the thought signature is taken from whichever part carries one.
+ */
+function extractCandidateContent(candidate) {
+  const parts = candidate?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return { content: '', thoughtSignature: null };
+  }
+  const content = parts
+    .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
+  const withSignature = parts.find((p) => p && p.thoughtSignature);
+  return { content, thoughtSignature: withSignature ? withSignature.thoughtSignature : null };
+}
 
 class LLMService {
   constructor() {
@@ -155,7 +234,15 @@ class LLMService {
       retryCount: 0,
     };
 
+    // Bounded. Nothing ever trimmed this: a long offline stretch pushed an entry
+    // per attempt and persisted the whole array to AsyncStorage each time, so the
+    // write cost grew with the queue and the oldest requests (least likely to
+    // still be wanted) were the ones kept.
+    const MAX_OFFLINE_QUEUE = 20;
     this.offlineQueue.push(queueItem);
+    if (this.offlineQueue.length > MAX_OFFLINE_QUEUE) {
+      this.offlineQueue = this.offlineQueue.slice(-MAX_OFFLINE_QUEUE);
+    }
 
     // Persist queue to storage
     try {
@@ -342,8 +429,15 @@ class LLMService {
         console.warn('[LLMService] Non-gemini provider found in saved config. Forcing provider="gemini".');
         this.config.provider = 'gemini';
       }
-      if (typeof this.config.model !== 'string' || !this.config.model.toLowerCase().includes('gemini')) {
-        this.config.model = DEFAULT_CONFIG.model;
+      // The model id is owned by src/constants/gemini.js, not by the save file.
+      // A persisted id from a previous build would otherwise outlive a model
+      // upgrade and split the app across two models — the uncached calls on the
+      // stale one, the cached ones on the new one.
+      if (this.config.model !== GEMINI_MODEL) {
+        if (this.config.model) {
+          console.warn(`[LLMService] Persisted model "${this.config.model}" != "${GEMINI_MODEL}"; using the current model.`);
+        }
+        this.config.model = GEMINI_MODEL;
       }
 
       // Load any persisted offline queue
@@ -353,6 +447,14 @@ class LLMService {
       await this.checkOnline();
 
       this.initialized = true;
+
+      // Sweep the local cache registry. Nothing called this, so the persisted
+      // map of context caches only ever grew: entries whose remote cache expired
+      // hours ago stayed on disk and were still offered to completeWithCache,
+      // which then had to discover the 404 the slow way.
+      this.cleanExpiredCaches().catch((e) => {
+        log.debug('LLMService', `Cache sweep skipped: ${e?.message}`);
+      });
     } catch (error) {
       console.warn('[LLMService] Failed to load config:', error);
       this.initialized = true;
@@ -364,6 +466,16 @@ class LLMService {
    */
   async setConfig(newConfig) {
     this.config = { ...this.config, ...newConfig };
+    // The model id is owned by src/constants/gemini.js. init() enforces this
+    // against the save file, but setConfig could put any id straight on the
+    // wire AND persist it, which is how a stale id would survive the next
+    // upgrade. Same rule, both doors.
+    if (this.config.model !== GEMINI_MODEL) {
+      if (newConfig && 'model' in newConfig) {
+        console.warn(`[LLMService] Ignoring model override "${newConfig.model}"; the model is pinned to "${GEMINI_MODEL}".`);
+      }
+      this.config.model = GEMINI_MODEL;
+    }
     try {
       // Don't persist the API key in plain text - in production use secure storage
       const configToSave = { ...this.config };
@@ -432,8 +544,13 @@ class LLMService {
       responseSchema = null,
       traceId = null,
       requestContext = null,
-      thinkingLevel = null,  // null = use Gemini's default ('medium'); override per-task when needed
+      thinkingLevel: requestedThinkingLevel = null,  // null = use Gemini's default ('medium'); override per-task when needed
     } = options;
+
+    // Gemini 3.8 Flash accepts only low|medium|high. Anything else (notably
+    // 'minimal', which older Gemini 3 models allowed) is a hard API validation
+    // error, so fold it into the nearest supported level instead of failing.
+    const thinkingLevel = normalizeThinkingLevel(requestedThinkingLevel);
 
     if (this.config.provider === 'gemini') {
       // Use rate-limited request wrapper to prevent API overload during preloading bursts
@@ -448,23 +565,24 @@ class LLMService {
   /**
    * Google Gemini API completion
    * Supports structured output via responseSchema for guaranteed valid JSON responses
-   * Per Gemini 3.5 guidance we do not set sampling params (temperature/topP/topK);
-   * thinkingConfig is only sent when a task explicitly requests a level (else 'medium' default).
+   * Per Gemini 3.x guidance we do not set sampling params (temperature/topP/topK/
+   * candidateCount) — they are deprecated for this model family and lowering
+   * temperature degrades reasoning. thinkingConfig is only sent when a task
+   * explicitly requests a level (else Gemini's own 'medium' default applies).
    *
    * Routes through proxy if configured (production), otherwise direct API (dev)
    */
   async _geminiComplete(messages, { maxTokens, systemPrompt, responseSchema, traceId, requestContext, thinkingLevel }) {
-    const model = this.config.model || 'gemini-3.5-flash';
+    const model = this.config.model || GEMINI_MODEL;
 
-    // DEBUG: Log config to see what mode we're in
-    console.log('[LLMService] Config:', {
-      proxyUrl: this.config.proxyUrl,
-      hasApiKey: !!this.config.apiKey,
-      model,
-    });
+    // Deliberately does not print the proxy URL. This was an unconditional
+    // console.log at module scope and again per generation, so release builds
+    // wrote the backend endpoint into device logs before the app had done
+    // anything at all.
+    log.debug('LLMService', `mode=${this.config.proxyUrl ? 'proxy' : 'direct'} model=${model}`);
 
     // Check if using Gemini 3 model
-    const isGemini3 = model.includes('gemini-3');
+    const isGemini3 = isGemini3Model(model);
 
     // ========== PROXY MODE (Production - Secure) ==========
     if (this.config.proxyUrl) {
@@ -481,20 +599,23 @@ class LLMService {
 
     // ========== DIRECT MODE (Development) ==========
     // Gemini API endpoint
-    const baseUrl = this.config.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
+    const baseUrl = this.config.baseUrl || GEMINI_API_BASE;
 
     // Convert messages to Gemini format
     const contents = this._convertToGeminiFormat(messages, systemPrompt);
 
     // Build generation config.
-    // Per Gemini 3.5 guidance, sampling params (temperature/topP/topK) are omitted
-    // so the model uses its tuned defaults.
+    // Per Gemini 3.x guidance, sampling params (temperature/topP/topK/candidateCount)
+    // are deprecated and omitted so the model uses its tuned defaults.
+    // maxOutputTokens is omitted entirely when unset — sending an explicit null
+    // is rejected by the API — and clamped to the model's output ceiling.
+    const clampedMaxTokens = clampMaxOutputTokens(maxTokens);
     const generationConfig = {
-      maxOutputTokens: maxTokens,
+      ...(clampedMaxTokens != null && { maxOutputTokens: clampedMaxTokens }),
     };
 
     // Thinking configuration: only set when a task explicitly requests a level.
-    // When omitted, Gemini 3.5 uses its 'medium' default.
+    // When omitted, Gemini applies its own 'medium' default.
     if (isGemini3 && thinkingLevel) {
       generationConfig.thinkingConfig = { thinkingLevel };
     }
@@ -627,10 +748,10 @@ class LLMService {
                            finishReason === 'LENGTH' ||
                            finishReason === 'RECITATION';
 
-        const contentPart = candidate.content?.parts?.[0] || {};
-        let content = contentPart.text || '';
+        const extracted = extractCandidateContent(candidate);
+        let content = extracted.content;
         // Capture thought signature for multi-call reasoning continuity (Gemini 3)
-        const thoughtSignature = contentPart.thoughtSignature || null;
+        const thoughtSignature = extracted.thoughtSignature;
 
         // If response was truncated and we expect JSON, try to repair it
         if (isTruncated && responseSchema) {
@@ -690,7 +811,9 @@ class LLMService {
         attempt++;
         // Exponential backoff before next retry - longer for mobile resilience: 2s, 4s, 8s, 16s
         if (attempt < this.config.maxRetries) {
-          await this._sleep(Math.pow(2, attempt - 1) * 2000);
+          // Jittered: without it every concurrent caller woke at the same
+          // instant and hit the same limit together, on every attempt.
+          await this._sleep(withJitter(Math.pow(2, attempt - 1) * 2000));
         }
       }
     }
@@ -702,7 +825,7 @@ class LLMService {
    * Try SSE streaming using react-native-sse (XMLHttpRequest-based)
    * More reliable on Android than fetch-based streaming
    */
-  async _trySSEStreaming(url, requestBody, headers, localRequestId, bodyReadStart) {
+  async _trySSEStreaming(url, requestBody, headers, localRequestId, bodyReadStart, overallTimeoutMs = null) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       let heartbeatCount = 0;
@@ -734,10 +857,27 @@ class LLMService {
         }
       }, 5000);
 
+      // Overall deadline. The AbortController the caller sets up is never wired
+      // into react-native-sse (it takes no signal and defaults its own timeout to
+      // 0), and the only other guard is the 45s idle timer, which the proxy's
+      // 10s heartbeats keep resetting forever. Without this a single stuck
+      // generation could hold the player past the proxy's whole budget.
+      const deadline = Number.isFinite(overallTimeoutMs) && overallTimeoutMs > 0
+        ? setTimeout(() => {
+            if (hasCompleted) return;
+            console.error(`[LLMService] [${localRequestId}] SSE deadline reached after ${Math.round(overallTimeoutMs / 1000)}s`);
+            cleanup();
+            reject(new Error('Request timed out'));
+          }, overallTimeoutMs)
+        : null;
+
+      const cleanupHooks = [];
       const cleanup = () => {
         if (!hasCompleted) {
           hasCompleted = true;
           clearInterval(dataTimeout);
+          if (deadline) clearTimeout(deadline);
+          cleanupHooks.forEach((fn) => { try { fn(); } catch (_e) { /* best effort */ } });
           try {
             es.close();
           } catch (e) {
@@ -785,7 +925,11 @@ class LLMService {
           } else if (parsed.type === 'error') {
             console.error(`[LLMService] [${localRequestId}] SSE error event: ${parsed.error}`);
             cleanup();
-            reject(new Error(parsed.error || 'Server returned error'));
+            reject(applicationError(parsed.error, {
+              status: parsed.geminiStatus ?? null,
+              details: parsed.details ?? null,
+              permanent: parsed.permanent === true,
+            }));
           }
         } catch (parseErr) {
           // Not JSON, just collect it - only log in verbose mode
@@ -800,28 +944,69 @@ class LLMService {
         console.error(`[LLMService] [${localRequestId}] SSE error at ${elapsed}ms:`, event.message || event);
 
         cleanup();
+
+        // react-native-sse surfaces any HTTP status >= 400 as an 'error' event
+        // carrying xhrStatus and the response body. Rejecting with a plain Error
+        // threw that away, so a 401 from a bad app token or a 400 from a bad
+        // request looked like a dropped connection: replayed across all three
+        // transports and every retry.
+        const status = event?.xhrStatus;
+        if (typeof status === 'number' && status >= 400) {
+          let parsed = null;
+          try { parsed = JSON.parse(event.message); } catch (_e) { /* not JSON */ }
+          reject(applicationError(parsed?.error || `Proxy HTTP ${status}`, {
+            status: parsed?.geminiStatus ?? status,
+            details: parsed?.details ?? (typeof event.message === 'string' ? event.message.slice(0, 200) : null),
+          }));
+          return;
+        }
+
         reject(new Error(event.message || 'SSE connection error'));
       });
 
-      es.addEventListener('close', () => {
-        if (hasCompleted) return;
-
-        const elapsed = Date.now() - bodyReadStart;
-        console.log(`[LLMService] [${localRequestId}] SSE stream closed at ${elapsed}ms, ${heartbeatCount} heartbeats`);
-
-        cleanup();
-
-        // Build response text from chunks
-        // If we have SSE data format, join with newlines for NDJSON compatibility
-        const responseText = chunks.join('\n');
-
-        resolve({
-          responseText,
-          heartbeatCount,
-          streamingMethod: 'sse',
-          response: null, // No Response object with SSE
-        });
-      });
+      // A stream that ENDS without a terminal frame (the proxy dying mid-generation,
+      // an upstream abort, a truncated body) used to be invisible here.
+      // react-native-sse dispatches 'close' only from its own close() method, which
+      // this code calls exclusively from cleanup(), after hasCompleted is already
+      // set, so the listener that was supposed to catch this could never run. The
+      // only remaining guard was the 45s idle timer, which meant a dead stream cost
+      // three quarters of a minute and then a full re-generation on the next
+      // transport. Watch the underlying request instead: with pollingInterval 0 the
+      // library does not reopen after DONE, so loadend IS the end of the stream.
+      let xhrWatch = setInterval(() => {
+        const xhr = es?._xhr;
+        if (!xhr) return;
+        clearInterval(xhrWatch);
+        xhrWatch = null;
+        const onEnd = () => {
+          if (hasCompleted) return;
+          const elapsed = Date.now() - bodyReadStart;
+          console.log(`[LLMService] [${localRequestId}] SSE stream ended at ${elapsed}ms without a response frame, ${heartbeatCount} heartbeats`);
+          cleanup();
+          const responseText = chunks.join('\n');
+          // Heartbeats alone are not a response; failing fast here lets the next
+          // transport start now instead of after the idle timeout.
+          if (!responseText.trim()) {
+            reject(new Error('SSE stream ended without a response'));
+            return;
+          }
+          resolve({
+            responseText,
+            heartbeatCount,
+            streamingMethod: 'sse',
+            response: null, // No Response object with SSE
+          });
+        };
+        try {
+          xhr.addEventListener('loadend', onEnd);
+        } catch (_e) {
+          // Older XHR shims expose only the handler property.
+          const prior = xhr.onloadend;
+          xhr.onloadend = (...args) => { try { prior?.(...args); } finally { onEnd(); } };
+        }
+      }, 100);
+      const clearXhrWatch = () => { if (xhrWatch) { clearInterval(xhrWatch); xhrWatch = null; } };
+      cleanupHooks.push(clearXhrWatch);
     });
   }
 
@@ -919,6 +1104,8 @@ class LLMService {
   async _callViaProxy(messages, { model, maxTokens, systemPrompt, responseSchema, traceId, requestContext, cachedContent, thinkingLevel }) {
     let lastError = null;
     let attempt = 0;
+    const MAX_RATE_LIMIT_WAITS = 3;
+    let rateLimitWaits = 0;
     const operationStart = Date.now();
     const localRequestId = `llm_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 4)}`;
 
@@ -966,7 +1153,8 @@ class LLMService {
           llmTrace('LLMService', traceId, 'llm.proxy.request.start', {
             attempt: attempt + 1,
             maxRetries: this.config.maxRetries,
-            proxyUrl: this.config.proxyUrl,
+            // Host only: the full endpoint does not belong in device logs.
+            proxyHost: (() => { try { return new URL(this.config.proxyUrl).host; } catch (_e) { return 'unknown'; } })(),
             timeout: this.config.timeout,
             localRequestId,
             streaming: true,
@@ -974,17 +1162,20 @@ class LLMService {
         }
 
         // Build request body for logging
+        // The model contract is applied here, at the single egress, rather than
+        // only in complete(): completeWithCache reaches _callViaProxy directly,
+        // and the proxy is deployed separately so it may be older than this app.
         const requestBody = {
           messages: messages.map(m => ({
             role: m.role,
             content: m.content,
           })),
           model,
-          maxTokens,
+          maxTokens: clampMaxOutputTokens(maxTokens) ?? undefined,
           systemPrompt,
           responseSchema,
           cachedContent, // Optional: cached content reference for context caching
-          thinkingLevel, // Optional: per-task thinking level; omitted => Gemini 'medium' default
+          thinkingLevel: normalizeThinkingLevel(thinkingLevel) ?? undefined, // omitted => Gemini 'medium' default
           stream: true, // Enable streaming with heartbeats to prevent mobile timeouts
           clientTraceId: traceId || null,
           clientRequestContext: requestContext || null,
@@ -1013,7 +1204,8 @@ class LLMService {
             requestBody,
             headers,
             localRequestId,
-            bodyReadStart
+            bodyReadStart,
+            this.config.timeout
           );
           responseText = result.responseText;
           heartbeatCount = result.heartbeatCount;
@@ -1021,6 +1213,14 @@ class LLMService {
           response = result.response;
           clearTimeout(timeoutId);
         } catch (sseError) {
+          // An application error is the server's verdict on this request, not a
+          // transport failure: replaying it over two more transports just costs
+          // the player three identical rejections instead of one.
+          if (sseError.isApplicationError) {
+            clearTimeout(timeoutId);
+            throw sseError;
+          }
+
           console.warn(`[LLMService] [${localRequestId}] SSE streaming failed: ${sseError.message}, trying expo/fetch...`);
 
           // Method 2: Try expo/fetch streaming (Expo SDK 52+ native)
@@ -1055,7 +1255,15 @@ class LLMService {
             clearTimeout(timeoutId);
 
             if (!response.ok) {
-              throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+              // Typed, so the retry loop can tell a permanent rejection from a
+              // dropped connection. Throwing a plain Error here made both the
+              // 429 handler and the permanent-status check below unreachable:
+              // a rate limit was retried after 2s straight back into the limiter.
+              const errBody = await response.json().catch(() => ({}));
+              throw applicationError(errBody.error || `Proxy HTTP ${response.status}`, {
+                status: errBody.geminiStatus ?? response.status,
+                details: errBody.details ?? response.statusText ?? null,
+              });
             }
 
             log.debug('LLMService', `[${localRequestId}] Response received (status=${response.status}), waiting for body...`);
@@ -1081,8 +1289,15 @@ class LLMService {
         let data = null;
         let parsedHeartbeatCount = 0;
 
-        // Detect format: SSE has "data: " prefix, NDJSON doesn't
-        const isSSE = responseText.includes('data: ');
+        // Which framing this text uses. The react-native-sse transport hands back
+        // payloads with the "data: " prefix ALREADY stripped, so its text is
+        // NDJSON; only the raw-body transports carry SSE framing. This used to be
+        // a substring test over the whole response, so a scene whose prose
+        // happened to contain "data: " anywhere was parsed as SSE, every line
+        // failed to match, and the whole generation came back empty. Decide from
+        // the transport, and fall back to a line-anchored check.
+        const isSSE = streamingMethod !== 'sse'
+          && responseText.split('\n').some((line) => line.startsWith('data: '));
 
         if (isSSE) {
           // SSE format: split by double newlines, strip "data: " prefix
@@ -1175,13 +1390,27 @@ class LLMService {
               localRequestId,
             }, 'error');
           }
-          throw new Error(errorMsg);
+          throw applicationError(errorMsg, {
+            status: data?.geminiStatus ?? response.status,
+            details: data?.details ?? null,
+          });
         }
 
-        // Validate we got actual data
+        // Validate we got actual data. An empty content string with success:true
+        // is not a usable answer: it parses to nothing and gets stored as a
+        // broken chapter.
+        if (data && data.success && !data.content) {
+          throw applicationError(
+            `Proxy returned an empty response (finishReason ${data.finishReason || 'unknown'})`,
+            { status: data.geminiStatus ?? null },
+          );
+        }
         if (!data || !data.success) {
           console.error(`[LLMService] [${localRequestId}] No valid response in stream`);
-          throw new Error(data?.error || 'No valid response received from proxy');
+          throw applicationError(data?.error || 'No valid response received from proxy', {
+            status: data?.geminiStatus ?? null,
+            details: data?.details ?? null,
+          });
         }
 
         // Check for truncated responses
@@ -1277,10 +1506,42 @@ class LLMService {
           throw new Error('Request timed out');
         }
 
+        // A rate limit is retryable, but only after the server's own backoff.
+        // The 429 branch further down never ran once the transports started
+        // throwing, so this honours Retry-After here instead.
+        if (error.isApplicationError && error.geminiStatus === 429) {
+          rateLimitWaits += 1;
+          if (rateLimitWaits > MAX_RATE_LIMIT_WAITS) {
+            console.error(`[LLMService] [${localRequestId}] Rate limited ${rateLimitWaits} times; giving up.`);
+            throw error;
+          }
+          const retryAfter = Math.min(Number(error.details?.retryAfter) || 60, 120);
+          console.warn(`[LLMService] [${localRequestId}] Rate limited (429), waiting ${retryAfter}s (${rateLimitWaits}/${MAX_RATE_LIMIT_WAITS})...`);
+          await this._sleep(retryAfter * 1000);
+          continue;
+        }
+
+        // A permanent API rejection (bad model id, unsupported thinkingLevel,
+        // deprecated field, malformed schema) fails identically every time.
+        // Retrying it costs minutes of backoff and the rate-limit budget before
+        // the player sees a failure that was decided on the first attempt.
+        if (error.isPermanent) {
+          console.error(`[LLMService] [${localRequestId}] Permanent API error (${error.geminiStatus}), not retrying: ${error.message}${error.details ? ` — ${error.details}` : ''}`);
+          if (traceId) {
+            llmTrace('LLMService', traceId, 'llm.proxy.permanent_error', {
+              status: error.geminiStatus,
+              error: error.message,
+              details: error.details || null,
+              localRequestId,
+            }, 'error');
+          }
+          throw error;
+        }
+
         attempt++;
         if (attempt < this.config.maxRetries) {
           // Longer backoff for mobile network resilience: 2s, 4s, 8s, 16s
-          const backoffDelay = Math.pow(2, attempt - 1) * 2000;
+          const backoffDelay = withJitter(Math.pow(2, attempt - 1) * 2000);
           console.warn(`[LLMService] [${localRequestId}] Attempt ${attempt} failed after ${attemptTime}ms: ${error.message}. Retrying in ${backoffDelay/1000}s...`);
           if (traceId) {
             llmTrace('LLMService', traceId, 'llm.proxy.retry', {
@@ -1679,8 +1940,7 @@ class LLMService {
       } else {
         log.debug('LLMService', 'Creating cache via direct API');
 
-        // Use the v1alpha endpoint for caching
-        const baseUrl = this.config.baseUrl || 'https://generativelanguage.googleapis.com/v1alpha';
+        const baseUrl = this.config.baseUrl || GEMINI_API_BASE;
 
         const response = await fetch(`${baseUrl}/cachedContents`, {
           method: 'POST',
@@ -1747,7 +2007,12 @@ class LLMService {
     if (!cache) return null;
 
     const expireTime = new Date(cache.expireTime).getTime();
-    if (expireTime <= Date.now()) {
+    // A generation takes tens of seconds, so a cache that merely has not expired
+    // YET is not safe to start one with: Gemini rejects the call partway through
+    // with "CachedContent not found", after the point where the caller can still
+    // fall back to an uncached run.
+    const CACHE_SAFETY_MARGIN_MS = 120000;
+    if (expireTime - CACHE_SAFETY_MARGIN_MS <= Date.now()) {
       console.log(`[LLMService] Cache expired: ${key}`);
       this.caches.delete(key);
       await this._saveCacheStorage();
@@ -1762,6 +2027,48 @@ class LLMService {
    * @param {string} key - Cache key
    * @param {string} ttl - New TTL (e.g., '3600s')
    */
+  /**
+   * Cache lifecycle (delete / TTL extension) against whichever surface this
+   * client is configured for. In proxy mode there is no API key here, so these
+   * used to hit Google unauthenticated: the delete failed and silently dropped
+   * only the local record while the remote cache lived out its TTL, and the TTL
+   * extension threw. Returns the updated cache resource for an update, null for
+   * a delete.
+   */
+  async _cacheLifecycleRequest(operation, cache, ttl) {
+    if (this.config.proxyUrl) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (this.config.appToken) headers['X-App-Token'] = this.config.appToken;
+      const response = await fetch(this.config.proxyUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ operation, name: cache.name, ...(ttl ? { ttl } : {}) }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(`Cache ${operation} failed: ${response.status} - ${error.error || error.details || 'Unknown error'}`);
+      }
+      const result = await response.json().catch(() => ({}));
+      return result?.cache || null;
+    }
+
+    const baseUrl = this.config.baseUrl || GEMINI_API_BASE;
+    const isDelete = operation === 'deleteCache';
+    const response = await fetch(`${baseUrl}/${cache.name}`, {
+      method: isDelete ? 'DELETE' : 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': this.config.apiKey,
+      },
+      ...(isDelete ? {} : { body: JSON.stringify({ ttl }) }),
+    });
+    if (!response.ok && !(isDelete && response.status === 404)) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(`Cache ${operation} failed: ${response.status} - ${error.error?.message || 'Unknown error'}`);
+    }
+    return isDelete ? null : await response.json().catch(() => null);
+  }
+
   async updateCache(key, ttl) {
     await this._initializeCacheStorage();
 
@@ -1770,26 +2077,12 @@ class LLMService {
       throw new Error(`Cache not found: ${key}`);
     }
 
-    const baseUrl = this.config.baseUrl || 'https://generativelanguage.googleapis.com/v1alpha';
-
     try {
-      const response = await fetch(`${baseUrl}/${cache.name}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': this.config.apiKey,
-        },
-        body: JSON.stringify({ ttl }),
-      });
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(`Cache update failed: ${response.status} - ${error.error?.message || 'Unknown error'}`);
+      const updated = await this._cacheLifecycleRequest('updateCache', cache, ttl);
+      if (updated) {
+        cache.expireTime = updated.expireTime;
+        cache.updateTime = updated.updateTime;
       }
-
-      const updated = await response.json();
-      cache.expireTime = updated.expireTime;
-      cache.updateTime = updated.updateTime;
 
       this.caches.set(key, cache);
       await this._saveCacheStorage();
@@ -1814,28 +2107,17 @@ class LLMService {
       return;
     }
 
-    const baseUrl = this.config.baseUrl || 'https://generativelanguage.googleapis.com/v1alpha';
-
     try {
-      const response = await fetch(`${baseUrl}/${cache.name}`, {
-        method: 'DELETE',
-        headers: {
-          'x-goog-api-key': this.config.apiKey,
-        },
-      });
-
-      if (!response.ok && response.status !== 404) {
-        const error = await response.json().catch(() => ({}));
-        console.warn(`[LLMService] Cache deletion warning: ${response.status} - ${error.error?.message || 'Unknown error'}`);
-      }
-
-      this.caches.delete(key);
-      await this._saveCacheStorage();
-
-      console.log(`[LLMService] ✅ Cache deleted: ${key}`);
+      await this._cacheLifecycleRequest('deleteCache', cache);
     } catch (error) {
-      console.error('[LLMService] Failed to delete cache:', error);
+      // A cache we cannot reach still has a TTL; dropping the local record is
+      // the right outcome either way, so this is a warning, not a failure.
+      console.warn('[LLMService] Cache deletion warning:', error.message);
     }
+
+    this.caches.delete(key);
+    await this._saveCacheStorage();
+    console.log(`[LLMService] ✅ Cache deleted: ${key}`);
   }
 
   /**
@@ -1886,7 +2168,9 @@ class LLMService {
       throw new Error(`Cache not found or expired: ${cacheKey}`);
     }
 
-    const model = options.model || cache.model || this.config.model;
+    // Never take the model from the (persisted) cache record: a cache written by
+    // an earlier build would pin this call to a superseded model.
+    const model = options.model || this.config.model || GEMINI_MODEL;
 
     log.debug('LLMService', `🎯 Generating with cache: ${cacheKey}`);
 
@@ -1897,12 +2181,16 @@ class LLMService {
       // Build messages with prior thought signatures if provided
       const messages = [...priorMessages, { role: 'user', content: dynamicPrompt }];
 
-      // Call via proxy with cachedContent parameter
-      const response = await this._callViaProxy(
+      // Through the same limiter as complete(). Going straight to the proxy meant
+      // the CACHED path (which is most of them) was outside the interval and
+      // concurrency budget entirely, so the two generation slots could put two
+      // requests on the wire back to back and collect a 429 the budget exists to
+      // avoid.
+      const response = await this._rateLimitedRequest(() => this._callViaProxy(
         messages,
         {
           model,
-          maxTokens: options.maxTokens || 8192,
+          maxTokens: clampMaxOutputTokens(options.maxTokens) || 8192,
           systemPrompt: null, // System prompt is in cache
           responseSchema: options.responseSchema,
           cachedContent: cache.name,
@@ -1910,7 +2198,7 @@ class LLMService {
           traceId: options.traceId,
           requestContext: options.requestContext,
         }
-      );
+      ));
 
       // Log token usage with cache metrics
       this._logCachedTokenUsage({
@@ -1926,18 +2214,20 @@ class LLMService {
     // Direct mode (dev) - call Gemini API directly
     log.debug('LLMService', 'Using direct mode for cached generation');
 
-    const isGemini3 = model.includes('gemini-3');
+    const isGemini3 = isGemini3Model(model);
 
     // Build generation config.
-    // Per Gemini 3.5 guidance, sampling params (temperature/topP/topK) are omitted.
+    // Per Gemini 3.x guidance, sampling params (temperature/topP/topK/candidateCount)
+    // are deprecated and omitted so the model uses its tuned defaults.
     const generationConfig = {
-      maxOutputTokens: options.maxTokens || 8192,
+      maxOutputTokens: clampMaxOutputTokens(options.maxTokens) || 8192,
     };
 
     // Thinking configuration: only set when a task explicitly requests a level.
-    // When omitted, Gemini 3.5 uses its 'medium' default.
-    if (isGemini3 && options.thinkingLevel) {
-      generationConfig.thinkingConfig = { thinkingLevel: options.thinkingLevel };
+    // When omitted, Gemini applies its own 'medium' default.
+    const cachedThinkingLevel = normalizeThinkingLevel(options.thinkingLevel);
+    if (isGemini3 && cachedThinkingLevel) {
+      generationConfig.thinkingConfig = { thinkingLevel: cachedThinkingLevel };
     }
 
     // Add structured output configuration if schema provided
@@ -1946,7 +2236,7 @@ class LLMService {
       generationConfig.responseSchema = options.responseSchema;
     }
 
-    const baseUrl = this.config.baseUrl || 'https://generativelanguage.googleapis.com/v1alpha';
+    const baseUrl = this.config.baseUrl || GEMINI_API_BASE;
 
     // Build contents array with prior messages (thought signatures) if provided
     const contents = [];
@@ -1955,7 +2245,7 @@ class LLMService {
       if (msg.thoughtSignature) {
         parts[0].thoughtSignature = msg.thoughtSignature;
       }
-      contents.push({ role: msg.role, parts });
+      contents.push({ role: msg.role === 'assistant' ? 'model' : 'user', parts });
     }
     contents.push({ role: 'user', parts: [{ text: dynamicPrompt }] });
 
@@ -2012,10 +2302,7 @@ class LLMService {
         throw new Error('No candidate in response');
       }
 
-      const contentPart = candidate.content?.parts?.[0] || {};
-      const content = contentPart.text || '';
-      // Capture thought signature for multi-call reasoning continuity (Gemini 3)
-      const thoughtSignature = contentPart.thoughtSignature || null;
+      const { content, thoughtSignature } = extractCandidateContent(candidate);
       const usage = data.usageMetadata || {};
 
       // Log token usage with cache metrics

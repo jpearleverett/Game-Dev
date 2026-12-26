@@ -14,6 +14,85 @@
 // Edge Runtime - use BOTH syntaxes for maximum compatibility
 export const runtime = 'edge';
 export const preferredRegion = 'auto';
+// ============================================================================
+// MODEL CONTRACT — keep in sync with src/constants/gemini.js
+// ============================================================================
+// Gemini 3.8 Flash (GA, 2026-09-02): 1M input context, 65,536 max output tokens,
+// thinkingLevel low|medium|high (default medium; 'minimal' is rejected by 3.8),
+// and no sampling parameters (temperature/topP/topK/candidateCount are deprecated).
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+// Explicit caching (cachedContents) and cached generateContent both live on the
+// stable surface; the preview surface is not guaranteed to serve a GA model, and
+// pointing cache traffic there fails every cached call.
+const GEMINI_API_VERSION = 'v1beta';
+const GEMINI_API_BASE = `https://generativelanguage.googleapis.com/${GEMINI_API_VERSION}`;
+const MAX_OUTPUT_TOKENS = 65536;
+const THINKING_LEVELS = ['low', 'medium', 'high'];
+
+/**
+ * Join the answer text across every part of a candidate.
+ *
+ * A thinking model can return the answer split over several text parts, and can
+ * put a thought part first. Reading parts[0].text alone therefore yields either
+ * a fragment or an empty string — and a truncated fragment only gets JSON repair
+ * when finishReason says MAX_TOKENS, so the loss is silent. Thought parts are
+ * skipped; the thought signature is taken from whichever part carries one.
+ */
+function extractCandidateContent(candidate) {
+  const parts = candidate?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return { content: '', thoughtSignature: null };
+  }
+  const content = parts
+    .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
+  const withSignature = parts.find((p) => p && p.thoughtSignature);
+  return { content, thoughtSignature: withSignature ? withSignature.thoughtSignature : null };
+}
+
+// Reasons Gemini gives for withholding a response. Only 'SAFETY' was checked,
+// so a prompt blocked before generation (a 200 with promptFeedback.blockReason
+// and no candidates), a response blocked as RECITATION or PROHIBITED_CONTENT,
+// and a MAX_TOKENS response whose entire budget went to thinking all came back
+// as success:true with content:'' — which the client then tried to parse as the
+// scene, failed, and stored as a broken chapter.
+const BLOCKED_FINISH_REASONS = new Set([
+  'SAFETY', 'PROHIBITED_CONTENT', 'RECITATION', 'BLOCKLIST', 'SPII',
+]);
+
+/**
+ * Returns an error string when a 200 from Gemini carries no usable answer,
+ * or null when the response is good.
+ */
+function describeEmptyOrBlocked(geminiData, finishReason, content) {
+  const blockReason = geminiData?.promptFeedback?.blockReason;
+  if (blockReason) return `Prompt blocked before generation (${blockReason})`;
+  if (!geminiData?.candidates?.[0]) return 'Gemini returned no candidate';
+  if (BLOCKED_FINISH_REASONS.has(finishReason)) return `Content withheld by the model (${finishReason})`;
+  if (!content) return `Gemini returned an empty response (finishReason ${finishReason})`;
+  return null;
+}
+
+function isGemini3Model(model) {
+  return typeof model === 'string' && /gemini-3(?:[.\-_]|$)/.test(model);
+}
+
+function normalizeThinkingLevel(level) {
+  if (!level) return null;
+  const normalized = String(level).toLowerCase().trim();
+  if (THINKING_LEVELS.includes(normalized)) return normalized;
+  if (normalized === 'minimal' || normalized === 'none' || normalized === 'off') return 'low';
+  return 'medium';
+}
+
+function clampMaxOutputTokens(maxTokens) {
+  if (maxTokens == null) return null;
+  const n = Number(maxTokens);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(Math.floor(n), MAX_OUTPUT_TOKENS);
+}
+
 export const config = {
   runtime: 'edge',
   supportsResponseStreaming: true,
@@ -26,7 +105,16 @@ const HEARTBEAT_INTERVAL_MS = 10000;
 const GEMINI_FETCH_TIMEOUT_MS = 270000;
 
 // Simple in-memory rate limiting (resets on cold start)
+// The key travels in a header, never in the URL. As a query parameter it landed
+// in every proxy/CDN access log, in fetch error messages, and in anything that
+// echoed a request URL back to a client.
+const geminiHeaders = () => ({
+  'Content-Type': 'application/json',
+  'x-goog-api-key': process.env.GEMINI_API_KEY,
+});
+
 const rateLimitStore = new Map();
+const RATE_LIMIT_MAX_KEYS = 5000;
 const RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 60 * 1000;
 
@@ -35,6 +123,14 @@ function isRateLimited(ip) {
   const record = rateLimitStore.get(ip);
 
   if (!record || now > record.resetAt) {
+    // Nothing ever swept this map: an entry was only replaced when the SAME key
+    // came back, so on an edge instance it grew with every distinct client until
+    // the isolate was recycled. Sweep the expired entries when it gets large.
+    if (rateLimitStore.size > RATE_LIMIT_MAX_KEYS) {
+      for (const [k, v] of rateLimitStore) {
+        if (now > v.resetAt) rateLimitStore.delete(k);
+      }
+    }
     rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return false;
   }
@@ -56,10 +152,22 @@ export default async function handler(request) {
   const startTime = Date.now();
 
   // CORS headers for all responses
+  // The app is a native client and sends no Origin, so it never needed CORS.
+  // The wildcard only ever served BROWSERS, which meant any web page could call
+  // this proxy from a user's machine and spend the Gemini quota. Origins are
+  // allowed only when ALLOWED_ORIGINS names them.
+  const origin = request.headers.get('origin');
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-App-Token',
+    'Vary': 'Origin',
+    ...(origin && allowedOrigins.includes(origin)
+      ? { 'Access-Control-Allow-Origin': origin }
+      : {}),
   };
 
   // Handle preflight
@@ -76,7 +184,15 @@ export default async function handler(request) {
   }
 
   // Rate limiting
-  const clientIP = request.headers.get('x-forwarded-for')?.split(',')[0] || 'unknown';
+  // Prefer the headers the platform sets over the one any client can send:
+  // x-forwarded-for is caller-supplied at the edge, so a single client could
+  // rotate it and never be limited, while a shared proxy's real users all
+  // collapsed onto one bucket.
+  const clientIP = request.headers.get('x-vercel-forwarded-for')
+    || request.headers.get('x-real-ip')
+    || request.headers.get('cf-connecting-ip')
+    || request.headers.get('x-forwarded-for')?.split(',')[0]
+    || 'unknown';
   if (isRateLimited(clientIP)) {
     console.warn(`[${requestId}] Rate limited: ${clientIP}`);
     return Response.json(
@@ -137,7 +253,7 @@ export default async function handler(request) {
         );
       }
 
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1alpha/cachedContents?key=${process.env.GEMINI_API_KEY}`;
+      const geminiUrl = `${GEMINI_API_BASE}/cachedContents`;
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT_MS);
@@ -145,7 +261,7 @@ export default async function handler(request) {
       try {
         const cacheResponse = await fetch(geminiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: geminiHeaders(),
           body: JSON.stringify({
             model: `models/${model}`,
             system_instruction: { parts: [{ text: systemInstruction }] },
@@ -193,6 +309,60 @@ export default async function handler(request) {
       }
     }
 
+    // ========== CACHE LIFECYCLE REQUESTS ==========
+    // The client holds a registry of the caches it created, but it has no API key
+    // in proxy mode, so deleting or extending one used to fire an unauthenticated
+    // request straight at Google. Deletes failed silently (the local record went
+    // away, the remote cache lived out its TTL) and TTL extension threw.
+    if (body.operation === 'deleteCache' || body.operation === 'updateCache') {
+      const name = typeof body.name === 'string' ? body.name.replace(/^\/+/, '') : '';
+      // Only ever address a cachedContents resource, never an arbitrary path.
+      if (!/^cachedContents\/[A-Za-z0-9_-]+$/.test(name)) {
+        return Response.json(
+          { error: 'Invalid cache name', requestId },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+
+      const isDelete = body.operation === 'deleteCache';
+      const geminiUrl = `${GEMINI_API_BASE}/${name}`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT_MS);
+
+      try {
+        const res = await fetch(geminiUrl, {
+          method: isDelete ? 'DELETE' : 'PATCH',
+          headers: geminiHeaders(),
+          ...(isDelete ? {} : { body: JSON.stringify({ ttl: body.ttl || '3600s' }) }),
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        // A cache that is already gone is a successful delete as far as the
+        // client's registry is concerned.
+        if (!res.ok && !(isDelete && res.status === 404)) {
+          const errorText = await res.text();
+          console.error(`[${requestId}] Cache ${body.operation} failed: ${res.status} - ${errorText.substring(0, 200)}`);
+          return Response.json(
+            { error: `Cache ${body.operation} failed`, requestId, details: errorText.substring(0, 200) },
+            { status: res.status, headers: corsHeaders }
+          );
+        }
+
+        const cache = isDelete ? null : await res.json().catch(() => null);
+        console.log(`[${requestId}] Cache ${body.operation}: ${name}`);
+        return Response.json({ success: true, cache, requestId }, { headers: corsHeaders });
+      } catch (error) {
+        clearTimeout(timeoutId);
+        const isTimeout = error.name === 'AbortError';
+        console.error(`[${requestId}] Cache ${body.operation} error: ${error.message}`);
+        return Response.json(
+          { error: isTimeout ? `Cache ${body.operation} timed out` : `Cache ${body.operation} failed`, requestId, details: error.message },
+          { status: 500, headers: corsHeaders }
+        );
+      }
+    }
+
     // ========== GENERATION REQUEST ==========
     if (!body.messages || !Array.isArray(body.messages) || body.messages.length === 0) {
       console.warn(`[${requestId}] Invalid request: missing messages`);
@@ -202,8 +372,8 @@ export default async function handler(request) {
       );
     }
 
-    const model = body.model || 'gemini-3.5-flash';
-    const isGemini3 = model.includes('gemini-3');
+    const model = body.model || DEFAULT_MODEL;
+    const isGemini3 = isGemini3Model(model);
     const hasSchema = !!body.responseSchema;
     const cachedContent = body.cachedContent;
     const useStreaming = body.stream !== false;
@@ -211,8 +381,7 @@ export default async function handler(request) {
     console.log(`[${requestId}] Request: model=${model}, messages=${body.messages.length}, hasSchema=${hasSchema}, streaming=${useStreaming}, cached=${!!cachedContent}`);
 
     // Build Gemini request
-    const apiVersion = cachedContent ? 'v1alpha' : 'v1beta';
-    const geminiUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+    const geminiUrl = `${GEMINI_API_BASE}/models/${model}:generateContent`;
 
     const geminiBody = {
       contents: body.messages.map(msg => {
@@ -227,11 +396,16 @@ export default async function handler(request) {
         };
       }),
       generationConfig: {
-        // Gemini 3.5 guidance: omit sampling params (temperature/topP/topK) so the
-        // model uses its tuned defaults. Pre-3 callers may still pass them explicitly.
+        // Gemini 3.x guidance: temperature / topP / topK / candidateCount are
+        // deprecated for this family and are dropped here even if a client sends
+        // them, so the model uses its tuned defaults. Pre-3 callers may still
+        // pass them explicitly.
         ...(!isGemini3 && body.temperature != null && { temperature: body.temperature }),
-        ...(body.maxTokens && { maxOutputTokens: body.maxTokens }),
         ...((!isGemini3 && body.topP) && { topP: body.topP }),
+        ...((!isGemini3 && body.topK) && { topK: body.topK }),
+        ...(clampMaxOutputTokens(body.maxTokens) != null && {
+          maxOutputTokens: clampMaxOutputTokens(body.maxTokens),
+        }),
       },
       safetySettings: [
         { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
@@ -243,11 +417,12 @@ export default async function handler(request) {
     };
 
     // Thinking configuration: only set when the client explicitly requests a level.
-    // When omitted, Gemini 3.5 uses its 'medium' default.
-    if (isGemini3 && body.thinkingLevel) {
-      geminiBody.generationConfig.thinkingConfig = {
-        thinkingLevel: body.thinkingLevel,
-      };
+    // When omitted, Gemini applies its own 'medium' default. Levels outside
+    // low|medium|high (notably 'minimal', which 3.8 Flash rejects outright) are
+    // folded down here rather than allowed to fail the whole request.
+    const thinkingLevel = normalizeThinkingLevel(body.thinkingLevel);
+    if (isGemini3 && thinkingLevel) {
+      geminiBody.generationConfig.thinkingConfig = { thinkingLevel };
     }
 
     if (body.systemPrompt) {
@@ -270,6 +445,7 @@ export default async function handler(request) {
       let heartbeatTimer = null;
       let geminiController = null;
       let geminiTimeoutId = null;
+      let clientGone = false;
 
       const sendHeartbeat = async () => {
         heartbeatCount++;
@@ -283,7 +459,13 @@ export default async function handler(request) {
           await writer.write(encoder.encode(heartbeat));
           console.log(`[${requestId}] Heartbeat ${heartbeatCount} sent`);
         } catch (e) {
-          console.warn(`[${requestId}] Failed to send heartbeat: ${e.message}`);
+          // A failed write means the client is gone. Nothing here noticed before,
+          // so the function kept heartbeating into a dead stream and kept the
+          // Gemini call running (and billing) for its full 270-second budget.
+          console.warn(`[${requestId}] Client disconnected (${e.message}); aborting upstream call`);
+          clientGone = true;
+          cleanup();
+          try { geminiController?.abort(); } catch (_e) { /* already settled */ }
         }
       };
 
@@ -320,7 +502,7 @@ export default async function handler(request) {
 
           const geminiResponse = await fetch(geminiUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: geminiHeaders(),
             body: JSON.stringify(geminiBody),
             signal: geminiController.signal,
           });
@@ -351,22 +533,27 @@ export default async function handler(request) {
 
           const geminiData = await geminiResponse.json();
           const finishReason = geminiData.candidates?.[0]?.finishReason || 'UNKNOWN';
-          const contentPart = geminiData.candidates?.[0]?.content?.parts?.[0] || {};
-          const content = contentPart.text || '';
-          // Capture thought signature for multi-call reasoning continuity (Gemini 3)
-          const thoughtSignature = contentPart.thoughtSignature || null;
+          const { content, thoughtSignature } = extractCandidateContent(geminiData.candidates?.[0]);
           const usage = geminiData.usageMetadata || {};
 
-          if (finishReason === 'SAFETY') {
-            console.error(`[${requestId}] Content blocked by safety filters`);
+          const emptyOrBlocked = describeEmptyOrBlocked(geminiData, finishReason, content);
+          if (emptyOrBlocked) {
+            console.error(`[${requestId}] ${emptyOrBlocked}`);
             // SSE format: "data: {...}\n\n"
-            const safetyError = `data: ${JSON.stringify({
+            const blockedError = `data: ${JSON.stringify({
               type: 'error',
-              error: 'Content blocked by safety filters',
+              error: emptyOrBlocked,
               requestId,
               finishReason,
+              geminiStatus: 200,
+              // A safety block, a recitation block or an empty candidate is the
+              // model's answer, not a transport hiccup. Without this marker the
+              // client saw a 200 and retried the identical prompt through three
+              // transports and four attempts, burning minutes to be refused
+              // twelve times.
+              permanent: true,
             })}\n\n`;
-            await writer.write(encoder.encode(safetyError));
+            await writer.write(encoder.encode(blockedError));
             await writer.close();
             return;
           }
@@ -392,6 +579,10 @@ export default async function handler(request) {
             requestId,
             timing: { total: totalDuration, gemini: geminiDuration },
           })}\n\n`;
+          if (clientGone) {
+            console.warn(`[${requestId}] Client gone before the response was ready; discarding it`);
+            return;
+          }
           await writer.write(encoder.encode(finalResponse));
           await writer.close();
 
@@ -445,7 +636,7 @@ export default async function handler(request) {
     try {
       const geminiResponse = await fetch(geminiUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: geminiHeaders(),
         body: JSON.stringify(geminiBody),
         signal: controller.signal,
       });
@@ -477,16 +668,15 @@ export default async function handler(request) {
 
       const geminiData = await geminiResponse.json();
       const finishReason = geminiData.candidates?.[0]?.finishReason || 'UNKNOWN';
-      const contentPart = geminiData.candidates?.[0]?.content?.parts?.[0] || {};
-      const content = contentPart.text || '';
-      // Capture thought signature for multi-call reasoning continuity (Gemini 3)
-      const thoughtSignature = contentPart.thoughtSignature || null;
+      const { content, thoughtSignature } = extractCandidateContent(geminiData.candidates?.[0]);
       const usage = geminiData.usageMetadata || {};
 
-      if (finishReason === 'SAFETY') {
+      const emptyOrBlocked = describeEmptyOrBlocked(geminiData, finishReason, content);
+      if (emptyOrBlocked) {
+        console.error(`[${requestId}] ${emptyOrBlocked}`);
         return Response.json(
-          { error: 'Content blocked by safety filters', requestId, finishReason },
-          { status: 400, headers: corsHeaders }
+          { error: emptyOrBlocked, requestId, finishReason, geminiStatus: 200 },
+          { status: 502, headers: corsHeaders }
         );
       }
 

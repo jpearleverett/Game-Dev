@@ -29,7 +29,7 @@ import EndingGalleryScreen from '../screens/EndingGalleryScreen';
 import ChapterSelectScreen from '../screens/ChapterSelectScreen';
 import AchievementsScreen from '../screens/AchievementsScreen';
 import { ACHIEVEMENT_COUNT } from '../data/achievementsData';
-import { selectEnding } from '../data/endings';
+import { selectEndingById } from '../data/endings';
 
 const Stack = createNativeStackNavigator();
 
@@ -150,10 +150,14 @@ export default function AppNavigator({ fontsReady, audio }) {
               onPickUpTrail={actions.handlePickUpTrailNow}
               onBribe={purchaseBribe}
               onDrawDailyStir={game.drawUnderMapDailyStir}
-              onResolveDailyStir={game.resolveUnderMapDailyStir}
               onViewEnding={() => {
-                // POST-GAME: recompute the reached ending from the frozen map.
-                const ending = selectEnding(progress.storyCampaign?.underMap);
+                // POST-GAME: the ending the player actually reached, by its
+                // recorded id. Recomputing it from the map alone showed a
+                // different ending whenever the computation had since changed.
+                const ending = selectEndingById(
+                  progress.storyCampaign?.underMap,
+                  progress.storyCampaign?.endingId || null,
+                );
                 navigation.navigate('Ending', { ending });
               }}
             />
@@ -269,7 +273,7 @@ export default function AppNavigator({ fontsReady, audio }) {
           const resolvedActiveCase = stableCaseFromParams || activeCase;
 
           // SUBCHAPTER C FLOW: Navigate to puzzle after narrative complete
-          const handleProceedToPuzzle = (decisionOptions) => {
+          const handleProceedToPuzzle = (decisionOptions, decisionIntro) => {
             const puzzleMode = getPuzzleMode(resolvedActiveCase?.caseNumber, effectivelyStoryMode);
             const routeName = getPuzzleRouteName(puzzleMode);
             if (routeName === 'Board' && resolvedActiveCase?.id) {
@@ -292,6 +296,7 @@ export default function AppNavigator({ fontsReady, audio }) {
                 caseNumber: resolvedActiveCase?.caseNumber,
                 caseId: resolvedActiveCase?.id,
                 decisionOptions: Array.isArray(decisionOptions) ? decisionOptions : undefined,
+                decisionIntro: decisionIntro || undefined,
               });
               return;
             }

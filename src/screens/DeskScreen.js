@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, Image as RNImage } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -14,23 +14,13 @@ import { FONTS } from '../constants/typography';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
 import { createCasePalette } from '../theme/casePalette';
 import { mapDepth, foilPresence, dailyStirFragment, dailyStreak } from '../data/underMap';
+// One implementation of the gate countdown, shared with the Case File.
+import { formatCountdown } from '../utils/caseFileHelpers';
 
 const NOISE = require('../../assets/images/ui/backgrounds/noise-texture.png');
 const DEAD_LETTERS_LOGO = require('../../assets/images/ui/branding/logo.png');
 
 const BEATS = ['Read', 'Examine', 'Connect', 'Theory'];
-
-function formatCountdown(nextUnlockAt) {
-  if (!nextUnlockAt) return null;
-  const target = new Date(nextUnlockAt).getTime();
-  const now = Date.now();
-  if (target <= now) return 'Unlocking soon';
-  const diff = target - now;
-  const h = Math.floor(diff / 3600000);
-  const m = Math.floor((diff % 3600000) / 60000);
-  const s = Math.floor((diff % 60000) / 1000);
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
 
 export default function DeskScreen({
   activeCase,
@@ -46,14 +36,18 @@ export default function DeskScreen({
   onPickUpTrail,
   onBribe,
   onDrawDailyStir,
-  onResolveDailyStir,
   onViewEnding,
 }) {
   const storyCampaign = progress.storyCampaign || {};
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const underMap = storyCampaign?.underMap || {};
   const fragments = underMap?.fragments?.length || 0;
-  const truths = underMap?.nodes?.length || 0;
+  // A blurred reading and a thread The Other Reader claimed are both nodes and
+  // neither is a truth the player holds. The Codex already filters this list;
+  // the Desk counted them, so the aperture and the TRUTHS tag both overstated
+  // the map, and the count could exceed the relations that exist.
+  const truths = (underMap?.nodes || [])
+    .filter((n) => n && !n.unresolvedReading && !n.foilClaimed).length;
   const totalRelations = underMap?.relations?.length || 0;
   const depth = mapDepth(underMap);
   const depthPct = Math.round(depth.ratio * 100);
@@ -72,7 +66,8 @@ export default function DeskScreen({
     if (!nextStoryUnlockAt) { setCountdown(null); return undefined; }
     const update = () => setCountdown(formatCountdown(nextStoryUnlockAt));
     update();
-    const timer = setInterval(update, 5000);
+    // The countdown renders seconds; at 5s it visibly skipped four of them.
+    const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, [nextStoryUnlockAt]);
 
@@ -127,13 +122,33 @@ export default function DeskScreen({
             : 'Descend into the Under-Map';
 
   const tap = (cb) => () => { Haptics.selectionAsync().catch(() => {}); cb?.(); };
+
+  // The primary CTA awaits a full generation, which on a cold cache runs about a
+  // minute. It had no pending state at all: after a gate elapsed the player
+  // tapped "Pick up the trail" and the Desk simply did nothing, so the natural
+  // response was to tap again and re-enter the same async handler. This is the
+  // one gateway with no diegetic cover.
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  const runPrimary = useCallback(async (cb) => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
+    try {
+      await cb?.();
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
+    }
+  }, []);
   const onPrimary = campaignDone && onViewEnding
     ? onViewEnding
     : storyLocked && onPickUpTrail ? onPickUpTrail : onStartCase;
-  const onDailyStirPress = tap(() => {
-    onResolveDailyStir?.();
-    onOpenCaseBoard?.();
-  });
+  // The stir card only OPENS the map. It used to bank the +1 probe and advance
+  // the days-mapped streak on tap, before any thread was drawn, which made the
+  // reward unearnable: the real gates (drawing a true reading, or solving the
+  // daily word puzzle) then found the stir already resolved and no-op'd.
+  const onDailyStirPress = tap(() => { onOpenCaseBoard?.(); });
 
   const { moderateScale } = useResponsiveLayout();
   const palette = useMemo(() => createCasePalette(activeCase), [activeCase]);
@@ -155,7 +170,7 @@ export default function DeskScreen({
           <View style={styles.windowTint} pointerEvents="none" />
           <Text style={styles.windowIdLeft} pointerEvents="none">ASHPORT · 2:14 AM</Text>
           <View style={styles.windowNeon} pointerEvents="none">
-            <NeonSign logoSource={DEAD_LETTERS_LOGO} style={styles.neon} />
+            <NeonSign logoSource={DEAD_LETTERS_LOGO} style={styles.neon} reducedMotion={reducedMotion} />
           </View>
           <Pressable onPress={tap(onOpenSettings)} hitSlop={10} style={styles.settingsBtn}>
             <MaterialCommunityIcons name="cog-outline" size={20} color={COLORS.accentCyan} />
@@ -194,9 +209,15 @@ export default function DeskScreen({
                 ))}
               </View>
 
-              <PressableScale onPress={tap(onPrimary)} reducedMotion={reducedMotion} style={styles.btnStamp} haptic={false}>
-                <Text style={styles.btnStampText}>{primaryLabel}</Text>
-                <Text style={styles.btnStampArrow}>▸</Text>
+              <PressableScale
+                onPress={() => { Haptics.selectionAsync().catch(() => {}); runPrimary(onPrimary); }}
+                disabled={starting}
+                reducedMotion={reducedMotion}
+                style={[styles.btnStamp, starting && { opacity: 0.6 }]}
+                haptic={false}
+              >
+                <Text style={styles.btnStampText}>{starting ? 'The city is answering…' : primaryLabel}</Text>
+                <Text style={styles.btnStampArrow}>{starting ? '·' : '▸'}</Text>
               </PressableScale>
               {storyLocked && countdown ? (
                 <Text style={styles.lockNote}>
@@ -254,7 +275,7 @@ export default function DeskScreen({
               <Text style={styles.apertureKicker}>DESCEND ▾</Text>
               <Text style={styles.apertureTitle}>The Under-Map</Text>
               <Text style={styles.apertureSub}>
-                {truths} / {Math.max(totalRelations, truths)} truths surfaced
+                {truths} / {totalRelations} truths surfaced
               </Text>
             </View>
             <Text style={styles.apertureArrow}>↓</Text>
@@ -303,15 +324,15 @@ const styles = StyleSheet.create({
   surface: { paddingHorizontal: 0, paddingVertical: 0 },
   scroll: { flex: 1 },
   container: { paddingBottom: 36 },
-  lampPool: { ...StyleSheet.absoluteFillObject, zIndex: 0 },
+  lampPool: { ...StyleSheet.absoluteFill, zIndex: 0 },
 
   // Rain-glass window
   window: { position: 'relative', height: 210, overflow: 'hidden', borderBottomWidth: 1, borderBottomColor: 'rgba(245,230,205,0.1)' },
   windowTint: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(10,9,14,0.36)',
   },
-  windowNeon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  windowNeon: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   neon: { transform: [{ rotate: '-2deg' }] },
   windowIdLeft: { position: 'absolute', top: 16, left: 16, fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1.6, color: COLORS.textMuted, zIndex: 5 },
   settingsBtn: { position: 'absolute', top: 16, right: 16, padding: 6, zIndex: 5 },
@@ -332,7 +353,7 @@ const styles = StyleSheet.create({
     position: 'relative', backgroundColor: PAPER, borderRadius: 4, padding: 24, overflow: 'hidden',
     shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 22, shadowOffset: { width: 0, height: 18 }, elevation: 14,
   },
-  paperGrain: { ...StyleSheet.absoluteFillObject, opacity: 0.10 },
+  paperGrain: { ...StyleSheet.absoluteFill, opacity: 0.10 },
   clip: {
     position: 'absolute', top: 4, right: 28, width: 16, height: 44, zIndex: 3,
     borderWidth: 3, borderBottomWidth: 0, borderColor: '#ad9472', borderTopLeftRadius: 9, borderTopRightRadius: 9,

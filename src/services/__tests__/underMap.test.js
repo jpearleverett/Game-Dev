@@ -1,5 +1,8 @@
 import {
   createBlankUnderMap,
+  truthsDrawn,
+  descentStateFor,
+  updateDescentState,
   normalizeUnderMap,
   makeFragment,
   fragmentId,
@@ -191,7 +194,12 @@ describe('underMap', () => {
     let m = seed();
     m = recordTheory(m, { chapter: 1, fragmentIds: ['a', 'b'], interpretation: 'It is all one map.' });
     expect(m.theories[0].interpretation).toBe('It is all one map.');
-    expect(recordTheory(m, { fragmentIds: [] }).theories).toHaveLength(1); // empty -> no new theory
+    // The belief, not the fragment list, is what a theory is. A player can
+    // legitimately reach a climax holding nothing collectable; the seal must
+    // still happen, or the chapter has no answer and the ending loses a belief.
+    expect(recordTheory(m, { fragmentIds: [], interpretation: 'The city is answering.' }).theories).toHaveLength(2);
+    expect(recordTheory(m, { fragmentIds: ['a'], interpretation: '  ' }).theories).toHaveLength(1); // no belief -> nothing sealed
+    expect(recordTheory(m, { fragmentIds: [] }).theories).toHaveLength(1); // no belief -> nothing sealed
   });
 
   test('normalizeUnderMap repairs garbage', () => {
@@ -322,8 +330,18 @@ describe('underMap — deduction', () => {
     expect(res.correctReading).toBe(false);
     expect(res.node.unresolvedReading).toBe(true);
     expect(unresolvedReadingCount(res.map)).toBe(1);
-    // Progress not lost: the connection counts toward depth.
-    expect(mapDepth(res.map).drawn).toBe(1);
+    // Progress is not LOST (the connection stands and can be upgraded), but a
+    // meaning the player got wrong is not a truth drawn: counting it made the
+    // depth meter rise for being wrong, let "the hidden world stands revealed"
+    // fire over unresolved readings, and had CHAPTER MAPPED CLEAN contradict the
+    // reclaim prompt on the same screen.
+    expect(res.map.connections).toHaveLength(1);
+    expect(mapDepth(res.map).drawn).toBe(0);
+
+    // ...and it counts the moment the reading is settled.
+    const upgraded = resolveReading(res.map, STAIN, INK, 'The ink marks who carries it.');
+    expect(unresolvedReadingCount(upgraded.map)).toBe(0);
+    expect(mapDepth(upgraded.map).drawn).toBe(1);
   });
 
   test('a blurred node upgrades to sharp when read correctly later', () => {
@@ -349,11 +367,43 @@ describe('underMap — deduction', () => {
     expect(sensedRelations(drawn)).toHaveLength(0);
   });
 
+  test('the scaling arm actually scales, and the daily bonus rides on top', () => {
+    // The case above only ever exercises floor(2/3) = 0, so the whole scaling
+    // term could have been deleted without turning this suite red.
+    let m = createBlankUnderMap();
+    const labels = Array.from({ length: 8 }, (_, i) => `Thread ${i}`);
+    m = addFragments(m, labels.map((label) => ({ label, kind: FRAGMENT_KIND.SYMBOL })));
+    m = addRelations(m, [
+      { aLabel: 'Thread 0', bLabel: 'Thread 1', revelation: 'One.' },
+      { aLabel: 'Thread 2', bLabel: 'Thread 3', revelation: 'Two.' },
+      { aLabel: 'Thread 4', bLabel: 'Thread 5', revelation: 'Three.' },
+      { aLabel: 'Thread 6', bLabel: 'Thread 7', revelation: 'Four.' },
+    ]);
+    expect(connectableFragmentCount(m)).toBe(8);
+    expect(probeBudgetFor(m)).toBeGreaterThan(PROBE_BASE);
+    expect(probeBudgetFor(m)).toBe(PROBE_BASE + 2); // floor(8 / 3)
+
+    const withBonus = { ...m, pendingProbeBonus: 2 };
+    expect(pendingProbeBonus(withBonus)).toBe(2);
+    expect(probeBudgetFor(withBonus)).toBe(PROBE_BASE + 2 + 2);
+  });
+
   test('readingChoices shuffles deterministically with an injected rng', () => {
     const { readings } = senseConnection(deductionSeed(), STAIN, INK);
-    const order = readingChoices(readings, () => 0); // rng=0 -> reverse-ish deterministic order
+    const order = readingChoices(readings, () => 0);
     expect(order).toHaveLength(3);
     expect([...order].sort()).toEqual([...readings.options].sort()); // same set
+
+    // The point of injecting an rng is that the same one yields the same order,
+    // and a different one is free to yield another. Without this the test passed
+    // for a function that ignored its rng entirely.
+    expect(readingChoices(readings, () => 0)).toEqual(order);
+    let i = 0;
+    const seq = () => [0.99, 0.01, 0.5, 0.75][i++ % 4];
+    i = 0; const a = readingChoices(readings, seq);
+    i = 0; const b = readingChoices(readings, seq);
+    expect(b).toEqual(a);
+    expect([...a].sort()).toEqual([...readings.options].sort());
   });
 
   test('recordDescent tracks the flawless streak and resets on a misstep', () => {
@@ -865,5 +915,433 @@ describe('underMap — New Game+ (the city remembers being read)', () => {
 
   test('no foil in the previous run -> a plain blank map', () => {
     expect(seedNewGamePlus(createBlankUnderMap()).foil).toBeNull();
+  });
+});
+
+describe('defects found in the end-to-end audit', () => {
+  test('a new dangling thread survives the cap instead of being dropped', () => {
+    // The cap guard compared LENGTHS: at capacity, trimming a new thread back to
+    // the cap made the lengths match, so the trimmed list (holding the new
+    // thread) was discarded and the oldest kept forever.
+    let m = createBlankUnderMap();
+    m = addFragments(m, [makeFragment({ label: 'Anchor', kind: 'symbol', caseNumber: '001A' })]);
+    for (let i = 0; i < 14; i += 1) {
+      m = addRelations(m, [{ aLabel: 'Anchor', bLabel: `Absent ${i}`, revelation: `Truth number ${i}.` }], { caseNumber: '001A' });
+    }
+    const labels = m.latentRelations.map((l) => l.bLabel);
+    expect(labels).toContain('Absent 13');
+    expect(labels).not.toContain('Absent 0');
+  });
+
+  test('two relations whose revelations start alike get distinct ids and both reveal', () => {
+    // Ids were built from the revelation's first 24 slug characters, so a
+    // collision made the second connection reveal a node that already existed
+    // and was therefore never stored.
+    let m = createBlankUnderMap();
+    m = addFragments(m, ['A', 'B', 'C', 'D'].map((l) => makeFragment({ label: l, kind: 'symbol', caseNumber: '001A' })));
+    m = addRelations(m, [
+      { aLabel: 'A', bLabel: 'B', revelation: 'The seal was cut for a door that is not there anymore.' },
+      { aLabel: 'C', bLabel: 'D', revelation: 'The seal was cut for a door that never opened once.' },
+    ], '001A');
+    expect(new Set(m.relations.map((r) => r.id)).size).toBe(2);
+
+    const first = connectFragments(m, fragmentId('symbol', 'A'), fragmentId('symbol', 'B'));
+    const second = connectFragments(first.map, fragmentId('symbol', 'C'), fragmentId('symbol', 'D'));
+    expect(first.revealed).toBeTruthy();
+    expect(second.revealed).toBeTruthy();
+    expect(second.map.nodes).toHaveLength(2);
+  });
+
+  test('re-collecting a fragment in the SAME scene does not make it a motif', () => {
+    // The reader backfills the opening's fragments on completion, so a tapped
+    // fragment was re-ingested within one scene and every first sight counted
+    // as a recurrence.
+    let m = createBlankUnderMap();
+    m = addFragments(m, [makeFragment({ label: 'Moving Ink', kind: 'phenomenon', caseNumber: '001A' })]);
+    m = addFragments(m, [makeFragment({ label: 'Moving Ink', kind: 'phenomenon', caseNumber: '001A' })]);
+    expect(isMotif(m.fragments[0])).toBe(false);
+    expect(m.fragments[0].seen).toBe(1);
+
+    m = addFragments(m, [makeFragment({ label: 'Moving Ink', kind: 'phenomenon', caseNumber: '003B' })]);
+    expect(isMotif(m.fragments[0])).toBe(true);
+    expect(m.fragments[0].seen).toBe(2);
+  });
+
+  test('a latent whose labels resolve to one fragment is consumed, not held forever', () => {
+    let m = createBlankUnderMap();
+    m = addRelations(m, [{ aLabel: 'the drowned door', bLabel: 'drowned door', revelation: 'It answers to its own name.' }], { caseNumber: '001A' });
+    expect(m.latentRelations).toHaveLength(1);
+    m = addFragments(m, [makeFragment({ label: 'the drowned door', kind: 'place', caseNumber: '001B' })]);
+    expect(m.latentRelations).toHaveLength(0);
+    expect(m.relations).toHaveLength(0);
+  });
+
+  test('sense tiers count only readings the player got right', () => {
+    let m = createBlankUnderMap();
+    m = addFragments(m, ['A', 'B', 'C', 'D', 'E', 'F'].map((l) => makeFragment({ label: l, kind: 'symbol', caseNumber: '001A' })));
+    m = addRelations(m, [
+      { aLabel: 'A', bLabel: 'B', revelation: 'One.', falseReadings: ['Wrong one.', 'Also wrong.'] },
+      { aLabel: 'C', bLabel: 'D', revelation: 'Two.', falseReadings: ['Wrong two.', 'Also wrong.'] },
+      { aLabel: 'E', bLabel: 'F', revelation: 'Three.', falseReadings: ['Wrong three.', 'Also wrong.'] },
+    ], '001A');
+
+    // Three blurred readings: connections exist, but nothing was read true.
+    let blurred = m;
+    [['A', 'B', 'Wrong one.'], ['C', 'D', 'Wrong two.'], ['E', 'F', 'Wrong three.']].forEach(([a, b, wrong]) => {
+      blurred = resolveReading(blurred, fragmentId('symbol', a), fragmentId('symbol', b), wrong).map;
+    });
+    expect(blurred.connections).toHaveLength(3);
+    expect(truthsDrawn(blurred)).toBe(0);
+    expect(senseTier(blurred)).toBe(0);
+
+    // The same three, read true, do earn the first tier.
+    let true3 = m;
+    [['A', 'B', 'One.'], ['C', 'D', 'Two.'], ['E', 'F', 'Three.']].forEach(([a, b, right]) => {
+      true3 = resolveReading(true3, fragmentId('symbol', a), fragmentId('symbol', b), right).map;
+    });
+    expect(truthsDrawn(true3)).toBe(3);
+    expect(senseTier(true3)).toBe(1);
+  });
+});
+
+test('re-sealing a chapter replaces its unresolved belief instead of stacking one', () => {
+  // 'Reconsider' on the Theory screen let a player seal twice for one chapter.
+  // resolveTheory flips EVERY unresolved theory for a chapter, so two entries
+  // meant clarity counted that chapter twice and the ending was computed from
+  // more beliefs than the campaign has chapters.
+  let m = createBlankUnderMap();
+  m = recordTheory(m, { chapter: 3, fragmentIds: ['a'], interpretation: 'She is guiding you in' });
+  m = recordTheory(m, { chapter: 3, fragmentIds: ['a'], interpretation: 'She is the lock' });
+  expect(m.theories.filter((t) => t.chapter === 3)).toHaveLength(1);
+  expect(m.theories[0].interpretation).toBe('She is the lock');
+
+  // A belief already resolved is history and must not be overwritten.
+  m = resolveTheory(m, 3, true);
+  m = recordTheory(m, { chapter: 3, fragmentIds: ['a'], interpretation: 'A later reading' });
+  expect(m.theories.filter((t) => t.chapter === 3)).toHaveLength(2);
+});
+
+describe('the per-descent economy survives leaving to re-read the scene', () => {
+  test('probes, misstep, forgiveness and blurred pairs persist for the same gate', () => {
+    // The game tells the player "Re-read the scene, then return", and all of
+    // this used to live in component state, so taking that advice refunded the
+    // probes and unlocked the pairs they had just blurred.
+    let m = createBlankUnderMap();
+    m = updateDescentState(m, '002A', {
+      probesUsed: 2,
+      hadMisstep: true,
+      firstMissForgiven: true,
+      blockedPairs: ['frag_a::frag_b'],
+    });
+    const restored = descentStateFor(m, '002A');
+    expect(restored.probesUsed).toBe(2);
+    expect(restored.hadMisstep).toBe(true);
+    expect(restored.firstMissForgiven).toBe(true);
+    expect(restored.blockedPairs).toEqual(['frag_a::frag_b']);
+  });
+
+  test('a different gate starts fresh, and completing the descent clears it', () => {
+    let m = updateDescentState(createBlankUnderMap(), '002A', { probesUsed: 2, hadMisstep: true });
+    expect(descentStateFor(m, '002B').probesUsed).toBe(0);
+    m = recordDescent(m, { hadMisstep: true });
+    expect(m.descent).toBeNull();
+    expect(descentStateFor(m, '002A').probesUsed).toBe(0);
+  });
+
+  test('an unchanged patch does not produce a new map', () => {
+    const m = updateDescentState(createBlankUnderMap(), '002A', { probesUsed: 1 });
+    expect(updateDescentState(m, '002A', { probesUsed: 1 })).toBe(m);
+  });
+});
+
+describe('the map survives its own limits and its own restarts', () => {
+  test('a duplicate label resolves to the fragment the CURRENT scene introduced', () => {
+    // A fragment id is kind + label, so the same words can legitimately appear
+    // twice under different kinds. The label resolver kept the LAST map write,
+    // which for a newest-first list is the OLDEST fragment: a relation authored
+    // this chapter bound to the chapter-1 star, so probing the pair the scene
+    // had just described missed and quietly spent a probe.
+    let m = createBlankUnderMap();
+    m = addFragments(m, [{ label: 'The Seal', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001A' }]);
+    m = addFragments(m, [
+      { label: 'The Seal', kind: FRAGMENT_KIND.PLACE, caseNumber: '004A' },
+      { label: 'Rain on the ledger', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '004A' },
+    ]);
+    m = addRelations(m, [
+      { aLabel: 'The Seal', bLabel: 'Rain on the ledger', revelation: 'The seal is a doorway.' },
+    ]);
+    expect(m.relations).toHaveLength(1);
+    expect(m.relations[0].a).toBe(fragmentId(FRAGMENT_KIND.PLACE, 'The Seal'));
+  });
+
+  test('the fragment cap never orphans a thread the player still owes', () => {
+    // A flat slice evicted oldest-first while nothing pruned relations, so an
+    // evicted endpoint left a relation that could never be drawn: depth stalled
+    // below 100%, "CHAPTER MAPPED CLEAN" became unreachable, and the foil showed
+    // a lead with no way to close it.
+    let m = createBlankUnderMap();
+    m = addFragments(m, [
+      { label: 'The first seal', kind: FRAGMENT_KIND.SYMBOL },
+      { label: 'The last ledger', kind: FRAGMENT_KIND.PLACE },
+    ]);
+    m = addRelations(m, [
+      { aLabel: 'The first seal', bLabel: 'The last ledger', revelation: 'One hand wrote both.' },
+    ]);
+    for (let i = 0; i < 200; i += 1) {
+      m = addFragments(m, [{ label: `Filler fragment ${i}`, kind: FRAGMENT_KIND.PERSON }]);
+    }
+    const held = new Set(m.fragments.map((f) => f.id));
+    m.relations.forEach((r) => {
+      expect(`${r.a} held: ${held.has(r.a)}`).toBe(`${r.a} held: true`);
+      expect(`${r.b} held: ${held.has(r.b)}`).toBe(`${r.b} held: true`);
+    });
+    expect(undiscoveredRelationCount(m)).toBe(1);
+  });
+
+  test('New Game+ keeps the record even though it resets the map', () => {
+    let m = createBlankUnderMap();
+    m = addFragments(m, [{ label: 'The Seal', kind: FRAGMENT_KIND.SYMBOL }]);
+    m = { ...m, dailyStreak: 9, bestDailyStreak: 14, lastDailyResolved: '2026-08-30', bestFlawlessStreak: 4 };
+    m = recordTheory(m, { chapter: 3, interpretation: 'Blackwell is guiding you in.', rejected: ['The symbol is a lock.'] });
+    m = nameFoil(m, 'The Cartographer');
+    const next = seedNewGamePlus(m);
+
+    expect(next.fragments).toHaveLength(0);
+    expect(next.dailyStreak).toBe(9);
+    expect(next.bestDailyStreak).toBe(14);
+    expect(next.lastDailyResolved).toBe('2026-08-30');
+    expect(next.bestFlawlessStreak).toBe(4);
+    // Banked probes belong to the run that earned them.
+    expect(next.pendingProbeBonus).toBe(0);
+  });
+
+  test('a carried-over foil stays a prior-season reader after the first belief', () => {
+    // `fromChapter: null` is the whole marker the NG+ prompt clause hangs off;
+    // the first C-beat stamped this run's chapter over it.
+    let m = seedNewGamePlus({
+      ...createBlankUnderMap(),
+      foil: { belief: 'The map is reading you.', fromChapter: 7, presence: 3, name: 'The Cartographer' },
+    });
+    expect(m.foil.fromChapter).toBeNull();
+    m = recordTheory(m, { chapter: 1, interpretation: 'The ink remembers.', rejected: ['The ink is bait.'] });
+    expect(m.foil.fromChapter).toBeNull();
+    expect(m.foil.belief).toBe('The ink is bait.');
+    expect(m.foil.name).toBe('The Cartographer');
+  });
+
+  test('a fresh run still dates its foil to the chapter that made it', () => {
+    let m = recordTheory(createBlankUnderMap(), {
+      chapter: 2, interpretation: 'The stair is a warning.', rejected: ['The stair is an invitation.'],
+    });
+    expect(m.foil.fromChapter).toBe(2);
+  });
+});
+
+describe('the board does not answer itself', () => {
+  const { attunedGlimmer, GLIMMER_DECOYS, FREEFORM_PROBE_BASE, FREEFORM_DESCENT_KEY } = require('../../data/underMap');
+
+  const board = () => {
+    let m = createBlankUnderMap();
+    m = addFragments(m, Array.from({ length: 9 }, (_, i) => ({ label: `Mark ${i}`, kind: FRAGMENT_KIND.SYMBOL })));
+    m = addRelations(m, [{ aLabel: 'Mark 0', bLabel: 'Mark 1', revelation: 'One hand cut both.' }]);
+    return m;
+  };
+
+  test('ATTUNED glimmers a superset, not the answer, until the sense is earned', () => {
+    // Holding a fragment is free (the probe is charged on the SECOND tap), so a
+    // glimmer that named the exact partner let the player read the answer off
+    // the board and never miss from tier 1 onward.
+    const m = board();
+    const held = m.fragments.find((f) => f.label === 'Mark 0').id;
+    const truth = m.fragments.find((f) => f.label === 'Mark 1').id;
+
+    const t1 = attunedGlimmer(m, held, 1);
+    expect(t1).toContain(truth);
+    expect(t1).toHaveLength(1 + GLIMMER_DECOYS[1]);
+
+    const t2 = attunedGlimmer(m, held, 2);
+    expect(t2).toContain(truth);
+    expect(t2.length).toBeLessThan(t1.length);
+
+    // DEEPSIGHT earns the exact reading.
+    expect(attunedGlimmer(m, held, 3)).toEqual([truth]);
+  });
+
+  test('the glimmer is a reading of the board, not a reroll', () => {
+    const m = board();
+    const held = m.fragments.find((f) => f.label === 'Mark 0').id;
+    expect(attunedGlimmer(m, held, 1)).toEqual(attunedGlimmer(m, held, 1));
+  });
+
+  test('a fragment with nothing left to find glimmers nothing', () => {
+    const m = board();
+    const lonely = m.fragments.find((f) => f.label === 'Mark 5').id;
+    expect(attunedGlimmer(m, lonely, 1)).toEqual([]);
+  });
+
+  test('the freeform board keeps its own descent, so it cannot be brute-forced', () => {
+    // It draws into the same map as the gated descent. Unmetered, a player could
+    // guess every pair from the Desk and arrive at the chapter's puzzle solved.
+    let m = board();
+    m = updateDescentState(m, FREEFORM_DESCENT_KEY, { probesUsed: 2, probeBudget: FREEFORM_PROBE_BASE });
+    expect(descentStateFor(m, FREEFORM_DESCENT_KEY).probesUsed).toBe(2);
+    // A gated descent is a different key and starts clean.
+    expect(descentStateFor(m, '002A').probesUsed).toBe(0);
+  });
+
+  test('a descent remembers the budget it started with', () => {
+    // The budget shrinks as threads are drawn, so recomputing it on re-entry
+    // handed the player back fewer probes than they had already spent.
+    let m = board();
+    m = updateDescentState(m, '002A', { probesUsed: 1, probeBudget: 5 });
+    expect(descentStateFor(m, '002A').probeBudget).toBe(5);
+    expect(descentStateFor(m, '002A').probesUsed).toBe(1);
+  });
+});
+
+describe("The Other Reader's claim is legible", () => {
+  const { claimByFoil, senseConnection: sense } = require('../../data/underMap');
+
+  test('a probed claim carries their reading, not just a red line', () => {
+    // foilReading was authored and stored and rendered nowhere, so an incursion
+    // reached the player as a coloured stroke and no words.
+    let m = createBlankUnderMap();
+    m = addFragments(m, [
+      { label: 'The drowned door', kind: FRAGMENT_KIND.PLACE },
+      { label: 'Silver ink', kind: FRAGMENT_KIND.PHENOMENON },
+    ]);
+    m = addRelations(m, [{
+      aLabel: 'The drowned door',
+      bLabel: 'Silver ink',
+      revelation: 'The door was written, not built.',
+      falseReadings: ['The ink is bleeding out of the door.'],
+    }]);
+    m = recordTheory(m, { chapter: 1, interpretation: 'A reading.', rejected: ['Another reading.'] });
+    m = { ...m, foil: { ...m.foil, presence: 2 } };
+
+    const claimed = claimByFoil(m, { chapter: 2 });
+    expect(claimed.claimed).toBeTruthy();
+
+    const [a, b] = [m.fragments[0].id, m.fragments[1].id];
+    const probe = sense(claimed.map, a, b);
+    expect(probe.foilClaimed).toBe(true);
+    expect(probe.foilReading).toBe('The ink is bleeding out of the door.');
+  });
+
+  test('an ordinary pair reports no claim', () => {
+    const m = createBlankUnderMap();
+    const probe = sense(m, 'frag_a', 'frag_b');
+    expect(probe.foilClaimed).toBeFalsy();
+    expect(probe.foilReading).toBeNull();
+  });
+});
+
+describe('two boards, two descents', () => {
+  const { FREEFORM_DESCENT_KEY } = require('../../data/underMap');
+
+  test('opening the Desk board mid-gate does not refund the gated descent', () => {
+    // The game invites the player to leave and re-read the scene, and the Desk's
+    // Under-Map is one tap away on the route back. With a single descent slot,
+    // touching the freeform board overwrote the gated one and handed back every
+    // probe it had spent, the misstep flag, and the pairs just blurred.
+    let m = createBlankUnderMap();
+    m = updateDescentState(m, '003A', {
+      probesUsed: 2,
+      probeBudget: 3,
+      hadMisstep: true,
+      firstMissForgiven: true,
+      blockedPairs: ['frag_a::frag_b'],
+    });
+    m = updateDescentState(m, FREEFORM_DESCENT_KEY, { probesUsed: 1, probeBudget: 3 });
+
+    const gate = descentStateFor(m, '003A');
+    expect(gate.probesUsed).toBe(2);
+    expect(gate.hadMisstep).toBe(true);
+    expect(gate.firstMissForgiven).toBe(true);
+    expect(gate.blockedPairs).toEqual(['frag_a::frag_b']);
+    expect(descentStateFor(m, FREEFORM_DESCENT_KEY).probesUsed).toBe(1);
+  });
+
+  test('ending one descent leaves the other standing', () => {
+    let m = createBlankUnderMap();
+    m = updateDescentState(m, '003A', { probesUsed: 2, probeBudget: 3 });
+    m = updateDescentState(m, FREEFORM_DESCENT_KEY, { probesUsed: 1, probeBudget: 3 });
+
+    m = recordDescent(m, { hadMisstep: false, caseNumber: '003A' });
+    expect(descentStateFor(m, '003A').probesUsed).toBe(0);
+    expect(descentStateFor(m, FREEFORM_DESCENT_KEY).probesUsed).toBe(1);
+  });
+
+  test('an unused descent ends without spending the banked probe or the streak', () => {
+    let m = { ...createBlankUnderMap(), pendingProbeBonus: 2, flawlessStreak: 3, bestFlawlessStreak: 3 };
+    m = updateDescentState(m, '003A', { probeBudget: 4 });
+    const after = recordDescent(m, { hadMisstep: false, used: false, caseNumber: '003A' });
+    expect(after.pendingProbeBonus).toBe(2);
+    expect(after.flawlessStreak).toBe(3);
+    expect(descentStateFor(after, '003A').probeBudget).toBe(0);
+  });
+
+  test('a save from before the per-descent store still restores its descent', () => {
+    const legacy = {
+      ...createBlankUnderMap(),
+      descents: {},
+      descent: { caseNumber: '004B', probesUsed: 1, hadMisstep: true, blockedPairs: [] },
+    };
+    expect(descentStateFor(legacy, '004B').probesUsed).toBe(1);
+    expect(descentStateFor(legacy, '004B').hadMisstep).toBe(true);
+  });
+
+  test('the store stays bounded, and never at the cost of the live keys', () => {
+    let m = createBlankUnderMap();
+    m = updateDescentState(m, FREEFORM_DESCENT_KEY, { probesUsed: 1 });
+    ['002A', '002B', '003A', '003B', '004A'].forEach((cn) => {
+      m = updateDescentState(m, cn, { probesUsed: 1 });
+    });
+    expect(Object.keys(m.descents).length).toBeLessThanOrEqual(3);
+    expect(descentStateFor(m, FREEFORM_DESCENT_KEY).probesUsed).toBe(1); // freeform survives
+    expect(descentStateFor(m, '004A').probesUsed).toBe(1); // and so does the newest gate
+  });
+});
+
+describe('latent relation logging', () => {
+  const KIND = 'symbol';
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('does not console.warn when a relation is held latent', () => {
+    // Holding a relation whose other endpoint the player has not collected yet
+    // is the designed "this thread dives deeper" open loop, not a fault. It
+    // fires on nearly every EXAMINE — and TWICE per tap, because
+    // GameContext.ingestSceneFragments deliberately computes the map once
+    // synchronously and again inside the functional updater — so warning on it
+    // buried every real warning in the playtest logs.
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = jest.spyOn(console, 'debug').mockImplementation(() => {});
+
+    let map = createBlankUnderMap();
+    map = addFragments(map, [makeFragment({ label: 'A held thing', kind: KIND })]);
+    map = addRelations(map, [
+      { aLabel: 'A held thing', bLabel: 'Not collected yet', revelation: 'They rhyme.' },
+    ], { caseNumber: '001A' });
+
+    expect(map.latentRelations).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+    expect(debug).toHaveBeenCalled();
+  });
+
+  it('still promotes the latent thread once the missing fragment arrives', () => {
+    jest.spyOn(console, 'debug').mockImplementation(() => {});
+    let map = createBlankUnderMap();
+    map = addFragments(map, [makeFragment({ label: 'A held thing', kind: KIND })]);
+    map = addRelations(map, [
+      { aLabel: 'A held thing', bLabel: 'Not collected yet', revelation: 'They rhyme.' },
+    ], { caseNumber: '001A' });
+    expect(map.relations).toHaveLength(0);
+
+    map = addFragments(map, [makeFragment({ label: 'Not collected yet', kind: KIND })]);
+    expect(map.relations).toHaveLength(1);
+    expect(map.latentRelations).toHaveLength(0);
   });
 });

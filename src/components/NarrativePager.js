@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Audio } from 'expo-av';
+import { createAudioPlayer } from 'expo-audio';
 
 // Noir/Detective paper texture background
 const CASE_FILE_BG = require("../../assets/images/ui/backgrounds/case-file-bg.jpg");
@@ -75,6 +75,7 @@ export default function NarrativePager({
   onRevealDecision,
   showDecisionPrompt,
   style,
+  reducedMotion = false,
 }) {
   const { sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
   const compact = sizeClass === "xsmall" || sizeClass === "small";
@@ -129,30 +130,37 @@ export default function NarrativePager({
     if (soundLoadAttempted.current) return;
     soundLoadAttempted.current = true;
 
-    (async () => {
-      try {
-        const { sound: loadedSound } = await Audio.Sound.createAsync(
-          require('../../assets/audio/sfx/ui/page-flip.mp3')
-        );
-        soundRef.current = loadedSound;
-      } catch {
-        // Sound file is missing or invalid - fail silently
-        soundRef.current = null;
-      }
-    })();
+    try {
+      // expo-audio's createAudioPlayer is synchronous (it buffers in the
+      // background), so unlike expo-av's createAsync there is no window where
+      // the cleanup runs before the handle exists.
+      soundRef.current = createAudioPlayer(require('../../assets/audio/sfx/ui/page-flip.mp3'));
+    } catch {
+      // Sound file is missing or invalid - fail silently
+      soundRef.current = null;
+    }
 
     return () => {
-      if (soundRef.current) {
-        soundRef.current.unloadAsync();
-        soundRef.current = null;
-      }
+      const player = soundRef.current;
+      soundRef.current = null;
+      if (!player) return;
+      // remove() only drops the module's registry entry; release() is what
+      // actually frees the native player. Both, in this order.
+      try { player.pause(); } catch { /* already gone */ }
+      try { player.remove(); } catch { /* already gone */ }
+      try { player.release(); } catch { /* already released */ }
     };
   }, []);
 
   async function playPageFlipSound() {
-    if (!soundRef.current) return;
+    const player = soundRef.current;
+    if (!player) return;
     try {
-      await soundRef.current.replayAsync();
+      // expo-audio has no replayAsync: seek to the start, then play, so a fast
+      // page flip retriggers instead of being swallowed by the still-playing one.
+      await player.seekTo(0);
+      if (soundRef.current !== player) return;
+      player.play();
     } catch {
       // Fail silently - sound is non-critical UI feedback
     }
@@ -165,6 +173,21 @@ export default function NarrativePager({
       if (targetIndex < 0 || targetIndex > pages.length - 1) return;
 
       playPageFlipSound();
+
+      if (reducedMotion) {
+        flipAnim.setValue(0);
+        if (listRef.current) {
+          try {
+            listRef.current.scrollToIndex({ index: targetIndex, animated: false });
+          } catch (e) {
+            if (pageWidth) {
+              listRef.current.scrollToOffset({ offset: targetIndex * (pageWidth + pageGap), animated: false });
+            }
+          }
+        }
+        setActivePage(targetIndex);
+        return;
+      }
 
       flipLockRef.current = true;
       flipAnim.setValue(0);
@@ -198,7 +221,7 @@ export default function NarrativePager({
       }
       setActivePage(targetIndex);
     },
-    [activePage, pages.length, flipAnim, pageWidth, pageGap]
+    [activePage, pages.length, flipAnim, pageWidth, pageGap, reducedMotion]
   );
 
   const flipRotation = flipAnim.interpolate({
@@ -234,8 +257,6 @@ export default function NarrativePager({
       onComplete();
     }
   }, [activePage, pages.length, onComplete]);
-
-  if (!pages.length) return null;
 
   const renderItem = useCallback(({ item, index }) => {
     const isLastPage = index === pages.length - 1;
@@ -322,6 +343,7 @@ export default function NarrativePager({
               delay={100}
               isActive={isActive}
               isFinished={completedPages.has(index)}
+              reducedMotion={reducedMotion}
               onComplete={() => setCompletedPages(prev => new Set(prev).add(index))}
               style={styles.noirText}
             />
@@ -371,6 +393,11 @@ export default function NarrativePager({
     onRevealDecision,
     pageHeight
   ]);
+
+  // Guarded AFTER the hooks: an early return above useCallback made this
+  // component's hook count depend on a prop, which is a crash the moment a
+  // mounted instance ever sees an empty pages array.
+  if (!pages.length) return null;
 
   return (
     <View
@@ -475,11 +502,11 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   lightenOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(255, 255, 255, 0.25)',
   },
   gradientOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   tapZone: {
     position: "absolute",

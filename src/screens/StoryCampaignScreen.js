@@ -8,23 +8,11 @@ import BribeModal from '../components/BribeModal';
 import Reveal from '../components/motion/Reveal';
 import { useGame } from '../context/GameContext';
 import { COLORS } from '../constants/colors';
+import { formatCountdown } from '../utils/caseFileHelpers';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
 
-function formatCountdown(target) {
-  if (!target) return null;
-  const targetTime = new Date(target).getTime();
-  const now = Date.now();
-  if (targetTime <= now) return null;
-  const diff = targetTime - now;
-  const hours = Math.floor(diff / (1000 * 60 * 60));
-  const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-  const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-  return `${hours.toString().padStart(2, '0')}:${minutes
-    .toString()
-    .padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-}
 
 function useUnlockCountdown(target) {
   const [value, setValue] = useState(formatCountdown(target));
@@ -76,11 +64,22 @@ export default function StoryCampaignScreen({
   const countdown = useUnlockCountdown(campaign.nextStoryUnlockAt);
   const hasHistory = Array.isArray(campaign.choiceHistory) && campaign.choiceHistory.length > 0;
   const hasStarted = Boolean(campaign.startedAt || hasHistory);
-  const resumeAvailable = hasStarted && !awaitingDecision && !campaign.nextStoryUnlockAt;
+  // `completed` was never read here, so after the finale this hub still offered
+  // "Continue Story" and re-entered 012C: the player could walk the last chapter
+  // again, and sealing there re-opened a belief on a map the ending was already
+  // computed from.
+  const completed = Boolean(campaign.completed);
+  // Keyed on the expiry-aware countdown rather than the raw timestamp. The hero
+  // line already used `countdown`, so after a gate elapsed the screen said
+  // "Ready for Chapter N" while the button popped the $0.99 bribe modal for a
+  // chapter the player had already waited out, with no other way to continue.
+  const resumeAvailable = hasStarted && !awaitingDecision && !countdown && !completed;
   const currentPathLabel = campaign.currentPathKey || 'ROOT';
   const historyEntries = hasHistory ? [...campaign.choiceHistory].reverse() : [];
 
-  const heroStatusLine = awaitingDecision
+  const heroStatusLine = completed
+    ? 'The file is closed. Every chapter is read and the map is sealed. Begin a new reading to walk it again.'
+    : awaitingDecision
     ? 'Branching choice required. Open the current case file to choose your path.'
     : countdown
       ? `Next chapter unlocks in ${countdown}.`
@@ -147,20 +146,24 @@ export default function StoryCampaignScreen({
 
           <View style={[styles.heroActions, (compact || medium) && styles.heroActionsStack]}>
             <PrimaryButton
-              label={resumeAvailable ? 'Continue Story' : hasStarted ? 'Resume Story' : 'Start Story'}
-              icon={resumeAvailable 
-                ? <MaterialCommunityIcons name="play-circle-outline" size={20} color={COLORS.textSecondary} />
-                : hasStarted 
-                  ? <MaterialCommunityIcons name="play" size={20} color={COLORS.textSecondary} />
-                  : <MaterialCommunityIcons name="star" size={20} color={COLORS.textSecondary} />
+              label={completed ? 'Begin a New Reading' : resumeAvailable ? 'Continue Story' : hasStarted ? 'Resume Story' : 'Start Story'}
+              icon={completed
+                ? <MaterialCommunityIcons name="refresh" size={20} color={COLORS.textSecondary} />
+                : resumeAvailable
+                  ? <MaterialCommunityIcons name="play-circle-outline" size={20} color={COLORS.textSecondary} />
+                  : hasStarted
+                    ? <MaterialCommunityIcons name="play" size={20} color={COLORS.textSecondary} />
+                    : <MaterialCommunityIcons name="star" size={20} color={COLORS.textSecondary} />
               }
               disabled={awaitingDecision}
               onPress={() => {
-                if (resumeAvailable) {
+                if (completed) {
+                  handleRestart();
+                } else if (resumeAvailable) {
                   onContinueStory?.();
                 } else if (!hasStarted) {
                   onStartStory?.();
-                } else if (Boolean(campaign.nextStoryUnlockAt)) {
+                } else if (countdown) {
                   setBribeModalVisible(true);
                 }
               }}
@@ -201,7 +204,10 @@ export default function StoryCampaignScreen({
           </Text>
           {historyEntries.length ? (
             historyEntries.map((entry, index) => {
-              const chapter = entry.nextChapter || parseInt(entry.caseNumber.slice(0, 3), 10);
+              // A history row written before nextChapter existed, or one whose
+              // caseNumber was lost, threw inside the list and blanked the screen.
+              if (!entry?.nextChapter && !entry?.caseNumber) return null;
+              const chapter = entry.nextChapter || parseInt(String(entry.caseNumber || '').slice(0, 3), 10) || null;
               const timestamp = entry.selectedAt
                 ? new Date(entry.selectedAt).toLocaleString()
                 : 'Recently';

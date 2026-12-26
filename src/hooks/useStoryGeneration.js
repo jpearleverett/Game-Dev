@@ -5,12 +5,13 @@
  * Handles triggering generation, tracking progress, and error states.
  */
 
+import { GEMINI_MODEL } from '../constants/gemini';
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { AppState } from 'react-native';
 import { storyGenerationService } from '../services/StoryGenerationService';
 import { llmService } from '../services/LLMService';
 import { createTraceId, llmTrace, log } from '../utils/llmTrace';
-import { compactUnderMapSignature, underMapGenerationSignature } from '../utils/underMapGeneration';
+import { compactUnderMapSignature, underMapGenerationSignature, UNDER_MAP_EMPTY_SIGNATURE } from '../utils/underMapGeneration';
 import {
   isDynamicChapter,
   hasStoryContent,
@@ -334,10 +335,32 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       startOne('A').catch((e) => llmTrace('useStoryGeneration', traceId, 'prefetch.branch.A.failed', { error: e?.message }, 'warn')),
       startOne('B').catch((e) => llmTrace('useStoryGeneration', traceId, 'prefetch.branch.B.failed', { error: e?.message }, 'warn')),
     ]);
-  }, [isConfigured, withQualitySettings]);
+  }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   // Track mounted state to prevent state updates on unmounted component
   const isMountedRef = useRef(true);
+
+  // Background prefetches used to set status GENERATING and never clear it, so a
+  // successful prefetch left the hook reporting "generating" forever. Screens key
+  // their primary CTA off that ("Continue Investigation" disabled, spinner shown),
+  // and the next content request hits the cache and returns without touching
+  // status, so the player was stranded on a page whose only button never re-armed.
+  // Depth-counted because several prefetches overlap.
+  const backgroundDepthRef = useRef(0);
+  const userFacingActiveRef = useRef(false);
+
+  const beginBackgroundGeneration = useCallback(() => {
+    backgroundDepthRef.current += 1;
+    if (userFacingActiveRef.current || !isMountedRef.current) return;
+    setStatus(GENERATION_STATUS.GENERATING);
+    setGenerationType(GENERATION_TYPE.PRELOAD);
+  }, []);
+
+  const endBackgroundGeneration = useCallback(() => {
+    backgroundDepthRef.current = Math.max(0, backgroundDepthRef.current - 1);
+    if (backgroundDepthRef.current > 0 || userFacingActiveRef.current || !isMountedRef.current) return;
+    setStatus(GENERATION_STATUS.IDLE);
+  }, []);
   // Track pending timeouts for cleanup
   const pendingTimeoutsRef = useRef(new Set());
 
@@ -385,7 +408,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     // If a caller passes non-gemini values, force-correct to prevent hard failures in LLMService.
     const safeModel = typeof model === 'string' && model.toLowerCase().includes('gemini')
       ? model
-      : 'gemini-3.5-flash';
+      : GEMINI_MODEL;
     await llmService.setConfig({ provider: 'gemini', model: safeModel });
     setIsConfigured(true);
     setError(null);
@@ -433,11 +456,17 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     const { chapter, subchapter } = parseCaseNumber(caseNumber);
     const canonicalPathKey = computeBranchPathKey(choiceHistory, chapter) || pathKey;
     const contentKey = `${caseNumber}_${canonicalPathKey}`;
-    const requiredUnderMapSignature = generationOptions.requireFreshUnderMap && generationOptions.underMap
+    const rawRequiredSignature = generationOptions.requireFreshUnderMap && generationOptions.underMap
       ? underMapGenerationSignature(generationOptions.underMap)
       : generationOptions.requireFreshUnderMap
         ? generationOptions.requiredUnderMapSignature || null
         : null;
+    // A map with nothing in it constrains nothing, so demanding a match against
+    // the empty sentinel only guarantees a miss — which is every gate in
+    // chapters 1-2, the ones that decide whether a player keeps playing.
+    const requiredUnderMapSignature = rawRequiredSignature && rawRequiredSignature !== UNDER_MAP_EMPTY_SIGNATURE
+      ? rawRequiredSignature
+      : null;
 
     // Skip if not dynamic
     if (!isDynamicChapter(caseNumber)) {
@@ -487,6 +516,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       log.debug('useStoryGeneration', `[${genId}] CACHE MISS: predicted=${lastPredictionRef.current.primary}, actual=${pathKey}`);
     }
 
+    userFacingActiveRef.current = true;
     setStatus(GENERATION_STATUS.GENERATING);
     setGenerationType(GENERATION_TYPE.IMMEDIATE);
     setIsCacheMiss(wasCacheMiss);
@@ -515,11 +545,16 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         withQualitySettings({
           traceId,
           reason: 'immediate-generateForCase',
-          isUserFacing: true, // Never show fallback to player
+          // Never show a fallback to the player — and, since the slot queue now
+          // honours this, drain ahead of any speculative prefetch already queued.
+          isUserFacing: true,
           branchingChoices: effectiveBranchingChoices, // TRUE INFINITE BRANCHING
           underMap: generationOptions.underMap || underMapRef.current, // UNDER-MAP: steer next scene by collected fragments + sealed theory
           forceRegenerate: !!requiredUnderMapSignature,
           refreshKey: requiredUnderMapSignature ? compactUnderMapSignature(requiredUnderMapSignature) : null,
+          // Let the service accept an entry that already satisfies this instead
+          // of forcing a duplicate generation of a scene that just landed.
+          requiredUnderMapSignature,
         })
       );
 
@@ -529,7 +564,14 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         // Generation was cancelled - but we still have the entry
         log.debug('useStoryGeneration', `[${genId}] Generation cancelled after ${duration}ms, but caching entry`);
         if (entry) {
-          updateGeneratedCache(caseNumber, pathKey, entry);
+          // Same key as the success path. This wrote under the RAW pathKey while
+          // every read (and the success write) uses the canonical one, so a
+          // finished-but-cancelled generation was cached where nothing would look
+          // for it, and the next request regenerated it from scratch.
+          updateGeneratedCache(caseNumber, entry?.pathKey || canonicalPathKey, entry);
+          if (requiredUnderMapSignature) {
+            generatedUnderMapSignaturesRef.current.set(`${caseNumber}_${entry?.pathKey || canonicalPathKey}`, requiredUnderMapSignature);
+          }
         }
         return entry;
       }
@@ -579,6 +621,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       return null; // UI will check for null and show error/retry screen
     } finally {
       generationRef.current = false;
+      userFacingActiveRef.current = false;
       // NOTE: We do NOT prefetch next chapter when C completes.
       // With sequential generation, we wait for the player to make their decision,
       // then generate ONLY the chosen path (via selectStoryDecision in StoryContext).
@@ -684,7 +727,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         generationRef.current = false;
       }
     }
-  }, [isConfigured, withQualitySettings]);
+  }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   /**
    * Pre-generate the remaining subchapters of the current chapter (B and C)
@@ -719,9 +762,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
 
       if (needsGen && isMountedRef.current) {
         if (!anyNeedsGen) {
-          // Only set status once when we first find something to generate
-          setStatus(GENERATION_STATUS.GENERATING);
-          setGenerationType(GENERATION_TYPE.PRELOAD);
+          // Only claim the status once when we first find something to generate
+          beginBackgroundGeneration();
           anyNeedsGen = true;
         }
 
@@ -751,7 +793,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         }
       }
     }
-  }, [isConfigured, needsGeneration, prefetchNextChapterBranchesAfterC, withQualitySettings]);
+    if (anyNeedsGen) endBackgroundGeneration();
+  }, [isConfigured, needsGeneration, prefetchNextChapterBranchesAfterC, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   /**
    * TRUE INFINITE BRANCHING: Generate next subchapter AFTER player completes branching narrative.
@@ -807,13 +850,23 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
 
     // Check if generation is needed (should be true since we don't prefetch anymore)
     const underMapSnapshot = options?.underMapSnapshot || null;
+    // This prefetch used to pass `underMap` but NO refreshKey, and never recorded
+    // the resulting signature. Both halves of that were fatal to its own purpose:
+    // the generation key stayed the bare `NNNX_PATH`, so a later signed prefetch
+    // for the same scene could not dedupe onto it; and because nothing wrote to
+    // generatedUnderMapSignaturesRef, the gate that consumes this scene could
+    // never accept it (the freshness check compares a RECORDED signature). So
+    // every A->B and B->C burned a full ~25s generation whose output was
+    // structurally unusable, while occupying one of only two slots — the slot
+    // the player's own request then queued behind.
+    const chainUnderMap = underMapSnapshot || underMapRef.current;
+    const chainSignature = chainUnderMap ? underMapGenerationSignature(chainUnderMap) : null;
     const needsGen = await needsGeneration(nextCaseNumber, pathKey);
 
     if (needsGen && isMountedRef.current) {
       const genStartTime = Date.now();
+      beginBackgroundGeneration();
       try {
-        setStatus(GENERATION_STATUS.GENERATING);
-        setGenerationType(GENERATION_TYPE.PRELOAD);
 
         // Pass branchingChoices so the context includes realized narrative
         const entry = await storyGenerationService.generateSubchapter(
@@ -823,7 +876,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
           choiceHistory,
           withQualitySettings({
             branchingChoices,
-            underMap: underMapSnapshot || underMapRef.current, // UNDER-MAP: steer next scene by collected fragments + sealed theory
+            underMap: chainUnderMap, // UNDER-MAP: steer next scene by collected fragments + sealed theory
+            refreshKey: chainSignature ? compactUnderMapSignature(chainSignature) : null,
             reason: underMapSnapshot
               ? 'triggerPrefetchAfterBranchingComplete:post-backfill-under-map'
               : 'triggerPrefetchAfterBranchingComplete:with-branching-context',
@@ -836,11 +890,18 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         const genDuration = Date.now() - genStartTime;
         if (entry && isMountedRef.current) {
           updateGeneratedCache(nextCaseNumber, pathKey, entry);
+          if (chainSignature) {
+            // Without this the scene is generated and stored but can never be
+            // ACCEPTED by a freshness-gated read.
+            generatedUnderMapSignaturesRef.current.set(`${nextCaseNumber}_${entry.pathKey || pathKey}`, chainSignature);
+          }
           console.log(`[useStoryGeneration] ✅ CHAIN COMPLETE: ${nextCaseNumber} generated in ${(genDuration/1000).toFixed(1)}s`);
         }
       } catch (err) {
         const genDuration = Date.now() - genStartTime;
         console.warn(`[useStoryGeneration] ❌ Generation failed for ${nextCaseNumber} after ${(genDuration/1000).toFixed(1)}s:`, err.message);
+      } finally {
+        endBackgroundGeneration();
       }
     } else if (!needsGen) {
       log.debug('useStoryGeneration', `⏭️ ${nextCaseNumber} already exists, skipping generation`);
@@ -863,10 +924,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     const refreshKey = compactUnderMapSignature(targetSignature);
     const traceId = createTraceId(`um_prefetch_${nextCaseNumber}_${refreshKey}`);
 
+    beginBackgroundGeneration();
     try {
-      setStatus(GENERATION_STATUS.GENERATING);
-      setGenerationType(GENERATION_TYPE.PRELOAD);
-
       const entry = await storyGenerationService.generateSubchapter(
         chapter,
         nextSubIndex,
@@ -877,16 +936,26 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
           reason: 'under-map-reveal-prefetch',
           branchingChoices: args.branchingChoices,
           underMap: args.underMap,
+          // The signature belongs in the generation key, or the descent's own
+          // ensureStoryContent (which passes it) runs under a different key and
+          // opens a SECOND generation instead of deduping onto this one.
+          refreshKey,
         }),
       );
 
       if (entry && isMountedRef.current) {
-        updateGeneratedCache(nextCaseNumber, entry.pathKey || args.pathKey, entry);
+        const cachedPathKey = entry.pathKey || args.pathKey;
+        updateGeneratedCache(nextCaseNumber, cachedPathKey, entry);
+        // Record what this prefetch is signed for. Without it the freshness
+        // guard could never be satisfied by a prefetch, so every warmed scene
+        // was regenerated at the gate anyway.
+        generatedUnderMapSignaturesRef.current.set(`${nextCaseNumber}_${cachedPathKey}`, targetSignature);
         log.debug('useStoryGeneration', `Under-Map prefetch cached ${nextCaseNumber} (${refreshKey})`);
       }
     } catch (err) {
       console.warn(`[useStoryGeneration] Under-Map prefetch failed for ${nextCaseNumber}:`, err.message);
     } finally {
+      endBackgroundGeneration();
       const current = underMapPrefetchJobsRef.current.get(key);
       if (current) {
         current.inFlight = false;
@@ -898,7 +967,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         }
       }
     }
-  }, [withQualitySettings]);
+  }, [withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   const prefetchNextSubchapterWithUnderMap = useCallback((caseNumber, pathKey, choiceHistory = [], branchingChoices = [], underMapSnapshot = null) => {
     if (!isConfigured || !caseNumber || !underMapSnapshot) return;
@@ -1007,10 +1076,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
 
       log.debug('useStoryGeneration', `Generating ${nextCaseNumber} for path ${speculativeSecondChoice}...`);
 
+      beginBackgroundGeneration();
       try {
-        setStatus(GENERATION_STATUS.GENERATING);
-        setGenerationType(GENERATION_TYPE.PRELOAD);
-
         // Generate with the speculative branching choices context
         const entry = await storyGenerationService.generateSubchapter(
           chapter,
@@ -1033,11 +1100,13 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       } catch (err) {
         console.warn(`[useStoryGeneration] Speculative prefetch failed for ${speculativeSecondChoice}:`, err.message);
         // Continue with other branches even if one fails
+      } finally {
+        endBackgroundGeneration();
       }
     }
 
     log.debug('useStoryGeneration', `Speculative prefetch complete: 3 versions of ${nextCaseNumber} ready`);
-  }, [isConfigured, withQualitySettings]);
+  }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   /**
    * Analyze choice history to predict most likely next path
@@ -1207,144 +1276,149 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
    * both paths are generated in TRUE parallel to eliminate cache miss latency.
    */
   const pregenerate = useCallback(async (currentChapter, pathKey, choiceHistory = []) => {
+    // Every other background path brackets itself with begin/endBackgroundGeneration,
+    // which restores the status on a depth counter. This one wrote
+    // setStatus(GENERATING) directly and never cleared it, so once a speculative
+    // pre-generation ran, the app reported "generating" for the rest of the
+    // session: the Desk's spinner never stopped and the overlay logic that keys
+    // off it could not tell a real wait from a finished one.
     if (!isConfigured || currentChapter >= 12) {
       return;
     }
+    beginBackgroundGeneration();
+    try {
 
-    // ========== TIER 1: Immediate next chapter (highest priority) ==========
-    const nextChapter = currentChapter + 1;
-    const firstCaseOfNextChapter = `${String(nextChapter).padStart(3, '0')}A`;
+      // ========== TIER 1: Immediate next chapter (highest priority) ==========
+      const nextChapter = currentChapter + 1;
+      const firstCaseOfNextChapter = `${String(nextChapter).padStart(3, '0')}A`;
 
-    // Predict which path player is more likely to choose
-    const prediction = predictNextPath(choiceHistory);
+      // Predict which path player is more likely to choose
+      const prediction = predictNextPath(choiceHistory);
 
-    // Store prediction for cache miss detection
-    lastPredictionRef.current = prediction;
+      // Store prediction for cache miss detection
+      lastPredictionRef.current = prediction;
 
-    // ========== BALANCED PLAYER DETECTION ==========
-    // For balanced players (low confidence OR explicitly balanced personality),
-    // generate BOTH paths immediately in true parallel to eliminate wait times
-    const isBalancedPlayer = prediction.playerPersonality === 'balanced' ||
-                             prediction.confidence < 0.70;
+      // ========== BALANCED PLAYER DETECTION ==========
+      // For balanced players (low confidence OR explicitly balanced personality),
+      // generate BOTH paths immediately in true parallel to eliminate wait times
+      const isBalancedPlayer = prediction.playerPersonality === 'balanced' ||
+                               prediction.confidence < 0.70;
 
-    // Check what needs generation upfront (parallel async checks)
-    const speculativeHistoryPrimary = [
-      ...choiceHistory,
-      {
-        caseNumber: formatCaseNumber(currentChapter, 3),
-        optionKey: prediction.primary,
-        timestamp: new Date().toISOString()
-      }
-    ];
-
-    const speculativeHistorySecondary = [
-      ...choiceHistory,
-      {
-        caseNumber: formatCaseNumber(currentChapter, 3),
-        optionKey: prediction.secondary,
-        timestamp: new Date().toISOString()
-      }
-    ];
-
-    // Compute cumulative branch keys for next chapter for each speculative decision.
-    const primaryNextPathKey = computeBranchPathKey(speculativeHistoryPrimary, nextChapter);
-    const secondaryNextPathKey = computeBranchPathKey(speculativeHistorySecondary, nextChapter);
-
-    const [needsPrimaryGen, needsSecondaryGen] = await Promise.all([
-      needsGeneration(firstCaseOfNextChapter, primaryNextPathKey),
-      needsGeneration(firstCaseOfNextChapter, secondaryNextPathKey),
-    ]);
-
-    // ========== SEQUENTIAL GENERATION FOR BALANCED PLAYERS ==========
-    // Mobile networks struggle with concurrent long-running requests, so we run them one at a time.
-    if (isBalancedPlayer) {
-      log.debug('useStoryGeneration', `Balanced player detected (confidence: ${prediction.confidence.toFixed(2)}). Generating both paths.`);
-
-      setStatus(GENERATION_STATUS.GENERATING);
-      setGenerationType(GENERATION_TYPE.PRELOAD);
-
-      // Generate primary path first, then secondary
-      if (needsPrimaryGen) {
-        await generateChapter(nextChapter, primaryNextPathKey, speculativeHistoryPrimary, { silent: true });
-      }
-      if (needsSecondaryGen) {
-        await generateChapter(nextChapter, secondaryNextPathKey, speculativeHistorySecondary, { silent: true });
-      }
-    } else {
-      // ========== CONFIDENT PREDICTION: Prioritize primary path ==========
-      // Sequential generation to avoid overwhelming mobile networks
-      if (needsPrimaryGen) {
-        setStatus(GENERATION_STATUS.GENERATING);
-        setGenerationType(GENERATION_TYPE.PRELOAD);
-        await generateChapter(nextChapter, primaryNextPathKey, speculativeHistoryPrimary, { silent: true });
-      }
-
-      // Generate secondary path if:
-      // 1. Primary is already generated, OR
-      // 2. Player has made many choices (has shown varied behavior)
-      const shouldGenerateSecondary = !needsPrimaryGen || choiceHistory.length >= 3;
-
-      if (shouldGenerateSecondary && needsSecondaryGen) {
-        setStatus(GENERATION_STATUS.GENERATING);
-        setGenerationType(GENERATION_TYPE.PRELOAD);
-        await generateChapter(nextChapter, secondaryNextPathKey, speculativeHistorySecondary, { silent: true });
-      }
-    }
-
-    // ========== TIER 2: Two chapters ahead (lower priority, speculative) ==========
-    // Only generate if next chapter is already mostly ready and we're past early game
-    if (currentChapter >= 3 && nextChapter < 12 && !needsPrimaryGen) {
-      const twoAheadChapter = currentChapter + 2;
-      const firstCaseTwoAhead = `${String(twoAheadChapter).padStart(3, '0')}A`;
-
-      // Build speculative history for two chapters ahead (assume primary path for both)
-      const speculativeHistoryTier2 = [
+      // Check what needs generation upfront (parallel async checks)
+      const speculativeHistoryPrimary = [
         ...choiceHistory,
         {
           caseNumber: formatCaseNumber(currentChapter, 3),
           optionKey: prediction.primary,
           timestamp: new Date().toISOString()
-        },
+        }
+      ];
+
+      const speculativeHistorySecondary = [
+        ...choiceHistory,
         {
-          caseNumber: formatCaseNumber(nextChapter, 3),
-          optionKey: prediction.primary, // Assume same pattern continues
+          caseNumber: formatCaseNumber(currentChapter, 3),
+          optionKey: prediction.secondary,
           timestamp: new Date().toISOString()
         }
       ];
 
-      const tier2PathKey = computeBranchPathKey(speculativeHistoryTier2, twoAheadChapter);
-      const needsTier2Gen = await needsGeneration(firstCaseTwoAhead, tier2PathKey);
+      // Compute cumulative branch keys for next chapter for each speculative decision.
+      const primaryNextPathKey = computeBranchPathKey(speculativeHistoryPrimary, nextChapter);
+      const secondaryNextPathKey = computeBranchPathKey(speculativeHistorySecondary, nextChapter);
 
-      if (needsTier2Gen) {
-        // Use a slight delay to prioritize Tier 1 completion
-        // Track timeout for cleanup on unmount
-        const timeoutId = setTimeout(async () => {
-          pendingTimeoutsRef.current.delete(timeoutId);
+      const [needsPrimaryGen, needsSecondaryGen] = await Promise.all([
+        needsGeneration(firstCaseOfNextChapter, primaryNextPathKey),
+        needsGeneration(firstCaseOfNextChapter, secondaryNextPathKey),
+      ]);
 
-          // Guard against unmounted component
-          if (!isMountedRef.current) return;
+      // ========== SEQUENTIAL GENERATION FOR BALANCED PLAYERS ==========
+      // Mobile networks struggle with concurrent long-running requests, so we run them one at a time.
+      if (isBalancedPlayer) {
+        log.debug('useStoryGeneration', `Balanced player detected (confidence: ${prediction.confidence.toFixed(2)}). Generating both paths.`);
 
-          setGenerationType(GENERATION_TYPE.PRELOAD);
-          // Only generate first subchapter of Tier 2 to save resources
-          const tier2CaseNumber = firstCaseTwoAhead;
-          const { chapter: tier2Chapter, subchapter: tier2Sub } = parseCaseNumber(tier2CaseNumber);
-          try {
-            await storyGenerationService.generateSubchapter(
-              tier2Chapter,
-              tier2Sub,
-              tier2PathKey,
-              speculativeHistoryTier2,
-              withQualitySettings()
-            );
-          } catch (err) {
-            console.warn('[useStoryGeneration] Tier 2 pre-load failed:', err.message);
-          }
-        }, 5000); // 5 second delay to prioritize Tier 1
 
-        pendingTimeoutsRef.current.add(timeoutId);
+        // Generate primary path first, then secondary
+        if (needsPrimaryGen) {
+          await generateChapter(nextChapter, primaryNextPathKey, speculativeHistoryPrimary, { silent: true });
+        }
+        if (needsSecondaryGen) {
+          await generateChapter(nextChapter, secondaryNextPathKey, speculativeHistorySecondary, { silent: true });
+        }
+      } else {
+        // ========== CONFIDENT PREDICTION: Prioritize primary path ==========
+        // Sequential generation to avoid overwhelming mobile networks
+        if (needsPrimaryGen) {
+          await generateChapter(nextChapter, primaryNextPathKey, speculativeHistoryPrimary, { silent: true });
+        }
+
+        // Generate secondary path if:
+        // 1. Primary is already generated, OR
+        // 2. Player has made many choices (has shown varied behavior)
+        const shouldGenerateSecondary = !needsPrimaryGen || choiceHistory.length >= 3;
+
+        if (shouldGenerateSecondary && needsSecondaryGen) {
+          await generateChapter(nextChapter, secondaryNextPathKey, speculativeHistorySecondary, { silent: true });
+        }
       }
+
+      // ========== TIER 2: Two chapters ahead (lower priority, speculative) ==========
+      // Only generate if next chapter is already mostly ready and we're past early game
+      if (currentChapter >= 3 && nextChapter < 12 && !needsPrimaryGen) {
+        const twoAheadChapter = currentChapter + 2;
+        const firstCaseTwoAhead = `${String(twoAheadChapter).padStart(3, '0')}A`;
+
+        // Build speculative history for two chapters ahead (assume primary path for both)
+        const speculativeHistoryTier2 = [
+          ...choiceHistory,
+          {
+            caseNumber: formatCaseNumber(currentChapter, 3),
+            optionKey: prediction.primary,
+            timestamp: new Date().toISOString()
+          },
+          {
+            caseNumber: formatCaseNumber(nextChapter, 3),
+            optionKey: prediction.primary, // Assume same pattern continues
+            timestamp: new Date().toISOString()
+          }
+        ];
+
+        const tier2PathKey = computeBranchPathKey(speculativeHistoryTier2, twoAheadChapter);
+        const needsTier2Gen = await needsGeneration(firstCaseTwoAhead, tier2PathKey);
+
+        if (needsTier2Gen) {
+          // Use a slight delay to prioritize Tier 1 completion
+          // Track timeout for cleanup on unmount
+          const timeoutId = setTimeout(async () => {
+            pendingTimeoutsRef.current.delete(timeoutId);
+
+            // Guard against unmounted component
+            if (!isMountedRef.current) return;
+
+            setGenerationType(GENERATION_TYPE.PRELOAD);
+            // Only generate first subchapter of Tier 2 to save resources
+            const tier2CaseNumber = firstCaseTwoAhead;
+            const { chapter: tier2Chapter, subchapter: tier2Sub } = parseCaseNumber(tier2CaseNumber);
+            try {
+              await storyGenerationService.generateSubchapter(
+                tier2Chapter,
+                tier2Sub,
+                tier2PathKey,
+                speculativeHistoryTier2,
+                withQualitySettings()
+              );
+            } catch (err) {
+              console.warn('[useStoryGeneration] Tier 2 pre-load failed:', err.message);
+            }
+          }, 5000); // 5 second delay to prioritize Tier 1
+
+          pendingTimeoutsRef.current.add(timeoutId);
+        }
+      }
+    } finally {
+      endBackgroundGeneration();
     }
-  }, [isConfigured, needsGeneration, generateChapter, predictNextPath, withQualitySettings]);
+  }, [isConfigured, needsGeneration, generateChapter, predictNextPath, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   /**
    * Cancel ongoing generation
@@ -1385,7 +1459,18 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       // Best-effort persist (the live screen uses the returned value regardless).
       try {
         const baseEntry = entry || (await getStoryEntryAsync(caseNumber, pathKey)) || { branchingNarrative: bn };
-        const updatedEntry = { ...baseEntry, branchingNarrative: mergedBN };
+        // The ending segments arrive after the entry was written, so any anomaly
+        // the model tagged in them is not yet in the entry's fragment list —
+        // which is what the Under-Map ingests. Union the newly-derived fragments
+        // in, or the last third of every path contributes nothing to the board.
+        let mergedFragments = Array.isArray(baseEntry.fragments) ? baseEntry.fragments : [];
+        try {
+          const derived = storyGenerationService._deriveFragmentsFromBranching?.(mergedBN) || [];
+          if (derived.length) {
+            mergedFragments = storyGenerationService._normalizeFragments?.([...mergedFragments, ...derived]) || mergedFragments;
+          }
+        } catch (_deriveErr) { /* the merged prose is still usable without new fragments */ }
+        const updatedEntry = { ...baseEntry, branchingNarrative: mergedBN, fragments: mergedFragments };
         updateGeneratedCache(caseNumber, pathKey, updatedEntry);
         saveGeneratedChapter(caseNumber, pathKey, updatedEntry).catch(() => {});
       } catch (_persistErr) { /* persistence is best-effort */ }

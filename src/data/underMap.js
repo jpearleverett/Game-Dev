@@ -128,10 +128,58 @@ export const createBlankUnderMap = () => ({
   // FOIL INCURSION: the chapter in which The Other Reader last claimed a thread
   // on the board (one claim max per chapter, at presence >= 2).
   lastFoilClaimChapter: null,
+  // Per-descent economy for the gated CONNECT beat, persisted so leaving to
+  // re-read the scene (which the game explicitly invites) does not refund the
+  // probes, clear the misstep flag, re-arm DEEPSIGHT forgiveness and unlock the
+  // pairs the player just blurred. Reset when the gate moves to a new case.
+  descent: null,
+  // Keyed by descent (a gate's case number, or FREEFORM_DESCENT_KEY). One slot
+  // was not enough once the Desk's board started metering too: opening it
+  // mid-gate — which is exactly what "re-read the scene, then return" invites —
+  // overwrote the gated descent and handed back every probe it had spent.
+  // `descent` above is kept as the most recent entry, for saves written before this.
+  descents: {},
   lastVisitedAt: null,
 });
 
+/**
+ * True when a map already satisfies every shape guarantee normalizeUnderMap
+ * makes, so normalizing it can return it unchanged.
+ *
+ * This matters for identity, not speed. normalizeUnderMap used to build a fresh
+ * object every time, so every helper's no-op path returned a NEW map, and every
+ * caller's `if (next === current.underMap) return null;` guard was unreachable.
+ * Re-tapping a phrase already collected, a probe that matched nothing, a foil
+ * claim that found nothing to claim: each still wrote a new campaign object,
+ * re-rendered every screen subscribed to the game context and re-persisted the
+ * whole progress blob.
+ */
+const isNormalizedUnderMap = (map) => (
+  !!map
+  && typeof map === 'object'
+  && Array.isArray(map.fragments)
+  && Array.isArray(map.relations)
+  && Array.isArray(map.latentRelations)
+  && Array.isArray(map.connections)
+  && Array.isArray(map.nodes)
+  && Array.isArray(map.theories)
+  && (map.foil === null || (!!map.foil && typeof map.foil === 'object'))
+  && Number.isFinite(map.flawlessStreak)
+  && Number.isFinite(map.bestFlawlessStreak)
+  && (map.dailyStir === null || (!!map.dailyStir && typeof map.dailyStir === 'object'))
+  && Number.isFinite(map.dailyStreak)
+  && Number.isFinite(map.bestDailyStreak)
+  && (map.lastDailyResolved === null || typeof map.lastDailyResolved === 'string')
+  && Number.isFinite(map.pendingProbeBonus)
+  && map.pendingProbeBonus >= 0
+  && map.pendingProbeBonus <= MAX_PROBE_BONUS
+  && (map.lastFoilClaimChapter === null || Number.isFinite(map.lastFoilClaimChapter))
+  && (map.descent === null || (!!map.descent && typeof map.descent === 'object'))
+  && !!map.descents && typeof map.descents === 'object'
+);
+
 export const normalizeUnderMap = (map) => {
+  if (isNormalizedUnderMap(map)) return map;
   const base = createBlankUnderMap();
   if (!map || typeof map !== 'object') return base;
   return {
@@ -154,6 +202,8 @@ export const normalizeUnderMap = (map) => {
       ? Math.max(0, Math.min(MAX_PROBE_BONUS, map.pendingProbeBonus))
       : 0,
     lastFoilClaimChapter: Number.isFinite(map.lastFoilClaimChapter) ? map.lastFoilClaimChapter : null,
+    descent: map.descent && typeof map.descent === 'object' ? map.descent : null,
+    descents: map.descents && typeof map.descents === 'object' ? map.descents : {},
   };
 };
 
@@ -204,12 +254,21 @@ export const addFragments = (map, fragments = []) => {
     const f = raw.id ? raw : makeFragment(raw);
     const existing = byId.get(f.id);
     if (existing) {
+      const incomingCase = f.caseNumber || f.lastCaseNumber || null;
+      const lastCase = existing.lastCaseNumber || existing.caseNumber || null;
+      const sameScene = !!incomingCase && !!lastCase && incomingCase === lastCase;
+      const nextDetail = existing.detail || f.detail || '';
+      // A re-tap inside the same scene deepens nothing: same motif count, same
+      // scene, no new detail. Rewriting lastSeenAt for it produced a new map on
+      // every tap, which defeated every caller's no-op guard and re-persisted
+      // the whole progress blob for nothing.
+      if (sameScene && nextDetail === existing.detail) return;
       byId.set(f.id, {
         ...existing,
-        seen: (existing.seen || 1) + 1,
+        seen: sameScene ? (existing.seen || 1) : (existing.seen || 1) + 1,
         lastCaseNumber: f.caseNumber || f.lastCaseNumber || existing.lastCaseNumber || existing.caseNumber || null,
         lastSeenAt: new Date().toISOString(),
-        detail: existing.detail || f.detail || '',
+        detail: nextDetail,
       });
       changed = true;
       return;
@@ -221,9 +280,39 @@ export const addFragments = (map, fragments = []) => {
   if (!changed) return m;
   // Keep existing order (with deepened updates applied), prepend the brand-new ones.
   const updatedExisting = m.fragments.map((f) => byId.get(f.id) || f);
-  const next = { ...m, fragments: [...incoming, ...updatedExisting].slice(0, MAX_FRAGMENTS) };
+  const next = { ...m, fragments: capFragments([...incoming, ...updatedExisting], m) };
   // New fragments may be the missing endpoint of a dangling thread — promote.
   return incoming.length ? promoteLatentRelations(next) : next;
+};
+
+/**
+ * Cap the board without breaking it.
+ *
+ * A flat `.slice(0, MAX_FRAGMENTS)` evicted oldest-first with no regard for what
+ * the rest of the map points at, and nothing prunes relations: an evicted
+ * endpoint left a relation that can never be drawn, so undiscoveredRelationCount
+ * and mapDepth counted it forever. "CHAPTER MAPPED CLEAN" became unreachable,
+ * depth could not reach 100%, and The Other Reader reported a permanent lead the
+ * player had no way to close.
+ *
+ * So the cap is soft for load-bearing fragments: anything that is an endpoint of
+ * a relation, a drawn connection, or a latent thread's resolved half stays.
+ * Only inert fragments are evicted, oldest first.
+ */
+const capFragments = (fragments, map) => {
+  if (fragments.length <= MAX_FRAGMENTS) return fragments;
+  const protectedIds = new Set();
+  (map.relations || []).forEach((r) => { protectedIds.add(r.a); protectedIds.add(r.b); });
+  (map.connections || []).forEach((c) => { protectedIds.add(c.a); protectedIds.add(c.b); });
+  let over = fragments.length - MAX_FRAGMENTS;
+  const dropped = new Set();
+  for (let i = fragments.length - 1; i >= 0 && over > 0; i -= 1) {
+    const f = fragments[i];
+    if (protectedIds.has(f.id)) continue;
+    dropped.add(f.id);
+    over -= 1;
+  }
+  return dropped.size ? fragments.filter((f) => !dropped.has(f.id)) : fragments;
 };
 
 /**
@@ -231,8 +320,23 @@ export const addFragments = (map, fragments = []) => {
  * of the model's wording drift: exact (normalized) -> slug -> fuzzy contains.
  */
 const makeLabelResolver = (fragments) => {
-  const byNorm = new Map(fragments.map((f) => [norm(f.label), f.id]));
-  const bySlug = new Map(fragments.map((f) => [slug(f.label), f.id]));
+  // `fragments` is newest-first, and an id is kind + label, so the same label can
+  // legitimately exist twice under different kinds ("The Seal" as a symbol in
+  // chapter 1, as a place in chapter 4). Building these with `new Map(...map())`
+  // let the LAST write win, i.e. the OLDEST fragment: a relation authored this
+  // chapter resolved onto the chapter-1 star, so probing the pair the scene just
+  // described MISSED and quietly spent a probe on a thread that really exists.
+  // Keep the first (newest) entry for each key instead.
+  const firstWins = (key) => {
+    const out = new Map();
+    fragments.forEach((f) => {
+      const k = key(f.label);
+      if (!out.has(k)) out.set(k, f.id);
+    });
+    return out;
+  };
+  const byNorm = firstWins(norm);
+  const bySlug = firstWins(slug);
   return (label) => {
     if (!label) return null;
     const n = norm(label);
@@ -266,12 +370,16 @@ export const promoteLatentRelations = (map) => {
   m.latentRelations.forEach((lat, idx) => {
     const aId = resolveLabel(lat.aLabel);
     const bId = resolveLabel(lat.bLabel);
-    if (aId && bId && aId !== bId) {
-      const key = relationKey(aId, bId);
-      if (!have.has(key)) {
+    if (aId && bId) {
+      // Both ends have arrived, so this thread is settled either way: it becomes
+      // a relation, or it collapses (the two labels named one fragment, or the
+      // pair is already connected). Retaining it would hold a capped slot
+      // forever and keep telling the model to pay off a closed thread.
+      const key = aId === bId ? null : relationKey(aId, bId);
+      if (key && !have.has(key)) {
         have.add(key);
         promoted.push({
-          id: `rel_${slug(lat.caseNumber || 'x')}_lat${idx}_${slug(lat.revelation).slice(0, 24)}`,
+          id: `rel_${key}`,
           a: aId,
           b: bId,
           revelation: lat.revelation,
@@ -321,8 +429,15 @@ export const addRelations = (map, relations = [], { caseNumber = null } = {}) =>
           caseNumber,
           at: new Date().toISOString(),
         });
-        if (typeof console !== 'undefined') {
-          console.warn(
+        // debug, not warn. Holding a relation whose other endpoint the player
+        // has not collected YET is the designed "this thread dives deeper"
+        // open loop, not a fault — it fires on nearly every EXAMINE and used to
+        // bury real warnings. It also appears TWICE per tap because
+        // GameContext.ingestSceneFragments deliberately computes the map once
+        // synchronously for its caller and again inside the functional
+        // updater (the no-clobber invariant), so both snapshots log it.
+        if (typeof console !== 'undefined' && typeof console.debug === 'function') {
+          console.debug(
             `[underMap] relation held LATENT — unresolved label(s): ${!aId ? `a="${raw.aLabel}"` : ''}${!aId && !bId ? ' ' : ''}${!bId ? `b="${raw.bLabel}"` : ''} (case ${caseNumber || '?'})`,
           );
         }
@@ -333,7 +448,7 @@ export const addRelations = (map, relations = [], { caseNumber = null } = {}) =>
     if (have.has(key)) return;
     have.add(key);
     next.push({
-      id: raw.id || `rel_${slug(caseNumber || 'x')}_${idx}_${slug(revelation).slice(0, 24)}`,
+      id: raw.id || `rel_${relationKey(aId, bId)}`,
       a: aId,
       b: bId,
       revelation,
@@ -343,7 +458,9 @@ export const addRelations = (map, relations = [], { caseNumber = null } = {}) =>
     });
   });
   const latentTrimmed = nextLatent.slice(-MAX_LATENT_RELATIONS); // keep newest
-  if (next.length === m.relations.length && latentTrimmed.length === m.latentRelations.length) {
+  const latentUnchanged = latentTrimmed.length === m.latentRelations.length
+    && latentTrimmed.every((lat, i) => lat === m.latentRelations[i]);
+  if (next.length === m.relations.length && latentUnchanged) {
     // Still attempt promotion: a previously-latent thread may now resolve.
     return promoteLatentRelations(m);
   }
@@ -364,19 +481,25 @@ export const addRelations = (map, relations = [], { caseNumber = null } = {}) =>
 export const senseConnection = (map, aId, bId) => {
   const m = normalizeUnderMap(map);
   if (!aId || !bId || aId === bId) {
-    return { valid: false, relation: null, alreadyConnected: false, unresolvedReading: false, readings: null };
+    return { valid: false, relation: null, alreadyConnected: false, unresolvedReading: false, foilClaimed: false, foilReading: null, readings: null };
   }
   const key = relationKey(aId, bId);
   const relation = m.relations.find((r) => relationKey(r.a, r.b) === key) || null;
   if (!relation) {
-    return { valid: false, relation: null, alreadyConnected: false, unresolvedReading: false, readings: null };
+    return { valid: false, relation: null, alreadyConnected: false, unresolvedReading: false, foilClaimed: false, foilReading: null, readings: null };
   }
   const existing = m.connections.find((c) => relationKey(c.a, c.b) === key) || null;
+  const node = m.nodes.find((n) => n && n.id === `node_${relation.id}`) || null;
   return {
     valid: true,
     relation,
     alreadyConnected: !!existing,
     unresolvedReading: !!existing?.unresolvedReading,
+    // The Other Reader's claim, and the false reading they hold it under. The
+    // reading was authored and stored and rendered nowhere, so an incursion
+    // reached the player as a red line and no words.
+    foilClaimed: !!existing?.foilClaimed,
+    foilReading: node?.foilReading || null,
     readings: { correct: relation.revelation, options: [relation.revelation, ...(relation.falseReadings || [])] },
   };
 };
@@ -467,13 +590,111 @@ export const readingChoices = (readings, rng = Math.random) => {
  * Record the outcome of a descent for the flawless-mapping streak. A descent
  * with any wrong probe resets the streak (soft sting); a clean one extends it.
  */
-export const recordDescent = (map, { hadMisstep = false } = {}) => {
+// `probeBudget` is frozen INTO the descent. It used to be recomputed at every
+// mount from the live map while `probesUsed` was restored from here, and the
+// budget shrinks as threads are drawn — so a player who took the game's own
+// advice ("Re-read the scene, then return") came back to a smaller budget than
+// the one they had already spent against, sometimes to none at all.
+export const EMPTY_DESCENT = { caseNumber: null, probesUsed: 0, probeBudget: 0, hadMisstep: false, firstMissForgiven: false, blockedPairs: [] };
+
+// The freeform board (opened from the Desk) meters separately from a gated
+// descent: it is the daily on-ramp, not the chapter's puzzle.
+export const FREEFORM_DESCENT_KEY = 'freeform';
+export const FREEFORM_PROBE_BASE = 3;
+
+/** How many descents are remembered at once: the gate the player is on, the
+ *  freeform board, and one gate of slack for a mid-flight navigation. */
+const MAX_REMEMBERED_DESCENTS = 3;
+
+const readDescent = (d, caseNumber) => ({
+  caseNumber,
+  probesUsed: Number.isFinite(d.probesUsed) ? d.probesUsed : 0,
+  probeBudget: Number.isFinite(d.probeBudget) ? d.probeBudget : 0,
+  hadMisstep: !!d.hadMisstep,
+  firstMissForgiven: !!d.firstMissForgiven,
+  blockedPairs: Array.isArray(d.blockedPairs) ? d.blockedPairs : [],
+});
+
+const sameDescent = (a, b) => (
+  !!a
+  && a.caseNumber === b.caseNumber
+  && (a.probesUsed || 0) === (b.probesUsed || 0)
+  && (a.probeBudget || 0) === (b.probeBudget || 0)
+  && !!a.hadMisstep === b.hadMisstep
+  && !!a.firstMissForgiven === b.firstMissForgiven
+  && Array.isArray(a.blockedPairs)
+  && a.blockedPairs.length === b.blockedPairs.length
+  && a.blockedPairs.every((k, i) => k === b.blockedPairs[i])
+);
+
+/** The persisted descent state for `caseNumber`, or a fresh one if it has none. */
+export const descentStateFor = (map, caseNumber) => {
   const m = normalizeUnderMap(map);
-  const flawlessStreak = hadMisstep ? 0 : (m.flawlessStreak || 0) + 1;
+  if (!caseNumber) return { ...EMPTY_DESCENT, caseNumber: null };
+  const stored = m.descents?.[caseNumber]
+    || (m.descent && m.descent.caseNumber === caseNumber ? m.descent : null);
+  if (!stored) return { ...EMPTY_DESCENT, caseNumber };
+  return readDescent(stored, caseNumber);
+};
+
+/** Merge a patch into the descent state for `caseNumber`, leaving the others alone. */
+export const updateDescentState = (map, caseNumber, patch = {}) => {
+  const m = normalizeUnderMap(map);
+  if (!caseNumber) return m;
+  const current = descentStateFor(m, caseNumber);
+  const next = { ...current, ...patch, caseNumber };
+  if (sameDescent(m.descents?.[caseNumber], next)) return m;
+
+  const descents = { ...(m.descents || {}), [caseNumber]: next };
+  // Bounded, oldest-inserted first, but never at the cost of the entry just
+  // written or the freeform slot.
+  const keys = Object.keys(descents);
+  if (keys.length > MAX_REMEMBERED_DESCENTS) {
+    for (const k of keys) {
+      if (Object.keys(descents).length <= MAX_REMEMBERED_DESCENTS) break;
+      if (k === caseNumber || k === FREEFORM_DESCENT_KEY) continue;
+      delete descents[k];
+    }
+  }
+  return { ...m, descent: next, descents };
+};
+
+export const recordDescent = (map, { hadMisstep = false, used = true, caseNumber = null } = {}) => {
+  const m = normalizeUnderMap(map);
+  // `used` is false for a descent the player opened and left without probing
+  // anything. It still ENDS (the per-descent state has to be cleared, or the
+  // next visit to this gate restores a stale one), but it neither advances the
+  // flawless streak nor spends the banked daily probe: the bank is the daily
+  // loop's payment into the campaign, and walking through a board without
+  // touching it should not burn it.
+  const flawlessStreak = used ? (hadMisstep ? 0 : (m.flawlessStreak || 0) + 1) : (m.flawlessStreak || 0);
   const bestFlawlessStreak = Math.max(m.bestFlawlessStreak || 0, flawlessStreak);
-  // The banked daily-stir probe bonus is spent by this descent (its budget was
-  // computed at descent start) — zero it so it never double-applies.
-  return { ...m, flawlessStreak, bestFlawlessStreak, pendingProbeBonus: 0 };
+  const pendingProbeBonus = used ? 0 : (m.pendingProbeBonus || 0);
+  // End only THIS descent. Clearing the whole store would wipe the freeform
+  // board's state (and any other gate's) along with it.
+  const descents = { ...(m.descents || {}) };
+  const endedKey = caseNumber || m.descent?.caseNumber || null;
+  const hadEntry = endedKey ? Object.prototype.hasOwnProperty.call(descents, endedKey) : false;
+  if (hadEntry) delete descents[endedKey];
+  const clearsLegacy = m.descent && (!endedKey || m.descent.caseNumber === endedKey);
+
+  if (
+    !hadEntry
+    && !clearsLegacy
+    && flawlessStreak === (m.flawlessStreak || 0)
+    && bestFlawlessStreak === (m.bestFlawlessStreak || 0)
+    && pendingProbeBonus === (m.pendingProbeBonus || 0)
+  ) {
+    return m;
+  }
+  return {
+    ...m,
+    flawlessStreak,
+    bestFlawlessStreak,
+    pendingProbeBonus,
+    descent: clearsLegacy ? null : m.descent,
+    descents,
+  };
 };
 
 // The Other Reader's presence is bounded so no single run of luck pins the foil
@@ -485,15 +706,19 @@ const clampPresence = (n) =>
 
 export const recordTheory = (map, theory) => {
   const m = normalizeUnderMap(map);
-  if (!theory || !Array.isArray(theory.fragmentIds) || theory.fragmentIds.length === 0) return m;
+  if (!theory || !String(theory.interpretation || '').trim()) return m;
   // The strongest reading the player turned away from becomes the foil's creed.
   // `presence` persists across C-beats (one evolving antagonist, not one per chapter).
   const rejected = cleanFalseReadings(theory.rejected);
   const foilBelief = rejected[0] || null;
+  // `fromChapter: null` is what marks a NEW GAME+ foil as a prior-season reader
+  // (the prompt's "they know how Jack reads" framing hangs off it). Stamping this
+  // chapter over it at the first C-beat threw that away for the whole run.
+  const carriedOver = !!(m.foil && m.foil.belief && m.foil.fromChapter == null);
   const nextFoil = foilBelief
     ? {
         belief: foilBelief,
-        fromChapter: theory.chapter ?? null,
+        fromChapter: carriedOver ? null : (theory.chapter ?? null),
         presence: m.foil ? clampPresence(m.foil.presence) : 0,
         name: (m.foil && m.foil.name) || null,
       }
@@ -501,10 +726,15 @@ export const recordTheory = (map, theory) => {
   return {
     ...m,
     foil: nextFoil,
+    // Idempotent per chapter: an unresolved belief for this chapter is REPLACED,
+    // not stacked. Sealing, tapping Reconsider and sealing again used to leave two
+    // contradictory beliefs for one chapter, and resolveTheory flips every
+    // unresolved theory for a chapter, so clarity double-counted it and the ending
+    // was computed from more beliefs than the campaign has chapters.
     theories: [
       {
         chapter: theory.chapter ?? null,
-        fragmentIds: theory.fragmentIds,
+        fragmentIds: Array.isArray(theory.fragmentIds) ? theory.fragmentIds : [],
         interpretation: String(theory.interpretation || '').trim(),
         rejected,
         correct: theory.correct != null ? !!theory.correct : null,
@@ -515,7 +745,7 @@ export const recordTheory = (map, theory) => {
         grounded: theory.grounded != null ? !!theory.grounded : null,
         at: new Date().toISOString(),
       },
-      ...m.theories,
+      ...m.theories.filter((t) => !(t && t.chapter === (theory.chapter ?? null) && t.correct == null)),
     ],
   };
 };
@@ -574,9 +804,21 @@ export const claimByFoil = (map, { chapter } = {}) => {
 export const seedNewGamePlus = (prevMap) => {
   const prev = normalizeUnderMap(prevMap);
   const blank = createBlankUnderMap();
-  if (!prev.foil || !prev.foil.belief) return blank;
-  return {
+  // The map resets; the player's record does not. The days-mapped streak and the
+  // best-ever marks are surfaced on the Desk, the Codex and the Stats screen as
+  // a multi-week history, and a restart used to silently zero all of it.
+  // `pendingProbeBonus` deliberately does NOT carry: it is banked against a
+  // specific run's next descent.
+  const carried = {
     ...blank,
+    dailyStreak: prev.dailyStreak || 0,
+    bestDailyStreak: prev.bestDailyStreak || 0,
+    lastDailyResolved: prev.lastDailyResolved || null,
+    bestFlawlessStreak: prev.bestFlawlessStreak || 0,
+  };
+  if (!prev.foil || !prev.foil.belief) return carried;
+  return {
+    ...carried,
     foil: {
       belief: prev.foil.belief,
       fromChapter: null,
@@ -804,8 +1046,19 @@ export const pendingProbeBonus = (map) => normalizeUnderMap(map).pendingProbeBon
  * Jack's earned sense of the Under-Map (0..3), from total truths drawn across the
  * campaign. See SENSE_TIER_THRESHOLDS for what each tier unlocks on the board.
  */
+/**
+ * Connections the player actually read TRUE: not blurred by a wrong reading, and
+ * not one The Other Reader claimed. This is the basis for sense tiers, which are
+ * meant to track mastery; counting every connection meant a player who chose the
+ * wrong reading every single time still climbed to DEEPSIGHT.
+ */
+export const truthsDrawn = (map) => {
+  const m = normalizeUnderMap(map);
+  return m.connections.filter((c) => c && !c.unresolvedReading && !c.foilClaimed).length;
+};
+
 export const senseTier = (map) => {
-  const { drawn } = mapDepth(map);
+  const drawn = truthsDrawn(map);
   let tier = 0;
   SENSE_TIER_THRESHOLDS.forEach((need) => { if (drawn >= need) tier += 1; });
   return tier;
@@ -824,6 +1077,46 @@ export const attunedPartners = (map, fragmentId) => {
     if (r.b === fragmentId) out.add(r.a);
   });
   return [...out];
+};
+
+/** Stable small hash, so a glimmer never reshuffles between renders. */
+const glimmerRank = (seed) => {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+
+/** How many decoys the glimmer carries at each sense tier (index = tier). */
+export const GLIMMER_DECOYS = [0, 2, 1, 0];
+
+/**
+ * What ATTUNED actually shows when the player holds a fragment.
+ *
+ * `attunedPartners` alone named the exact partners, and holding a fragment costs
+ * nothing (the probe is charged on the SECOND tap), so from tier 1 onward the
+ * board answered itself: hold, read off the glimmer, connect, never miss. The
+ * probe economy, the whispers and the sense tiers above it all stopped mattering.
+ *
+ * The glimmer is a SUPERSET instead, and it narrows as the sense is earned: two
+ * decoys at tier 1, one at tier 2, none at DEEPSIGHT. Deterministic, so it is a
+ * reading of the board rather than a reroll.
+ */
+export const attunedGlimmer = (map, fragmentId, tier = 1) => {
+  const partners = attunedPartners(map, fragmentId);
+  if (!fragmentId || !partners.length) return partners;
+  const decoyCount = GLIMMER_DECOYS[Math.max(0, Math.min(GLIMMER_DECOYS.length - 1, tier))] || 0;
+  if (decoyCount <= 0) return partners;
+  const held = new Set([fragmentId, ...partners]);
+  const decoys = normalizeUnderMap(map).fragments
+    .filter((f) => !held.has(f.id))
+    .map((f) => ({ id: f.id, rank: glimmerRank(`${fragmentId}:${f.id}`) }))
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, decoyCount)
+    .map((f) => f.id);
+  return [...partners, ...decoys];
 };
 
 /**
@@ -888,7 +1181,17 @@ export const arcNodeCount = (map) =>
  */
 export const mapDepth = (map) => {
   const m = normalizeUnderMap(map);
-  const made = new Set(m.connections.map((c) => relationKey(c.a, c.b)));
+  // A blurred reading and a thread The Other Reader claimed are both CONNECTED
+  // and both still unknown, so counting them here reported a map as more drawn
+  // than it is: the depth meter rose for getting a meaning wrong, "the hidden
+  // world stands revealed" could fire over readings the player never resolved,
+  // and CHAPTER MAPPED CLEAN contradicted the reclaim prompt on the same screen.
+  // truthsDrawn (which feeds the sense tiers) already filters exactly this way.
+  const made = new Set(
+    m.connections
+      .filter((c) => !c.unresolvedReading && !c.foilClaimed)
+      .map((c) => relationKey(c.a, c.b)),
+  );
   const total = new Set(m.relations.map((r) => relationKey(r.a, r.b))).size;
   const drawn = m.relations.filter((r) => made.has(relationKey(r.a, r.b))).length;
   return { drawn, total, ratio: total > 0 ? Math.min(1, drawn / total) : 0 };

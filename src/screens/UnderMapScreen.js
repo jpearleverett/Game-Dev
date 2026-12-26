@@ -15,7 +15,7 @@ import {
   probeBudgetFor,
   pendingProbeBonus,
   senseTier,
-  attunedPartners,
+  attunedGlimmer,
   missWhisper,
   foilThreadsAhead,
   latentThreadCount,
@@ -23,6 +23,12 @@ import {
   isMotif,
   isKeystone,
   FRAGMENT_KIND,
+} from '../data/underMap';
+import {
+  descentStateFor as umDescentStateFor,
+  FREEFORM_DESCENT_KEY,
+  FREEFORM_PROBE_BASE,
+  unresolvedReadingCount,
 } from '../data/underMap';
 import { parseCaseNumber, formatCaseNumber } from '../data/storyContent';
 import { analytics } from '../services/AnalyticsService';
@@ -103,8 +109,11 @@ function DescentHold({ active, reducedMotion }) {
     return () => clearInterval(t);
   }, [active, reducedMotion]);
   if (!active) return null;
+  // Blocks input on purpose: this covers the live footer during a wait that can
+  // run tens of seconds, and pointerEvents="none" let taps land on the buttons
+  // underneath it (Reconsider, in particular, mid-cross).
   return (
-    <View style={styles.descentOverlay} pointerEvents="none">
+    <View style={styles.descentOverlay}>
       <Text style={styles.descentKicker}>DESCENDING</Text>
       <Text style={styles.descentLine}>{DESCENT_LINES[idx]}</Text>
     </View>
@@ -115,7 +124,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const game = useGame();
   const audio = useAudio();
   const {
-    progress, senseUnderMap, resolveUnderMapReading, recordUnderMapDescent, touchUnderMap,
+    progress, senseUnderMap, resolveUnderMapReading, recordUnderMapDescent, updateUnderMapDescent, touchUnderMap,
     drawUnderMapDailyStir, prefetchAfterUnderMapReveal, claimUnderMapByFoil, markLessonSeen,
   } = game;
 
@@ -187,12 +196,22 @@ export default function UnderMapScreen({ navigation, route }) {
   // First-contact lessons on entering the board (one per visit, priority order):
   // a dangling thread is the rarer/stranger sight, then the earned sense tier.
   useEffect(() => {
+    // The daily thread's card had no trigger anywhere in the app: it was written,
+    // listed in the Codex glossary, and never shown at first contact. This is the
+    // moment it explains — the freeform board, opened with today's stir waiting.
+    const stir = map?.dailyStir;
+    if (!asPuzzle && stir && !stir.resolved && maybeNote('dailyThread')) return;
     if (latentCount > 0 && maybeNote('latent')) return;
     if (tier >= 1) maybeNote('sense');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [field, setField] = useState({ w: 0, h: 0 });
   const [selected, setSelected] = useState([]);
+  // Mirrors `selected` for the tap handler, which decides from the current
+  // selection before setting it. Reading the render-time value instead would
+  // lose the first of two taps that land inside one render.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const [node, setNode] = useState(null); // { aId, bId, mode:'choose'|'revealed'|'blurred', options, revelation }
   const [inspect, setInspect] = useState(null); // a fragment the player is reading (the full clue)
   // Probe economy (§3.1): a per-descent budget of attempts. A wrong pair costs a
@@ -200,19 +219,42 @@ export default function UnderMapScreen({ navigation, route }) {
   // links stay sensed for a later visit. Budget is fixed at descent start (and
   // includes any bonus the daily thread banked — surfaced so the daily loop is
   // FELT paying into the campaign).
-  const [probeBudget] = useState(() => probeBudgetFor(map));
-  const [probeBonus] = useState(() => pendingProbeBonus(map));
-  const [probesUsed, setProbesUsed] = useState(0);
+  // Seeded from the persisted per-descent state. All of this used to live only
+  // in component state, so the game's own advice ("Re-read the scene, then
+  // return") refunded every probe, cleared the misstep flag, re-armed DEEPSIGHT
+  // forgiveness and unlocked the pairs the player had just blurred.
+  // The board the Desk opens meters too, under its own key. It used to be
+  // completely unmetered ("review at leisure"), but it draws real connections
+  // into the same map, so a player could brute-force every pair from the Desk
+  // and arrive at the chapter's gated descent with the puzzle already solved.
+  const descentKey = asPuzzle ? gateCaseNumber : FREEFORM_DESCENT_KEY;
+  const persistedDescent = useMemo(
+    () => umDescentStateFor(map, descentKey),
+    // Intentionally seeded once per gate, not per map write.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [descentKey],
+  );
+  // Frozen into the descent, not recomputed per mount: the budget shrinks as
+  // threads are drawn, so re-entering after a re-read used to hand the player a
+  // smaller budget than the one they had already spent against.
+  const [probeBudget] = useState(() => (
+    persistedDescent.probeBudget || (asPuzzle ? probeBudgetFor(map) : FREEFORM_PROBE_BASE)
+  ));
+  const [probeBonus] = useState(() => (asPuzzle ? pendingProbeBonus(map) : 0));
+  const [probesUsed, setProbesUsed] = useState(() => persistedDescent.probesUsed);
   const probesLeft = Math.max(0, probeBudget - probesUsed);
-  // Probes only meter the gated A/B descent. The Desk-opened freeform map is for
-  // reviewing/connecting at leisure — no budget, no lockout there.
-  const probesEnabled = asPuzzle;
   const [toast, setToast] = useState(null);
   const [revealsThisVisit, setRevealsThisVisit] = useState(0);
   const [continuing, setContinuing] = useState(false);
   const [genError, setGenError] = useState(null);
-  const hadMisstepRef = useRef(false);
+  const hadMisstepRef = useRef(persistedDescent.hadMisstep);
+  // Continue awaits a generation that can fail; the retry must not record the
+  // descent a second time (which would re-advance the flawless streak).
+  const descentRecordedRef = useRef(false);
   const lockRef = useRef(false);
+  // Both deferred steps of a probe (the 300ms hold before evaluating, the 480ms
+  // beat before the reveal card) used to fire into an unmounted screen.
+  const pendingTimerRef = useRef(null);
   const toastTimer = useRef(null);
 
   const shake = useRef(new Animated.Value(0)).current;
@@ -235,6 +277,12 @@ export default function UnderMapScreen({ navigation, route }) {
   const liveFragmentIds = useMemo(() => {
     const ids = new Set();
     sensedRelations(map).forEach((r) => { if (r.a) ids.add(r.a); if (r.b) ids.add(r.b); });
+    // A pair whose meaning the player blurred is CONNECTED, so sensedRelations
+    // drops it and both its fragments dimmed to "inert" — the game hid the one
+    // thing it was asking them to come back and finish.
+    (Array.isArray(map.connections) ? map.connections : []).forEach((c) => {
+      if (c && (c.unresolvedReading || c.foilClaimed)) { if (c.a) ids.add(c.a); if (c.b) ids.add(c.b); }
+    });
     return ids;
   }, [map]);
   const depth = mapDepth(map);
@@ -245,23 +293,28 @@ export default function UnderMapScreen({ navigation, route }) {
   // THE OTHER READER's pressure: hidden threads the rival is ahead by.
   const foilAhead = foilThreadsAhead(map);
   // DEEPSIGHT (tier 3): the first missed probe of each descent is forgiven.
-  const firstMissForgivenRef = useRef(false);
+  const firstMissForgivenRef = useRef(persistedDescent.firstMissForgiven);
   // RE-READ GATE: pairs whose meaning the player blurred THIS visit stay locked
   // until they leave to re-read the scene (unmount clears the set).
-  const blockedPairsRef = useRef(new Set());
+  const blockedPairsRef = useRef(new Set(persistedDescent.blockedPairs));
   const pairKeyOf = (a, b) => [a, b].sort().join('::');
   // DANGLING THREADS: held fragments whose authored thread dives deeper — its
   // other end hasn't been collected yet. Drawn trailing off into the dark.
   const latentIds = useMemo(() => latentFragmentIds(map), [map]);
   const latentCount = latentThreadCount(map);
+  // Readings the player got wrong: connected, still unknown, and previously
+  // invisible anywhere in the UI.
+  const blurredCount = unresolvedReadingCount(map);
 
   const fragById = useCallback((id) => map.fragments.find((f) => f.id === id) || null, [map.fragments]);
 
-  // ATTUNED (tier 1+): while one fragment is held, its still-hidden partners
-  // glimmer — pre-guess information the player has EARNED by mapping.
+  // ATTUNED (tier 1+): while one fragment is held, the threads that answer it
+  // glimmer. A SUPERSET, narrowing as the sense is earned — naming the exact
+  // partners made the board answer itself, since holding a fragment is free and
+  // the probe is only charged on the second tap.
   const attunedIds = useMemo(() => {
     if (tier < 1 || selected.length !== 1) return new Set();
-    return new Set(attunedPartners(map, selected[0]));
+    return new Set(attunedGlimmer(map, selected[0], tier));
   }, [tier, selected, map]);
 
   // Honest sonar on a miss: a spent probe always teaches which of the two
@@ -297,7 +350,10 @@ export default function UnderMapScreen({ navigation, route }) {
     // Whisper toasts carry real information — give them time to be read.
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   }, []);
-  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+  }, []);
 
   const doShake = useCallback(() => {
     if (reducedMotion) return;
@@ -321,14 +377,14 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const evaluate = useCallback((pair) => {
     const sensed = senseUnderMap?.(pair[0], pair[1]);
-    if (sensed?.valid && sensed.alreadyConnected && !sensed.unresolved) {
+    if (sensed?.valid && sensed.alreadyConnected && !sensed.unresolvedReading) {
       showToast('Already mapped — this truth is known.');
       setSelected([]); lockRef.current = false;
       return;
     }
     // RE-READ GATE: a meaning the player just blurred won't settle by force —
     // they must leave and re-read the scene before trying this pair again.
-    if (sensed?.valid && sensed.unresolved && blockedPairsRef.current.has(pairKeyOf(pair[0], pair[1]))) {
+    if (sensed?.valid && sensed.unresolvedReading && blockedPairsRef.current.has(pairKeyOf(pair[0], pair[1]))) {
       impactHaptic(Haptics.ImpactFeedbackStyle.Soft || Haptics.ImpactFeedbackStyle.Light);
       showToast('The meaning won’t settle by force. Re-read the scene, then return.');
       setSelected([]); lockRef.current = false;
@@ -339,18 +395,37 @@ export default function UnderMapScreen({ navigation, route }) {
       const options = readingChoices(sensed.readings);
       if (options.length < 2) {
         // No decoys → reveal directly (matches the design's tap-connect-reveal).
-        const res = resolveUnderMapReading?.(pair[0], pair[1], sensed.readings.correct);
+        const res = resolveUnderMapReading?.(pair[0], pair[1], sensed.readings.correct, { settlesDailyStir: !asPuzzle });
         triggerBloom(pair[0], pair[1]);
         notificationHaptic(Haptics.NotificationFeedbackType.Success);
         audio?.playVictory?.();
         setRevealsThisVisit((n) => n + 1);
-        setTimeout(() => {
-          setNode({ aId: pair[0], bId: pair[1], mode: 'revealed', revelation: res?.node?.revelation || sensed.readings.correct, scope: res?.node?.scope || null });
+        // Mirror chooseReading: a pair with no decoys can still be a thread
+        // reclaimed from The Other Reader, and this path was dropping both the
+        // RECLAIMED card and the node_revealed event entirely.
+        analytics.logEvent('node_revealed', { reclaimed: !!res?.reclaimed, upgraded: !!res?.upgraded });
+        pendingTimerRef.current = setTimeout(() => {
+          setNode({
+            aId: pair[0],
+            bId: pair[1],
+            mode: 'revealed',
+            revelation: res?.node?.revelation || sensed.readings.correct,
+            scope: res?.node?.scope || null,
+            reclaimed: !!res?.reclaimed,
+          });
           setSelected([]); lockRef.current = false;
         }, 480);
         return;
       }
-      setNode({ aId: pair[0], bId: pair[1], mode: 'choose', options, unresolved: !!sensed.unresolved });
+      setNode({
+        aId: pair[0],
+        bId: pair[1],
+        mode: 'choose',
+        options,
+        unresolved: !!sensed.unresolvedReading,
+        foilClaimed: !!sensed.foilClaimed,
+        foilReading: sensed.foilReading || null,
+      });
       lockRef.current = false;
       return;
     }
@@ -361,7 +436,9 @@ export default function UnderMapScreen({ navigation, route }) {
     impactHaptic(Haptics.ImpactFeedbackStyle.Rigid);
     doShake();
     const whisper = whisperFor(pair[0], pair[1]);
-    if (probesEnabled) {
+    // Both boards are metered now, so there is no unmetered branch left: the
+    // Desk's board draws into the same map and was brute-forceable without one.
+    {
       // Earned forgiveness: tier 2 shields misses that involve a motif ("the map
       // remembers"); tier 3 forgives the first misstep of each descent.
       const motifShield = tier >= 2 && (isMotif(fragById(pair[0])) || isMotif(fragById(pair[1])));
@@ -369,6 +446,13 @@ export default function UnderMapScreen({ navigation, route }) {
       if (firstFree) firstMissForgivenRef.current = true;
       const spend = !(motifShield || firstFree);
       if (spend) setProbesUsed((n) => n + 1);
+      updateUnderMapDescent?.(descentKey, {
+        probesUsed: probesUsed + (spend ? 1 : 0),
+        probeBudget,
+        hadMisstep: true,
+        firstMissForgiven: firstMissForgivenRef.current,
+        blockedPairs: Array.from(blockedPairsRef.current),
+      });
       const left = Math.max(0, probeBudget - (probesUsed + (spend ? 1 : 0)));
       const grace = motifShield
         ? 'The map remembers this one — no probe spent.'
@@ -380,40 +464,45 @@ export default function UnderMapScreen({ navigation, route }) {
         ? `${whisper} ${grace}`
         : left > 0
           ? `${whisper} ${left} probe${left === 1 ? '' : 's'} left.`
-          : `${whisper} The dark falls silent — continue the descent.`);
-    } else {
-      showToast(whisper);
+          : `${whisper} ${asPuzzle ? 'The dark falls silent — continue the descent.' : 'The dark falls silent. Come back tomorrow, or descend from the case file.'}`);
     }
     // First miss ever: teach what the whisper is buying them.
     maybeNote('whisper');
     setSelected([]); lockRef.current = false;
-  }, [senseUnderMap, resolveUnderMapReading, showToast, doShake, triggerBloom, audio, probeBudget, probesUsed, probesEnabled, tier, whisperFor, fragById, maybeNote]);
+  }, [senseUnderMap, resolveUnderMapReading, showToast, doShake, triggerBloom, audio, asPuzzle, probeBudget, probesUsed, tier, whisperFor, fragById, maybeNote]);
 
   const handleTapStar = useCallback((id) => {
     if (node || lockRef.current) return;
-    setSelected((sel) => {
-      if (sel.includes(id)) return sel.filter((s) => s !== id);
-      if (sel.length >= 2) return sel;
-      // Forming a pair (the probe) requires an unspent probe. Out of probes never
-      // blocks the descent — it just stops further guessing this visit.
-      if (sel.length === 1 && probesEnabled && probesLeft <= 0) {
-        showToast('Out of probes. The rest stays sensed — continue the descent.');
-        return sel;
-      }
-      const next = [...sel, id];
-      if (next.length === 2) {
-        lockRef.current = true;
-        setTimeout(() => evaluate(next), 300);
-      } else {
-        selectionHaptic();
-      }
-      return next;
-    });
-  }, [node, evaluate, probesEnabled, probesLeft, showToast]);
+    // Decide from the current selection and then set it. This used to toast,
+    // fire haptics, take a lock and schedule the probe from INSIDE the state
+    // updater, which React is free to call twice (and does under StrictMode):
+    // a single tap could double-fire the haptic and schedule two evaluations of
+    // the same pair, spending two probes for one guess.
+    const sel = selectedRef.current;
+    if (sel.includes(id)) { setSelected(sel.filter((s) => s !== id)); return; }
+    if (sel.length >= 2) return;
+    // Forming a pair (the probe) requires an unspent probe. Out of probes never
+    // blocks the descent — it just stops further guessing this visit.
+    if (sel.length === 1 && probesLeft <= 0) {
+      showToast(asPuzzle
+        ? 'Out of probes. The rest stays sensed — continue the descent.'
+        : 'Out of probes here. The rest stays sensed — the chapter\u2019s own descent has its own.');
+      return;
+    }
+    const next = [...sel, id];
+    setSelected(next);
+    if (next.length === 2) {
+      lockRef.current = true;
+      pendingTimerRef.current = setTimeout(() => evaluate(next), 300);
+    } else {
+      selectionHaptic();
+    }
+  }, [node, evaluate, probesLeft, showToast]);
 
   const chooseReading = useCallback((opt) => {
     if (!node) return;
-    const res = resolveUnderMapReading?.(node.aId, node.bId, opt);
+    // Freeform only: drawing a true reading is what settles the Desk's daily stir.
+    const res = resolveUnderMapReading?.(node.aId, node.bId, opt, { settlesDailyStir: !asPuzzle });
     if (res?.correctReading) {
       triggerBloom(node.aId, node.bId);
       notificationHaptic(Haptics.NotificationFeedbackType.Success);
@@ -427,16 +516,34 @@ export default function UnderMapScreen({ navigation, route }) {
       impactHaptic(Haptics.ImpactFeedbackStyle.Soft || Haptics.ImpactFeedbackStyle.Light);
       // The pair stays connected but its meaning is locked behind a re-read.
       blockedPairsRef.current.add(pairKeyOf(node.aId, node.bId));
+      updateUnderMapDescent?.(descentKey, {
+        probeBudget,
+        hadMisstep: true,
+        blockedPairs: Array.from(blockedPairsRef.current),
+      });
       setNode((nd) => ({ ...nd, mode: 'blurred' }));
     }
-  }, [node, resolveUnderMapReading, triggerBloom, audio]);
+  }, [node, resolveUnderMapReading, triggerBloom, audio, asPuzzle, descentKey, probeBudget, updateUnderMapDescent]);
 
   const closeNode = useCallback(() => { setNode(null); setSelected([]); }, []);
 
   const handleContinue = useCallback(async () => {
     if (continuing || !asPuzzle || !gateCaseNumber) return;
     setContinuing(true); setGenError(null);
-    if (hadMisstepRef.current || revealsThisVisit > 0) recordUnderMapDescent?.({ hadMisstep: hadMisstepRef.current });
+    // Always record the END of the descent: skipping it entirely left the
+    // per-descent state (probes spent, blurred pairs) behind for the next visit
+    // to this gate, and never consumed the daily-stir probe the budget had
+    // already handed out. `used` tells the model whether anything happened, so a
+    // board the player only glanced at neither advances the flawless streak nor
+    // burns the bank.
+    if (!descentRecordedRef.current) {
+      descentRecordedRef.current = true;
+      recordUnderMapDescent?.({
+        caseNumber: descentKey,
+        hadMisstep: hadMisstepRef.current,
+        used: hadMisstepRef.current || revealsThisVisit > 0,
+      });
+    }
     analytics.logEvent('descent_complete', {
       caseNumber: gateCaseNumber,
       reveals: revealsThisVisit,
@@ -448,11 +555,32 @@ export default function UnderMapScreen({ navigation, route }) {
     const nextCase = subchapter >= 3 ? null : formatCaseNumber(chapter, subchapter + 1);
     const nextPathKey = progress?.storyCampaign?.currentPathKey || 'ROOT';
     const waitStart = Date.now();
+    let ensured;
     try {
       if (nextCase) {
-        await game.ensureStoryContent?.(nextCase, nextPathKey, null, null, { underMap: map });
+        // requireFreshUnderMap is the whole point of the beat. Passing the map
+        // alone was not enough: ensureStoryContent serves any cached scene unless
+        // the caller also ASKS for freshness, so a descent could reveal two new
+        // truths and then be handed a scene generated before they existed — the
+        // next chapter simply would not know what the player had just uncovered.
+        // The C-beat cross already asked for this; the A and B gates did not.
+        // The mount-time prefetch re-fires on every reveal and records its
+        // signature, so this is normally a cache hit; when it is not, it dedupes
+        // onto the in-flight prefetch rather than starting a second generation,
+        // and the DescentHold covers the wait.
+        ensured = await game.ensureStoryContent?.(nextCase, nextPathKey, null, null, {
+          underMap: map,
+          requireFreshUnderMap: true,
+        });
       }
     } catch (_e) {
+      setContinuing(false);
+      setGenError('The descent stalled before the next scene took shape. Tap to try again.');
+      return;
+    }
+    // Resolves { ok: false } rather than throwing, so the catch alone let the
+    // player advance into a subchapter that had failed to generate.
+    if (ensured && ensured.ok === false) {
       setContinuing(false);
       setGenError('The descent stalled before the next scene took shape. Tap to try again.');
       return;
@@ -471,6 +599,8 @@ export default function UnderMapScreen({ navigation, route }) {
   const depthPct = Math.round(depth.ratio * 100);
   // Forgiving rule (§3.1): out of probes still advances the story.
   const canContinue = revealsThisVisit > 0 || remaining === 0 || probesLeft <= 0;
+  // Nothing left to find here, whichever visit found it.
+  const mappedClean = remaining === 0 && depth.total > 0 && blurredCount === 0;
   const probeMeter = probeBudget <= 7
     ? '◆'.repeat(probesLeft) + '◇'.repeat(Math.max(0, probeBudget - probesLeft))
     : `${probesLeft}/${probeBudget}`;
@@ -489,7 +619,7 @@ export default function UnderMapScreen({ navigation, route }) {
         <Text style={styles.umInstr}>
           Trace a line between two fragments that belong together. A true pair surfaces a <Text style={{ color: COLORS.underCyan }}>node</Text> — a truth that does not want to be seen. <Text style={styles.umInstrHold}>Hold a fragment to read its clue.</Text>
         </Text>
-        {probesEnabled && map.fragments.length > 0 ? (
+        {map.fragments.length > 0 ? (
           <View style={styles.probeRow}>
             <Text style={[styles.probeGlyphs, probesLeft <= 1 && styles.probeGlyphsLow]}>{probeMeter}</Text>
             <Text style={styles.probeLabel}>
@@ -598,17 +728,24 @@ export default function UnderMapScreen({ navigation, route }) {
           const motif = isMotif(f);
           const keystone = isKeystone(f);
           return (
-            <Pressable
+            // The touch target is the CORE, not the whole 90px box. The box
+            // includes a two-line label, so neighbouring stars' boxes overlap on
+            // a crowded board and a tap meant for one star landed on whichever
+            // rendered last — a mis-tap that costs a probe and teaches nothing.
+            <View
               key={f.id}
-              onPress={() => handleTapStar(f.id)}
-              onLongPress={() => { if (!node) { selectionHaptic(); setInspect(f); } }}
-              delayLongPress={240}
+              pointerEvents="box-none"
               style={[styles.star, { left: x - 45, top: y - 23 }, inert && !attuned && styles.starInert]}
-              accessibilityRole="button"
-              accessibilityLabel={f.label}
-              accessibilityHint="Tap to connect, hold to read the clue"
             >
-              <View style={styles.coreWrap}>
+              <Pressable
+                onPress={() => handleTapStar(f.id)}
+                onLongPress={() => { if (!node) { selectionHaptic(); setInspect(f); } }}
+                delayLongPress={240}
+                style={styles.coreWrap}
+                accessibilityRole="button"
+                accessibilityLabel={f.label}
+                accessibilityHint="Tap to connect, hold to read the clue"
+              >
                 {!reducedMotion ? (
                   <Animated.View pointerEvents="none" style={[styles.starRing, { borderColor: kc, opacity: ringOpacity, transform: [{ scale: ringScale }] }]} />
                 ) : null}
@@ -617,9 +754,15 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={[styles.starGlow, { backgroundColor: kc, opacity: isSel ? 0.95 : attuned ? 0.85 : inert ? 0.14 : mapped ? 0.65 : 0.42, transform: [{ scale: isSel ? 1.2 : attuned ? 1.12 : inert ? 0.6 : mapped ? 1 : 0.82 }] }]} />
                 <View style={[styles.starCore, { backgroundColor: kc, shadowColor: kc }, isSel && styles.starCoreSel, mapped && { shadowRadius: 16 }, inert && !attuned && styles.starCoreInert]} />
                 {motif ? <View style={styles.motifBadge}><Text style={styles.motifBadgeText}>×{f.seen}</Text></View> : null}
-              </View>
-              <Text style={[styles.starLabel, isSel && styles.starLabelSel, mapped && styles.starLabelMapped, inert && !attuned && styles.starLabelInert, attuned && styles.starLabelAttuned]} numberOfLines={2}>{f.label}</Text>
-            </Pressable>
+              </Pressable>
+              <Text
+                pointerEvents="none"
+                style={[styles.starLabel, isSel && styles.starLabelSel, mapped && styles.starLabelMapped, inert && !attuned && styles.starLabelInert, attuned && styles.starLabelAttuned]}
+                numberOfLines={2}
+              >
+                {f.label}
+              </Text>
+            </View>
           );
         })}
 
@@ -641,6 +784,11 @@ export default function UnderMapScreen({ navigation, route }) {
           {remaining > 0 ? (
             <Text style={styles.remainLabel}>{remaining} truth{remaining === 1 ? '' : 's'} still hidden in the dark</Text>
           ) : null}
+          {blurredCount > 0 ? (
+            <Text style={styles.blurredLabel}>
+              {blurredCount} reading{blurredCount === 1 ? '' : 's'} still blurred — re-read the scene, then settle {blurredCount === 1 ? 'it' : 'them'}
+            </Text>
+          ) : null}
           {latentCount > 0 ? (
             <Text style={styles.latentLabel}>
               {latentCount} thread{latentCount === 1 ? ' dives' : 's dive'} deeper — the other end isn’t here yet
@@ -654,22 +802,35 @@ export default function UnderMapScreen({ navigation, route }) {
         </View>
         {asPuzzle && canContinue ? (
           <>
-            <View style={[styles.visitWin, remaining === 0 && revealsThisVisit > 0 && styles.visitWinClean]}>
-              <Text style={[styles.visitWinKicker, remaining === 0 && revealsThisVisit > 0 && styles.visitWinKickerClean]}>
-                {remaining === 0 && revealsThisVisit > 0
+            <View style={[styles.visitWin, mappedClean && styles.visitWinClean]}>
+              {/* Keyed on what is LEFT, not on this visit's reveals. A player who
+                  drew the last thread on an earlier visit came back to "THREADS
+                  STILL SENSED · unfinished relations stay on the map" over a
+                  board with nothing left on it. */}
+              <Text style={[styles.visitWinKicker, mappedClean && styles.visitWinKickerClean]}>
+                {mappedClean
                   ? '✦ CHAPTER MAPPED CLEAN'
                   : revealsThisVisit > 0 ? 'TRUTH SURFACED' : 'THREADS STILL SENSED'}
               </Text>
               <Text style={styles.visitWinText}>
-                {remaining === 0 && revealsThisVisit > 0
+                {mappedClean
                   ? `Every thread this chapter offered, drawn. ${streak > 0 ? `${streak} flawless descent${streak === 1 ? '' : 's'} and counting.` : 'The hidden world has nothing left to hide here.'}`
                   : revealsThisVisit > 0
                     ? `${revealsThisVisit} node${revealsThisVisit === 1 ? '' : 's'} revealed this descent · map ${depthPct}% drawn`
-                    : 'The dark has gone quiet for now. Unfinished relations stay on the map.'}
+                    : blurredCount > 0
+                      ? `${blurredCount} reading${blurredCount === 1 ? '' : 's'} here are still blurred. Re-read the scene and they will settle.`
+                      : 'The dark has gone quiet for now. Unfinished relations stay on the map.'}
               </Text>
             </View>
             {genError ? <Text style={styles.genError}>{genError}</Text> : null}
-            <Pressable onPress={handleContinue} disabled={continuing} style={[styles.continueBtn, continuing && { opacity: 0.6 }]}>
+            <Pressable
+              onPress={handleContinue}
+              disabled={continuing}
+              style={[styles.continueBtn, continuing && { opacity: 0.6 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Continue the descent"
+              accessibilityState={{ disabled: continuing }}
+            >
               <Text style={styles.continueText}>{continuing ? 'Descending…' : genError ? 'Retry' : 'Continue the descent'}</Text>
               <Text style={styles.continueArrow}>↓</Text>
             </Pressable>
@@ -706,7 +867,12 @@ export default function UnderMapScreen({ navigation, route }) {
       {/* Clue inspector — read the full fragment the player collected */}
       {inspect ? (
         <Pressable style={styles.nodeOverlay} onPress={() => setInspect(null)}>
-          <View style={styles.nodeCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={styles.nodeCard}
+            onStartShouldSetResponder={() => true}
+            accessibilityViewIsModal
+            accessibilityRole="alert"
+          >
             <View style={styles.nodeSheen} />
             <View style={styles.inspectHead}>
               <View style={[styles.kdot, { backgroundColor: colorFor(inspect.kind), shadowColor: colorFor(inspect.kind) }]} />
@@ -731,15 +897,35 @@ export default function UnderMapScreen({ navigation, route }) {
       {/* Node card overlay (choose-the-truth → revelation) */}
       {node ? (
         <Pressable style={styles.nodeOverlay} onPress={node.mode === 'choose' ? undefined : closeNode}>
-          <View style={styles.nodeCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={styles.nodeCard}
+            onStartShouldSetResponder={() => true}
+            accessibilityViewIsModal
+            accessibilityRole="alert"
+          >
             <View style={styles.nodeSheen} />
             {node.mode === 'choose' ? (
               <>
-                <Text style={styles.nodeTag}>◆ A NODE STIRS</Text>
-                <Text style={styles.nodeTitle}>{node.unresolved ? 'Read it again — what does it mean?' : 'What does this connection mean?'}</Text>
+                <Text style={[styles.nodeTag, node.foilClaimed && styles.nodeTagReclaim]}>
+                  {node.foilClaimed ? '◆ THE OTHER READER’S THREAD' : '◆ A NODE STIRS'}
+                </Text>
+                <Text style={styles.nodeTitle}>
+                  {node.foilClaimed
+                    ? 'They drew this one first. Read it true and take it back.'
+                    : node.unresolved ? 'Read it again — what does it mean?' : 'What does this connection mean?'}
+                </Text>
+                {node.foilClaimed && node.foilReading ? (
+                  <Text style={styles.reclaimSub}>They read it as: “{node.foilReading}”</Text>
+                ) : null}
                 <View style={{ gap: 10, marginTop: 6 }}>
                   {node.options.map((opt, i) => (
-                    <Pressable key={i} style={styles.readingOpt} onPress={() => chooseReading(opt)}>
+                    <Pressable
+                      key={i}
+                      style={styles.readingOpt}
+                      onPress={() => chooseReading(opt)}
+                      accessibilityRole="button"
+                      accessibilityLabel={opt}
+                    >
                       <Text style={styles.readingText}>{opt}</Text>
                     </Pressable>
                   ))}
@@ -789,12 +975,18 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 22, paddingTop: 30, paddingBottom: 12 },
   headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   kicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3, color: COLORS.textMuted },
-  kickerCyan: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2.6, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
-  umTitle: { fontFamily: FONTS.secondaryBold, fontSize: 31, lineHeight: 33, color: '#f3eeff', textShadowColor: COLORS.underGlow, textShadowRadius: 30, textShadowOffset: { width: 0, height: 0 } },
+  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
+  // which clips this glow to the text box. RN prepends its default, so this wins.
+  kickerCyan: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2.6, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
+  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
+  // which clips this glow to the text box. RN prepends its default, so this wins.
+  umTitle: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: 31, lineHeight: 33, color: '#f3eeff', textShadowColor: COLORS.underGlow, textShadowRadius: 30, textShadowOffset: { width: 0, height: 0 } },
   umInstr: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.3, color: COLORS.textMuted, marginTop: 9, lineHeight: 17 },
   umInstrHold: { color: COLORS.underCyan },
   probeRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12 },
-  probeGlyphs: { fontFamily: FONTS.mono, fontSize: 14, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },
+  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
+  // which clips this glow to the text box. RN prepends its default, so this wins.
+  probeGlyphs: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 14, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },
   probeGlyphsLow: { color: COLORS.bloodRed, textShadowColor: 'transparent' },
   probeLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1.2, color: COLORS.textMuted, textTransform: 'uppercase', flexShrink: 1 },
   senseLine: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1, color: COLORS.underCyan, marginTop: 9, opacity: 0.9 },
@@ -817,14 +1009,16 @@ const styles = StyleSheet.create({
   starLabelAttuned: { color: '#dff3ff', fontFamily: FONTS.monoBold },
   motifBadge: { position: 'absolute', top: 2, right: 2, minWidth: 15, height: 15, borderRadius: 8, paddingHorizontal: 3, backgroundColor: 'rgba(167,139,250,0.92)', alignItems: 'center', justifyContent: 'center' },
   motifBadgeText: { fontFamily: FONTS.monoBold, fontSize: 8, color: '#120d0a' },
-  starLabel: { fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.textMuted, textShadowColor: '#000', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
+  // which clips this glow to the text box. RN prepends its default, so this wins.
+  starLabel: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 9.5, color: COLORS.textMuted, textShadowColor: '#000', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
   starLabelSel: { color: '#fff', fontFamily: FONTS.monoBold },
   starLabelMapped: { color: COLORS.fogGrayLight },
   starInert: { opacity: 0.55 },
   starCoreInert: { opacity: 0.45 },
   starLabelInert: { opacity: 0.4, fontSize: 8.5 },
 
-  empty: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
+  empty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   emptyText: { fontFamily: FONTS.mono, fontSize: 12, color: COLORS.textMuted, textAlign: 'center', lineHeight: 18 },
 
   footer: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 16 },
@@ -833,6 +1027,7 @@ const styles = StyleSheet.create({
   depthFill: { height: 6, borderRadius: 999, backgroundColor: COLORS.underViolet },
   depthLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.underCyan },
   remainLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.textMuted },
+  blurredLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.kindPhenomenon, marginTop: 2 },
   latentLabel: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 0.6, color: COLORS.underViolet, opacity: 0.9 },
   foilLabel: { fontFamily: FONTS.monoBold, fontSize: 9.5, letterSpacing: 1.2, color: COLORS.bloodRed, opacity: 0.92 },
 
@@ -876,21 +1071,23 @@ const styles = StyleSheet.create({
   },
   toastText: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textSecondary },
 
-  nodeOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(7,6,14,0.66)', justifyContent: 'flex-end', zIndex: 40 },
+  nodeOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,6,14,0.66)', justifyContent: 'flex-end', zIndex: 40 },
   nodeCard: {
     margin: 14, padding: 24, borderRadius: 24, overflow: 'hidden',
     backgroundColor: 'rgba(20,16,34,0.92)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.34)',
     shadowColor: COLORS.underViolet, shadowOpacity: 0.5, shadowRadius: 40, shadowOffset: { width: 0, height: -8 },
   },
   nodeSheen: { position: 'absolute', top: 0, left: 0, right: 0, height: 1, backgroundColor: 'rgba(200,230,255,0.6)' },
-  nodeTag: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 4, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
+  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
+  // which clips this glow to the text box. RN prepends its default, so this wins.
+  nodeTag: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 4, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
   nodeTagArc: { color: COLORS.amberLight, textShadowColor: 'transparent' },
   nodeTagReclaim: { color: COLORS.bloodRed, textShadowColor: 'transparent' },
   reclaimSub: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.4, color: COLORS.bloodRed, marginTop: 6, opacity: 0.9 },
   arcSub: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.4, color: COLORS.amberLight, marginTop: 6 },
   // Descent hold (diegetic cold-cache wait)
   descentOverlay: {
-    ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 10,
+    ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 10,
     backgroundColor: 'rgba(8,6,16,0.88)', zIndex: 60, paddingHorizontal: 36,
   },
   descentKicker: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 3.4, color: COLORS.underCyan },

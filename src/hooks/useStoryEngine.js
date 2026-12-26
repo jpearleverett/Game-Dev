@@ -1,35 +1,26 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { normalizeStoryCampaignShape, computeStoryUnlockAt, formatCaseNumber } from '../utils/gameLogic';
 import { resolveStoryPathKey, getStoryEntry, computeBranchPathKey } from '../data/storyContent';
-import { advanceWithDecision, CHAPTER_UNLOCK_DELAY_MS, FIRST_GATED_CHAPTER } from '../utils/storyAdvance';
+import { advanceWithDecision, caseOrder, CHAPTER_UNLOCK_DELAY_MS, FIRST_GATED_CHAPTER } from '../utils/storyAdvance';
 import { log } from '../utils/llmTrace';
 
 export function useStoryEngine(progress, updateProgress) {
 
-  const storyCampaign = normalizeStoryCampaignShape(progress.storyCampaign);
+  // Memoized: normalizeStoryCampaignShape returned a fresh object on every
+  // render, so this reference changed every render, which invalidated
+  // StoryContext's value memo, which invalidated GameContext's, so every screen
+  // subscribed to the game context re-rendered on every render of any of them.
+  const storyCampaign = useMemo(
+    () => normalizeStoryCampaignShape(progress.storyCampaign),
+    [progress.storyCampaign],
+  );
 
-  const enterStoryCampaign = useCallback(({ reset = false } = {}) => {
-    if (reset) {
-       // Reset logic
-       // We just return instructions for the persistence layer
-       const blankStory = {
-           // ... new blank story ...
-           // Ideally imported from storage/progressStorage but we want to keep deps clean
-           // For now let's assume the caller handles the deep reset or we use updateProgress
-       };
-       // This is tricky without the "createBlank" function.
-       // Let's rely on the persistence layer's 'clearProgress' or similar if needed, 
-       // or just reset the story part.
-       updateProgress({
-           storyCampaign: normalizeStoryCampaignShape(null) // Resets to defaults
-       });
-       return true;
-    }
-    
-    // Just switch mode
-    // The consumer needs to switch the "mode" state, which might be in GameContext
-    return true; 
-  }, [updateProgress]);
+  // NOTE: `enterStoryCampaign` used to live here as a half-written stub whose own
+  // comments said it could not do the job ("this is tricky without the createBlank
+  // function"). It wiped the campaign to defaults with a non-functional write and
+  // returned true regardless, so a caller that reached it would have lost a
+  // completed run's New Game+ carry-over. GameContext.enterStoryCampaign is the
+  // single owner; nothing consumed this one.
 
   const selectDecision = useCallback((optionKey) => {
     const decisionTime = new Date().toISOString();
@@ -103,8 +94,13 @@ export function useStoryEngine(progress, updateProgress) {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       const preDecision = current.preDecision;
       if (!preDecision) return null;
-      if (preDecision.caseNumber !== current.activeCaseNumber) {
-        console.warn('[useStoryEngine] Pre-decision case mismatch:', preDecision.caseNumber, 'vs', current.activeCaseNumber);
+      // FORWARD-ONLY, not equality. An exact match against activeCaseNumber is
+      // the same guard that once stranded the campaign: any drift between the
+      // navigation and the campaign (a background write landing between the seal
+      // and this call) dropped the decision on the floor, and with it the whole
+      // advance. Only a decision the campaign has already moved PAST is stale.
+      if (caseOrder(preDecision.caseNumber) < caseOrder(current.activeCaseNumber)) {
+        console.warn('[useStoryEngine] Pre-decision is behind the campaign:', preDecision.caseNumber, 'vs', current.activeCaseNumber);
         return null;
       }
       const updatedStory = advanceWithDecision(current, {
@@ -237,7 +233,6 @@ export function useStoryEngine(progress, updateProgress) {
 
   return {
       storyCampaign,
-      enterStoryCampaign,
       selectDecision,
       selectDecisionBeforePuzzle,
       applyPreDecision,

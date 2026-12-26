@@ -37,13 +37,14 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
   // Analyze player's path personality for narrative consistency
   // Use dynamic LLM-based classification for richer personality insights
   // Falls back to keyword-based analysis if LLM fails
-  let pathPersonality;
-  try {
-    pathPersonality = await this._classifyPersonalityDynamic(choiceHistory);
-  } catch (error) {
-    console.warn('[StoryGenerationService] Dynamic personality classification failed, using keyword fallback');
-    pathPersonality = this._analyzePathPersonality(choiceHistory);
-  }
+  // Off the critical path. This awaited a full LLM round trip FIRST, before a
+  // single prompt block was assembled, so every cache miss put an extra request
+  // in front of the scene the player is waiting on — to choose an adjective. Use
+  // whatever classification is already in hand, fall back to the synchronous
+  // keyword analyzer, and warm the richer one for next time.
+  const pathPersonality = this._cachedPersonalityFor(choiceHistory)
+    || this._analyzePathPersonality(choiceHistory);
+  this._refreshPersonalityInBackground(choiceHistory);
   this.pathPersonality = pathPersonality;
 
   // Build cumulative decision consequences
@@ -102,6 +103,7 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
       decision: chapter1AEntry.decision || null,
       pathDecisions: chapter1AEntry.pathDecisions || null, // Store path-specific decisions for proper lookup
       chapterSummary: chapter1AEntry.chapterSummary || null,
+      narrativeThreads: Array.isArray(chapter1AEntry.narrativeThreads) ? chapter1AEntry.narrativeThreads : [],
       branchingPath: branchingChoice1A ? formatBranchingPath(branchingChoice1A.firstChoice, branchingChoice1A.secondChoice) : null,
       isRecent: true, // Mark as recent to include full text
     });
@@ -127,9 +129,19 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             branchingChoice.firstChoice,
             branchingChoice.secondChoice
           );
+        } else if (!narrativeText && entry.branchingNarrative) {
+          // No recorded branch and no canonical text (a rejected/malformed branch
+          // key, or a save restored without branchingChoices). Falling through
+          // here used to drop the whole subchapter from the story context with no
+          // warning, leaving a hole the later prompt still treats as canon.
+          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
+          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using the default path for context.`);
           log.debug('StoryGenerationService', `Using realized narrative for ${caseNum}: path ${formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice)}`);
         }
 
+        if (!narrativeText) {
+          console.warn(`[StoryGenerationService] ${caseNum} has no usable narrative; it will be missing from the story context.`);
+        }
         if (narrativeText) {
           context.previousChapters.push({
             chapter: 1,
@@ -140,6 +152,13 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             decision: entry.decision || null,
             pathDecisions: entry.pathDecisions || null, // Store path-specific decisions for proper lookup
             chapterSummary: entry.chapterSummary || null,
+            // The model's OWN thread ledger. `narrativeThreads` is required by the
+            // output schema and persisted on every entry, but this whitelist
+            // dropped it — so _extractNarrativeThreads's structured branch (its
+            // stated first priority) never saw a single thread in production and
+            // every promise, appointment and threat at chapter 12 came from a
+            // regex over prose instead of from what the model wrote down.
+            narrativeThreads: Array.isArray(entry.narrativeThreads) ? entry.narrativeThreads : [],
             branchingPath: branchingChoice ? formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice) : null,
             isRecent: true, // Mark as recent to include full text
           });
@@ -171,9 +190,19 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             branchingChoice.firstChoice,
             branchingChoice.secondChoice
           );
+        } else if (!narrativeText && entry.branchingNarrative) {
+          // No recorded branch and no canonical text (a rejected/malformed branch
+          // key, or a save restored without branchingChoices). Falling through
+          // here used to drop the whole subchapter from the story context with no
+          // warning, leaving a hole the later prompt still treats as canon.
+          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
+          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using the default path for context.`);
           log.debug('StoryGenerationService', `Using realized narrative for ${caseNum}: path ${formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice)}`);
         }
 
+        if (!narrativeText) {
+          console.warn(`[StoryGenerationService] ${caseNum} has no usable narrative; it will be missing from the story context.`);
+        }
         if (narrativeText) {
           context.previousChapters.push({
             chapter: ch,
@@ -182,6 +211,13 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             title: entry.title || `Chapter ${ch}.${sub}`,
             narrative: narrativeText, // REALIZED narrative from player's actual path
             chapterSummary: entry.chapterSummary || null,
+            // The model's OWN thread ledger. `narrativeThreads` is required by the
+            // output schema and persisted on every entry, but this whitelist
+            // dropped it — so _extractNarrativeThreads's structured branch (its
+            // stated first priority) never saw a single thread in production and
+            // every promise, appointment and threat at chapter 12 came from a
+            // regex over prose instead of from what the model wrote down.
+            narrativeThreads: Array.isArray(entry.narrativeThreads) ? entry.narrativeThreads : [],
             decision: entry.decision || null,
             pathDecisions: entry.pathDecisions || null, // Store path-specific decisions for proper lookup
             branchingPath: branchingChoice ? formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice) : null,
@@ -219,9 +255,19 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             branchingChoice.firstChoice,
             branchingChoice.secondChoice
           );
+        } else if (!narrativeText && entry.branchingNarrative) {
+          // No recorded branch and no canonical text (a rejected/malformed branch
+          // key, or a save restored without branchingChoices). Falling through
+          // here used to drop the whole subchapter from the story context with no
+          // warning, leaving a hole the later prompt still treats as canon.
+          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
+          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using the default path for context.`);
           log.debug('StoryGenerationService', `Using realized narrative for ${caseNum}: path ${formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice)}`);
         }
 
+        if (!narrativeText) {
+          console.warn(`[StoryGenerationService] ${caseNum} has no usable narrative; it will be missing from the story context.`);
+        }
         if (narrativeText) {
           context.previousChapters.push({
             chapter: targetChapter,
@@ -230,6 +276,13 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             title: entry.title || `Chapter ${targetChapter}.${sub}`,
             narrative: narrativeText, // REALIZED narrative from player's actual path
             chapterSummary: entry.chapterSummary || null,
+            // The model's OWN thread ledger. `narrativeThreads` is required by the
+            // output schema and persisted on every entry, but this whitelist
+            // dropped it — so _extractNarrativeThreads's structured branch (its
+            // stated first priority) never saw a single thread in production and
+            // every promise, appointment and threat at chapter 12 came from a
+            // regex over prose instead of from what the model wrote down.
+            narrativeThreads: Array.isArray(entry.narrativeThreads) ? entry.narrativeThreads : [],
             decision: entry.decision || null,
             pathDecisions: entry.pathDecisions || null, // Store path-specific decisions for proper lookup
             branchingPath: branchingChoice ? formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice) : null,
@@ -303,10 +356,12 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
   // Extract established facts from generated content
   context.establishedFacts = this._extractEstablishedFacts(context.previousChapters);
 
-  // IMPORTANT:
-  // Persisted storage strips per-entry consistencyFacts to save space.
-  // We persist a rolling fact log keyed BY PATH to prevent branch-bleed from background prefetch.
-  // Only merge facts whose pathKey is relevant (prefix of current path).
+  // RETIRED LEDGER, kept only for saves written before the schema change.
+  // `consistencyFacts` was removed from the output schemas, so the model no
+  // longer emits any and every branch of this is a no-op on a current save. The
+  // consistency spine is the Under-Map now: revealed node truths and sealed
+  // beliefs, injected as hard canon by _buildContinuityAnchorSection. Do not
+  // re-wire this; extend the anchors instead.
   const persistedFacts = this._getRelevantPersistedConsistencyFacts(pathKey);
   if (persistedFacts.length > 0) {
     context.establishedFacts = [
@@ -426,9 +481,17 @@ function _extractSceneState(previousChapters, currentChapter, currentSubchapter)
     night: /\b(night|midnight|dark|neon|streetlights|late)\b/i,
   };
 
+  // The scene's time of day is where it ENDS, so take the last mention rather
+  // than the last pattern in the object. Iterating and overwriting meant 'night'
+  // (declared last, and matching "dark" and "neon") won over an explicit
+  // "morning" in the closing paragraph on nearly every scene this game writes,
+  // and the next chapter was told to continue from a night it had left hours ago.
   let timeOfDay = 'night'; // Default thriller atmosphere
+  let latestTimeAt = -1;
   for (const [time, pattern] of Object.entries(timePatterns)) {
-    if (pattern.test(narrative)) {
+    const at = narrative.search(pattern);
+    if (at >= 0 && at > latestTimeAt) {
+      latestTimeAt = at;
       timeOfDay = time;
     }
   }
@@ -576,7 +639,10 @@ function _extractCharacterDialogueHistory(previousChapters) {
 
   // Patterns to identify Victoria speaking
   const speakerPatterns = [
-    { name: 'Victoria Blackwell', patterns: [/(?:Victoria|Blackwell)\s+said/gi, /"[^"]+"\s+Victoria/gi, /"[^"]+"\s+Blackwell/gi] },
+    // No /g: these are boolean tests, and a module-level global regex carries
+    // lastIndex between calls, so .test() alternated true/false down the list of
+    // lines and attributed roughly half of Victoria's dialogue to nobody.
+    { name: 'Victoria Blackwell', patterns: [/(?:Victoria|Blackwell)\s+said/i, /"[^"]+"\s+Victoria/i, /"[^"]+"\s+Blackwell/i] },
   ];
 
   // Extract dialogue from each chapter
@@ -699,7 +765,7 @@ function _buildSceneStateSection(context, chapter, subchapter) {
 }
 
 // NOTE: Cross-subchapter thought-signature replay was intentionally NOT wired up.
-// Per the Gemini 3.5 Flash thought-signatures contract, signatures are optional
+// Per the Gemini 3.x Flash thought-signatures contract, signatures are optional
 // for non-function-call JSON generation (omitting them does not error, only "may
 // degrade"), and carrying one forward requires replaying the prior model turn's
 // FULL unmodified content with the signature attached to that exact part. In this

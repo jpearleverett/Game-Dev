@@ -7,10 +7,15 @@ import {
   SETUP_PAYOFF_REGISTRY,
 } from '../../data/storyBible';
 import { saveStoryContext } from '../../storage/generatedStoryStorage';
-import { DECISION_CONTENT_SCHEMA, STORY_CONTENT_SCHEMA } from './schemas';
+import {
+  DECISION_CONTENT_LAYER1_SCHEMA,
+  DECISION_CONTENT_SCHEMA,
+  STORY_CONTENT_LAYER1_SCHEMA,
+  STORY_CONTENT_SCHEMA,
+} from './schemas';
+import { isLayer1Partial } from './lazyBranching';
 import { DECISION_SUBCHAPTER, MIN_WORDS_PER_SUBCHAPTER, TRUNCATE_VALIDATION } from './constants';
 import { formatSubchapterLabel } from './helpers';
-import { isLayer1Partial } from './lazyBranching';
 
 class ValidationMethods {
   /**
@@ -93,7 +98,11 @@ class ValidationMethods {
 
     return issues;
   }
-  _parseGeneratedContent(content, isDecisionPoint) {
+  // `requestUnderMap` is this request's own map. It has to be threaded in rather
+  // than read off the service, because two generations run concurrently and each
+  // overwrites `this.currentUnderMap`: the belief-chapter snap below could
+  // otherwise correct one request's verdict against the other request's beliefs.
+  _parseGeneratedContent(content, isDecisionPoint, requestUnderMap = null) {
     try {
       // Parse JSON response (guaranteed valid by Gemini's structured output)
       const parsed = typeof content === 'string' ? JSON.parse(content) : content;
@@ -110,16 +119,17 @@ class ValidationMethods {
         chapterSummary: parsed.chapterSummary || '', // High-quality summary
         puzzleCandidates: parsed.puzzleCandidates || [], // LLM suggested puzzle words
         briefing: parsed.briefing || { summary: '', objectives: [] },
+        // Retired: not in the schemas any more, so always []. Read only by the
+        // legacy path-keyed ledger, which old saves may still carry.
         consistencyFacts: Array.isArray(parsed.consistencyFacts) ? parsed.consistencyFacts : [],
         // NOTE: storyDay, jackActionStyle, jackRiskLevel, jackBehaviorDeclaration removed from schema
-        // These are now handled via <internal_planning> in system prompt (Gemini 3 thinking)
+        // These are now handled via <scene_requirements> in the system prompt (Gemini 3 thinking)
         // Kept for backward compatibility with old saved data
         storyDay: parsed.storyDay,
         jackActionStyle: parsed.jackActionStyle,
         jackRiskLevel: parsed.jackRiskLevel,
         jackBehaviorDeclaration: parsed.jackBehaviorDeclaration,
         narrativeThreads: Array.isArray(parsed.narrativeThreads) ? parsed.narrativeThreads : [],
-        previousThreadsAddressed: Array.isArray(parsed.previousThreadsAddressed) ? parsed.previousThreadsAddressed : [],
         // UNDER-MAP: fragments the player can examine/collect, and how they
         // connect to reveal the hidden world.
         fragments: this._normalizeFragments(parsed.fragments),
@@ -127,7 +137,7 @@ class ValidationMethods {
         // UNDER-MAP ECHO: callbacks to truths the player already revealed.
         echoes: this._normalizeEchoes(parsed.echoes),
         // BELIEF RESOLUTION: did a sealed belief bear out here? (drives Clarity)
-        beliefResolution: this._normalizeBeliefResolution(parsed.beliefResolution),
+        beliefResolution: this._normalizeBeliefResolution(parsed.beliefResolution, requestUnderMap),
         // THE OTHER READER: the name the model gave the foil, if any.
         foilName: this._normalizeFoilName(parsed.foilName),
         pathDecisions: null,
@@ -213,7 +223,10 @@ class ValidationMethods {
         return extracted;
       }
 
-      // Last resort: use the raw content as narrative
+      // Last resort: raw content as narrative, MARKED. Unmarked, this shape
+      // reached the entry assembly and was stored as a real chapter: no
+      // branching narrative, no fragments, no decision — a scene with nothing to
+      // examine and no way forward, permanently cached under its path key.
       console.warn('[StoryGenerationService] Falling back to raw content as narrative');
       return {
         title: 'Untitled',
@@ -225,6 +238,8 @@ class ValidationMethods {
         briefing: { summary: '', objectives: [] },
         consistencyFacts: [],
         decision: null,
+        isFallback: true,
+        fallbackReason: 'json-parse-failure',
       };
     }
   }
@@ -251,10 +266,15 @@ class ValidationMethods {
     };
 
     const clean = (t) => this._cleanBranchingProse(t);
+    // A detail's `phrase` is looked up verbatim in the cleaned prose, so it has
+    // to be cleaned identically or the reader can never highlight it.
+    const cleanDetails = (details) => (Array.isArray(details)
+      ? details.map((d) => (d && typeof d.phrase === 'string' ? { ...d, phrase: clean(d.phrase) } : d))
+      : details);
 
     // Clean the shared opening prose (preserving paragraph structure).
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
-      ? { ...branchingNarrative.opening, text: clean(branchingNarrative.opening.text) }
+      ? { ...branchingNarrative.opening, text: clean(branchingNarrative.opening.text), details: cleanDetails(branchingNarrative.opening.details) }
       : branchingNarrative.opening;
 
     const firstChoice = branchingNarrative.firstChoice || {};
@@ -263,6 +283,7 @@ class ValidationMethods {
       ...opt,
       key: normalizeFirstKey(opt?.key, idx),
       ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
+      ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
     }));
 
     const secondChoices = Array.isArray(branchingNarrative.secondChoices) ? branchingNarrative.secondChoices : [];
@@ -273,6 +294,7 @@ class ValidationMethods {
         ...opt,
         key: normalizeSecondKey(afterChoice, opt?.key, optIdx),
         ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
+        ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
       }));
       return {
         ...sc,
@@ -318,7 +340,8 @@ class ValidationMethods {
       // fills `details` (phrase/note) reliably but rarely fills the optional kind /
       // evidenceCard, so we no longer gate on those — otherwise generated scenes
       // produce no collectable fragments at all (the reported bug).
-      const label = card || phrase;
+      const label = card || this._shortFragmentLabel(phrase);
+      if (!label) return;
       const key = label.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
@@ -342,6 +365,29 @@ class ValidationMethods {
     return out;
   }
 
+  /**
+   * Condense a prose phrase into a fragment LABEL.
+   *
+   * A fragment's label is its identity: it becomes the id (frag_<kind>_<slug>),
+   * it is the caption on the Under-Map board, and it is the string the model is
+   * told to reuse verbatim so a motif recurs instead of spawning a duplicate.
+   * When a detail carries no evidenceCard the label used to be the whole prose
+   * clause, which no later scene ever reproduces exactly — so every such
+   * fragment was a one-off that could never recur or resolve a latent thread.
+   */
+  _shortFragmentLabel(text) {
+    const cleaned = String(text || '')
+      .replace(/[""'']/g, '')
+      .replace(/[^\p{L}\p{N}\s'-]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return '';
+    let words = cleaned.split(' ');
+    // Drop a leading article only when enough of the phrase survives it.
+    if (words.length > 2 && /^(the|a|an)$/i.test(words[0])) words = words.slice(1);
+    return words.slice(0, 4).join(' ');
+  }
+
   /** UNDER-MAP: normalize the scene's collectable fragments (dedup, clamp, defaults). */
   _normalizeFragments(raw) {
     if (!Array.isArray(raw)) return [];
@@ -350,7 +396,11 @@ class ValidationMethods {
     const out = [];
     for (const f of raw) {
       if (!f || !f.label) continue;
-      const label = String(f.label).trim();
+      const rawLabel = String(f.label).trim();
+      // A label long enough to be a sentence is a prose clause that leaked in;
+      // condense it so the id stays stable and the board caption stays readable.
+      const label = rawLabel.length > 40 ? this._shortFragmentLabel(rawLabel) : rawLabel;
+      if (!label) continue;
       if (!label) continue;
       const kind = KINDS.has(f.kind) ? f.kind : 'phenomenon';
       const key = `${kind}:${label.toLowerCase()}`;
@@ -360,8 +410,12 @@ class ValidationMethods {
         label,
         kind,
         detail: f.detail ? String(f.detail).trim() : '',
-        // EXAMINE: verbatim prose substring the player taps to collect this fragment.
-        phrase: f.phrase ? String(f.phrase).trim() : '',
+        // EXAMINE: verbatim prose substring the player taps to collect this
+        // fragment. It has to go through the SAME transform the prose does
+        // (em dash -> comma, whitespace collapsed) — otherwise a phrase the
+        // model wrote with an em dash stops matching the cleaned prose and the
+        // anomaly becomes uncollectable, with nothing reporting it.
+        phrase: f.phrase ? this._cleanBranchingProse(String(f.phrase)).trim() : '',
         anomalous: f.anomalous != null ? !!f.anomalous : true,
       });
       if (out.length >= 6) break;
@@ -408,24 +462,76 @@ class ValidationMethods {
     return parts.join('\n\n');
   }
 
-  _validateUnderMapPlayability(content) {
+  /**
+   * EXAMINE depends on a fragment's `phrase` appearing verbatim in the rendered
+   * prose. This REPAIRS that where it can, and only reports what it cannot fix.
+   *
+   * The previous version reported every mismatch as a hard-critical issue, which
+   * bought a full ~70s scene rewrite by a repair prompt that is not even told
+   * about the Under-Map — so the usual outcome was a long wait and the same
+   * mismatch. Repairing in place (case, whitespace, trailing punctuation) fixes
+   * the overwhelmingly common causes; a phrase that still cannot be located is
+   * dropped, which costs one tappable anomaly rather than the whole scene.
+   *
+   * Mutates `content.fragments[].phrase`; returns the issues worth acting on.
+   */
+  _validateUnderMapPlayability(content, requestUnderMap = null) {
     const issues = [];
     if (!content || typeof content !== 'object') return issues;
 
     const prose = [
       content.narrative || '',
       this._collectBranchingText(content.branchingNarrative),
-    ].join('\n\n').toLowerCase();
+    ].join('\n\n');
+    const proseLower = prose.toLowerCase();
+    // Whitespace-insensitive view, with a map back to offsets in the real prose.
+    const flatChars = [];
+    const flatToReal = [];
+    for (let i = 0; i < proseLower.length; i++) {
+      const c = proseLower[i];
+      if (/\s/.test(c)) {
+        if (flatChars.length && flatChars[flatChars.length - 1] !== ' ') {
+          flatChars.push(' ');
+          flatToReal.push(i);
+        }
+        continue;
+      }
+      flatChars.push(c);
+      flatToReal.push(i);
+    }
+    const flatProse = flatChars.join('');
 
     (Array.isArray(content.fragments) ? content.fragments : []).forEach((f) => {
       const phrase = String(f?.phrase || '').trim();
-      if (phrase && !prose.includes(phrase.toLowerCase())) {
-        issues.push(`UNDERMAP PLAYABILITY: fragment phrase missing from prose: "${phrase}"`);
+      if (!phrase) return;
+      if (proseLower.includes(phrase.toLowerCase())) return;
+
+      // Try again ignoring case, whitespace runs and trailing punctuation, and
+      // rewrite the phrase to the exact substring the prose actually contains.
+      const needle = phrase.toLowerCase().replace(/\s+/g, ' ').replace(/[.,;:!?'"]+$/, '').trim();
+      const at = needle ? flatProse.indexOf(needle) : -1;
+      if (at >= 0) {
+        const start = flatToReal[at];
+        const end = flatToReal[Math.min(at + needle.length - 1, flatToReal.length - 1)];
+        const located = prose.slice(start, end + 1).trim();
+        // The reader searches inside a paginated LINE, and pagination splits on
+        // newlines and trims each one, so a phrase that straddles a line break
+        // can never be found however faithfully it was repaired. Better to drop
+        // the tap target than to store one that cannot match.
+        if (!/[\r\n]/.test(located)) {
+          f.phrase = located;
+          return;
+        }
       }
+
+      // Unlocatable: keep the fragment, lose the tap. Warned, not fatal.
+      console.warn(`[StoryGen] fragment phrase not found in prose, dropping the tap target: "${phrase}"`);
+      f.phrase = '';
     });
 
+    const activeMap = requestUnderMap || this.currentUnderMap;
     const heldLabels = new Set(
-      (Array.isArray(this.currentUnderMap?.fragments) ? this.currentUnderMap.fragments : [])
+      (Array.isArray(activeMap?.fragments) ? activeMap.fragments : [])
         .map((f) => String(f?.label || '').trim().toLowerCase())
         .filter(Boolean),
     );
@@ -437,7 +543,11 @@ class ValidationMethods {
         return heldLabels.has(a) || heldLabels.has(b);
       });
       if (!linksHeldFragment) {
-        issues.push('UNDERMAP PLAYABILITY: no relation links a new fragment to a fragment the player already holds');
+        // Not fatal: addRelations holds an unresolved endpoint as a latent
+        // relation and promotes it when the fragment arrives, so a missed weave
+        // is deferred rather than lost. Failing the scene for it bought a slow
+        // rewrite that could not target the problem.
+        console.warn('[StoryGen] no relation links a new fragment to one the player already holds; the weave is deferred to a latent thread');
       }
     }
 
@@ -539,19 +649,52 @@ class ValidationMethods {
       const line = String(e.line || '').trim();
       if (!line) continue;
       const nodeRef = String(e.nodeRef || '').trim();
-      out.push(nodeRef ? { nodeRef, line } : { line });
+      if (!nodeRef) {
+        // CaseFileScreen filters echoes without a nodeRef, so one stored here is
+        // a payoff the player is promised and never shown.
+        console.warn(`[StoryGen] echo dropped — no nodeRef to anchor it: "${line.slice(0, 60)}"`);
+        continue;
+      }
+      out.push({ nodeRef, line });
       if (out.length >= 2) break;
     }
     return out;
   }
 
   /** BELIEF RESOLUTION: normalize the signal that a sealed belief was borne out. */
-  _normalizeBeliefResolution(raw) {
+  _normalizeBeliefResolution(raw, requestUnderMap = null) {
     if (!raw || typeof raw !== 'object') return null;
     const resolvesChapter = Number(raw.resolvesChapter);
     if (!Number.isFinite(resolvesChapter)) return null;
     if (typeof raw.correct !== 'boolean') return null;
     const line = String(raw.line || '').trim();
+
+    // resolveTheory matches on `theory.chapter === resolvesChapter && correct == null`.
+    // The prompt asks for the chapter the belief was SEALED in while every other
+    // number in that prompt is the current chapter, so an off-by-one is easy and
+    // its cost is total: the verdict silently resolves nothing. Snap it to the
+    // unresolved belief it can only have meant.
+    // Only correctable when a map is actually loaded; with no theories to check
+    // against, the value passes through untouched rather than being second-guessed.
+    const activeMap = requestUnderMap || this.currentUnderMap;
+    const unresolved = (Array.isArray(activeMap?.theories) ? activeMap.theories : [])
+      .filter((t) => t && t.correct == null && Number.isFinite(t.chapter));
+    if (unresolved.length > 0 && !unresolved.some((t) => t.chapter === resolvesChapter)) {
+      // Snap ONLY when there is one candidate, so the correction is a certainty
+      // rather than a guess. With two beliefs outstanding this took
+      // unresolved[0] — the newest — so a scene that answered the OVERDUE one
+      // (which the prompt now explicitly asks for, oldest first) had its verdict
+      // stamped onto the wrong reading: a belief the player got right recorded
+      // as wrong, permanently, in the record that decides their ending. Losing
+      // one verdict banner is the cheaper failure.
+      if (unresolved.length === 1) {
+        const snapped = unresolved[0].chapter;
+        console.warn(`[StoryGen] beliefResolution named chapter ${resolvesChapter}, which has no unresolved belief; snapping to the only one outstanding (${snapped})`);
+        return { resolvesChapter: snapped, correct: raw.correct, line };
+      }
+      console.warn(`[StoryGen] beliefResolution named chapter ${resolvesChapter}, which has no unresolved belief, and ${unresolved.length} are outstanding (${unresolved.map((t) => t.chapter).join(', ')}); dropping it rather than resolving the wrong reading`);
+      return null;
+    }
     return { resolvesChapter, correct: raw.correct, line };
   }
 
@@ -576,7 +719,6 @@ class ValidationMethods {
       chapterSummary: '',
       puzzleCandidates: [],
       briefing: { summary: '', objectives: [] },
-      consistencyFacts: [],
       pathDecisions: null, // Path-specific decisions for C subchapters
     };
 
@@ -602,34 +744,38 @@ class ValidationMethods {
       result.previously = previouslyMatch[1];
     }
 
-    // Try to extract narrative (this is the most important and likely longest field)
-    const narrativeMatch = content.match(/"narrative"\s*:\s*"([\s\S]*?)(?:"\s*,\s*"|"\s*,\s*"briefing|"\s*,\s*"consistencyFacts|"\s*})/);
-    if (narrativeMatch) {
-      // Unescape the narrative content
-      let narrative = narrativeMatch[1];
-      // Handle escaped characters
-      narrative = narrative.replace(/\\n/g, '\n')
-                          .replace(/\\"/g, '"')
-                          .replace(/\\\\/g, '\\');
-      result.narrative = this._cleanNarrative(narrative);
-    } else {
-      // Try a more aggressive pattern for truncated narratives
-      const looseNarrativeMatch = content.match(/"narrative"\s*:\s*"([\s\S]{100,})/);
-      if (looseNarrativeMatch) {
-        let narrative = looseNarrativeMatch[1];
-        // Find the last complete sentence
-        const lastSentenceEnd = Math.max(
-          narrative.lastIndexOf('.'),
-          narrative.lastIndexOf('!'),
-          narrative.lastIndexOf('?')
-        );
-        if (lastSentenceEnd > narrative.length * 0.5) {
-          narrative = narrative.substring(0, lastSentenceEnd + 1);
-        }
-        narrative = narrative.replace(/\\n/g, '\n')
-                            .replace(/\\"/g, '"')
-                            .replace(/\\\\/g, '\\');
-        result.narrative = this._cleanNarrative(narrative);
+    // Recover the opening prose.
+    //
+    // This used to look for a top-level "narrative" field, which no schema has
+    // emitted since the branching rewrite — so every truncated response fell
+    // through to "use the raw content as narrative" and the player was shown
+    // mangled JSON. The prose actually lives at branchingNarrative.opening.text.
+    const unescape = (text) => text
+      .replace(/\\n/g, '\n')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+    const truncateToLastSentence = (text) => {
+      const lastSentenceEnd = Math.max(text.lastIndexOf('.'), text.lastIndexOf('!'), text.lastIndexOf('?'));
+      return lastSentenceEnd > text.length * 0.5 ? text.substring(0, lastSentenceEnd + 1) : text;
+    };
+
+    const openingIdx = content.indexOf('"opening"');
+    if (openingIdx >= 0) {
+      const after = content.slice(openingIdx);
+      // A complete opening.text, or whatever of it survived the cut.
+      const complete = after.match(/"text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+      const partial = complete ? null : after.match(/"text"\s*:\s*"((?:[^"\\]|\\.){100,})/);
+      const raw = complete ? complete[1] : (partial ? truncateToLastSentence(partial[1]) : '');
+      if (raw) {
+        const text = this._cleanNarrative(unescape(raw));
+        result.narrative = text;
+        // Give the reader a minimal but well-formed branching narrative so the
+        // scene opens instead of rendering an empty page.
+        result.branchingNarrative = {
+          opening: { text, details: [] },
+          firstChoice: { prompt: '', options: [] },
+          secondChoices: [],
+        };
       }
     }
 
@@ -757,7 +903,13 @@ class ValidationMethods {
         .slice(0, 2);
 
     const optionAObj = {
-      key: decision.optionA?.key || 'A',
+      // Authoritative, not model-supplied. The schema only DESCRIBED this as
+      // 'Always "A"', so a model that emitted "1A" (or the path key) had it
+      // written straight into choiceHistory as optionKey — where
+      // computeBranchPathKey silently drops anything that is not A or B, so
+      // every later chapter resolved to a path missing that decision and the
+      // branch the player chose stopped being reflected.
+      key: 'A',
       title: decision.optionA?.title || 'Option A',
       focus: decision.optionA?.focus || '',
       personalityAlignment: normalizeAlignment(decision.optionA?.personalityAlignment),
@@ -770,7 +922,7 @@ class ValidationMethods {
       details: [],
     };
     const optionBObj = {
-      key: decision.optionB?.key || 'B',
+      key: 'B',
       title: decision.optionB?.title || 'Option B',
       focus: decision.optionB?.focus || '',
       personalityAlignment: normalizeAlignment(decision.optionB?.personalityAlignment),
@@ -946,7 +1098,7 @@ class ValidationMethods {
     // =========================================================================
     // CATEGORY 2: STORY DAY CONSISTENCY
     // =========================================================================
-    // NOTE: storyDay field was removed from schema - now handled via <internal_planning> in system prompt.
+    // NOTE: storyDay field was removed from schema - now handled via <scene_requirements> in the system prompt.
     // The LLM determines storyDay internally (Chapter N = Day N) without outputting it.
     // NOTE: Character-specific timeline validations removed - only Jack and Victoria are canonical.
     // The LLM has creative freedom to generate supporting characters with their own timelines.
@@ -1038,14 +1190,14 @@ class ValidationMethods {
     // CATEGORY 4: CHARACTER BEHAVIOR CONSISTENCY (Based on path personality)
     // NOTE: jackActionStyle, jackRiskLevel, jackBehaviorDeclaration were removed from schema.
     // Behavior consistency is now validated through narrative text analysis only.
-    // The LLM handles behavior planning internally via <internal_planning> in system prompt.
+    // The LLM handles behavior planning internally via <scene_requirements> in the system prompt.
     // =========================================================================
     if (context.pathPersonality) {
       const personality = context.pathPersonality;
 
       // Check for personality-inconsistent behavior in narrative text
       // NOTE: These are now warnings only since we can't detect emotional state exceptions
-      // without the schema field. Trust the <internal_planning> system prompt guidance.
+      // without the schema field. Trust the <scene_requirements> system prompt guidance.
       if (personality.riskTolerance === 'low') {
         // Methodical Jack shouldn't suddenly be reckless
         const recklessBehavior = /\b(?:i|jack)\s+(?:rushed|stormed|lunged|burst|barreled)\s+(?:in|into|through|forward)\b/i;
@@ -1087,117 +1239,14 @@ class ValidationMethods {
       );
 
       if (criticalThreads.length > 0 && context.currentPosition.chapter > 2) {
-        // Check if LLM provided thread acknowledgments
-        const addressedThreads = content.previousThreadsAddressed || [];
-
-        // ========== NEW: Verify addressed threads actually match critical threads ==========
-        // This prevents the LLM from claiming to address made-up threads
-        let validAddressedCount = 0;
-        const unmatchedCritical = [...criticalThreads];
-
-        for (const addressed of addressedThreads) {
-          const addressedLower = (addressed.originalThread || '').toLowerCase();
-
-          // Try to match this addressed thread to a critical thread
-          const matchIndex = unmatchedCritical.findIndex(critical => {
-            const criticalLower = (critical.description || '').toLowerCase();
-            // Match if there's significant overlap in key terms
-            const addressedWords = addressedLower.split(/\s+/).filter(w => w.length > 3);
-            const criticalWords = criticalLower.split(/\s+/).filter(w => w.length > 3);
-            // Use prefix matching: one word must be a prefix of the other (min 4 chars)
-            // This allows "promise" to match "promised" but prevents "case" matching "showcase"
-            const wordsMatch = (a, b) => {
-              if (a.length < 4 || b.length < 4) return a === b;
-              return a.startsWith(b) || b.startsWith(a);
-            };
-            const matchingWords = addressedWords.filter(w => criticalWords.some(cw => wordsMatch(w, cw)));
-            // Require at least 2 matching words or 40% overlap
-            return matchingWords.length >= 2 || matchingWords.length / Math.max(addressedWords.length, 1) > 0.4;
-          });
-
-          if (matchIndex !== -1) {
-            validAddressedCount++;
-            unmatchedCritical.splice(matchIndex, 1); // Remove matched thread
-          } else {
-            // Log potential fabricated thread
-            console.warn(`[StoryGenerationService] Thread addressed doesn't match any critical thread: "${addressedLower.slice(0, 60)}..."`);
-          }
-        }
-
-        // Require ALL critical threads to be VALIDLY acknowledged.
-        // The system prompt instructs the model to copy originalThread exactly and the engine treats
-        // missing critical threads as a hard continuity failure (we will hard-enforce in generation).
-        const criticalCount = criticalThreads.length;
-        const requiredAcknowledgments = criticalCount;
-        if (validAddressedCount < requiredAcknowledgments) {
-          issues.push(
-            `THREAD CONTINUITY VIOLATION: Only ${validAddressedCount}/${criticalCount} critical threads validly addressed (${addressedThreads.length} claimed). Must acknowledge ALL ${requiredAcknowledgments}. Unaddressed: ${unmatchedCritical.slice(0, 3).map(t => t.description?.slice(0, 50)).join('; ')}`
-          );
-        }
-
-        // =========================================================================
-        // THREAD ESCALATION SYSTEM - Track and enforce overdue threads
-        // =========================================================================
-        for (const addressed of addressedThreads) {
-          const threadId = addressed.originalThread.slice(0, 50); // Use truncated description as ID
-
-          if (addressed.howAddressed === 'acknowledged' || addressed.howAddressed === 'delayed') {
-            // Increment acknowledgment count for threads that weren't progressed
-            const currentCount = (this.threadAcknowledgmentCounts.get(threadId) || 0) + 1;
-            this.threadAcknowledgmentCounts.set(threadId, currentCount);
-
-            // If acknowledged 2+ times without progress, flag as OVERDUE ERROR
-            if (currentCount >= 2) {
-              // Use word-based prefix matching to find the corresponding critical thread
-              // This handles LLM rewording (e.g., "promised to meet" → "meeting") while
-              // distinguishing similar threads (e.g., "meet contact" vs "call contact")
-              const threadIdWords = threadId.toLowerCase().match(/\b\w{4,}\b/g) || [];
-              const wordsMatchFn = (a, b) => {
-                if (a.length < 4 || b.length < 4) return a === b;
-                return a.startsWith(b) || b.startsWith(a);
-              };
-              const matchingCritical = criticalThreads.find(t => {
-                if (!t.description) return false;
-                const descWords = t.description.toLowerCase().match(/\b\w{4,}\b/g) || [];
-                const matchingWords = threadIdWords.filter(tw =>
-                  descWords.some(dw => wordsMatchFn(tw, dw))
-                );
-                // Require at least 2 matching words AND 40% overlap
-                return matchingWords.length >= 2 && matchingWords.length / Math.max(threadIdWords.length, 1) > 0.4;
-              });
-              if (matchingCritical) {
-                issues.push(`OVERDUE THREAD ERROR: "${addressed.originalThread.slice(0, 60)}..." has been acknowledged ${currentCount} times without resolution. You MUST either resolve it, progress it meaningfully, or mark it as "failed" with explanation.`);
-              }
-            }
-          } else if (addressed.howAddressed === 'resolved' || addressed.howAddressed === 'progressed' || addressed.howAddressed === 'failed') {
-            // Reset counter when thread is actually addressed
-            this.threadAcknowledgmentCounts.delete(threadId);
-          }
-
-          // Verify acknowledged threads actually appear in narrative
-          if (addressed.howAddressed === 'resolved' || addressed.howAddressed === 'progressed') {
-            const threadLower = addressed.originalThread.toLowerCase();
-            const narrativeLower = narrative.toLowerCase();
-
-            // Extract key nouns/names from the thread description
-            // Only canonical character names are matched - other characters are LLM-generated
-            const keyWords = threadLower.match(/\b(?:jack|victoria|blackwell|meet|promise|call|contact|investigate|reveal)\b/g) || [];
-
-            // Use prefix matching to allow word variations (meet/meeting, promise/promised)
-            // but prevent false positives (case/showcase)
-            const narrativeWords = narrativeLower.match(/\b\w+\b/g) || [];
-            const mentionedInNarrative = keyWords.some(keyword => {
-              return narrativeWords.some(w => {
-                if (keyword.length < 4 || w.length < 4) return keyword === w;
-                return keyword.startsWith(w) || w.startsWith(keyword);
-              });
-            });
-
-            if (!mentionedInNarrative && keyWords.length > 0) {
-              warnings.push(`Thread claimed as "${addressed.howAddressed}" but may not appear in narrative: "${addressed.originalThread.slice(0, 60)}..."`);
-            }
-          }
-        }
+        // NOTE: the thread-acknowledgment machinery that lived here has been
+        // removed. It read `content.previousThreadsAddressed`, a field deleted
+        // from the schemas, so the model could not emit it and the count was
+        // always zero — every generation from chapter 3 onward raised a
+        // guaranteed-false THREAD CONTINUITY VIOLATION, forcing validation to
+        // fail and burning repair passes on a phantom. Threads are enforced by
+        // the prompt's <thread_accounting_rule> and by the narrative-text checks
+        // in Category 10, which read prose the model actually produces.
       }
 
       // Check for dangling appointments more than 2 chapters old - NOW ERROR
@@ -1494,8 +1543,6 @@ class ValidationMethods {
         return false;
       });
 
-      const addressedThreads = content.previousThreadsAddressed || [];
-
       for (const thread of threadsToCheck) {
         // Check if this thread was addressed in the generated content
         const threadDescription = (thread.description || thread.excerpt || '').toLowerCase();
@@ -1512,20 +1559,12 @@ class ValidationMethods {
           });
         };
 
-        const wasAddressed = addressedThreads.some(addressed => {
-          if (!addressed.originalThread) return false;
-          const addressedLower = addressed.originalThread.toLowerCase();
-          // Check if at least 2 key words match using prefix matching
-          // This allows "promise" to match "promised" but prevents "case" matching "showcase"
-          const matchingKeywords = threadKeywords.filter(kw => wordMatchesInText(kw, addressedLower));
-          return matchingKeywords.length >= 2;
-        });
-
-        // Also check if the thread is mentioned in the narrative itself
+        // Whether the thread shows up in the prose the model actually wrote.
+        // (The old self-report check read a schema field that no longer exists.)
         const narrativeLower = narrative.toLowerCase();
         const mentionedInNarrative = threadKeywords.some(kw => wordMatchesInText(kw, narrativeLower));
 
-        if (!wasAddressed && !mentionedInNarrative) {
+        if (!mentionedInNarrative) {
           const threadChapter = thread.chapter || 0;
           const currentChapter = context.currentPosition?.chapter || 12;
           const chapterDistance = currentChapter - threadChapter;
@@ -1569,7 +1608,7 @@ class ValidationMethods {
     // Note: Category 4 handles detailed checks; this is a broader safety net
     if (context.pathPersonality) {
       const personality = context.pathPersonality;
-      // NOTE: jackBehaviorDeclaration removed from schema - now in <internal_planning>
+      // NOTE: jackBehaviorDeclaration removed from schema - now in <scene_requirements>
       // Legacy validation kept for old data but won't run on new generations
 
       // Check for reckless behavior when player has been methodical
@@ -2394,6 +2433,20 @@ Example texture to emulate:
 "Ashport looked ordinary until you stared long enough. Reflections didn't match their sources. A street sign held a curve that belonged on paper, not metal. The city kept pretending nothing was happening."
 ` : '';
 
+    // Posting the model's own ~4,000 words straight back at it is exactly the
+    // pattern the pathDecisions call documents as the RECITATION trigger — and a
+    // recitation block here returns empty content that would be stored over the
+    // original. Send the structure and the prose that has to be rewritten, not
+    // the whole object graph: the branching bodies are the bulk, and the repair
+    // only ever rewrites prose it is shown.
+    const contentForPrompt = {
+      title: content?.title,
+      bridge: content?.bridgeText || content?.bridge,
+      previously: content?.previously,
+      ...(content?.decision ? { decision: content.decision } : {}),
+      branchingNarrative: content?.branchingNarrative,
+    };
+
     const fixPrompt = `The following generated story content contains violations that must be fixed.
 
 ## CONSISTENCY ISSUES TO FIX:
@@ -2408,13 +2461,17 @@ ${proseGuidance}
 5. Never use forbidden words: delve, unravel, tapestry, myriad, whilst, realm
 
 ## ORIGINAL CONTENT:
-${JSON.stringify(content, null, 2)}
+${JSON.stringify(contentForPrompt, null, 2)}
 
 Rewrite the narrative to fix ALL issues while maintaining the story's thriller tone and progression.`;
 
+    // Repair against the schema that produced the content. A lazy Layer-1 scene
+    // repaired against the full schema would be asked for nine ending bodies it
+    // never had.
+    const isLayer1 = isLayer1Partial(content?.branchingNarrative);
     const responseSchema = isDecisionPoint
-      ? DECISION_CONTENT_SCHEMA
-      : STORY_CONTENT_SCHEMA;
+      ? (isLayer1 ? DECISION_CONTENT_LAYER1_SCHEMA : DECISION_CONTENT_SCHEMA)
+      : (isLayer1 ? STORY_CONTENT_LAYER1_SCHEMA : STORY_CONTENT_SCHEMA);
 
     const response = await llmService.complete(
       [{ role: 'user', content: fixPrompt }],
@@ -2425,7 +2482,14 @@ Rewrite the narrative to fix ALL issues while maintaining the story's thriller t
       }
     );
 
-    return this._parseGeneratedContent(response.content, isDecisionPoint);
+    // A repair that came back empty or was blocked as recitation must not be
+    // returned as a hollow "fixed" object: the caller would store it over the
+    // original. Throwing lets generation.js keep the content it already has.
+    if (response?.finishReason === 'RECITATION' || !response?.content) {
+      throw new Error(`Repair pass produced no usable content (${response?.finishReason || 'empty response'})`);
+    }
+
+    return this._parseGeneratedContent(response.content, isDecisionPoint, context?.underMap || null);
   }
 
   // ==========================================================================

@@ -19,7 +19,7 @@ import {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
-import { Audio } from 'expo-av';
+import { createAudioPlayer } from 'expo-audio';
 
 import ScreenSurface from "../components/ScreenSurface";
 import SecondaryButton from "../components/SecondaryButton";
@@ -40,7 +40,8 @@ import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { createCasePalette } from "../theme/casePalette";
 import { getStoryEntry, ROOT_PATH_KEY, buildRealizedNarrative, fragmentsOnRealizedPath, getStoryEntryAsync, parseCaseNumber, computeBranchPathKey } from "../data/storyContent";
 import { getPuzzleActionLabel, getPuzzleMode, PUZZLE_MODE } from "../utils/puzzleMode";
-import { resolveStoryDecision, decisionOptionsFrom } from "../utils/storyDecision";
+import { resolveStoryDecision, decisionOptionsFrom, decisionIntroFrom } from "../utils/storyDecision";
+import { CHAPTER_UNLOCK_DELAY_MS, EARLY_CHAPTER_UNLOCK_DELAY_MS, LONG_GATE_CHAPTER } from "../utils/storyAdvance";
 import {
   formatCountdown,
   parseDailyIntro,
@@ -95,38 +96,46 @@ export default function CaseFileScreen({
   const reducedMotion = !!gameProgress?.settings?.reducedMotion;
 
   // Audio: Ambient Background
-  const [sound, setSound] = useState();
+  const ambienceVolume = gameProgress?.settings?.ambienceVolume;
 
   useEffect(() => {
+    // This used to need a `cancelled` flag: expo-av's Audio.Sound.createAsync
+    // was async, so the cleanup could run before the handle existed, leaving a
+    // sound looping for the rest of the session with nothing holding it.
+    // expo-audio's createAudioPlayer is SYNCHRONOUS (it buffers in the
+    // background), so the handle exists before this effect can be torn down and
+    // the race is structurally gone. Do not reintroduce an async create here.
     let soundObject = null;
-    
-    async function loadAmbientSound() {
-      try {
-        // Unload any existing sound first if necessary
-        if (soundObject) await soundObject.unloadAsync();
-        
-        const { sound } = await Audio.Sound.createAsync(
-           require("../../assets/audio/music/menu-ambient.mp3"),
-           { isLooping: true, volume: 0.15, shouldPlay: true }
-        );
-        soundObject = sound;
-        setSound(sound);
-      } catch (error) {
-        if (!ambientSoundWarned) {
-          ambientSoundWarned = true;
-          console.warn("[CaseFile] Ambient sound failed to load (logged once):", error?.message || error);
-        }
+
+    try {
+      soundObject = createAudioPlayer(require("../../assets/audio/music/menu-ambient.mp3"));
+      soundObject.loop = true;
+      // Honours the player's ambience setting instead of a hardcoded 0.15,
+      // which meant the slider in Settings did nothing on this screen.
+      soundObject.volume = typeof ambienceVolume === 'number' ? ambienceVolume : 0.4;
+      soundObject.play();
+    } catch (error) {
+      soundObject = null;
+      if (!ambientSoundWarned) {
+        ambientSoundWarned = true;
+        console.warn("[CaseFile] Ambient sound failed to load (logged once):", error?.message || error);
       }
     }
-    
-    loadAmbientSound();
-    
+
     return () => {
-       if (soundObject) {
-         soundObject.unloadAsync();
-       }
+      const player = soundObject;
+      soundObject = null;
+      if (!player) return;
+      // remove() is registry bookkeeping only (AudioModule.kt: `players.remove(
+      // player.id)`) — it neither stops playback nor frees the native player.
+      // Without release() this looping ambient bed kept playing under every
+      // later screen, and since this effect is keyed on [ambienceVolume], every
+      // drag of the Settings slider leaked another copy on top.
+      try { player.pause(); } catch (e) { /* already gone */ }
+      try { player.remove(); } catch (e) { /* already gone */ }
+      try { player.release(); } catch (e) { /* already released */ }
     };
-  }, []);
+  }, [ambienceVolume]);
 
   const storyUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const unlockTarget = storyUnlockAt || nextUnlockAt;
@@ -480,7 +489,14 @@ export default function CaseFileScreen({
   const [collectedEvidence, setCollectedEvidence] = useState([]);
   // EXAMINE: labels collected via tapping this visit, to avoid redundant ingests.
   const examinedLabelsRef = useRef(new Set());
-  useEffect(() => { examinedLabelsRef.current = new Set(); }, [caseNumber]);
+  // NOTE: keyed on activeCase?.caseNumber, not the `caseNumber` const, which is
+  // declared further down this same scope. Referencing it here relied on the
+  // preset downlevelling `const` to `var`; with real block scoping it is a
+  // ReferenceError on every render, and as written the dependency was always
+  // undefined, so the dedup set never reset between subchapters and a fragment
+  // re-collected in a later scene was silently skipped (never deepening into a
+  // motif).
+  useEffect(() => { examinedLabelsRef.current = new Set(); }, [activeCase?.caseNumber]);
 
   const handleExamineFragment = useCallback((frag) => {
     if (!frag || !frag.label || typeof onIngestFragments !== "function") return;
@@ -870,6 +886,14 @@ export default function CaseFileScreen({
   // - Puzzle is pending (narrative done, puzzle not done)
   // - Narrative is in progress (still reading)
   const showNextBriefingCTA = Boolean((pendingStoryAdvance || isCaseSolved) && typeof onContinueStory === "function" && !storyLocked && !awaitingDecision && !hideContinueInvestigationCTA);
+
+  // A scene with no prose at all is a failed generation, whatever the campaign
+  // state says. The retry CTA above is gated on a solved / pending-advance
+  // state that this path never reaches, so the player was left on a case file
+  // with the placeholder title, an empty page, and nothing to tap.
+  const showGenerationFailure = Boolean(
+    isStoryMode && !hasNarrative && !isGenerating && typeof onContinueStory === 'function',
+  );
   const nextStoryLabel = storyCampaign?.chapter != null && storyCampaign?.subchapter != null 
     ? `Chapter ${storyCampaign.chapter}.${storyCampaign.subchapter}` 
     : "the next chapter";
@@ -882,6 +906,9 @@ export default function CaseFileScreen({
   const selectedOptionKey = decisionChoice?.optionKey || (lastDecision?.caseNumber === caseNumber ? lastDecision.optionKey : null);
 
   const decisionOptions = useMemo(() => decisionOptionsFrom(storyDecision), [storyDecision]);
+  // Forwarded to the Theory climax, which is the only screen that renders it
+  // (the decision panel that used to read it is hidden at the climax).
+  const decisionIntro = useMemo(() => decisionIntroFrom(storyDecision), [storyDecision]);
 
   const subchapterIndex = Number(storyMeta?.subchapter);
   const isThirdSubchapter = subchapterIndex === 3;
@@ -1033,7 +1060,7 @@ export default function CaseFileScreen({
               actionLabel: puzzleActionLabel,
               actionIcon: "🔮",
               // Pass the resolved belief options so the Theory climax presents them.
-              onPress: () => onProceedToPuzzle(decisionOptions),
+              onPress: () => onProceedToPuzzle(decisionOptions, decisionIntro),
             };
           }
           // Still reading — no CTA yet.
@@ -1093,7 +1120,7 @@ export default function CaseFileScreen({
       };
     }
     return null;
-  }, [countdown, isStoryMode, isThirdSubchapter, nextStoryLabel, onContinueStory, onReturnHome, pendingStoryAdvance, showNextBriefingCTA, storyLocked, hasLockedDecision, isSubchapterC, isTheoryClimax, decisionOptions, narrativeComplete, existingBranchingChoice, isCaseSolved, onProceedToPuzzle, hasPreDecision, puzzleMode, puzzleActionLabel, hideContinueInvestigationCTA]);
+  }, [countdown, isStoryMode, isThirdSubchapter, nextStoryLabel, onContinueStory, onReturnHome, pendingStoryAdvance, showNextBriefingCTA, storyLocked, hasLockedDecision, isSubchapterC, isTheoryClimax, decisionOptions, decisionIntro, narrativeComplete, existingBranchingChoice, isCaseSolved, onProceedToPuzzle, hasPreDecision, puzzleMode, puzzleActionLabel, hideContinueInvestigationCTA]);
 
   const handleSelectOption = useCallback((option) => {
     if (!option) return;
@@ -1155,7 +1182,13 @@ export default function CaseFileScreen({
   const unlockLabel = countdown
     ? storyLocked ? 'Next chapter unlocks in' : 'Next case unlocks in'
     : storyLocked ? 'Next chapter unlocks' : 'Next case unlocks';
-  const unlockValue = countdown || (storyLocked ? 'After 24 hours' : 'At dawn');
+  // The cadence is 6h (chapters 3-5) then 12h. This said "After 24 hours",
+  // a number the game has never used, on the one screen a waiting player reads.
+  const gateNextChapter = Number(String(caseNumber || '001A').slice(0, 3)) + 1;
+  const gateHours = Math.round(
+    (gateNextChapter >= LONG_GATE_CHAPTER ? CHAPTER_UNLOCK_DELAY_MS : EARLY_CHAPTER_UNLOCK_DELAY_MS) / 3600000,
+  );
+  const unlockValue = countdown || (storyLocked ? `About ${gateHours} hours` : 'At dawn');
   const footerRibbonStyle = {
       borderRadius: scaleRadius(RADIUS.md),
       paddingHorizontal: scaleSpacing(compact ? SPACING.sm : SPACING.md),
@@ -1361,6 +1394,7 @@ export default function CaseFileScreen({
                     <NarrativePager
                       pages={narrativePages}
                       palette={palette}
+                      reducedMotion={reducedMotion}
                       showDecisionPrompt={showDecisionPrompt}
                       onRevealDecision={handleRevealDecisionPanel}
                       onComplete={() => {
@@ -1393,6 +1427,22 @@ export default function CaseFileScreen({
                         ⚠️ {generationError}
                       </Text>
                     )}
+                  </View>
+                )}
+
+                {/* A generation that produced nothing: say so, and offer the retry. */}
+                {showGenerationFailure && !showNextBriefingCTA && (
+                  <View style={{ marginTop: scaleSpacing(SPACING.sm) }}>
+                    <Text style={[styles.errorHint, { color: '#ff4444', fontSize: slugSize, marginBottom: scaleSpacing(SPACING.xs) }]}>
+                      {generationError
+                        ? `⚠️ ${generationError}`
+                        : '⚠️ This chapter did not come through. Check your connection and try again.'}
+                    </Text>
+                    <PrimaryButton
+                      label="Retry Chapter Generation"
+                      onPress={onContinueStory}
+                      fullWidth
+                    />
                   </View>
                 )}
 
@@ -1527,7 +1577,7 @@ const styles = StyleSheet.create({
   boardFrame: { flex: 1, width: "100%", position: "relative", overflow: "hidden", padding: 1 },
   boardSurface: { flex: 1, width: "100%", position: "relative", overflow: "hidden" },
   boardGlow: { position: "absolute", top: -120, left: -80, opacity: 0.5 },
-  boardNoise: { ...StyleSheet.absoluteFillObject, opacity: 0.08 },
+  boardNoise: { ...StyleSheet.absoluteFill, opacity: 0.08 },
   boardCorner: { position: "absolute", width: 72, height: 72, opacity: 0.4 },
   boardCornerTl: { top: -4, left: -4 },
   boardCornerTr: { top: -4, right: -4, transform: [{ scaleX: -1 }] },
