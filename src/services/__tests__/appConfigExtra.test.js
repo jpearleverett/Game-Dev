@@ -49,20 +49,24 @@ describe('app.config.js extra', () => {
     });
   });
 
-  it('omits every unset value rather than emitting null', () => {
+  it('omits every unset optional value rather than emitting null', () => {
     const extra = loadExtra();
-    expect(Object.keys(extra)).toEqual([]);
+    expect(extra.eas).toEqual({ projectId: '2b5c804f-d2db-4d52-9cff-14744f0c60d7' });
+    const optionalKeys = Object.keys(extra).filter((k) => k !== 'eas');
+    expect(optionalKeys).toEqual([]);
   });
 
-  it('never emits a non-string value for any key', () => {
+  it('never emits a non-string value for any optional key', () => {
     process.env.GEMINI_PROXY_URL = 'https://example.test/api/gemini';
     const extra = loadExtra();
-    Object.entries(extra).forEach(([key, value]) => {
-      expect(typeof value).toBe('string');
-      // The specific regression: `{}` is truthy and stringifies to
-      // "[object Object]", which is what went out as an auth header.
-      expect(value).not.toEqual({});
-    });
+    Object.entries(extra)
+      .filter(([key]) => key !== 'eas')
+      .forEach(([, value]) => {
+        expect(typeof value).toBe('string');
+        // The specific regression: `{}` is truthy and stringifies to
+        // "[object Object]", which is what went out as an auth header.
+        expect(value).not.toEqual({});
+      });
   });
 
   it('passes through configured values trimmed', () => {

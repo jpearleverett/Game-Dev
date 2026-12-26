@@ -43,6 +43,7 @@ export default {
   expo: {
     name: 'Dead Letters',
     slug: 'dead-letters',
+    owner: 'jpearleverett',
     version: '1.0.0',
     orientation: 'portrait',
     userInterfaceStyle: 'dark',
@@ -52,19 +53,25 @@ export default {
       resizeMode: 'cover',
       backgroundColor: '#1a1a1a',
     },
+    runtimeVersion: {
+      policy: 'appVersion',
+    },
+    updates: {
+      url: 'https://u.expo.dev/2b5c804f-d2db-4d52-9cff-14744f0c60d7',
+    },
     assetBundlePatterns: ['assets/**/*'],
     ios: {
       supportsTablet: true,
-      bundleIdentifier: 'com.deadletters.game',
+      bundleIdentifier: 'com.deadletters.app',
       buildNumber: '1.0.0',
       icon: './assets/icon.png',
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: '#1a1a1a',
+        backgroundColor: '#0b0b0b',
         foregroundImage: './assets/adaptive-icon.png',
       },
-      package: 'com.deadletters.game',
+      package: 'com.deadletters.app',
       versionCode: 1,
       permissions: [],
       icon: './assets/icon.png',
@@ -93,30 +100,35 @@ export default {
       'expo-splash-screen',
       'expo-status-bar',
     ],
-    extra: compact({
-      // ========== PRODUCTION (Recommended) ==========
-      // Your Cloudflare Worker URL - API key stays secure on server
-      geminiProxyUrl: optional(process.env.GEMINI_PROXY_URL),
+    extra: {
+      eas: {
+        projectId: '2b5c804f-d2db-4d52-9cff-14744f0c60d7',
+      },
+      ...compact({
+        // ========== PRODUCTION (Recommended) ==========
+        // Your Vercel proxy URL - API key stays secure on server
+        geminiProxyUrl: optional(process.env.GEMINI_PROXY_URL),
 
-      // Optional: App token for extra proxy authentication
-      appToken: optional(process.env.APP_TOKEN),
+        // Optional: App token for extra proxy authentication
+        appToken: optional(process.env.APP_TOKEN),
 
-      // ========== ANALYTICS (optional) ==========
-      // PostHog project API key + host. Without a key, analytics stay local
-      // (console only) — the game never blocks on this.
-      posthogApiKey: optional(process.env.POSTHOG_API_KEY),
-      posthogHost: optional(process.env.POSTHOG_HOST),
+        // ========== ANALYTICS (optional) ==========
+        // PostHog project API key + host. Without a key, analytics stay local
+        // (console only) — the game never blocks on this.
+        posthogApiKey: optional(process.env.POSTHOG_API_KEY),
+        posthogHost: optional(process.env.POSTHOG_HOST),
 
-      // ========== IN-APP PURCHASES (optional) ==========
-      // RevenueCat public SDK keys. Without them PurchaseService falls back to
-      // its mock backend and warns; it never configures with a placeholder.
-      revenueCatAppleKey: optional(process.env.REVENUECAT_APPLE_KEY),
-      revenueCatGoogleKey: optional(process.env.REVENUECAT_GOOGLE_KEY),
+        // ========== IN-APP PURCHASES (optional) ==========
+        // RevenueCat public SDK keys. Without them PurchaseService falls back to
+        // its mock backend and warns; it never configures with a placeholder.
+        revenueCatAppleKey: optional(process.env.REVENUECAT_APPLE_KEY),
+        revenueCatGoogleKey: optional(process.env.REVENUECAT_GOOGLE_KEY),
 
-      // ========== DEVELOPMENT ONLY ==========
-      // Direct API key - only use for local development
-      // This gets embedded in the app and is NOT secure for distribution
-      geminiApiKey: optional(process.env.GEMINI_API_KEY),
-    }),
+        // ========== DEVELOPMENT ONLY ==========
+        // Direct API key - only use for local development
+        // This gets embedded in the app and is NOT secure for distribution
+        geminiApiKey: optional(process.env.GEMINI_API_KEY),
+      }),
+    },
   },
 };

@@ -8,13 +8,15 @@ node_modules/
 dist/
 web-build/
 
-# Native builds
+# Native builds & credentials
 *.orig.*
 *.jks
 *.p8
 *.p12
 *.key
 *.mobileprovision
+secrets/
+*service-account*.json
 
 # Metro
 .metro-health-check*
