@@ -1,201 +1,194 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
-import ComicPanelCard from '../components/ComicPanelCard';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
-import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
+import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING } from '../constants/layout';
 
-const MESSAGE = [
+const LINES = [
   "You've read this before.",
   "You just don't remember yet.",
-  "When the envelope arrives, it all begins.",
+  'When the envelope arrives, it all begins.',
   "When you write this letter, you'll remember.",
 ];
 
-const TYPE_DELAY = 28;
-const PARAGRAPH_DELAY = 260;
-
 export default function PrologueScreen({ onBegin, reducedMotion = false }) {
-  const timersRef = useRef([]);
-  const [displayedParagraphs, setDisplayedParagraphs] = useState(() => (reducedMotion ? MESSAGE : MESSAGE.map(() => '')));
+  const insets = useSafeAreaInsets();
   const [revealedAll, setRevealedAll] = useState(Boolean(reducedMotion));
-
-  const clearAllTimers = useCallback(() => {
-    timersRef.current.forEach(clearTimeout);
-    timersRef.current = [];
-  }, []);
+  const fadeAnims = useRef(LINES.map(() => new Animated.Value(reducedMotion ? 1 : 0))).current;
+  const ctaAnim = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const animRef = useRef(null);
 
   const revealAll = useCallback(() => {
-    if (revealedAll) return;
-    clearAllTimers();
-    setDisplayedParagraphs(MESSAGE);
+    animRef.current?.stop?.();
+    fadeAnims.forEach((a) => a.setValue(1));
+    ctaAnim.setValue(1);
     setRevealedAll(true);
-  }, [clearAllTimers, revealedAll]);
-
-  useEffect(() => {
-    setDisplayedParagraphs(reducedMotion ? MESSAGE : MESSAGE.map(() => ''));
-    setRevealedAll(Boolean(reducedMotion));
-  }, [reducedMotion]);
+  }, [ctaAnim, fadeAnims]);
 
   useEffect(() => {
     if (reducedMotion) {
+      revealAll();
       return undefined;
     }
 
-    clearAllTimers();
+    fadeAnims.forEach((a) => a.setValue(0));
+    ctaAnim.setValue(0);
+    setRevealedAll(false);
 
-    let paragraphIndex = 0;
-    let charIndex = 0;
-
-    const schedule = (cb, delay) => {
-      const id = setTimeout(cb, delay);
-      timersRef.current.push(id);
-    };
-
-    const typeNext = () => {
-      if (paragraphIndex >= MESSAGE.length) {
-        setRevealedAll(true);
-        return;
-      }
-
-      const currentIdx = paragraphIndex;
-      const target = MESSAGE[currentIdx];
-
-      if (charIndex < target.length) {
-        const nextSlice = target.slice(0, charIndex + 1);
-        setDisplayedParagraphs((prev) =>
-          prev.map((p, idx) => (idx === currentIdx ? nextSlice : p))
-        );
-        charIndex += 1;
-        schedule(typeNext, TYPE_DELAY);
-      } else {
-        paragraphIndex += 1;
-        charIndex = 0;
-        if (paragraphIndex < MESSAGE.length) {
-          schedule(typeNext, PARAGRAPH_DELAY);
-        } else {
-          setRevealedAll(true);
-        }
-      }
-    };
-
-    schedule(typeNext, 400);
+    const sequence = Animated.stagger(
+      220,
+      [
+        ...fadeAnims.map((anim) =>
+          Animated.timing(anim, {
+            toValue: 1,
+            duration: 380,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ),
+        Animated.timing(ctaAnim, {
+          toValue: 1,
+          duration: 320,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ],
+    );
+    animRef.current = sequence;
+    sequence.start(({ finished }) => {
+      if (finished) setRevealedAll(true);
+    });
 
     return () => {
-      clearAllTimers();
+      sequence.stop();
     };
-  }, [reducedMotion, clearAllTimers]);
+  }, [reducedMotion, fadeAnims, ctaAnim, revealAll]);
+
+  const topPad = Math.max((insets?.top || 0) + 14, 24);
+  const bottomPad = Math.max((insets?.bottom || 0) + 20, 28);
 
   return (
-    <ScreenSurface variant="default" glow="violet">
+    <View style={styles.container}>
+      {/* Full-bleed comic cold-open artwork */}
+      <View style={styles.artStage} pointerEvents="none">
+        <Image
+          source={COMIC_SCREENS.prologue_letter}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+        <LinearGradient
+          colors={['rgba(10,8,7,0.68)', 'rgba(10,8,7,0.08)', 'rgba(10,8,7,0.35)', '#0C0A09']}
+          locations={[0, 0.28, 0.72, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+
+      {/* Subtle issue masthead */}
+      <View style={[styles.masthead, { paddingTop: topPad }]} pointerEvents="none">
+        <Text style={styles.kicker}>PROLOGUE · MARDEN</Text>
+      </View>
+
+      {/* Tap-anywhere prose stage */}
       <Pressable
-        style={styles.header}
+        style={styles.proseStage}
         onPress={revealAll}
         disabled={revealedAll}
         accessibilityRole={revealedAll ? undefined : 'button'}
-        accessibilityLabel={revealedAll ? undefined : 'Tap to reveal full prologue'}
+        accessibilityLabel={revealedAll ? undefined : 'Tap to reveal all text'}
       >
-        <View style={styles.headerRow}>
-          <MaterialCommunityIcons name="email-alert-outline" size={24} color={COLORS.cigaretteSmoke} />
-          <Text style={styles.envelope}>NEW MESSAGE</Text>
+        <View style={styles.proseBlock}>
+          <Text style={styles.captionBar}>4:47 PM · A BLACK ENVELOPE WAITS ON YOUR DESK</Text>
+          {LINES.map((line, index) => (
+            <Animated.Text
+              key={index}
+              style={[
+                styles.line,
+                index === LINES.length - 1 && styles.lineAccent,
+                { opacity: fadeAnims[index] },
+              ]}
+            >
+              {line}
+            </Animated.Text>
+          ))}
         </View>
-        <View style={styles.divider} />
-        <Text style={styles.meta}>From: Unknown</Text>
-        <Text style={styles.meta}>Subject: Remember?</Text>
       </Pressable>
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <Pressable
-          onPress={revealAll}
-          disabled={revealedAll}
-          style={styles.bodyTap}
-          accessibilityRole={revealedAll ? undefined : 'button'}
-          accessibilityLabel={revealedAll ? undefined : 'Tap to reveal all text'}
-        >
-          <ComicPanelCard
-            source={COMIC_SCREENS.prologue_letter}
-            issueTag="PROLOGUE · MARDEN"
-            caption="The black envelope waited before the rain began."
-            anomalyLevel="subtle"
-            aspectRatio={4 / 3}
-            reducedMotion={reducedMotion}
-            style={{ marginBottom: SPACING.lg }}
-          />
-          {displayedParagraphs.map((paragraph, index) =>
-            paragraph ? (
-              <Text key={index} style={styles.paragraph}>
-                {paragraph}
-              </Text>
-            ) : null
-          )}
-          {!revealedAll ? (
-            <Text style={styles.skipHint}>Tap anywhere to reveal</Text>
-          ) : null}
-        </Pressable>
-      </ScrollView>
-      <View style={styles.footer}>
+
+      {/* Direct action straight into Issue 01 */}
+      <Animated.View style={[styles.footer, { paddingBottom: bottomPad, opacity: ctaAnim }]}>
         <PrimaryButton
           label="Begin Investigation"
           onPress={onBegin}
+          fullWidth
           icon={<MaterialCommunityIcons name="arrow-right" size={20} color="#2a120c" />}
         />
-      </View>
-    </ScreenSurface>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    marginBottom: SPACING.lg,
+  container: {
+    flex: 1,
+    backgroundColor: '#0C0A09',
   },
-  headerRow: {
-    flexDirection: 'row',
+  artStage: {
+    height: '52%',
+    width: '100%',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  masthead: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: SPACING.lg,
     alignItems: 'center',
-    gap: SPACING.sm,
   },
-  envelope: {
-    fontFamily: FONTS.primaryBold,
-    fontSize: FONT_SIZES.lg,
-    color: COLORS.cigaretteSmoke,
-    letterSpacing: 3,
-  },
-  divider: {
-    marginTop: SPACING.sm,
-    marginBottom: SPACING.sm,
-    height: 1,
-    backgroundColor: COLORS.fogGray,
-  },
-  meta: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    letterSpacing: 2,
-    color: COLORS.fogGrayLight,
-  },
-  body: {
-    flexGrow: 1,
-    paddingVertical: SPACING.lg,
-  },
-  bodyTap: {
-    flexGrow: 1,
-  },
-  paragraph: {
-    fontFamily: FONTS.secondary,
-    fontSize: FONT_SIZES.md,
-    lineHeight: LINE_HEIGHTS.relaxed,
-    color: COLORS.offWhite,
-    marginBottom: SPACING.md,
-  },
-  skipHint: {
-    fontFamily: FONTS.mono,
+  kicker: {
+    fontFamily: FONTS.monoBold,
     fontSize: 11,
-    letterSpacing: 1.4,
-    color: COLORS.textMuted,
-    marginTop: SPACING.sm,
+    letterSpacing: 3.2,
+    color: COLORS.underCyan,
+    textShadowColor: 'rgba(0, 0, 0, 0.85)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
+    overflow: 'visible',
+  },
+  proseStage: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  proseBlock: {
+    gap: 12,
+  },
+  captionBar: {
+    fontFamily: FONTS.mono,
+    fontSize: 10.5,
+    letterSpacing: 2,
+    color: COLORS.amberLight,
+    marginBottom: 6,
+    opacity: 0.9,
+  },
+  line: {
+    fontFamily: FONTS.secondary,
+    fontSize: 21,
+    lineHeight: 30,
+    color: COLORS.offWhite,
+  },
+  lineAccent: {
+    color: COLORS.amberLight,
+    fontFamily: FONTS.secondaryBold,
   },
   footer: {
-    marginTop: SPACING.lg,
+    paddingHorizontal: 24,
+    paddingTop: SPACING.md,
   },
 });

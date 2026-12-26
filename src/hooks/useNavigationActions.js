@@ -78,8 +78,19 @@ export function useNavigationActions(navigation, game, audio) {
 
   const handlePrologueComplete = useCallback(() => {
     markPrologueSeen();
-    navigation.replace(progress.tutorialCompleted ? 'Desk' : 'Tutorial');
-  }, [markPrologueSeen, navigation, progress.tutorialCompleted]);
+    markTutorialComplete();
+    const curCheckpoints = progress?.chapterCheckpoints?.checkpoints || [];
+    if (!curCheckpoints.some((cp) => cp?.chapter === 1)) {
+      saveChapterCheckpoint?.(1, 1, 'ROOT');
+    }
+    navigation.reset({
+      index: 1,
+      routes: [
+        { name: 'Desk' },
+        { name: 'CaseFile', params: { caseNumber: '001A' } },
+      ],
+    });
+  }, [markPrologueSeen, markTutorialComplete, progress?.chapterCheckpoints?.checkpoints, saveChapterCheckpoint, navigation]);
 
   const handleTutorialComplete = useCallback(() => {
     markTutorialComplete();
@@ -89,12 +100,10 @@ export function useNavigationActions(navigation, game, audio) {
   const handleSplashContinue = useCallback(() => {
     if (!progress.seenPrologue) {
       navigation.replace('Prologue');
-    } else if (!progress.tutorialCompleted) {
-      navigation.replace('Tutorial');
     } else {
       navigation.replace('Desk');
     }
-  }, [progress.seenPrologue, progress.tutorialCompleted, navigation]);
+  }, [progress.seenPrologue, navigation]);
 
   const handleStartCase = useCallback(async () => {
     const bypassCompletedGuard = pendingDailyStoryAdvance;

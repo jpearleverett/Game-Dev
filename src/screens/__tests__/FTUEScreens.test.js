@@ -202,7 +202,7 @@ describe('FTUE Screens', () => {
   });
 
   describe('PrologueScreen', () => {
-    test('mounts, tap-to-reveal completes all prose paragraphs cleanly, and Begin Investigation button invokes callback', () => {
+    test('mounts, renders graphic-novel cold open, tap-to-reveal finishes smoothly, and Begin Investigation invokes callback', () => {
       jest.useFakeTimers();
       mockSettings = { reducedMotion: false };
       const onBegin = jest.fn();
@@ -216,33 +216,20 @@ describe('FTUE Screens', () => {
         );
       });
 
-      // Initially reveals nothing yet and displays skip hint
-      let texts = getAllText(tree);
-      expect(texts).toContain('NEW MESSAGE');
-      expect(texts).toContain('From: Unknown');
-      expect(texts).toContain('Subject: Remember?');
-      expect(texts).toContain('Tap anywhere to reveal');
-      expect(texts).not.toContain("When you write this letter, you'll remember.");
+      const texts = getAllText(tree);
+      expect(texts).toContain('PROLOGUE · MARDEN');
+      expect(texts).toContain("You've read this before.");
+      expect(texts).toContain("You just don't remember yet.");
+      expect(texts).toContain('When the envelope arrives, it all begins.');
+      expect(texts).toContain("When you write this letter, you'll remember.");
 
-      // Advance briefly so typewriter starts mid-sentence
-      act(() => {
-        jest.advanceTimersByTime(500);
-      });
-
-      // Tap body overlay to reveal entire prose immediately
+      // Tap prose stage to complete fade reveal immediately
       const revealBtn = findButton(tree, 'Tap to reveal all text');
       act(() => {
         revealBtn.props.onPress();
       });
 
-      texts = getAllText(tree);
-      expect(texts).toContain("You've read this before.");
-      expect(texts).toContain("You just don't remember yet.");
-      expect(texts).toContain('When the envelope arrives, it all begins.');
-      expect(texts).toContain("When you write this letter, you'll remember.");
-      expect(texts).not.toContain('Tap anywhere to reveal');
-
-      // Begin Investigation primary button has accessible label, dark ink icon, and fires onBegin
+      // Begin Investigation primary button has accessible label and fires onBegin
       const beginBtn = findButton(tree, 'Begin Investigation');
       expect(beginBtn.props.accessibilityRole).toBe('button');
       act(() => {

@@ -387,8 +387,8 @@ export default function TheoryScreen({ navigation, route }) {
         <Text style={styles.title}>What do you believe?</Text>
         <Text style={styles.lede}>
           {isFinale
-            ? 'Choose what you believe is really happening beneath Marden. Nothing after this tests it; this final reading closes the case.'
-            : 'Choose what you believe is really happening beneath Marden. The chapter ahead bears your reading out, or subverts it, and steers where the story goes.'}
+            ? 'Your final reading closes the case.'
+            : 'Commit your theory. The next chapter bears it out, or proves how badly Marden can lie.'}
         </Text>
       </View>
 
@@ -426,71 +426,9 @@ export default function TheoryScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {surfacedNodes.length > 0 ? (
-          <>
-            <Text style={styles.sectionLabel}>WHAT THE MAP HAS REVEALED</Text>
-            <Text style={styles.sectionHint}>The truths you have pulled from the Under-Map, and what your reading rests on.</Text>
-            <View style={styles.nodeList}>
-              {surfacedNodes.slice(0, 3).map((n) => (
-                <View key={n.id} style={styles.nodeRow}>
-                  <MaterialCommunityIcons name="map-marker-star" size={15} color={COLORS.accentSecondary} />
-                  <Text style={styles.nodeText}>{n.revelation}</Text>
-                </View>
-              ))}
-              {surfacedNodes.length > 3 ? (
-                <Text style={styles.nodeMore}>+{surfacedNodes.length - 3} more truth{surfacedNodes.length - 3 === 1 ? '' : 's'} you have uncovered</Text>
-              ) : null}
-            </View>
-          </>
-        ) : null}
-
-        <Text style={[styles.sectionLabel, { marginTop: surfacedNodes.length ? SPACING.lg : 0 }]}>YOUR EVIDENCE</Text>
-        {map.fragments.length === 0 ? (
-          <Text style={styles.muted}>You collected no fragments this chapter, so the map stays dark. You can still commit a read.</Text>
-        ) : (
-          <>
-            <Text style={styles.sectionHint}>Everything you have gathered. Tap a fragment to re-read its clue, then choose your reading below.</Text>
-            <View style={styles.fragWrap}>
-              {map.fragments.map((f) => {
-                const m = metaFor(f.kind);
-                const open = expanded.has(f.id);
-                return (
-                  <Pressable
-                    key={f.id}
-                    onPress={() => toggleExpand(f.id)}
-                    style={[styles.frag, { borderLeftColor: m.color, borderColor: COLORS.panelOutline }]}
-                    accessibilityRole="button"
-                    accessibilityLabel={f.label}
-                    accessibilityHint="Tap to read the full clue"
-                  >
-                    <View style={styles.fragTop}>
-                      <MaterialCommunityIcons name={m.icon} size={14} color={m.color} />
-                      {isMotif(f) ? (
-                        <View style={[styles.motifBadge, { marginLeft: 'auto' }]}>
-                          <MaterialCommunityIcons name="refresh" size={10} color={COLORS.amberLight || COLORS.accentSecondary} />
-                          <Text style={styles.motifText}>×{f.seen}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text style={styles.fragLabel}>{f.label}</Text>
-                    {f.detail ? <Text style={styles.fragDetail} numberOfLines={open ? undefined : 2}>{f.detail}</Text> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        )}
-
-        <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>WHAT DO YOU BELIEVE?</Text>
+        <Text style={styles.sectionLabel}>CHOOSE YOUR READING</Text>
         {beliefs.length > 0 && beliefIntro ? (
           <Text style={styles.beliefIntro}>{beliefIntro}</Text>
-        ) : null}
-        {beliefs.length > 0 ? (
-          <Text style={styles.sectionHint}>
-            {isFinale
-              ? 'Your one real choice. Nothing after this tests it; this is the reading Ray walks out with.'
-              : 'Your one real choice. The chapter ahead bears it out, or subverts it.'}
-          </Text>
         ) : null}
         {beliefs.length === 0 && metaPending ? (
           <Text style={styles.sectionHint}>Reading the chapter…</Text>
@@ -566,6 +504,57 @@ export default function TheoryScreen({ navigation, route }) {
             </Text>
           </Animated.View>
         ) : null}
+
+        {surfacedNodes.length > 0 ? (
+          <>
+            <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>WHAT THE MAP REVEALED</Text>
+            <View style={styles.nodeList}>
+              {surfacedNodes.slice(0, 3).map((n) => (
+                <View key={n.id} style={styles.nodeRow}>
+                  <MaterialCommunityIcons name="map-marker-star" size={15} color={COLORS.accentSecondary} />
+                  <Text style={styles.nodeText}>{n.revelation}</Text>
+                </View>
+              ))}
+              {surfacedNodes.length > 3 ? (
+                <Text style={styles.nodeMore}>+{surfacedNodes.length - 3} more truth{surfacedNodes.length - 3 === 1 ? '' : 's'} uncovered</Text>
+              ) : null}
+            </View>
+          </>
+        ) : null}
+
+        <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>YOUR EVIDENCE</Text>
+        {map.fragments.length === 0 ? (
+          <Text style={styles.muted}>No clues pinned yet. You can still commit a reading above.</Text>
+        ) : (
+          <View style={styles.fragWrap}>
+            {map.fragments.map((f) => {
+              const m = metaFor(f.kind);
+              const open = expanded.has(f.id);
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => toggleExpand(f.id)}
+                  style={[styles.frag, { borderLeftColor: m.color, borderColor: COLORS.panelOutline }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={f.label}
+                  accessibilityHint="Tap to read the full clue"
+                >
+                  <View style={styles.fragTop}>
+                    <MaterialCommunityIcons name={m.icon} size={14} color={m.color} />
+                    {isMotif(f) ? (
+                      <View style={[styles.motifBadge, { marginLeft: 'auto' }]}>
+                        <MaterialCommunityIcons name="refresh" size={10} color={COLORS.amberLight || COLORS.accentSecondary} />
+                        <Text style={styles.motifText}>×{f.seen}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.fragLabel}>{f.label}</Text>
+                  {f.detail ? <Text style={styles.fragDetail} numberOfLines={open ? undefined : 2}>{f.detail}</Text> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
 
       <View style={styles.footer}>

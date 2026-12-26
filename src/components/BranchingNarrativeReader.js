@@ -1,10 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   Easing,
-  FlatList,
-  ImageBackground,
   Modal,
   Platform,
   Pressable,
@@ -12,55 +10,21 @@ import {
   StyleSheet,
   Text,
   View,
-} from "react-native";
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
+} from 'react-native';
+import { Image } from 'expo-image';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
-import TypewriterText from "./TypewriterText";
-import ComicPanelCard from "./ComicPanelCard";
-import ComicPanelLightbox from "./ComicPanelLightbox";
-import { FONTS, FONT_SIZES } from "../constants/typography";
-import { SPACING, RADIUS } from "../constants/layout";
-import { COLORS } from "../constants/colors";
-import { useGame } from "../context/GameContext";
-import { useAudioOptional } from "../context/AudioContext";
-import { mapDepth } from "../data/underMap";
-import { LOCATION_ANCHORS, normalizeVisualBeat } from "../data/visualBible";
-import { comicPanelService } from "../services/ComicPanelService";
-import useResponsiveLayout from "../hooks/useResponsiveLayout";
-import { paginateNarrativeSegments, calculatePaginationParams } from "../utils/textPagination";
-import * as haptics from "../utils/haptics";
+import ComicPanelCard from './ComicPanelCard';
+import ComicPanelLightbox from './ComicPanelLightbox';
+import { FONTS, FONT_SIZES } from '../constants/typography';
+import { SPACING, RADIUS } from '../constants/layout';
+import { COLORS } from '../constants/colors';
+import { useGame } from '../context/GameContext';
+import { useAudioOptional } from '../context/AudioContext';
+import { LOCATION_ANCHORS, normalizeVisualBeat } from '../data/visualBible';
+import { comicPanelService } from '../services/ComicPanelService';
+import * as haptics from '../utils/haptics';
 
-// Noir/Detective paper texture background
-const CASE_FILE_BG = require("../../assets/images/ui/backgrounds/case-file-bg.jpg");
-
-// Tide-ledger prose: aged-paper ink in Work Sans, matching the design's
-// .prose-ink (16px / 1.9 line-height, deep ink #332617). Labels stay mono.
-const NOIR_TYPOGRAPHY = {
-  fontFamily: FONTS.primary,
-  color: '#332617',
-  fontSize: 16,
-  lineHeight: 30,
-  textShadowColor: 'transparent',
-  textShadowOffset: { width: 0, height: 0 },
-  textShadowRadius: 0,
-};
-
-// Heavy internal padding for paper margins
-const NOIR_PADDING = {
-  horizontal: 24,
-  vertical: 48,
-};
-
-// Page types for the graphic-novel + dossier narrative
-const PAGE_TYPES = {
-  PANEL: 'panel',
-  NARRATIVE: 'narrative',
-  CHOICE: 'choice',
-  LOADING: 'loading',
-};
-
-// Centralized reducedMotion-aware haptics wrappers
 function hapticLight() {
   (haptics.triggerLight || haptics.impactHaptic)?.();
 }
@@ -69,45 +33,28 @@ function hapticMedium() {
   (haptics.triggerMedium || haptics.impactHaptic)?.();
 }
 
-function hapticHeavy() {
-  (haptics.triggerHeavy || haptics.impactHaptic)?.();
-}
-
 function hapticSuccess() {
   (haptics.triggerSuccess || haptics.notificationHaptic)?.();
 }
 
-// Inline tappable phrase component
-// EXAMINE: ink-tones for fragment kinds, tuned for >= 4.5:1 WCAG AA contrast on aged-paper texture.
-const KIND_INK = {
-  symbol: '#6e4709',
-  place: '#1a5260',
-  person: '#8b261a',
-  phenomenon: '#523285',
-};
-const KIND_INK_HIGH_CONTRAST = {
-  symbol: '#4d3000',
-  place: '#0d3c47',
-  person: '#6e150b',
-  phenomenon: '#3b1c69',
+// High-contrast luminous clue ink on deep noir dark-editorial surface (#0D0B0A)
+const KIND_COLOR = {
+  symbol: '#F4C97A',
+  place: '#7AD9E8',
+  person: '#F08A7C',
+  phenomenon: '#C2A6FF',
 };
 const KIND_TINT = {
-  symbol: 'rgba(110,71,9,0.16)',
-  place: 'rgba(26,82,96,0.16)',
-  person: 'rgba(139,38,26,0.16)',
-  phenomenon: 'rgba(82,50,133,0.16)',
+  symbol: 'rgba(244, 201, 122, 0.16)',
+  place: 'rgba(122, 217, 232, 0.16)',
+  person: 'rgba(240, 138, 124, 0.16)',
+  phenomenon: 'rgba(194, 166, 255, 0.16)',
 };
-const KIND_TINT_HIGH_CONTRAST = {
-  symbol: 'rgba(77,48,0,0.24)',
-  place: 'rgba(13,60,71,0.24)',
-  person: 'rgba(110,21,11,0.24)',
-  phenomenon: 'rgba(59,28,105,0.24)',
-};
-const KIND_RGB = {
-  symbol: '110,71,9',
-  place: '26,82,96',
-  person: '139,38,26',
-  phenomenon: '82,50,133',
+const KIND_TINT_PINNED = {
+  symbol: 'rgba(244, 201, 122, 0.24)',
+  place: 'rgba(122, 217, 232, 0.24)',
+  person: 'rgba(240, 138, 124, 0.24)',
+  phenomenon: 'rgba(194, 166, 255, 0.24)',
 };
 const KIND_BADGE = {
   symbol: '◈',
@@ -116,95 +63,9 @@ const KIND_BADGE = {
   phenomenon: '✦',
 };
 
-// Three distinct noir choice accents (A = amber/gold, B = cyan/teal, C = crimson/rose)
-const CHOICE_ACCENTS = ['#8a5a0c', '#1a5a6a', '#9b2c35'];
+const CHOICE_ACCENTS = [COLORS.amberLight, COLORS.underCyan, COLORS.coralBright];
 
-const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
-  phrase,
-  note,
-  evidenceCard,
-  kind,
-  isFragment,
-  onTap,
-  isRevealed,
-  shimmer,
-  canonicalPhrase,
-  colorBlindMode = false,
-  highContrast = false,
-}) {
-  const handlePress = useCallback(() => {
-    if (isRevealed) {
-      hapticLight();
-    } else {
-      hapticMedium();
-    }
-    onTap({ phrase: canonicalPhrase || phrase, note, evidenceCard, kind, isFragment, isRevealed });
-  }, [isRevealed, phrase, canonicalPhrase, note, evidenceCard, kind, isFragment, onTap]);
-
-  const inkMap = highContrast ? KIND_INK_HIGH_CONTRAST : KIND_INK;
-  const tintMap = highContrast ? KIND_TINT_HIGH_CONTRAST : KIND_TINT;
-  const inkColor = inkMap[kind] || inkMap.phenomenon;
-  const tintColor = tintMap[kind] || tintMap.phenomenon;
-  const badgePrefix = isFragment && colorBlindMode ? `${KIND_BADGE[kind] || '✦'} ` : '';
-
-  const fragmentStyle = isFragment
-    ? {
-        color: inkColor,
-        backgroundColor: isRevealed || highContrast ? tintColor : 'transparent',
-        textDecorationLine: 'underline',
-        textDecorationStyle: isRevealed || highContrast ? 'solid' : 'dotted',
-        textDecorationColor: inkColor,
-        fontWeight: 'bold',
-      }
-    : null;
-
-  const baseStyle = [
-    styles.inlineTappable,
-    isFragment
-      ? fragmentStyle
-      : isRevealed ? styles.inlineTappableRevealed : styles.inlineTappableUnrevealed,
-  ];
-
-  if (isFragment && !isRevealed && shimmer && Platform.OS !== 'web') {
-    const rgb = KIND_RGB[kind] || KIND_RGB.phenomenon;
-    const backgroundColor = shimmer.interpolate({
-      inputRange: [0, 1],
-      outputRange: [`rgba(${rgb},${highContrast ? 0.14 : 0})`, `rgba(${rgb},${highContrast ? 0.36 : 0.28})`],
-    });
-    return (
-      <Animated.Text
-        onPress={handlePress}
-        accessibilityRole="button"
-        accessibilityLabel={`Examine ${kind || 'anomaly'}: ${phrase}`}
-        style={[...baseStyle, { backgroundColor }]}
-      >
-        {badgePrefix}
-        {phrase}
-      </Animated.Text>
-    );
-  }
-
-  const webStyle = Platform.OS === 'web'
-    ? {
-        cursor: 'pointer',
-        backgroundColor: isFragment ? tintColor : undefined,
-      }
-    : null;
-
-  return (
-    <Text
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={`Examine ${kind || 'detail'}: ${phrase}`}
-      style={[...baseStyle, webStyle]}
-    >
-      {badgePrefix}
-      {phrase}
-    </Text>
-  );
-});
-
-// Parse narrative text for tappable phrases
+// Parse narrative text for tappable phrases (longest match first, no overlaps)
 function parseTextWithDetails(text, details) {
   if (!details || details.length === 0 || !text) {
     return [{ type: 'text', content: text || '' }];
@@ -263,305 +124,288 @@ function parseTextWithDetails(text, details) {
   return segments;
 }
 
-// Render narrative text with inline tappable phrases
-const NarrativeTextWithDetails = React.memo(function NarrativeTextWithDetails({
-  isActive = true,
-  text,
-  details,
-  onDetailTap,
-  revealedDetails,
-  textStyle,
-  reducedMotion,
-  dropCap,
+const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
+  phrase,
+  canonicalPhrase,
+  note,
+  evidenceCard,
+  kind,
+  isFragment,
+  onTap,
+  isRevealed,
   colorBlindMode = false,
   highContrast = false,
 }) {
-  const segments = useMemo(() => parseTextWithDetails(text, details), [text, details]);
-  const shimmer = useRef(new Animated.Value(0)).current;
+  const handlePress = useCallback(() => {
+    if (isRevealed) {
+      hapticLight();
+    } else {
+      hapticMedium();
+    }
+    onTap({ phrase: canonicalPhrase || phrase, note, evidenceCard, kind, isFragment, isRevealed });
+  }, [isRevealed, phrase, canonicalPhrase, note, evidenceCard, kind, isFragment, onTap]);
 
-  const hasUncollected = useMemo(
-    () => segments.some((s) => s.type === 'tappable' && s.detail.__fragment && !revealedDetails.has(s.detail.phrase)),
-    [segments, revealedDetails],
+  const ink = KIND_COLOR[kind] || (isFragment ? COLORS.underViolet : COLORS.amberLight);
+  const bg = isRevealed
+    ? (KIND_TINT_PINNED[kind] || 'rgba(244, 201, 122, 0.2)')
+    : (KIND_TINT[kind] || 'rgba(244, 201, 122, 0.12)');
+  const prefix = isRevealed
+    ? '✓ '
+    : (isFragment && colorBlindMode ? `${KIND_BADGE[kind] || '✦'} ` : '');
+
+  return (
+    <Text
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={`Examine ${kind || 'clue'}: ${phrase}`}
+      style={[
+        styles.inlinePhrase,
+        {
+          color: ink,
+          backgroundColor: highContrast ? 'rgba(255,255,255,0.14)' : bg,
+          textDecorationColor: ink,
+          textDecorationStyle: isRevealed ? 'solid' : 'dotted',
+        },
+        Platform.OS === 'web' && { cursor: 'pointer' },
+      ]}
+    >
+      {prefix}
+      {phrase}
+    </Text>
   );
-  useEffect(() => {
-    if (reducedMotion || !hasUncollected || !isActive) {
-      shimmer.setValue(0);
-      return undefined;
-    }
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(shimmer, { toValue: 1, duration: 850, easing: Easing.inOut(Easing.quad), useNativeDriver: false }),
-      Animated.timing(shimmer, { toValue: 0, duration: 850, easing: Easing.inOut(Easing.quad), useNativeDriver: false }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [reducedMotion, hasUncollected, shimmer, isActive]);
-
-  const renderSegment = (segment, index) => {
-    if (segment.type === 'text') {
-      if (index === 0 && dropCap) {
-        const ci = segment.content.search(/\S/);
-        if (ci !== -1) {
-          const pre = segment.content.slice(0, ci);
-          const cap = segment.content[ci];
-          const rest = segment.content.slice(ci + 1);
-          return (
-            <Text key={index}>
-              {pre ? <Text>{pre}</Text> : null}
-              <Text style={styles.dropCap}>{cap}</Text>
-              {rest}
-            </Text>
-          );
-        }
-      }
-      return <Text key={index}>{segment.content}</Text>;
-    }
-    return (
-      <InlineTappablePhrase
-        key={index}
-        phrase={segment.content}
-        canonicalPhrase={segment.detail.phrase}
-        note={segment.detail.note}
-        evidenceCard={segment.detail.evidenceCard}
-        kind={segment.detail.kind}
-        isFragment={!!segment.detail.__fragment}
-        onTap={onDetailTap}
-        isRevealed={revealedDetails.has(segment.detail.phrase)}
-        shimmer={shimmer}
-        colorBlindMode={colorBlindMode}
-        highContrast={highContrast}
-      />
-    );
-  };
-
-  return <Text style={textStyle}>{segments.map(renderSegment)}</Text>;
 });
 
-// Per-page anomaly meter
-const AnomalyMeter = React.memo(function AnomalyMeter({ total, found, reducedMotion }) {
-  const prev = useRef(found);
-  const pulse = useRef(new Animated.Value(0)).current;
-  const moteY = useRef(new Animated.Value(0)).current;
-  const moteO = useRef(new Animated.Value(0)).current;
+const ProseBeat = React.memo(function ProseBeat({
+  text,
+  details,
+  revealedDetails,
+  onDetailTap,
+  dropCap = false,
+  colorBlindMode = false,
+  highContrast = false,
+}) {
+  const paragraphs = useMemo(() => {
+    if (!text) return [];
+    return String(text)
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+  }, [text]);
 
-  useEffect(() => {
-    if (found > prev.current) {
-      if (found >= total && total > 0) {
-        hapticSuccess();
-      }
-      if (!reducedMotion) {
-        pulse.setValue(0); moteY.setValue(0); moteO.setValue(1);
-        Animated.parallel([
-          Animated.sequence([
-            Animated.timing(pulse, { toValue: 1, duration: 150, useNativeDriver: true }),
-            Animated.timing(pulse, { toValue: 0, duration: 240, useNativeDriver: true }),
-          ]),
-          Animated.timing(moteY, { toValue: -26, duration: 720, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-          Animated.timing(moteO, { toValue: 0, duration: 720, useNativeDriver: true }),
-        ]).start();
-      }
-    }
-    prev.current = found;
-  }, [found, total, reducedMotion, pulse, moteY, moteO]);
-
-  if (!total) return null;
-  const complete = found >= total;
-  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.16] });
   return (
-    <View style={styles.anomalyMeter} pointerEvents="none">
-      <Animated.Text style={[styles.anomalyMote, { opacity: moteO, transform: [{ translateY: moteY }] }]}>◆</Animated.Text>
-      <Animated.Text style={[styles.anomalyMeterText, complete && styles.anomalyMeterDone, { transform: [{ scale }] }]}>
-        {complete ? '✦ PAGE FULLY SENSED' : `◆ ANOMALIES SENSED ${found}/${total}`}
-      </Animated.Text>
-      {!complete && found === 0 ? (
-        <Text style={styles.anomalyHint}>Tap marked phrases to pin fragments.</Text>
-      ) : null}
+    <View style={styles.proseWrap}>
+      {paragraphs.map((para, pIdx) => {
+        const segments = parseTextWithDetails(para, details);
+        const showDropCap = dropCap && pIdx === 0;
+        return (
+          <Text
+            key={pIdx}
+            style={[
+              styles.proseParagraph,
+              highContrast && styles.proseParagraphHighContrast,
+            ]}
+          >
+            {segments.map((seg, sIdx) => {
+              if (seg.type === 'text') {
+                if (showDropCap && sIdx === 0 && seg.content.length > 0) {
+                  const ci = seg.content.search(/\S/);
+                  if (ci !== -1) {
+                    const pre = seg.content.slice(0, ci);
+                    const cap = seg.content[ci];
+                    const rest = seg.content.slice(ci + 1);
+                    return (
+                      <Text key={sIdx}>
+                        {pre}
+                        <Text style={styles.dropCap}>{cap}</Text>
+                        {rest}
+                      </Text>
+                    );
+                  }
+                }
+                return <Text key={sIdx}>{seg.content}</Text>;
+              }
+              return (
+                <InlineTappablePhrase
+                  key={sIdx}
+                  phrase={seg.content}
+                  canonicalPhrase={seg.detail.phrase}
+                  note={seg.detail.note}
+                  evidenceCard={seg.detail.evidenceCard}
+                  kind={seg.detail.kind}
+                  isFragment={!!seg.detail.__fragment}
+                  onTap={onDetailTap}
+                  isRevealed={revealedDetails.has(seg.detail.phrase)}
+                  colorBlindMode={colorBlindMode}
+                  highContrast={highContrast}
+                />
+              );
+            })}
+          </Text>
+        );
+      })}
     </View>
   );
 });
 
-// Observation popup
-const ObservationPopup = React.memo(function ObservationPopup({
-  detail,
-  onDismiss,
-  reducedMotion,
-}) {
-  const slideAnim = useRef(new Animated.Value(50)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-  const { moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
+const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
+  const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 12)).current;
 
   useEffect(() => {
     if (reducedMotion) {
-      slideAnim.setValue(0);
-      opacityAnim.setValue(1);
-      return;
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return undefined;
     }
-    Animated.parallel([
-      Animated.spring(slideAnim, { toValue: 0, friction: 8, tension: 100, useNativeDriver: true }),
-      Animated.timing(opacityAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-    ]).start();
-  }, [reducedMotion, slideAnim, opacityAnim]);
-
-  const handleDismiss = useCallback(() => {
-    if (reducedMotion) {
-      onDismiss();
-      return;
-    }
-    Animated.parallel([
-      Animated.timing(slideAnim, { toValue: 50, duration: 150, useNativeDriver: true }),
-      Animated.timing(opacityAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
-    ]).start(onDismiss);
-  }, [onDismiss, slideAnim, opacityAnim, reducedMotion]);
-
-  const darkAccent = {
-    symbol: COLORS.kindSymbol,
-    place: COLORS.kindPlace,
-    person: COLORS.kindPerson,
-    phenomenon: COLORS.kindPhenomenon,
-  }[detail.kind] || COLORS.kindPhenomenon;
-  const kindBadge = KIND_BADGE[detail.kind] || '◆';
+    const anim = Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 280,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 280,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [opacity, translateY, reducedMotion]);
 
   return (
-    <Modal visible={true} transparent={true} animationType="none" statusBarTranslucent={true} onRequestClose={handleDismiss}>
-      <Pressable style={styles.popupOverlay} onPress={handleDismiss} accessibilityRole="button" accessibilityLabel="Dismiss observation">
-        <Animated.View
-          style={[
-            styles.observationPopup,
-            {
-              transform: [{ translateY: slideAnim }],
-              opacity: opacityAnim,
-              borderRadius: scaleRadius(RADIUS.lg),
-              padding: scaleSpacing(SPACING.md),
-            },
-          ]}
-        >
-          <Text style={[styles.observationNote, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
-            {detail.note}
-          </Text>
-          {detail.isFragment ? (
-            <View style={[styles.fragmentBadge, { borderColor: darkAccent }]}>
-              <Text style={[styles.fragmentBadgeKind, { color: darkAccent }]}>
-                {kindBadge} {(detail.kind || 'anomaly').toUpperCase()}
+    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+      {children}
+    </Animated.View>
+  );
+});
+
+const DecisionBlock = React.memo(function DecisionBlock({
+  kicker,
+  prompt,
+  options,
+  selectedKey,
+  onSelect,
+  normalizeOptionKey,
+}) {
+  const letters = ['A', 'B', 'C'];
+  const chosen = useMemo(() => {
+    if (!selectedKey || !Array.isArray(options)) return null;
+    return options.find((o) => normalizeOptionKey(o) === selectedKey) || null;
+  }, [selectedKey, options, normalizeOptionKey]);
+
+  if (chosen) {
+    const idx = Math.max(0, options.indexOf(chosen));
+    const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
+    return (
+      <View style={styles.chosenWrap}>
+        <View style={[styles.chosenPill, { borderColor: `${accent}55` }]}>
+          <View style={[styles.chosenBadge, { backgroundColor: accent }]}>
+            <Text style={styles.chosenBadgeText}>{letters[idx] || '•'}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.chosenKicker}>YOU CHOSE</Text>
+            <Text style={styles.chosenLabel}>{chosen.label || chosen.title}</Text>
+          </View>
+          <MaterialCommunityIcons name="check-circle" size={18} color={accent} />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.decisionWrap}>
+      <View style={styles.decisionRuleRow}>
+        <View style={styles.decisionRule} />
+        <Text style={styles.decisionKicker}>{kicker}</Text>
+        <View style={styles.decisionRule} />
+      </View>
+      {prompt ? <Text style={styles.decisionPrompt}>{prompt}</Text> : null}
+      <View style={styles.decisionList}>
+        {(options || []).map((option, idx) => {
+          const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
+          const labelText = option.label || option.title || `Option ${letters[idx] || idx + 1}`;
+          return (
+            <Pressable
+              key={option.key || idx}
+              onPress={() => {
+                hapticMedium();
+                onSelect(option);
+              }}
+              style={({ pressed }) => [
+                styles.choiceCard,
+                { borderLeftColor: accent },
+                pressed && styles.choiceCardPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Choice ${letters[idx] || idx + 1}: ${labelText}`}
+            >
+              <View style={[styles.choiceLetterBadge, { borderColor: `${accent}66`, backgroundColor: `${accent}18` }]}>
+                <Text style={[styles.choiceLetterText, { color: accent }]}>{letters[idx] || idx + 1}</Text>
+              </View>
+              <Text style={styles.choiceCardText}>{labelText}</Text>
+              <MaterialCommunityIcons name="chevron-right" size={20} color={COLORS.textMuted} />
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+});
+
+const ObservationModal = React.memo(function ObservationModal({ detail, onDismiss, reducedMotion }) {
+  const accent = KIND_COLOR[detail?.kind] || COLORS.amberLight;
+  return (
+    <Modal
+      visible={Boolean(detail)}
+      transparent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onDismiss}
+    >
+      <Pressable style={styles.obsBackdrop} onPress={onDismiss}>
+        {detail ? (
+          <View
+            style={[styles.obsSheet, { borderColor: `${accent}55` }]}
+            onStartShouldSetResponder={() => true}
+            accessibilityViewIsModal
+            accessibilityRole="alert"
+          >
+            <View style={[styles.obsTopRule, { backgroundColor: accent }]} />
+            <View style={styles.obsHeader}>
+              <Text style={[styles.obsKicker, { color: accent }]}>
+                {detail.isFragment
+                  ? `◆ ${String(detail.kind || 'anomaly').toUpperCase()} · PINNED TO UNDER-MAP`
+                  : '◆ DETECTIVE NOTE'}
               </Text>
-              <Text style={styles.fragmentBadgeText}>Pinned to the Under-Map</Text>
+              {detail.evidenceCard ? (
+                <Text style={styles.obsTitle}>{detail.evidenceCard}</Text>
+              ) : null}
             </View>
-          ) : detail.evidenceCard ? (
-            <View style={styles.evidenceCardBadge}>
-              <Text style={styles.evidenceCardText}>📄 {detail.evidenceCard}</Text>
-            </View>
-          ) : null}
-          <Text style={styles.tapToDismiss}>Tap to continue</Text>
-        </Animated.View>
+            <Text style={styles.obsPhrase}>“{detail.phrase}”</Text>
+            {detail.note ? <Text style={styles.obsNote}>{detail.note}</Text> : null}
+            <Pressable
+              onPress={onDismiss}
+              style={styles.obsCloseBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close clue note"
+            >
+              <Text style={styles.obsCloseText}>Continue reading</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </Pressable>
     </Modal>
   );
 });
 
-// Choice button component
-const ChoiceButton = React.memo(function ChoiceButton({
-  option,
-  onSelect,
-  isSelected,
-  isDisabled,
-  index,
-  reducedMotion,
-}) {
-  const scaleAnim = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-  const { moderateScale, sizeClass } = useResponsiveLayout();
-  const compact = sizeClass === 'xsmall' || sizeClass === 'small';
-
-  useEffect(() => {
-    if (reducedMotion) {
-      scaleAnim.setValue(1);
-      return;
-    }
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      friction: 8,
-      tension: 100,
-      delay: index * 100,
-      useNativeDriver: true,
-    }).start();
-  }, [index, reducedMotion, scaleAnim]);
-
-  const handlePress = useCallback(() => {
-    hapticHeavy();
-    onSelect(option);
-  }, [option, onSelect]);
-
-  const pc = CHOICE_ACCENTS[(index || 0) % CHOICE_ACCENTS.length];
-  const tag = String.fromCharCode(65 + (index || 0));
-
-  return (
-    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
-      <Pressable
-        style={({ pressed }) => [
-          styles.choiceCard,
-          { borderLeftColor: pc, opacity: isDisabled ? 0.5 : 1 },
-          pressed && styles.choiceCardPressed,
-          isSelected && { borderColor: pc, backgroundColor: 'rgba(255,250,235,0.92)' },
-        ]}
-        onPress={handlePress}
-        disabled={isDisabled}
-        accessibilityRole="button"
-        accessibilityLabel={`Option ${tag}: ${option.label}`}
-        accessibilityState={{ disabled: !!isDisabled, selected: !!isSelected }}
-      >
-        <View style={[styles.choiceTag, { borderColor: pc }]}>
-          <Text style={[styles.choiceTagText, { color: pc }]}>{tag}</Text>
-        </View>
-        <Text
-          style={[styles.choiceCardLabel, { fontSize: moderateScale(compact ? FONT_SIZES.sm : FONT_SIZES.md) }]}
-          numberOfLines={3}
-        >
-          {option.label}
-        </Text>
-        <Text style={[styles.choiceArrow, { color: pc }]}>→</Text>
-      </Pressable>
-    </Animated.View>
-  );
-});
-
-// Pulsing arrow for page navigation cue
-const PulsingArrow = React.memo(function PulsingArrow({ reducedMotion }) {
-  const opacity = useRef(new Animated.Value(reducedMotion ? 0.7 : 0.2)).current;
-  const loopRef = useRef(null);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      opacity.setValue(0.7);
-      return undefined;
-    }
-    loopRef.current = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.2, duration: 800, useNativeDriver: true }),
-      ]),
-    );
-    loopRef.current.start();
-
-    return () => {
-      if (loopRef.current) loopRef.current.stop();
-      opacity.stopAnimation();
-    };
-  }, [opacity, reducedMotion]);
-
-  return (
-    <Animated.Text style={[styles.nextPageCue, { opacity }]}>
-      &gt;&gt;
-    </Animated.Text>
-  );
-});
-
 /**
- * Main BranchingNarrativeReader component — Graphic-Novel + Noir Dossier Reader.
+ * Full-bleed vertical Graphic-Novel Branching Narrative Reader.
  *
- * Structure:
- * - Opening comic panel page -> Opening dossier pages
- * - First choice page
- * - Middle comic panel page (for chosen 1A/1B/1C) -> Middle dossier pages
- * - Second choice page
- * - Ending comic panel page (for chosen 1X-2Y) -> Ending dossier pages
- *   (or dedicated loading/retry page while lazy Layer-2 generates)
+ * Interleaves bespoke comic panels directly with crisp dark-editorial prose,
+ * glowing tappable clues, and inline branching choices — zero corkboard,
+ * zero pagination friction, zero slow typewriter crawl.
  */
 export default function BranchingNarrativeReader({
   branchingNarrative,
@@ -569,12 +413,13 @@ export default function BranchingNarrativeReader({
   pathKey = 'ROOT',
   chapter = 1,
   foilPresence = 0,
-  palette,
   onComplete,
   onFirstChoice,
   onSecondChoice,
   onEvidenceCollected,
   onExamineFragment,
+  onAnomalyProgress,
+  onBeatRevealed,
   initialChoice,
   style,
   secondChoiceLoading = false,
@@ -582,8 +427,6 @@ export default function BranchingNarrativeReader({
   onRetrySecondChoice = null,
   history = [],
 }) {
-  const { sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
-  const compact = sizeClass === 'xsmall' || sizeClass === 'small';
   const { progress } = useGame();
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const colorBlindMode = Boolean(
@@ -592,84 +435,19 @@ export default function BranchingNarrativeReader({
   const highContrast = Boolean(progress?.settings?.highContrast);
   const audio = useAudioOptional?.();
 
-  // Atmospheric escalation: Under-Map bleed deepens as player maps the hidden city
-  const bleed = useMemo(() => {
-    const r = progress?.storyCampaign?.underMap ? (mapDepth(progress.storyCampaign.underMap).ratio || 0) : 0;
-    return Math.min(0.32, 0.07 + r * 0.25);
-  }, [progress?.storyCampaign?.underMap]);
-
-  // Refs
-  const listRef = useRef(null);
-  const flipAnim = useRef(new Animated.Value(0)).current;
-  const flipLockRef = useRef(false);
-  const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 60 });
-  const pendingScrollKeyRef = useRef(null);
-  const rafIdsRef = useRef(new Set());
-  const activePageRef = useRef(0);
-
-  // State
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [activePage, setActivePage] = useState(0);
-  activePageRef.current = activePage;
-  const [completedPages, setCompletedPages] = useState(new Set());
   const [firstChoiceMade, setFirstChoiceMade] = useState(null);
   const [secondChoiceMade, setSecondChoiceMade] = useState(null);
-  const [revealedDetails, setRevealedDetails] = useState(new Set());
+  const [revealedDetails, setRevealedDetails] = useState(() => new Set());
   const [collectedEvidence, setCollectedEvidence] = useState([]);
   const [activePopup, setActivePopup] = useState(null);
   const [lightboxPanel, setLightboxPanel] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Live comic panels keyed by segment ('opening' | 'middle' | 'ending')
   const [segmentPanels, setSegmentPanels] = useState({});
   // Hydrated disk-cached panels for read-back history entries
   const [historyPanels, setHistoryPanels] = useState({});
 
-  const scheduleRaf = useCallback((fn) => {
-    const id = requestAnimationFrame(() => {
-      rafIdsRef.current.delete(id);
-      fn();
-    });
-    rafIdsRef.current.add(id);
-    return id;
-  }, []);
-
-  useEffect(() => () => {
-    rafIdsRef.current.forEach((id) => cancelAnimationFrame(id));
-    rafIdsRef.current.clear();
-  }, []);
-
-  // Layout constants
-  const blockRadius = scaleRadius(RADIUS.lg);
-  const sectionPaddingH = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
-  const sectionPaddingV = scaleSpacing(compact ? SPACING.sm : SPACING.md);
-  const pageGap = scaleSpacing(compact ? SPACING.sm : SPACING.md);
-  const pageHeight = Math.round(moderateScale(compact ? 470 : 560));
-
-  const handleLayout = useCallback((event) => {
-    const { width } = event.nativeEvent.layout;
-    if (width && Math.abs(width - containerWidth) > 2) {
-      setContainerWidth(width);
-    }
-  }, [containerWidth]);
-
-  const pageWidth = useMemo(() => {
-    if (!containerWidth) return 0;
-    const w = containerWidth - sectionPaddingH * 2;
-    return w > 0 ? w : 0;
-  }, [containerWidth, sectionPaddingH]);
-
-  // Pagination parameters — subtract horizontal paper margins and top paperclip/stamp clearance
-  const paginationParams = useMemo(() => calculatePaginationParams({
-    pageHeight,
-    pageWidth: Math.max(200, (pageWidth || 300) - NOIR_PADDING.horizontal * 2),
-    fontSize: NOIR_TYPOGRAPHY.fontSize,
-    lineHeight: NOIR_TYPOGRAPHY.lineHeight,
-    verticalPadding: 72 + NOIR_PADDING.vertical,
-    labelHeight: 30,
-    bottomReserved: 52,
-  }), [pageHeight, pageWidth]);
-
-  // Normalize path key
   const normalizePathKey = useCallback((firstKey, secondKey) => {
     const fk = String(firstKey || '').trim();
     const sk = String(secondKey || '').trim();
@@ -691,7 +469,6 @@ export default function BranchingNarrativeReader({
     if (!secondChoiceMade) setSecondChoiceMade(normalizedSecond);
   }, [initialChoice, normalizePathKey, firstChoiceMade, secondChoiceMade]);
 
-  // Active chosen segments
   const currentMiddleSegment = useMemo(() => {
     if (!firstChoiceMade || !branchingNarrative?.firstChoice?.options) return null;
     return branchingNarrative.firstChoice.options.find((o) => o.key === firstChoiceMade) || null;
@@ -714,7 +491,7 @@ export default function BranchingNarrativeReader({
     typeof currentEndingSegment?.response === 'string' && currentEndingSegment.response.trim().length > 0,
   );
 
-  // Helper to resolve a segment's panel just-in-time (instant bundled/fallback -> live Nano Banana 3)
+  // Just-in-time panel resolver (instant bundled/fallback -> live Nano Banana 3)
   const resolveSegmentPanel = useCallback((segmentId, nodeKey, segmentObj) => {
     const visualBeat = normalizeVisualBeat(segmentObj?.visualBeat);
     const panelKey = segmentObj?.panelKey || null;
@@ -783,25 +560,22 @@ export default function BranchingNarrativeReader({
     return () => { cancelled = true; };
   }, [caseNumber, pathKey, chapter, foilPresence]);
 
-  // Just-in-time panel 1: Opening beat (fires on scene open)
   useEffect(() => {
     if (!branchingNarrative?.opening) return undefined;
     return resolveSegmentPanel('opening', 'opening', branchingNarrative.opening);
   }, [branchingNarrative?.opening, resolveSegmentPanel]);
 
-  // Just-in-time panel 2: Chosen firstChoice beat (fires ONLY when player picks 1A/1B/1C)
   useEffect(() => {
     if (!firstChoiceMade || !currentMiddleSegment) return undefined;
     return resolveSegmentPanel('middle', firstChoiceMade, currentMiddleSegment);
   }, [firstChoiceMade, currentMiddleSegment, resolveSegmentPanel]);
 
-  // Just-in-time panel 3: Chosen secondChoice ending beat (fires ONLY when player picks 1X-2Y & prose exists)
   useEffect(() => {
     if (!secondChoiceMade || !currentEndingSegment || !hasRealEnding) return undefined;
     return resolveSegmentPanel('ending', secondChoiceMade, currentEndingSegment);
   }, [secondChoiceMade, currentEndingSegment, hasRealEnding, resolveSegmentPanel]);
 
-  // Hydrate disk-cached panels for read-back history entries without triggering live generation
+  // Hydrate disk-cached panels for read-back history entries without live generation
   useEffect(() => {
     if (!Array.isArray(history) || history.length === 0) return undefined;
     let cancelled = false;
@@ -851,319 +625,63 @@ export default function BranchingNarrativeReader({
     return () => { cancelled = true; };
   }, [history, foilPresence]);
 
+  // Count visible anomalous phrases across currently revealed beats for the live top-bar clue badge
+  const anomalyProgress = useMemo(() => {
+    const activeBeats = [
+      { text: branchingNarrative?.opening?.text, details: branchingNarrative?.opening?.details },
+      currentMiddleSegment
+        ? { text: currentMiddleSegment.response, details: currentMiddleSegment.details }
+        : null,
+      hasRealEnding && currentEndingSegment
+        ? { text: currentEndingSegment.response, details: currentEndingSegment.details }
+        : null,
+    ].filter(Boolean);
+
+    const uniquePhrases = new Set();
+    for (const beat of activeBeats) {
+      const segs = parseTextWithDetails(beat.text, beat.details);
+      for (const s of segs) {
+        if (s.type === 'tappable' && s.detail?.__fragment && s.detail?.phrase) {
+          uniquePhrases.add(s.detail.phrase);
+        }
+      }
+    }
+    let found = 0;
+    uniquePhrases.forEach((p) => {
+      if (revealedDetails.has(p)) found += 1;
+    });
+    return { found, total: uniquePhrases.size };
+  }, [branchingNarrative?.opening, currentMiddleSegment, currentEndingSegment, hasRealEnding, revealedDetails]);
+
+  useEffect(() => {
+    onAnomalyProgress?.(anomalyProgress);
+  }, [anomalyProgress, onAnomalyProgress]);
+
+  // Fire onComplete once the player reaches a real closing beat
+  const onCompleteCalledRef = useRef(false);
+  useEffect(() => {
+    if (
+      onComplete &&
+      !onCompleteCalledRef.current &&
+      secondChoiceMade &&
+      hasRealEnding
+    ) {
+      onCompleteCalledRef.current = true;
+      onComplete({
+        path: secondChoiceMade,
+        firstChoice: firstChoiceMade,
+        secondChoice: secondChoiceMade,
+        evidence: collectedEvidence,
+      });
+    }
+  }, [onComplete, secondChoiceMade, firstChoiceMade, hasRealEnding, collectedEvidence]);
+
   const chapterIssueTag = useMemo(() => {
     const ch = String(chapter || 1).padStart(2, '0');
     const letter = String(caseNumber || '001A').slice(3, 4) || 'A';
     return `ISSUE ${ch} · CASE ${ch}${letter}`;
   }, [chapter, caseNumber]);
 
-  // Build paginated pages array
-  const pages = useMemo(() => {
-    if (!branchingNarrative) return [];
-
-    const result = [];
-    let pageIndex = 0;
-
-    // 1. Opening Panel + Opening Prose
-    result.push({
-      key: 'opening-panel',
-      type: PAGE_TYPES.PANEL,
-      segment: 'opening',
-      issueTag: `${chapterIssueTag} · SCENE I`,
-      globalIndex: pageIndex++,
-    });
-
-    const openingText = branchingNarrative.opening?.text || '';
-    const openingDetails = branchingNarrative.opening?.details || [];
-    const openingPages = paginateNarrativeSegments([openingText], {
-      ...paginationParams,
-      protectedPhrases: openingDetails,
-    });
-
-    openingPages.forEach((page, idx) => {
-      result.push({
-        key: `opening-${idx}`,
-        type: PAGE_TYPES.NARRATIVE,
-        segment: 'opening',
-        text: page.text,
-        details: openingDetails,
-        isLastOfSegment: idx === openingPages.length - 1,
-        globalIndex: pageIndex++,
-      });
-    });
-
-    // 2. First Choice OR Middle Panel + Middle Prose
-    if (!firstChoiceMade) {
-      result.push({
-        key: 'first-choice',
-        type: PAGE_TYPES.CHOICE,
-        segment: 'firstChoice',
-        prompt: branchingNarrative.firstChoice?.prompt || 'What does Ray do?',
-        options: branchingNarrative.firstChoice?.options || [],
-        globalIndex: pageIndex++,
-      });
-    } else {
-      if (currentMiddleSegment) {
-        result.push({
-          key: 'middle-panel',
-          type: PAGE_TYPES.PANEL,
-          segment: 'middle',
-          issueTag: `${chapterIssueTag} · SCENE II`,
-          globalIndex: pageIndex++,
-        });
-
-        const middleText = currentMiddleSegment.response || '';
-        const middleDetails = currentMiddleSegment.details || [];
-        const middlePages = paginateNarrativeSegments([middleText], {
-          ...paginationParams,
-          protectedPhrases: middleDetails,
-        });
-
-        middlePages.forEach((page, idx) => {
-          result.push({
-            key: `middle-${idx}`,
-            type: PAGE_TYPES.NARRATIVE,
-            segment: 'middle',
-            text: page.text,
-            details: middleDetails,
-            isLastOfSegment: idx === middlePages.length - 1,
-            globalIndex: pageIndex++,
-          });
-        });
-      }
-
-      // 3. Second Choice OR Ending Loading/Error OR Ending Panel + Ending Prose
-      if (!secondChoiceMade && currentSecondChoice) {
-        result.push({
-          key: 'second-choice',
-          type: PAGE_TYPES.CHOICE,
-          segment: 'secondChoice',
-          prompt: currentSecondChoice.prompt || 'What does Ray focus on?',
-          options: currentSecondChoice.options || [],
-          globalIndex: pageIndex++,
-        });
-      } else if (secondChoiceMade && currentEndingSegment) {
-        if (!hasRealEnding) {
-          // Dedicated loading / retry page with its own unique key and negative globalIndex
-          // so it NEVER collides with `ending-0` or triggers premature narrative completion.
-          result.push({
-            key: 'ending-loading',
-            type: PAGE_TYPES.LOADING,
-            segment: 'ending',
-            isLoading: Boolean(secondChoiceLoading),
-            errorMessage: secondChoiceError || null,
-            globalIndex: -9999,
-          });
-        } else {
-          result.push({
-            key: 'ending-panel',
-            type: PAGE_TYPES.PANEL,
-            segment: 'ending',
-            issueTag: `${chapterIssueTag} · SCENE III`,
-            globalIndex: pageIndex++,
-          });
-
-          const endingText = currentEndingSegment.response;
-          const endingDetails = currentEndingSegment.details || [];
-          const endingPages = paginateNarrativeSegments([endingText], {
-            ...paginationParams,
-            protectedPhrases: endingDetails,
-          });
-
-          endingPages.forEach((page, idx) => {
-            result.push({
-              key: `ending-${idx}`,
-              type: PAGE_TYPES.NARRATIVE,
-              segment: 'ending',
-              text: page.text,
-              details: endingDetails,
-              isLastOfSegment: idx === endingPages.length - 1,
-              isLastPage: idx === endingPages.length - 1,
-              globalIndex: pageIndex++,
-            });
-          });
-        }
-      }
-    }
-
-    return result;
-  }, [
-    branchingNarrative,
-    chapterIssueTag,
-    firstChoiceMade,
-    secondChoiceMade,
-    currentMiddleSegment,
-    currentSecondChoice,
-    currentEndingSegment,
-    hasRealEnding,
-    paginationParams,
-    secondChoiceLoading,
-    secondChoiceError,
-  ]);
-
-  // READ-BACK: prepend prior subchapters' realized prose (plus cached/bundled panel thumbnail when available)
-  const historyPages = useMemo(() => {
-    if (!Array.isArray(history) || history.length === 0) return [];
-    const out = [];
-    let h = 0;
-    history.forEach((entry) => {
-      const text = String(entry?.text || entry?.narrative || '').trim();
-      if (!text) return;
-      const instantPanel = comicPanelService.getInstantPanel({
-        caseNumber: entry.caseNumber,
-        pathKey: entry.pathKey || 'ROOT',
-        nodeKey: entry.nodeKey || 'opening',
-        panelKey: entry.panelKey || null,
-        visualBeat: entry.visualBeat || null,
-      });
-      const hydrated = historyPanels[entry.caseNumber];
-      const resolvedSource = hydrated?.source || instantPanel?.source || null;
-      const resolvedCaption = hydrated?.caption || instantPanel?.visualBeat?.caption || entry.title || '';
-      const paged = paginateNarrativeSegments([text], paginationParams);
-      const letter = entry.letter || String(entry.caseNumber || '').slice(3, 4) || '';
-      const label = `CHAPTER ${String(entry.chapter || 1).padStart(2, '0')} · ${letter}${entry.title ? ` · ${String(entry.title).toUpperCase()}` : ''}`;
-      paged.forEach((pg, idx) => {
-        h += 1;
-        out.push({
-          key: `hist-${entry.caseNumber}-${idx}`,
-          type: PAGE_TYPES.NARRATIVE,
-          readonly: true,
-          text: pg.text,
-          details: [],
-          histLabel: idx === 0 ? label : null,
-          histPanelSource: idx === 0 ? resolvedSource : null,
-          histPanelCaption: idx === 0 ? resolvedCaption : '',
-          histStamp: `${String(entry.chapter || 1).padStart(2, '0')}${letter} · EARLIER`,
-          isLastOfSegment: idx === paged.length - 1,
-          globalIndex: -h,
-        });
-      });
-    });
-    return out;
-  }, [history, historyPanels, paginationParams]);
-
-  const allPages = useMemo(() => [...historyPages, ...pages], [historyPages, pages]);
-  const liveStartIndex = historyPages.length;
-  const liveStartIndexRef = useRef(liveStartIndex);
-  liveStartIndexRef.current = liveStartIndex;
-
-  // Position on the first live page on mount, and preserve position if async history shifts indices
-  const prevLiveStartRef = useRef(0);
-  const didInitPosRef = useRef(false);
-  useEffect(() => {
-    if (!pageWidth || allPages.length === 0) return;
-    const scrollTo = (idx) => scheduleRaf(() => {
-      try { listRef.current?.scrollToIndex({ index: idx, animated: false }); } catch (_e) { /* noop */ }
-    });
-    if (!didInitPosRef.current) {
-      didInitPosRef.current = true;
-      prevLiveStartRef.current = liveStartIndex;
-      setActivePage(liveStartIndex);
-      scrollTo(liveStartIndex);
-      return;
-    }
-    const delta = liveStartIndex - prevLiveStartRef.current;
-    if (delta !== 0) {
-      prevLiveStartRef.current = liveStartIndex;
-      const nextIndex = Math.min(allPages.length - 1, Math.max(0, activePageRef.current + delta));
-      setActivePage(nextIndex);
-      scrollTo(nextIndex);
-    }
-  }, [pageWidth, liveStartIndex, allPages.length, scheduleRaf]);
-
-  // Smoothly scroll to a newly revealed panel/page after a choice (avoids stale closure lengths!)
-  useEffect(() => {
-    const targetKey = pendingScrollKeyRef.current;
-    if (!targetKey || !allPages.length) return undefined;
-    const targetIdx = allPages.findIndex((p) => p.key === targetKey);
-    if (targetIdx === -1) return undefined;
-    pendingScrollKeyRef.current = null;
-    const shouldAnimate = !reducedMotion;
-    const timer = setTimeout(() => {
-      try {
-        listRef.current?.scrollToIndex({ index: targetIdx, animated: shouldAnimate });
-      } catch (_e) {
-        if (pageWidth) {
-          listRef.current?.scrollToOffset({ offset: targetIdx * (pageWidth + pageGap), animated: shouldAnimate });
-        }
-      }
-      setActivePage(targetIdx);
-    }, reducedMotion ? 0 : 180);
-    return () => clearTimeout(timer);
-  }, [allPages, pageWidth, pageGap, reducedMotion]);
-
-  const itemStride = (pageWidth || 1) + pageGap;
-  const getItemLayout = useCallback(
-    (_data, index) => ({ length: itemStride, offset: itemStride * index, index }),
-    [itemStride],
-  );
-  const inHistory = activePage < liveStartIndex;
-
-  const lastLiveIndexRef = useRef(0);
-  const snapToLatest = useCallback(() => {
-    const target = Math.max(
-      liveStartIndex,
-      Math.min(allPages.length - 1, lastLiveIndexRef.current || liveStartIndex),
-    );
-    try { listRef.current?.scrollToIndex({ index: target, animated: !reducedMotion }); } catch (_e) { /* noop */ }
-    setActivePage(target);
-  }, [liveStartIndex, allPages.length, reducedMotion]);
-
-  const handleFirstChoice = useCallback((option) => {
-    pendingScrollKeyRef.current = 'middle-panel';
-    setFirstChoiceMade(option.key);
-    onFirstChoice?.(option.key);
-  }, [onFirstChoice]);
-
-  const handleSecondChoice = useCallback((option) => {
-    const normalized = normalizePathKey(firstChoiceMade, option.key);
-    pendingScrollKeyRef.current = 'ending-panel';
-    setSecondChoiceMade(normalized);
-    onSecondChoice?.({
-      path: normalized,
-      firstChoice: firstChoiceMade,
-      secondChoice: normalized,
-      rawSecondChoice: option?.key || null,
-    });
-  }, [firstChoiceMade, normalizePathKey, onSecondChoice]);
-
-  // If Layer-2 was loading when second choice was picked, scroll to ending-loading immediately,
-  // and once ending-panel arrives, keep active view aligned cleanly.
-  useEffect(() => {
-    if (!secondChoiceMade) return;
-    if (!hasRealEnding) {
-      const loadingIdx = allPages.findIndex((p) => p.key === 'ending-loading');
-      if (loadingIdx !== -1 && activePage < loadingIdx) {
-        try { listRef.current?.scrollToIndex({ index: loadingIdx, animated: !reducedMotion }); } catch (_e) { /* noop */ }
-        setActivePage(loadingIdx);
-      }
-    }
-  }, [secondChoiceMade, hasRealEnding, allPages, activePage, reducedMotion]);
-
-  // Handle narrative complete (only fires when last real ending page finishes typing)
-  const onCompleteCalledRef = useRef(false);
-  useEffect(() => {
-    if (
-      onComplete &&
-      !onCompleteCalledRef.current &&
-      pages.length > 0 &&
-      secondChoiceMade &&
-      hasRealEnding
-    ) {
-      const lastPage = pages[pages.length - 1];
-      if (lastPage?.isLastPage && completedPages.has(lastPage.globalIndex)) {
-        onCompleteCalledRef.current = true;
-        onComplete({
-          path: secondChoiceMade,
-          firstChoice: firstChoiceMade,
-          secondChoice: secondChoiceMade,
-          evidence: collectedEvidence,
-        });
-      }
-    }
-  }, [pages, completedPages, secondChoiceMade, firstChoiceMade, hasRealEnding, collectedEvidence, onComplete]);
-
-  // Handle detail tap
   const handleDetailTap = useCallback((detail) => {
     setActivePopup(detail);
     if (!detail.isRevealed) {
@@ -1178,6 +696,7 @@ export default function BranchingNarrativeReader({
           phrase: detail.phrase,
         });
       } else if (detail.evidenceCard) {
+        audio?.playSelect?.();
         const newEvidence = { label: detail.evidenceCard, phrase: detail.phrase, note: detail.note };
         setCollectedEvidence((prev) => [...prev, newEvidence]);
         onEvidenceCollected?.(newEvidence);
@@ -1185,9 +704,25 @@ export default function BranchingNarrativeReader({
     }
   }, [onEvidenceCollected, onExamineFragment, audio]);
 
-  const handlePopupDismiss = useCallback(() => {
-    setActivePopup(null);
-  }, []);
+  const handleFirstChoice = useCallback((option) => {
+    audio?.playPageFlip?.();
+    setFirstChoiceMade(option.key);
+    onFirstChoice?.(option.key);
+    onBeatRevealed?.('middle');
+  }, [audio, onFirstChoice, onBeatRevealed]);
+
+  const handleSecondChoice = useCallback((option) => {
+    audio?.playPageFlip?.();
+    const normalized = normalizePathKey(firstChoiceMade, option.key);
+    setSecondChoiceMade(normalized);
+    onSecondChoice?.({
+      path: normalized,
+      firstChoice: firstChoiceMade,
+      secondChoice: normalized,
+      rawSecondChoice: option?.key || null,
+    });
+    onBeatRevealed?.('ending');
+  }, [audio, firstChoiceMade, normalizePathKey, onSecondChoice, onBeatRevealed]);
 
   const openPanelLightbox = useCallback((panelState, issueTag) => {
     if (!panelState?.source) return;
@@ -1201,414 +736,8 @@ export default function BranchingNarrativeReader({
     });
   }, [chapterIssueTag]);
 
-  // Page flip animation
-  const triggerPageFlip = useCallback((direction) => {
-    if (!direction || flipLockRef.current) return;
-    const targetIndex = activePage + direction;
-    if (targetIndex < 0 || targetIndex > allPages.length - 1) return;
-
-    audio?.playPageFlip?.();
-    flipLockRef.current = true;
-    flipAnim.setValue(0);
-
-    if (reducedMotion) {
-      flipLockRef.current = false;
-    } else {
-      Animated.sequence([
-        Animated.timing(flipAnim, {
-          toValue: direction > 0 ? -1 : 1,
-          duration: 170,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(flipAnim, {
-          toValue: 0,
-          duration: 240,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        flipLockRef.current = false;
-      });
-    }
-
-    const shouldAnimate = !reducedMotion;
-    if (listRef.current) {
-      try {
-        listRef.current.scrollToIndex({ index: targetIndex, animated: shouldAnimate });
-      } catch (_e) {
-        if (pageWidth) {
-          listRef.current.scrollToOffset({ offset: targetIndex * (pageWidth + pageGap), animated: shouldAnimate });
-        }
-      }
-    }
-    setActivePage(targetIndex);
-  }, [activePage, allPages.length, flipAnim, pageWidth, pageGap, reducedMotion, audio]);
-
-  const flipRotation = flipAnim.interpolate({
-    inputRange: [-1, 0, 1],
-    outputRange: ["6deg", "0deg", "-6deg"],
-  });
-
-  const perspective = Math.max(620, Math.round((pageWidth || scaleSpacing(SPACING.xl)) * 1.6));
-
-  const handleViewableItemsChanged = useRef(({ viewableItems }) => {
-    if (viewableItems?.length) {
-      const nextIndex = viewableItems[0]?.index ?? 0;
-      if (typeof nextIndex === "number") {
-        setActivePage(nextIndex);
-        if (nextIndex >= liveStartIndexRef.current) lastLiveIndexRef.current = nextIndex;
-      }
-    }
-  });
-
-  const renderItem = useCallback(({ item, index }) => {
-    const isLastPage = index === allPages.length - 1;
-    const isActive = index === activePage;
-    const isPageCompleted = item.readonly || item.type === PAGE_TYPES.PANEL
-      ? true
-      : completedPages.has(item.globalIndex);
-
-    const prevItem = index > 0 ? allPages[index - 1] : null;
-    const canShowChoice = item.type === PAGE_TYPES.CHOICE && (
-      index === 0
-      || prevItem?.type === PAGE_TYPES.PANEL
-      || completedPages.has(prevItem?.globalIndex)
-    );
-
-    // 1. GRAPHIC-NOVEL PANEL PAGE
-    if (item.type === PAGE_TYPES.PANEL) {
-      const panelState = segmentPanels[item.segment] || {};
-      const beat = panelState.visualBeat || normalizeVisualBeat(null);
-      const panelImgHeight = Math.max(280, pageHeight - 104);
-
-      return (
-        <View
-          style={[
-            styles.page,
-            styles.panelPageOuter,
-            {
-              width: pageWidth || "100%",
-              height: pageHeight,
-              borderRadius: blockRadius,
-              marginRight: isLastPage ? 0 : pageGap,
-            },
-          ]}
-        >
-          <View style={styles.panelPageInner}>
-            <ComicPanelCard
-              source={panelState.source}
-              caption={beat.caption}
-              issueTag={item.issueTag}
-              anomalyLevel={beat.anomalyLevel}
-              isInking={Boolean(panelState.isInking)}
-              reducedMotion={reducedMotion}
-              showInspectHint
-              imageHeight={panelImgHeight}
-              onPress={() => openPanelLightbox(panelState, item.issueTag)}
-              accessibilityLabel={`Inspect ${item.issueTag} illustration`}
-            />
-
-            <View style={styles.panelFooterRow}>
-              <Text style={styles.panelLocationTag} numberOfLines={1}>
-                {(LOCATION_ANCHORS[beat.locationKey]?.label || 'MARDEN').toUpperCase()}
-              </Text>
-              {!isLastPage ? (
-                <Pressable
-                  style={({ pressed }) => [styles.turnPageBtn, pressed && styles.turnPageBtnPressed]}
-                  onPress={() => triggerPageFlip(1)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Turn to narrative page"
-                >
-                  <Text style={styles.turnPageBtnText}>TURN PAGE →</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-        </View>
-      );
-    }
-
-    // 2. LAZY LAYER-2 LOADING / RETRY PAGE
-    if (item.type === PAGE_TYPES.LOADING) {
-      const isLoading = Boolean(item.isLoading);
-      const showRetry = !isLoading && typeof onRetrySecondChoice === 'function';
-      const hasError = Boolean(item.errorMessage) && !isLoading;
-      return (
-        <View
-          style={[
-            styles.page,
-            {
-              width: pageWidth || "100%",
-              height: pageHeight,
-              borderRadius: blockRadius,
-              marginRight: isLastPage ? 0 : pageGap,
-            },
-          ]}
-        >
-          <ImageBackground
-            source={CASE_FILE_BG}
-            resizeMode="cover"
-            style={styles.pageBackground}
-            imageStyle={{ borderRadius: blockRadius }}
-          >
-            <View style={[styles.lightenOverlay, { borderRadius: blockRadius }]} pointerEvents="none" />
-            <View style={styles.loadingPageInner}>
-              {isLoading ? (
-                <ActivityIndicator size="large" color="#3a2614" />
-              ) : null}
-              <Text style={styles.loadingKicker}>
-                {isLoading ? 'FOLLOWING THE THREAD…' : 'THE THREAD SLIPPED'}
-              </Text>
-              <Text style={styles.loadingBody}>
-                {isLoading
-                  ? 'Marden is answering your choice. The closing pages are being written.'
-                  : (hasError ? item.errorMessage : 'The closing pages did not arrive. Try pulling the thread again.')}
-              </Text>
-              {showRetry ? (
-                <Pressable
-                  style={({ pressed }) => [styles.retryEndingBtn, pressed && styles.turnPageBtnPressed]}
-                  onPress={() => onRetrySecondChoice(firstChoiceMade)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry closing pages"
-                >
-                  <Text style={styles.retryEndingBtnText}>RETRY ENDING</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </ImageBackground>
-        </View>
-      );
-    }
-
-    // 3. NARRATIVE & CHOICE DOSSIER PAGES
-    const pageAnoms = item.type === PAGE_TYPES.NARRATIVE && !item.readonly
-      ? parseTextWithDetails(item.text, item.details).filter((s) => s.type === 'tappable' && s.detail.__fragment)
-      : [];
-    const anomTotal = pageAnoms.length;
-    const anomFound = pageAnoms.reduce((n, s) => n + (revealedDetails.has(s.detail.phrase) ? 1 : 0), 0);
-    const activeSegPanel = item.type === PAGE_TYPES.NARRATIVE && !item.readonly
-      ? segmentPanels[item.segment]
-      : null;
-    const isDropCapPage = item.key === 'opening-0' || index === 0;
-
-    return (
-      <View
-        style={[
-          styles.page,
-          {
-            width: pageWidth || "100%",
-            height: pageHeight,
-            borderRadius: blockRadius,
-            marginRight: isLastPage ? 0 : pageGap,
-          },
-        ]}
-      >
-        <ImageBackground
-          source={CASE_FILE_BG}
-          resizeMode="cover"
-          style={styles.pageBackground}
-          imageStyle={{ borderRadius: blockRadius }}
-        >
-          <View style={[styles.lightenOverlay, { borderRadius: blockRadius }]} pointerEvents="none" />
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.2)']}
-            style={[styles.gradientOverlay, { borderRadius: blockRadius }]}
-            pointerEvents="none"
-          />
-          <LinearGradient
-            colors={[`rgba(167,139,250,${bleed})`, 'transparent']}
-            style={[styles.bleedTop, { borderTopLeftRadius: blockRadius, borderTopRightRadius: blockRadius }]}
-            pointerEvents="none"
-          />
-          <LinearGradient
-            colors={['transparent', `rgba(103,232,249,${bleed})`]}
-            style={[styles.bleedBottom, { borderBottomLeftRadius: blockRadius, borderBottomRightRadius: blockRadius }]}
-            pointerEvents="none"
-          />
-
-          <ScrollView
-            style={{ flex: 1, zIndex: 11 }}
-            nestedScrollEnabled
-            contentContainerStyle={{
-              paddingHorizontal: NOIR_PADDING.horizontal,
-              paddingTop: 72,
-              paddingBottom: NOIR_PADDING.vertical + 20,
-              flexGrow: 1,
-            }}
-            showsVerticalScrollIndicator={false}
-          >
-            {item.type === PAGE_TYPES.NARRATIVE ? (
-              <>
-                {item.readonly && item.histLabel ? (
-                  <View style={styles.histHeaderRow}>
-                    {item.histPanelSource ? (
-                      <Pressable
-                        onPress={() =>
-                          setLightboxPanel({
-                            source: item.histPanelSource,
-                            caption: item.histPanelCaption || '',
-                            issueTag: item.histStamp || '',
-                            locationLabel: 'ARCHIVE PANEL',
-                          })
-                        }
-                        accessibilityRole="button"
-                        accessibilityLabel="Inspect earlier scene panel"
-                      >
-                        <Image source={item.histPanelSource} style={styles.histThumb} contentFit="cover" />
-                      </Pressable>
-                    ) : null}
-                    <Text style={[styles.histLabel, { flex: 1 }]}>{item.histLabel}</Text>
-                  </View>
-                ) : null}
-                {isActive && !isPageCompleted ? (
-                  <TypewriterText
-                    text={item.text}
-                    speed={8}
-                    delay={100}
-                    isActive={true}
-                    isFinished={false}
-                    reducedMotion={reducedMotion}
-                    dropCap={isDropCapPage}
-                    dropCapStyle={styles.dropCap}
-                    onComplete={() => setCompletedPages((prev) => new Set(prev).add(item.globalIndex))}
-                    style={styles.noirText}
-                  />
-                ) : (
-                  <NarrativeTextWithDetails
-                    text={item.text}
-                    details={item.readonly ? [] : item.details}
-                    onDetailTap={item.readonly ? undefined : handleDetailTap}
-                    revealedDetails={revealedDetails}
-                    textStyle={styles.noirText}
-                    reducedMotion={reducedMotion}
-                    isActive={isActive}
-                    dropCap={isDropCapPage}
-                    colorBlindMode={colorBlindMode}
-                    highContrast={highContrast}
-                  />
-                )}
-
-                {isPageCompleted && !isLastPage && item.isLastOfSegment && (
-                  <View style={styles.nextPageCueContainer}>
-                    <PulsingArrow reducedMotion={reducedMotion} />
-                  </View>
-                )}
-              </>
-            ) : (
-              <View style={styles.choicePageContainer}>
-                <Text style={[styles.noirLabel, { letterSpacing: compact ? 1.8 : 2.4, marginBottom: 16 }]}>
-                  {item.segment === 'firstChoice' ? 'DECISION POINT' : 'FINAL DECISION'}
-                </Text>
-                <Text style={[styles.choicePromptText, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
-                  {item.prompt}
-                </Text>
-                {canShowChoice ? (
-                  <View style={[styles.choiceButtonsRow, { gap: scaleSpacing(SPACING.sm) }]}>
-                    {item.options.map((option, optIndex) => (
-                      <ChoiceButton
-                        key={option.key}
-                        option={option}
-                        onSelect={item.segment === 'firstChoice' ? handleFirstChoice : handleSecondChoice}
-                        isSelected={item.segment === 'firstChoice' ? firstChoiceMade === option.key : secondChoiceMade === normalizePathKey(firstChoiceMade, option.key)}
-                        isDisabled={
-                          (item.segment === 'firstChoice' && firstChoiceMade && firstChoiceMade !== option.key) ||
-                          (item.segment === 'secondChoice' && secondChoiceMade && secondChoiceMade !== normalizePathKey(firstChoiceMade, option.key))
-                        }
-                        index={optIndex}
-                        reducedMotion={reducedMotion}
-                      />
-                    ))}
-                  </View>
-                ) : (
-                  <View style={styles.choiceLockedBox}>
-                    <Text style={[styles.noirLabel, { textAlign: 'center', marginTop: 12 }]}>
-                      FINISH THE PREVIOUS PAGE BEFORE YOU CHOOSE
-                    </Text>
-                    <Pressable
-                      style={({ pressed }) => [styles.retryEndingBtn, pressed && styles.turnPageBtnPressed]}
-                      onPress={() => triggerPageFlip(-1)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Return to previous page"
-                    >
-                      <Text style={styles.retryEndingBtnText}>← BACK TO PAGE</Text>
-                    </Pressable>
-                  </View>
-                )}
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Margin Tap Zones sit above ScrollView in outer margins only so center prose remains tappable */}
-          <Pressable
-            style={[styles.tapZone, styles.tapZoneLeft]}
-            disabled={index === 0}
-            onPress={() => triggerPageFlip(-1)}
-            accessibilityRole="button"
-            accessibilityLabel="Previous page"
-          />
-          <Pressable
-            style={[styles.tapZone, styles.tapZoneRight]}
-            disabled={isLastPage || item.type === PAGE_TYPES.CHOICE}
-            onPress={() => triggerPageFlip(1)}
-            accessibilityRole="button"
-            accessibilityLabel="Next page"
-          />
-
-          {/* Compact corner comic panel preview button on live prose pages */}
-          {activeSegPanel?.source ? (
-            <Pressable
-              style={({ pressed }) => [styles.cornerPanelChip, pressed && { opacity: 0.8 }]}
-              onPress={() => openPanelLightbox(activeSegPanel, chapterIssueTag)}
-              accessibilityRole="button"
-              accessibilityLabel="View scene comic panel"
-            >
-              <Image source={activeSegPanel.source} style={styles.cornerPanelThumb} contentFit="cover" />
-              <Text style={styles.cornerPanelChipText}>PANEL</Text>
-            </Pressable>
-          ) : null}
-
-          {item.type === PAGE_TYPES.NARRATIVE && isPageCompleted && anomTotal > 0 ? (
-            <AnomalyMeter total={anomTotal} found={anomFound} reducedMotion={reducedMotion} />
-          ) : null}
-
-          <View style={styles.pageStamp} pointerEvents="none">
-            <Text style={styles.noirPageStampText}>
-              {item.readonly ? item.histStamp : `PAGE ${String(Math.max(1, index - liveStartIndex + 1)).padStart(2, "0")}`}
-            </Text>
-          </View>
-        </ImageBackground>
-      </View>
-    );
-  }, [
-    allPages,
-    liveStartIndex,
-    activePage,
-    completedPages,
-    segmentPanels,
-    pageWidth,
-    pageHeight,
-    blockRadius,
-    pageGap,
-    bleed,
-    compact,
-    moderateScale,
-    scaleSpacing,
-    triggerPageFlip,
-    handleDetailTap,
-    revealedDetails,
-    handleFirstChoice,
-    handleSecondChoice,
-    firstChoiceMade,
-    secondChoiceMade,
-    normalizePathKey,
-    reducedMotion,
-    colorBlindMode,
-    highContrast,
-    openPanelLightbox,
-    chapterIssueTag,
-    onRetrySecondChoice,
-  ]);
+  const normalizeFirstKey = useCallback((o) => o?.key || '', []);
+  const normalizeSecondKey = useCallback((o) => normalizePathKey(firstChoiceMade, o?.key), [firstChoiceMade, normalizePathKey]);
 
   if (!branchingNarrative) {
     return (
@@ -1618,114 +747,234 @@ export default function BranchingNarrativeReader({
     );
   }
 
-  const resolvedInitialScrollIndex =
-    pageWidth > 0 && allPages.length > 0
-      ? Math.min(liveStartIndex, Math.max(0, allPages.length - 1))
-      : undefined;
+  const openingPanel = segmentPanels.opening || {};
+  const openingBeat = openingPanel.visualBeat || normalizeVisualBeat(branchingNarrative.opening?.visualBeat);
+  const middlePanel = segmentPanels.middle || {};
+  const middleBeat = middlePanel.visualBeat || normalizeVisualBeat(currentMiddleSegment?.visualBeat);
+  const endingPanel = segmentPanels.ending || {};
+  const endingBeat = endingPanel.visualBeat || normalizeVisualBeat(currentEndingSegment?.visualBeat);
 
   return (
-    <View onLayout={handleLayout} style={[styles.container, style, { borderRadius: blockRadius, borderColor: palette?.border }]}>
-      <Animated.View
-        style={{
-          transform: [{ perspective }, { rotateY: flipRotation }],
-          width: '100%',
-        }}
-      >
-        <FlatList
-          ref={listRef}
-          data={allPages}
-          keyExtractor={(item) => item.key}
-          horizontal
-          pagingEnabled
-          scrollEnabled={false}
-          showsHorizontalScrollIndicator={false}
-          snapToAlignment="center"
-          decelerationRate="fast"
-          renderItem={renderItem}
-          getItemLayout={getItemLayout}
-          initialScrollIndex={resolvedInitialScrollIndex}
-          onScrollToIndexFailed={(info) => {
-            scheduleRaf(() => {
-              try { listRef.current?.scrollToOffset({ offset: info.index * itemStride, animated: false }); } catch (_e) { /* noop */ }
-            });
-          }}
-          viewabilityConfig={viewabilityConfig.current}
-          onViewableItemsChanged={handleViewableItemsChanged.current}
-          initialNumToRender={2}
-          maxToRenderPerBatch={2}
-          windowSize={3}
-          removeClippedSubviews={false}
-          contentContainerStyle={{
-            paddingHorizontal: sectionPaddingH,
-            paddingVertical: sectionPaddingV,
-          }}
-        />
-      </Animated.View>
-
-      {/* Dedicated bottom navigation bar — keeps prev/next controls completely clear of prose & Choice cards */}
-      <View style={styles.pagerNavBar}>
-        <Pressable
-          style={({ pressed }) => [
-            styles.pagerNavBtn,
-            activePage === 0 && styles.pagerNavBtnDisabled,
-            pressed && activePage > 0 && styles.pagerNavBtnPressed,
-          ]}
-          onPress={() => triggerPageFlip(-1)}
-          disabled={activePage === 0}
-          accessibilityRole="button"
-          accessibilityLabel="Previous page"
-        >
-          <Text style={styles.pagerNavBtnText}>‹ PREV</Text>
-        </Pressable>
-
-        <Text style={styles.pagerNavCounter} numberOfLines={1}>
-          {inHistory
-            ? (allPages[activePage]?.histStamp || 'EARLIER')
-            : `PAGE ${String(Math.max(1, activePage - liveStartIndex + 1)).padStart(2, '0')} / ${String(Math.max(1, pages.length)).padStart(2, '0')}`}
-        </Text>
-
-        <Pressable
-          style={({ pressed }) => [
-            styles.pagerNavBtn,
-            (activePage === allPages.length - 1 || allPages[activePage]?.type === PAGE_TYPES.CHOICE) && styles.pagerNavBtnDisabled,
-            pressed &&
-              activePage < allPages.length - 1 &&
-              allPages[activePage]?.type !== PAGE_TYPES.CHOICE &&
-              styles.pagerNavBtnPressed,
-          ]}
-          onPress={() => triggerPageFlip(1)}
-          disabled={activePage === allPages.length - 1 || allPages[activePage]?.type === PAGE_TYPES.CHOICE}
-          accessibilityRole="button"
-          accessibilityLabel="Next page"
-        >
-          <Text style={styles.pagerNavBtnText}>NEXT ›</Text>
-        </Pressable>
-      </View>
-
-      {/* Return to Now pill when paging back through earlier subchapters — clear of bottom AnomalyMeter & pageStamp */}
-      {inHistory ? (
-        <Pressable
-          style={styles.returnToNow}
-          onPress={snapToLatest}
-          accessibilityRole="button"
-          accessibilityLabel="Return to the latest page"
-        >
-          <Text style={styles.returnToNowText}>RETURN TO NOW</Text>
-          <Text style={styles.returnToNowArrow}>››</Text>
-        </Pressable>
+    <View style={[styles.container, style]}>
+      {/* Optional collapsible read-back history for multi-subchapter continuity */}
+      {Array.isArray(history) && history.length > 0 ? (
+        <View style={styles.historyWrap}>
+          <Pressable
+            onPress={() => setHistoryOpen((v) => !v)}
+            style={styles.historyToggle}
+            accessibilityRole="button"
+            accessibilityLabel={historyOpen ? 'Hide earlier scenes' : 'Show earlier scenes'}
+          >
+            <MaterialCommunityIcons
+              name={historyOpen ? 'chevron-up' : 'history'}
+              size={16}
+              color={COLORS.textSecondary}
+            />
+            <Text style={styles.historyToggleText}>
+              EARLIER IN THIS CASE · {history.length} SCENE{history.length === 1 ? '' : 'S'}
+            </Text>
+          </Pressable>
+          {historyOpen ? (
+            <View style={styles.historyList}>
+              {history.map((entry) => {
+                const instant = comicPanelService.getInstantPanel({
+                  caseNumber: entry.caseNumber,
+                  pathKey: entry.pathKey || 'ROOT',
+                  nodeKey: entry.nodeKey || 'opening',
+                  panelKey: entry.panelKey || null,
+                  visualBeat: entry.visualBeat || null,
+                  chapter: entry.chapter || 1,
+                });
+                const hp = historyPanels[entry.caseNumber];
+                const thumbSource = hp?.source || instant?.source || null;
+                return (
+                  <View key={entry.caseNumber} style={styles.historyCard}>
+                    <View style={styles.historyCardHead}>
+                      {thumbSource ? (
+                        <Pressable
+                          onPress={() =>
+                            setLightboxPanel({
+                              source: thumbSource,
+                              caption: hp?.caption || entry.title || '',
+                              issueTag: `CASE ${entry.caseNumber}`,
+                              locationLabel: 'ARCHIVE PANEL',
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel={`Inspect earlier panel for ${entry.caseNumber}`}
+                        >
+                          <Image source={thumbSource} style={styles.historyThumb} contentFit="cover" />
+                        </Pressable>
+                      ) : null}
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.historyStamp}>CASE {entry.caseNumber}</Text>
+                        {entry.title ? <Text style={styles.historyTitle}>{entry.title}</Text> : null}
+                      </View>
+                    </View>
+                    <Text style={styles.historyBody}>{entry.text}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
       ) : null}
 
-      {/* Observation Popup */}
-      {activePopup && (
-        <ObservationPopup detail={activePopup} onDismiss={handlePopupDismiss} reducedMotion={reducedMotion} />
-      )}
+      {/* BEAT 1: OPENING PANEL + PROSE */}
+      <ComicPanelCard
+        source={openingPanel.source}
+        caption={openingBeat.caption}
+        issueTag={`${chapterIssueTag} · SCENE I`}
+        anomalyLevel={openingBeat.anomalyLevel}
+        isInking={Boolean(openingPanel.isInking)}
+        reducedMotion={reducedMotion}
+        fullBleed
+        showInspectHint
+        aspectRatio={4 / 3}
+        onPress={() => openPanelLightbox(openingPanel, `${chapterIssueTag} · SCENE I`)}
+        accessibilityLabel={`Inspect ${chapterIssueTag} opening illustration`}
+      />
 
-      {/* Fullscreen Comic Panel Lightbox */}
+      {/* Diegetic one-line discovery cue (auto-quietens once player pins a clue) */}
+      {anomalyProgress.total > 0 ? (
+        <View style={styles.cueStrip}>
+          <Text style={[styles.cueText, anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone]}>
+            {anomalyProgress.found === 0
+              ? '◆ Tap glowing phrases below to pin clues to your Under-Map'
+              : anomalyProgress.found >= anomalyProgress.total
+                ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
+                : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
+          </Text>
+        </View>
+      ) : null}
+
+      <ProseBeat
+        text={branchingNarrative.opening?.text}
+        details={branchingNarrative.opening?.details}
+        revealedDetails={revealedDetails}
+        onDetailTap={handleDetailTap}
+        dropCap
+        colorBlindMode={colorBlindMode}
+        highContrast={highContrast}
+      />
+
+      {/* CHOICE 1 */}
+      {branchingNarrative.firstChoice?.options?.length ? (
+        <DecisionBlock
+          kicker="YOUR MOVE"
+          prompt={branchingNarrative.firstChoice.prompt}
+          options={branchingNarrative.firstChoice.options}
+          selectedKey={firstChoiceMade}
+          onSelect={handleFirstChoice}
+          normalizeOptionKey={normalizeFirstKey}
+        />
+      ) : null}
+
+      {/* BEAT 2: MIDDLE PANEL + PROSE */}
+      {currentMiddleSegment ? (
+        <BeatFadeIn reducedMotion={reducedMotion}>
+          <ComicPanelCard
+            source={middlePanel.source}
+            caption={middleBeat.caption}
+            issueTag={`${chapterIssueTag} · SCENE II`}
+            anomalyLevel={middleBeat.anomalyLevel}
+            isInking={Boolean(middlePanel.isInking)}
+            reducedMotion={reducedMotion}
+            fullBleed
+            showInspectHint
+            aspectRatio={4 / 3}
+            onPress={() => openPanelLightbox(middlePanel, `${chapterIssueTag} · SCENE II`)}
+            accessibilityLabel={`Inspect ${chapterIssueTag} scene two illustration`}
+          />
+          <ProseBeat
+            text={currentMiddleSegment.response}
+            details={currentMiddleSegment.details}
+            revealedDetails={revealedDetails}
+            onDetailTap={handleDetailTap}
+            colorBlindMode={colorBlindMode}
+            highContrast={highContrast}
+          />
+        </BeatFadeIn>
+      ) : null}
+
+      {/* CHOICE 2 */}
+      {currentMiddleSegment && currentSecondChoice?.options?.length ? (
+        <DecisionBlock
+          kicker="THE TURN"
+          prompt={currentSecondChoice.prompt}
+          options={currentSecondChoice.options}
+          selectedKey={secondChoiceMade}
+          onSelect={handleSecondChoice}
+          normalizeOptionKey={normalizeSecondKey}
+        />
+      ) : null}
+
+      {/* BEAT 3: ENDING PANEL + PROSE (or Lazy Layer-2 Loading/Retry) */}
+      {secondChoiceMade ? (
+        hasRealEnding ? (
+          <BeatFadeIn reducedMotion={reducedMotion}>
+            <ComicPanelCard
+              source={endingPanel.source}
+              caption={endingBeat.caption}
+              issueTag={`${chapterIssueTag} · SCENE III`}
+              anomalyLevel={endingBeat.anomalyLevel}
+              isInking={Boolean(endingPanel.isInking)}
+              reducedMotion={reducedMotion}
+              fullBleed
+              showInspectHint
+              aspectRatio={4 / 3}
+              onPress={() => openPanelLightbox(endingPanel, `${chapterIssueTag} · SCENE III`)}
+              accessibilityLabel={`Inspect ${chapterIssueTag} closing illustration`}
+            />
+            <ProseBeat
+              text={currentEndingSegment.response}
+              details={currentEndingSegment.details}
+              revealedDetails={revealedDetails}
+              onDetailTap={handleDetailTap}
+              colorBlindMode={colorBlindMode}
+              highContrast={highContrast}
+            />
+          </BeatFadeIn>
+        ) : (
+          <View style={styles.loadingCard}>
+            {secondChoiceLoading ? (
+              <ActivityIndicator size="large" color={COLORS.amberLight} />
+            ) : null}
+            <Text style={styles.loadingKicker}>
+              {secondChoiceLoading ? 'FOLLOWING THE THREAD…' : 'THE THREAD SLIPPED'}
+            </Text>
+            <Text style={styles.loadingBody}>
+              {secondChoiceLoading
+                ? 'Marden is answering your choice. The closing scene is being inked.'
+                : (secondChoiceError || 'The closing pages did not arrive. Try pulling the thread again.')}
+            </Text>
+            {!secondChoiceLoading && typeof onRetrySecondChoice === 'function' ? (
+              <Pressable
+                style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.85 }]}
+                onPress={() => onRetrySecondChoice(firstChoiceMade)}
+                accessibilityRole="button"
+                accessibilityLabel="Retry closing pages"
+              >
+                <Text style={styles.retryBtnText}>RETRY ENDING</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )
+      ) : null}
+
+      {/* Clue observation bottom sheet */}
+      <ObservationModal
+        detail={activePopup}
+        onDismiss={() => setActivePopup(null)}
+        reducedMotion={reducedMotion}
+      />
+
+      {/* Fullscreen comic panel zoom lightbox */}
       <ComicPanelLightbox
-        visible={Boolean(lightboxPanel)}
+        visible={Boolean(lightboxPanel?.source)}
         source={lightboxPanel?.source || null}
         caption={lightboxPanel?.caption || ''}
-        issueTag={lightboxPanel?.issueTag || ''}
+        issueTag={lightboxPanel?.issueTag || chapterIssueTag}
         locationLabel={lightboxPanel?.locationLabel || ''}
         reducedMotion={reducedMotion}
         onClose={() => setLightboxPanel(null)}
@@ -1736,484 +985,334 @@ export default function BranchingNarrativeReader({
 
 const styles = StyleSheet.create({
   container: {
-    width: "100%",
-    position: "relative",
+    width: '100%',
   },
-  panelPageOuter: {
-    backgroundColor: '#120E0B',
-    borderColor: 'rgba(241, 197, 114, 0.25)',
+  errorText: {
+    fontFamily: FONTS.mono,
+    fontSize: 13,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    padding: 24,
   },
-  panelPageInner: {
-    flex: 1,
-    padding: 12,
-    justifyContent: 'space-between',
-    backgroundColor: '#120E0B',
+  historyWrap: {
+    paddingHorizontal: 20,
+    marginBottom: 14,
   },
-  panelFooterRow: {
+  historyToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingTop: 10,
-    paddingHorizontal: 4,
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 42,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.12)',
+    paddingHorizontal: 14,
   },
-  panelLocationTag: {
-    flex: 1,
+  historyToggleText: {
     fontFamily: FONTS.mono,
     fontSize: 10.5,
-    letterSpacing: 1.4,
-    color: COLORS.fogGray,
+    letterSpacing: 1.6,
+    color: COLORS.textSecondary,
   },
-  turnPageBtn: {
-    backgroundColor: 'rgba(241, 197, 114, 0.16)',
+  historyList: {
+    marginTop: 12,
+    gap: 12,
+  },
+  historyCard: {
+    backgroundColor: '#151210',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: COLORS.amberLight,
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 4,
+    borderColor: 'rgba(245, 230, 205, 0.1)',
+    padding: 16,
+    gap: 10,
   },
-  turnPageBtnPressed: {
-    opacity: 0.78,
-  },
-  turnPageBtnText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 1.4,
-    color: COLORS.amberLight,
-  },
-  cornerPanelChip: {
-    position: 'absolute',
-    top: 8,
-    right: 10,
-    zIndex: 16,
-    minHeight: 44,
-    minWidth: 44,
+  historyCardHead: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(18, 14, 11, 0.90)',
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.45)',
-    borderRadius: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-  },
-  cornerPanelThumb: {
-    width: 22,
-    height: 28,
-    borderRadius: 2,
-    backgroundColor: '#0C0A08',
-  },
-  cornerPanelChipText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1.2,
-    color: COLORS.amberLight,
-  },
-  loadingPageInner: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 28,
-    gap: 14,
-  },
-  loadingKicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 13,
-    letterSpacing: 2,
-    color: '#3a2614',
-    textAlign: 'center',
-  },
-  loadingBody: {
-    fontFamily: FONTS.sansItalic,
-    fontSize: 15,
-    lineHeight: 24,
-    color: '#4c3824',
-    textAlign: 'center',
-  },
-  retryEndingBtn: {
-    marginTop: 8,
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: '#1a120b',
-    borderWidth: 1.5,
-    borderColor: COLORS.amberLight,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 4,
-  },
-  retryEndingBtnText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    letterSpacing: 1.5,
-    color: COLORS.amberLight,
-  },
-  choiceLockedBox: {
     alignItems: 'center',
     gap: 12,
   },
-  histHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 14,
+  historyThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 6,
   },
-  histThumb: {
-    width: 34,
-    height: 44,
-    borderRadius: 3,
-    borderWidth: 1,
-    borderColor: 'rgba(51, 38, 23, 0.4)',
-    backgroundColor: '#120E0B',
+  historyStamp: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.6,
+    color: COLORS.amberLight,
   },
-  histLabel: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 10.5,
-    letterSpacing: 1.4,
-    fontWeight: 'bold',
-    color: 'rgba(51,38,23,0.78)',
-  },
-  returnToNow: {
-    position: 'absolute',
-    top: 12,
-    right: 16,
-    zIndex: 25,
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 22,
-    backgroundColor: 'rgba(34,28,52,0.95)',
-    borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.6)',
-  },
-  returnToNowText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, letterSpacing: 1.6, color: '#e9e3ff', fontWeight: 'bold' },
-  returnToNowArrow: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 12, color: '#a78bfa' },
-  page: {
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(40, 30, 20, 0.6)",
-    shadowColor: "#000",
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    shadowOffset: { width: 4, height: 6 },
-    elevation: 6,
-  },
-  pageBackground: {
-    flex: 1,
-    width: "100%",
-    height: "100%",
-  },
-  lightenOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  gradientOverlay: {
-    ...StyleSheet.absoluteFill,
-  },
-  tapZone: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    width: NOIR_PADDING.horizontal,
-    zIndex: 12,
-  },
-  tapZoneLeft: { left: 0 },
-  tapZoneRight: { right: 0 },
-  noirLabel: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 12,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
-    opacity: 0.78,
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  noirText: {
-    fontFamily: NOIR_TYPOGRAPHY.fontFamily,
-    fontSize: NOIR_TYPOGRAPHY.fontSize,
-    lineHeight: NOIR_TYPOGRAPHY.lineHeight,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
-  },
-  pageStamp: {
-    position: "absolute",
-    bottom: 14,
-    right: 16,
-    backgroundColor: 'rgba(236, 226, 206, 0.92)',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  noirPageStampText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 11,
-    color: '#23170b',
-    fontWeight: 'bold',
-    letterSpacing: 1.5,
-  },
-  bleedTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '22%',
-  },
-  bleedBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '22%',
-  },
-  anomalyMeter: {
-    position: 'absolute',
-    bottom: 12,
-    left: 14,
-    maxWidth: '68%',
-    alignItems: 'flex-start',
-    backgroundColor: 'rgba(236, 226, 206, 0.92)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-  },
-  anomalyMote: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-    fontSize: 13,
-    color: COLORS.underViolet,
-  },
-  anomalyMeterText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 10.5,
-    letterSpacing: 1.1,
-    fontWeight: 'bold',
-    color: '#23170b',
-  },
-  anomalyMeterDone: {
-    color: '#3f1666',
-  },
-  anomalyHint: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 10.5,
-    letterSpacing: 0.4,
-    color: '#341354',
+  historyTitle: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 16,
+    color: COLORS.offWhite,
     marginTop: 2,
+  },
+  historyBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 14,
+    lineHeight: 22,
+    color: COLORS.textSecondary,
+  },
+  cueStrip: {
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 2,
+  },
+  cueText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    color: COLORS.underCyan,
+  },
+  cueTextDone: {
+    color: COLORS.amberLight,
+  },
+  proseWrap: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 24,
+    gap: 16,
+  },
+  proseParagraph: {
+    fontFamily: FONTS.primary,
+    fontSize: 17,
+    lineHeight: 28,
+    color: '#EFE6D8',
+  },
+  proseParagraphHighContrast: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    lineHeight: 30,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: Math.round(NOIR_TYPOGRAPHY.fontSize * 1.85),
-    fontWeight: 'bold',
-    color: '#3a2614',
+    fontSize: 32,
+    lineHeight: 34,
+    color: COLORS.amberLight,
   },
-  pagerNavBar: {
+  inlinePhrase: {
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+    borderRadius: 4,
+  },
+  decisionWrap: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 28,
+  },
+  decisionRuleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingTop: 6,
-    paddingBottom: 2,
-    gap: 10,
+    gap: 12,
+    marginBottom: 12,
   },
-  pagerNavBtn: {
-    minHeight: 44,
-    minWidth: 88,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#1a120b',
-    borderWidth: 1,
-    borderColor: '#4c321c',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+  decisionRule: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(245, 230, 205, 0.14)',
   },
-  pagerNavBtnPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.97 }],
-  },
-  pagerNavBtnDisabled: {
-    opacity: 0.32,
-  },
-  pagerNavBtnText: {
-    color: '#f8d8a8',
+  decisionKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    letterSpacing: 1.4,
+    fontSize: 10.5,
+    letterSpacing: 2.4,
+    color: COLORS.amberLight,
   },
-  pagerNavCounter: {
-    flex: 1,
+  decisionPrompt: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 21,
+    lineHeight: 27,
+    color: COLORS.offWhite,
     textAlign: 'center',
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    letterSpacing: 1.4,
-    color: COLORS.textSubtle,
+    marginBottom: 16,
   },
-  nextPageCueContainer: {
-    alignItems: 'flex-end',
-    marginTop: 8,
-    marginRight: 12,
-  },
-  nextPageCue: {
-    fontFamily: FONTS.monoItalic,
-    fontSize: 18,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
-  },
-  choicePageContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  choicePromptText: {
-    fontFamily: FONTS.monoItalic,
-    color: NOIR_TYPOGRAPHY.color,
-    marginBottom: 24,
-    textAlign: 'center',
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
-  },
-  choiceButtonsRow: {
-    flexDirection: 'column',
-    width: '100%',
+  decisionList: {
     gap: 10,
   },
   choiceCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    width: '100%',
-    minHeight: 52,
-    backgroundColor: 'rgba(247, 240, 224, 0.88)',
-    borderWidth: 1,
-    borderColor: 'rgba(120,95,60,0.3)',
-    borderLeftWidth: 3,
-    borderRadius: 12,
-    paddingVertical: 12,
+    gap: 12,
+    minHeight: 58,
+    paddingVertical: 14,
     paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#181411',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.12)',
+    borderLeftWidth: 4,
   },
-  choiceCardPressed: { transform: [{ scale: 0.985 }], opacity: 0.92 },
-  choiceTag: {
+  choiceCardPressed: {
+    backgroundColor: '#221C17',
+    transform: [{ scale: 0.99 }],
+  },
+  choiceLetterBadge: {
     width: 30,
     height: 30,
     borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    flexShrink: 0,
   },
-  choiceTagText: { fontFamily: FONTS.secondaryBold, fontSize: 15 },
-  choiceCardLabel: {
+  choiceLetterText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 13,
+  },
+  choiceCardText: {
     flex: 1,
     fontFamily: FONTS.primarySemiBold,
-    color: '#2a2017',
-    letterSpacing: 0.2,
+    fontSize: 15,
+    lineHeight: 21,
+    color: COLORS.offWhite,
   },
-  choiceArrow: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: 'bold' },
-  inlineTappable: {},
-  inlineTappableUnrevealed: {
-    backgroundColor: 'rgba(139, 90, 43, 0.15)',
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'dotted',
-    textDecorationColor: '#6e4709',
+  chosenWrap: {
+    paddingHorizontal: 20,
+    paddingBottom: 18,
   },
-  inlineTappableRevealed: {
-    backgroundColor: 'rgba(139, 90, 43, 0.3)',
-    textDecorationLine: 'none',
+  chosenPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
   },
-  popupOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+  chosenBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chosenBadgeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    color: '#120D0A',
+  },
+  chosenKicker: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 1.8,
+    color: COLORS.textMuted,
+  },
+  chosenLabel: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 14,
+    color: COLORS.offWhite,
+    marginTop: 1,
+  },
+  loadingCard: {
+    marginHorizontal: 20,
+    marginVertical: 18,
+    padding: 24,
+    borderRadius: 14,
+    backgroundColor: '#161210',
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.24)',
+    alignItems: 'center',
+    gap: 10,
+  },
+  loadingKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 2.2,
+    color: COLORS.amberLight,
+    marginTop: 4,
+  },
+  loadingBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 14,
+    lineHeight: 21,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 6,
+    minHeight: 44,
+    paddingHorizontal: 22,
+    borderRadius: 10,
+    backgroundColor: COLORS.amberLight,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
   },
-  observationPopup: {
-    backgroundColor: '#1a120b',
-    borderWidth: 2,
-    borderColor: '#3a2515',
-    maxWidth: 320,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    elevation: 12,
-  },
-  observationNote: {
-    fontFamily: FONTS.sansItalic,
-    color: '#f8d8a8',
-    lineHeight: 24,
-    marginBottom: 12,
-  },
-  evidenceCardBadge: {
-    backgroundColor: '#8a2a22',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 4,
-    alignSelf: 'flex-start',
-    marginBottom: 12,
-  },
-  evidenceCardText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: 'bold',
-    color: '#fff',
+  retryBtnText: {
+    fontFamily: FONTS.monoBold,
     fontSize: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 1.6,
+    color: '#180D08',
   },
-  fragmentBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(0,0,0,0.25)',
+  obsBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(6, 5, 8, 0.72)',
+    justifyContent: 'flex-end',
+  },
+  obsSheet: {
+    margin: 14,
+    marginBottom: 24,
+    padding: 22,
+    borderRadius: 20,
+    backgroundColor: '#16121A',
     borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    marginBottom: 12,
-    gap: 2,
+    overflow: 'hidden',
+    gap: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.6,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: -6 },
+    elevation: 16,
   },
-  fragmentBadgeKind: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: 'bold',
-    fontSize: 11,
-    letterSpacing: 2,
+  obsTopRule: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
   },
-  fragmentBadgeText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    color: '#f8d8a8',
-    fontSize: 11,
-    letterSpacing: 0.5,
+  obsHeader: {
+    gap: 4,
+    marginTop: 4,
   },
-  tapToDismiss: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    color: '#b59676',
-    fontSize: 11,
-    textAlign: 'center',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+  obsKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.8,
   },
-  errorText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    color: NOIR_TYPOGRAPHY.color,
-    textAlign: 'center',
-    padding: 24,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
+  obsTitle: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 22,
+    lineHeight: 27,
+    color: COLORS.offWhite,
+  },
+  obsPhrase: {
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
+    fontSize: 15,
+    lineHeight: 22,
+    color: COLORS.amberLight,
+  },
+  obsNote: {
+    fontFamily: FONTS.primary,
+    fontSize: 15,
+    lineHeight: 23,
+    color: COLORS.textSecondary,
+  },
+  obsCloseBtn: {
+    marginTop: 8,
+    minHeight: 46,
+    borderRadius: 12,
+    backgroundColor: 'rgba(245, 230, 205, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  obsCloseText: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 14,
+    color: COLORS.offWhite,
   },
 });

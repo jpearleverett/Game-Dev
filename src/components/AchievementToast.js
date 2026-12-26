@@ -68,7 +68,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
-  const topOffset = Math.max(12, (insets?.top || 0) + 8);
+  const topOffset = Math.max(58, (insets?.top || 0) + 54);
 
   return (
     <Animated.View
@@ -90,9 +90,8 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
         <View style={styles.copy}>
           <Text style={styles.kicker}>ACHIEVEMENT UNLOCKED{count > 1 ? ` +${count - 1}` : ''}</Text>
           <Text style={styles.title} numberOfLines={1}>{achievement.title}</Text>
-          <Text style={styles.desc} numberOfLines={2}>{achievement.description}</Text>
         </View>
-        <MaterialCommunityIcons name="chevron-up" size={20} color={COLORS.textMuted} />
+        <MaterialCommunityIcons name="chevron-up" size={18} color={COLORS.textMuted} />
       </Pressable>
     </Animated.View>
   );
@@ -101,8 +100,8 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    left: 14,
-    right: 14,
+    left: 16,
+    right: 16,
     zIndex: 100,
   },
   card: {
@@ -111,41 +110,35 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: 'rgba(241,197,114,0.45)',
-    backgroundColor: 'rgba(15,12,20,0.96)',
-    padding: SPACING.md,
+    borderColor: 'rgba(241,197,114,0.42)',
+    backgroundColor: 'rgba(15,12,20,0.95)',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     shadowColor: COLORS.amberLight,
-    shadowOpacity: 0.28,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
   },
   iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(241,197,114,0.16)',
   },
-  icon: { fontSize: 24 },
+  icon: { fontSize: 18 },
   copy: { flex: 1 },
   kicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 1.8,
+    fontSize: 9.5,
+    letterSpacing: 1.6,
     color: COLORS.amberLight,
   },
   title: {
     fontFamily: FONTS.primarySemiBold,
-    fontSize: FONT_SIZES.md,
+    fontSize: FONT_SIZES.sm,
     color: COLORS.textPrimary,
-    marginTop: 2,
-  },
-  desc: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.xs,
-    lineHeight: 16,
-    color: COLORS.textMuted,
-    marginTop: 2,
+    marginTop: 1,
   },
 });

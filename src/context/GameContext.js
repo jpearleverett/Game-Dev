@@ -1199,9 +1199,12 @@ export function GameProvider({
       };
     });
 
-    const latestId = newUnlocks[newUnlocks.length - 1];
-    setAchievementToast({ id: latestId, achievement: ACHIEVEMENTS[latestId], at: nowIso, count: newUnlocks.length });
-    notificationHaptic(Haptics.NotificationFeedbackType.Success);
+    const toastableUnlocks = newUnlocks.filter((id) => id !== 'THE_BEGINNING');
+    if (toastableUnlocks.length > 0) {
+      const latestId = toastableUnlocks[toastableUnlocks.length - 1];
+      setAchievementToast({ id: latestId, achievement: ACHIEVEMENTS[latestId], at: nowIso, count: toastableUnlocks.length });
+      notificationHaptic(Haptics.NotificationFeedbackType.Success);
+    }
     newUnlocks.forEach((achievementId) => {
       analytics.logEvent?.('achievement_unlocked', { achievementId, points: ACHIEVEMENTS[achievementId]?.points || 0 });
     });

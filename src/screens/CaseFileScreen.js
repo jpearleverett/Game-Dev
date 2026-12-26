@@ -9,26 +9,22 @@ import React, {
 import {
   Animated,
   Easing,
-  ImageBackground,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  Image as RNImage,
 } from "react-native";
 import { NavigationContext } from "@react-navigation/native";
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 
-import ScreenSurface from "../components/ScreenSurface";
 import SecondaryButton from "../components/SecondaryButton";
 import PrimaryButton from "../components/PrimaryButton";
 import NarrativePager from "../components/NarrativePager";
 import BranchingNarrativeReader from "../components/BranchingNarrativeReader";
 import ComicPanelCard from "../components/ComicPanelCard";
 import { COMIC_SCREENS } from "../assets/comicAssets";
-import CaseHero from "../components/case-file/CaseHero";
 import CaseSummary from "../components/case-file/CaseSummary";
 import DecisionPanel from "../components/case-file/DecisionPanel";
 import { useGame } from "../context/GameContext";
@@ -51,19 +47,20 @@ import {
   splitSummaryLines,
 } from "../utils/caseFileHelpers";
 import { hasFullUnlock } from "../utils/gameLogic";
-import { triggerSelection, triggerSuccess, triggerWarning } from "../utils/haptics";
+import { triggerSelection, triggerSuccess } from "../utils/haptics";
 import { paginateNarrativeSegments, calculatePaginationParams } from "../utils/textPagination";
 import { isLayer1Partial, secondChoiceResponsesNeeded } from "../services/storyGeneration/lazyBranching";
 
-const NOISE_TEXTURE = require("../../assets/images/ui/backgrounds/noise-texture.png");
-const CORKBOARD_BG = require("../../assets/images/ui/backgrounds/corkboardbg.jpg");
-const BOARD_CORNER_TL = require("../../assets/images/ui/decorative/corner-ornament-tl.png");
-const BOARD_CORNER_TR = require("../../assets/images/ui/decorative/corner-ornament-tr.png");
-const BOARD_CORNER_BL = require("../../assets/images/ui/decorative/corner-ornament-bl.png");
-const BOARD_CORNER_BR = require("../../assets/images/ui/decorative/corner-ornament-br.png");
-
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
+
+function useSafeInsetsOptional() {
+  try {
+    return useSafeAreaInsets();
+  } catch (_e) {
+    return { top: 24, bottom: 16, left: 0, right: 0 };
+  }
+}
 
 export default function CaseFileScreen({
   activeCase,
@@ -90,12 +87,13 @@ export default function CaseFileScreen({
   getPendingGeneration,
   onAutoRetry,
 }) {
+  const insets = useSafeInsetsOptional();
   const { width: screenWidth, sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
   const compact = sizeClass === "xsmall" || sizeClass === "small";
-  const medium = sizeClass === "medium";
   const navigation = useContext(NavigationContext);
   const { progress: gameProgress, markLessonSeen, clearUnderMapBlockedPairs } = useGame();
   const reducedMotion = !!gameProgress?.settings?.reducedMotion;
+  const [anomalyProgress, setAnomalyProgress] = useState({ found: 0, total: 0 });
 
   // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
   // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
@@ -137,7 +135,6 @@ export default function CaseFileScreen({
     if (shouldAutoRetry && !autoRetryTriggeredRef.current && onAutoRetry) {
       autoRetryTriggeredRef.current = true;
       console.log('[CaseFileScreen] Auto-retry triggered after background return');
-      // Brief delay so user sees "Reconnecting..." message
       const timer = setTimeout(() => {
         onAutoRetry();
       }, 1500);
@@ -149,25 +146,6 @@ export default function CaseFileScreen({
   }, [shouldAutoRetry, onAutoRetry]);
 
   const palette = useMemo(() => createCasePalette(activeCase), [activeCase]);
-
-  // Layout Metrics
-  const horizontalPadding = scaleSpacing(compact ? 0 : medium ? SPACING.xs : SPACING.sm);
-  const verticalPadding = scaleSpacing(compact ? SPACING.lg : SPACING.xl);
-  const contentGap = scaleSpacing(compact ? SPACING.md : SPACING.lg);
-  const boardFrameRadius = scaleRadius(RADIUS.xl + 6);
-  const boardRadius = scaleRadius(RADIUS.xl);
-  const boardContentPaddingH = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
-  const boardContentPaddingV = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
-  const boardShadowRadius = Math.max(18, scaleSpacing(SPACING.xl));
-  const boardShadowOffsetY = scaleSpacing(SPACING.md);
-  const sectionGap = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
-  
-  const boardGlowSize = Math.max(220, Math.round(scaleSpacing(compact ? SPACING.xxl : SPACING.xxl + SPACING.sm)));
-  const pinSize = Math.max(14, Math.round(moderateScale(compact ? 18 : 22)));
-  const pinOffset = Math.max(12, Math.round(pinSize * 0.65));
-  const boardTapeWidth = Math.max(72, Math.round(scaleSpacing(compact ? SPACING.xxl : SPACING.xxl + SPACING.sm)));
-  const boardTapeHeight = Math.max(18, Math.round(scaleSpacing(SPACING.sm) + 6));
-  const boardTapeOffset = scaleSpacing(SPACING.xl);
 
   // Typography Constants
   const narrativeSize = shrinkFont(moderateScale(FONT_SIZES.md));
@@ -819,12 +797,10 @@ export default function CaseFileScreen({
   // This uses line-based pagination to prevent text cutoff at the bottom of pages.
   const pageHeight = Math.round(moderateScale(compact ? 450 : 540));
 
-  // Calculate page width by subtracting all container paddings from screen width
-  // Screen → horizontalPadding → boardContentPaddingH → sectionPaddingH → pagePaddingH
   const sectionPaddingH = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
   const pagePaddingH = scaleSpacing(compact ? SPACING.sm : SPACING.md);
   const pagePaddingV = scaleSpacing(compact ? SPACING.sm : SPACING.md);
-  const totalHorizontalPadding = (horizontalPadding + boardContentPaddingH + sectionPaddingH + pagePaddingH) * 2;
+  const totalHorizontalPadding = (20 + sectionPaddingH + pagePaddingH) * 2;
   const estimatedPageWidth = Math.max(200, screenWidth - totalHorizontalPadding);
 
   const paginationParams = useMemo(() => calculatePaginationParams({
@@ -1090,10 +1066,10 @@ export default function CaseFileScreen({
           if (narrativeReadyForPuzzle) {
             return {
               title: "The Threshold",
-              body: "You have seen what this chapter had to show. Commit your theory of the Under-Map; the belief you stake decides what it reveals next.",
-              hint: "Connect what you have found into a reading of the hidden world.",
+              body: "You have the signs in front of you. Commit the theory Marden must answer next.",
+              hint: "Your belief decides what the city reveals in the next chapter.",
               actionLabel: puzzleActionLabel,
-              actionIcon: "🔮",
+              actionIcon: <MaterialCommunityIcons name="eye-circle-outline" size={18} color="#2a120c" />,
               // Pass the resolved belief options so the Theory climax presents them.
               onPress: () => onProceedToPuzzle(decisionOptions, decisionIntro),
             };
@@ -1103,10 +1079,10 @@ export default function CaseFileScreen({
           // Legacy/non-theory C beat: decision already made on this screen.
           return {
             title: "Path Chosen",
-            body: "Your decision is sealed. Now read the Under-Map to confirm your fate.",
-            hint: "The descent completes this chapter.",
+            body: "Your decision is sealed. Open the Under-Map to see what shifts.",
+            hint: "Linking clues completes this chapter.",
             actionLabel: puzzleActionLabel,
-            actionIcon: "🔍",
+            actionIcon: <MaterialCommunityIcons name="arrow-right" size={18} color="#2a120c" />,
             onPress: onProceedToPuzzle,
           };
         }
@@ -1120,15 +1096,15 @@ export default function CaseFileScreen({
               ? "Logic Grid Ready"
               : "Evidence Board Ready",
           body: connectBeat
-            ? "The scene left threads behind. Descend into the Under-Map and draw the connections to reveal what hides beneath."
+            ? "You pulled clues from the scene. Link pairs on the Under-Map to uncover what hides beneath Marden."
             : puzzleMode === PUZZLE_MODE.LOGIC
-              ? "The narrative threads are woven. Now solve the logic grid to unlock your next move."
-              : "The narrative threads are woven. Now untangle the evidence to unlock your next move.",
+              ? "The narrative threads are woven. Solve the logic grid to unlock your next move."
+              : "The narrative threads are woven. Untangle the evidence to unlock your next move.",
           hint: connectBeat
-            ? "Connect the fragments to pull the hidden world into view."
+            ? "Link at least one pair of clues to advance the story."
             : "Solve the puzzle to continue the investigation.",
           actionLabel: puzzleActionLabel,
-          actionIcon: connectBeat ? "🗺️" : "🔍",
+          actionIcon: <MaterialCommunityIcons name={connectBeat ? "vector-link" : "arrow-right"} size={18} color="#2a120c" />,
           onPress: onProceedToPuzzle,
         };
       }
@@ -1140,17 +1116,17 @@ export default function CaseFileScreen({
         body: `${nextStoryLabel} is waiting under the city.`,
         hint: "Continue when you're ready to follow the map deeper.",
         actionLabel: "Continue Investigation",
-        actionIcon: "▶",
+        actionIcon: <MaterialCommunityIcons name="arrow-right" size={18} color="#2a120c" />,
         onPress: typeof onContinueStory === "function" ? onContinueStory : null,
       };
     }
     if (isThirdSubchapter && storyLocked) {
       return {
         title: "Chapter Locked",
-        body: "You've completed all three subchapters. The Under-Map needs time to answer.",
+        body: "You've completed all three parts. Marden needs time to answer.",
         hint: countdown ? `Unlocks in ${countdown}` : "Unlock window opens soon.",
         actionLabel: "Return Home",
-        actionIcon: "🏠",
+        actionIcon: <MaterialCommunityIcons name="home-outline" size={18} color="#2a120c" />,
         onPress: typeof onReturnHome === "function" ? onReturnHome : null,
       };
     }
@@ -1234,476 +1210,587 @@ export default function CaseFileScreen({
       backgroundColor: palette.metricBackground,
   };
 
+  const topInset = Math.max(insets?.top || 0, 12);
+  const bottomInset = Math.max(insets?.bottom || 0, 20);
+  const caseDisplayCode = useMemo(() => {
+    const raw = String(caseNumber || '001A').toUpperCase();
+    const ch = String(chapter || parseInt(raw.slice(0, 3), 10) || 1).padStart(2, '0');
+    const ltr = raw.slice(3, 4) || 'A';
+    return `ISSUE ${ch} · PART ${ltr}`;
+  }, [caseNumber, chapter]);
+
   return (
-    <ScreenSurface variant="desk" accentColor={palette.accent}>
+    <View style={styles.root}>
+      {/* Sticky minimal graphic-novel reading header */}
+      <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
+        <Pressable
+          onPress={onBack}
+          style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.7 }]}
+          accessibilityRole="button"
+          accessibilityLabel={isStoryMode ? "Desk" : "Back"}
+        >
+          <MaterialCommunityIcons name="chevron-left" size={20} color={COLORS.offWhite} />
+          <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
+        </Pressable>
+
+        <Text style={styles.topIssueLabel} numberOfLines={1}>{caseDisplayCode}</Text>
+
+        {anomalyProgress.total > 0 ? (
+          <View
+            style={[
+              styles.clueCounterPill,
+              anomalyProgress.found >= anomalyProgress.total && styles.clueCounterPillDone,
+            ]}
+          >
+            <Text
+              style={[
+                styles.clueCounterText,
+                anomalyProgress.found >= anomalyProgress.total && styles.clueCounterTextDone,
+              ]}
+            >
+              ◆ {anomalyProgress.found}/{anomalyProgress.total}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.topRightSpacer} />
+        )}
+      </View>
+
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingHorizontal: horizontalPadding,
-            paddingVertical: verticalPadding,
-            gap: contentGap,
-          },
-        ]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + 36 }]}
         showsVerticalScrollIndicator={false}
       >
-        <SecondaryButton label={isStoryMode ? "Desk" : "Back"} arrow onPress={onBack} style={styles.backButton} />
+        {/* Compact dark-editorial title masthead */}
+        <View style={styles.masthead}>
+          <Text style={styles.mastheadKicker}>{caseDisplayCode}</Text>
+          <Text style={styles.mastheadTitle}>{activeCase?.title || 'Untitled Case File'}</Text>
+          <View style={styles.mastheadRule} />
+        </View>
 
-        <View
-          style={[
-            styles.boardWrapper,
-            {
-              borderRadius: boardFrameRadius,
-              shadowRadius: boardShadowRadius,
-              shadowOffset: { width: 0, height: boardShadowOffsetY },
-            },
-          ]}
-        >
-          {/* Outer dark frame (The "Case" container) */}
-          <LinearGradient
-            colors={["#2a1d15", "#1a120b", "#0f0804"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[styles.boardFrame, { borderRadius: boardFrameRadius }]}
-          >
-            {/* Inner "Cork/Wood" Surface */}
-            <ImageBackground
-              source={CORKBOARD_BG}
-              resizeMode="repeat"
+        {/* Optional brief recap for later subchapters */}
+        {summaryContent ? (
+          <View style={styles.paddedBlock}>
+            <CaseSummary content={summaryContent} compact={compact} />
+          </View>
+        ) : null}
+
+        {/* Advisory prompt for legacy C subchapters */}
+        {showDecisionPrompt && (
+          <View style={[styles.paddedBlock, { marginBottom: 12 }]}>
+            <View style={styles.signalCard}>
+              <Text style={styles.signalLabel}>UNDER-MAP SIGNAL</Text>
+              <Text style={styles.signalBody}>
+                Finish the scene, then choose the reading that rewrites what follows.
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* BELIEF VERDICT: your sealed reading borne out or subverted */}
+        {beliefVerdict && (
+          <View style={[styles.paddedBlock, { marginBottom: 14 }]}>
+            <Animated.View
               style={[
-                styles.boardSurface,
+                styles.verdictCard,
+                beliefVerdict.correct ? styles.verdictTrue : styles.verdictFalse,
                 {
-                  borderRadius: boardRadius,
-                  margin: 2, // Slight inset to show the frame
-                }
+                  opacity: stampAnim,
+                  transform: [
+                    { scale: stampAnim.interpolate({ inputRange: [0, 1], outputRange: [1.06, 1] }) },
+                  ],
+                },
               ]}
-              imageStyle={{ borderRadius: boardRadius }}
             >
-              {/* Board Visuals - Atmospheric Layers */}
-              <View pointerEvents="none" style={[styles.boardGlow, { width: boardGlowSize, height: boardGlowSize, borderRadius: boardGlowSize, backgroundColor: palette.glow }]} />
-              
-              {/* Heavy Grain Texture */}
-              <RNImage source={NOISE_TEXTURE} style={styles.boardNoise} resizeMode="repeat" pointerEvents="none" />
-              
-              {/* Vignette for depth */}
-              <LinearGradient
-                colors={["rgba(60, 40, 20, 0)", "rgba(40, 25, 10, 0.1)", "rgba(20, 10, 5, 0.3)"]}
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
+              <ComicPanelCard
+                source={beliefVerdict.correct ? COMIC_SCREENS.verdict_held : COMIC_SCREENS.verdict_subverted}
+                anomalyLevel={beliefVerdict.correct ? "bleed" : "fracture"}
+                aspectRatio={16 / 9}
+                compact
+                reducedMotion={reducedMotion}
+                style={{ marginBottom: 10 }}
               />
-
-              {/* Decorative Corners */}
-              <Image source={BOARD_CORNER_TL} style={[styles.boardCorner, styles.boardCornerTl]} pointerEvents="none" />
-              <Image source={BOARD_CORNER_TR} style={[styles.boardCorner, styles.boardCornerTr]} pointerEvents="none" />
-              <Image source={BOARD_CORNER_BL} style={[styles.boardCorner, styles.boardCornerBl]} pointerEvents="none" />
-              <Image source={BOARD_CORNER_BR} style={[styles.boardCorner, styles.boardCornerBr]} pointerEvents="none" />
-
-              <View
+              <Text
                 style={[
-                  styles.boardContent,
-                  {
-                    paddingHorizontal: boardContentPaddingH,
-                    paddingVertical: boardContentPaddingV,
-                    gap: sectionGap,
-                  },
+                  styles.verdictKicker,
+                  { color: beliefVerdict.correct ? COLORS.amberLight : COLORS.bloodRed },
                 ]}
               >
-                {/* Pins and Tape - Holding the file together */}
-                <View pointerEvents="none" style={[styles.boardPin, styles.boardPinLeft, { width: pinSize, height: pinSize, borderRadius: pinSize / 2, top: -pinOffset }]} />
-                <View pointerEvents="none" style={[styles.boardPin, styles.boardPinRight, { width: pinSize, height: pinSize, borderRadius: pinSize / 2, top: -pinOffset }]} />
-                
-                {/* Realistic Tape */}
-                <View pointerEvents="none" style={[styles.boardTape, styles.boardTapeLeft, { width: boardTapeWidth, height: boardTapeHeight, top: -boardTapeOffset }]}>
-                    <View style={styles.tapeGloss} />
-                </View>
-                <View pointerEvents="none" style={[styles.boardTape, styles.boardTapeRight, { width: boardTapeWidth, height: boardTapeHeight, top: -boardTapeOffset * 0.72 }]}>
-                    <View style={styles.tapeGloss} />
-                </View>
+                {beliefVerdict.correct ? "◆ YOUR READING HELD TRUE" : "◆ YOUR READING WAS SUBVERTED"}
+              </Text>
+              {beliefVerdict.belief ? (
+                <Text style={styles.verdictBelief} numberOfLines={2}>
+                  You believed: “{beliefVerdict.belief}”
+                </Text>
+              ) : null}
+              {beliefVerdict.line ? (
+                <Text style={styles.verdictLine}>{beliefVerdict.line}</Text>
+              ) : null}
+              {beliefVerdict.foilBelief ? (
+                <Text style={[styles.verdictBelief, { color: COLORS.bloodRed }]} numberOfLines={3}>
+                  The Other Reader gains ground: “{beliefVerdict.foilBelief}”
+                </Text>
+              ) : null}
+            </Animated.View>
+          </View>
+        )}
 
-                {/* Hero Section */}
-                <CaseHero activeCase={activeCase} compact={compact} />
+        {/* UNDER-MAP ECHO: links back to what you surfaced */}
+        {showEchoCard && (
+          <View style={[styles.paddedBlock, { marginBottom: 14 }]}>
+            <View style={styles.echoCard}>
+              <Text style={styles.echoKicker}>↳ FOLLOWS FROM WHAT YOU MAPPED</Text>
+              {visibleEchoes.map((e, i) => (
+                <Text key={i} style={styles.echoFrom} numberOfLines={2}>“{e.nodeRef}”</Text>
+              ))}
+            </View>
+          </View>
+        )}
 
-                <View style={[styles.heroDivider, { height: 1, backgroundColor: "rgba(248, 216, 168, 0.08)" }]} />
+        {/* Full-bleed vertical graphic-novel narrative */}
+        {hasBranchingNarrative ? (
+          <View style={styles.narrativeSection}>
+            <BranchingNarrativeReader
+              key={caseNumber || 'branching-narrative'}
+              branchingNarrative={examinableBranchingNarrative}
+              caseNumber={caseNumber || '001A'}
+              pathKey={branchingPathKey}
+              chapter={chapter}
+              foilPresence={storyCampaign?.underMap?.foil?.presence || 0}
+              palette={palette}
+              onComplete={handleBranchingComplete}
+              onFirstChoice={handleFirstChoice}
+              secondChoiceLoading={!!lazyLoadingFor}
+              secondChoiceError={lazyError}
+              onRetrySecondChoice={handleRetrySecondChoice}
+              onSecondChoice={handleSecondChoice}
+              onEvidenceCollected={handleEvidenceCollected}
+              onExamineFragment={handleExamineFragment}
+              onAnomalyProgress={setAnomalyProgress}
+              initialChoice={branchingChoiceSeed}
+              history={caseHistory}
+            />
+          </View>
+        ) : narrativePages.length > 0 && (
+          <View style={[styles.narrativeSection, styles.paddedBlock]}>
+            <NarrativePager
+              pages={narrativePages}
+              palette={palette}
+              reducedMotion={reducedMotion}
+              showDecisionPrompt={showDecisionPrompt}
+              onRevealDecision={handleRevealDecisionPanel}
+              onComplete={() => {
+                if (isStoryMode) {
+                  setNarrativeComplete(true);
+                }
+              }}
+            />
+          </View>
+        )}
 
-                {/* Summary Section */}
-                <CaseSummary content={summaryContent} compact={compact} />
+        {/* Bottom action cards */}
+        <View style={styles.bottomStack}>
+          {showNextBriefingCTA && (
+            <View style={styles.actionCard}>
+              <PrimaryButton
+                label={isGenerating ? "Generating Chapter..." : generationError ? "Retry Chapter Generation" : "Continue Investigation"}
+                onPress={onContinueStory}
+                disabled={isGenerating}
+                fullWidth
+              />
+              {isGenerating && (
+                <Text style={styles.generatingHint}>
+                  Please wait while the next chapter is being inked…
+                </Text>
+              )}
+              {generationError && !isGenerating && (
+                <Text style={styles.errorHint}>⚠️ {generationError}</Text>
+              )}
+            </View>
+          )}
 
-                {/* Story Prompt (Advisory) */}
-                {showDecisionPrompt && (
-                  <View
-                    style={[
-                      styles.choiceSignalCard,
-                      {
-                        borderRadius: scaleRadius(RADIUS.lg),
-                        borderColor: palette.border,
-                        backgroundColor: "rgba(12, 6, 2, 0.82)",
-                        padding: scaleSpacing(SPACING.sm),
-                        gap: scaleSpacing(SPACING.xs),
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.choiceSignalLabel, { color: palette.accent, fontSize: slugSize }]}>UNDER-MAP SIGNAL</Text>
-                    <Text style={[styles.choiceSignalBody, { color: palette.highlightText, fontSize: narrativeSize, lineHeight: narrativeLineHeight }]}>
-                      Finish the letter. Once every page is turned, choose the thread that rewrites this reading.
+          {showGenerationFailure && !showNextBriefingCTA && (
+            <View style={styles.actionCard}>
+              <Text style={styles.errorHint}>
+                {generationError
+                  ? `⚠️ ${generationError}`
+                  : '⚠️ This chapter did not come through. Check your connection and try again.'}
+              </Text>
+              <PrimaryButton
+                label="Retry Chapter Generation"
+                onPress={onContinueStory}
+                fullWidth
+              />
+            </View>
+          )}
+
+          {storyPromptConfig && (
+            <View style={styles.storyPromptCard}>
+              <Text style={styles.storyPromptLabel}>{storyPromptConfig.title}</Text>
+              <Text style={styles.storyPromptBody}>{storyPromptConfig.body}</Text>
+              {storyPromptConfig.hint && (
+                <Text style={styles.storyPromptHint}>{storyPromptConfig.hint}</Text>
+              )}
+              <PrimaryButton
+                label={storyPromptConfig.actionLabel}
+                icon={storyPromptConfig.actionIcon}
+                onPress={storyPromptConfig.onPress}
+                disabled={!storyPromptConfig.onPress}
+                fullWidth
+              />
+            </View>
+          )}
+
+          <DecisionPanel
+            palette={palette}
+            compact={compact}
+            showDecisionPanel={showDecisionPanel}
+            showDecisionOptions={showDecisionOptions}
+            storyDecision={storyDecision}
+            decisionOptions={decisionOptions}
+            choiceStatusText={choiceStatusText}
+            choiceStatusSubtext={choiceStatusSubtext}
+            handleSelectOption={handleSelectOption}
+            handleConfirmOption={handleConfirmOption}
+            resolvedSelectionKey={resolvedSelectionKey}
+            lockedDecisionMeta={lockedDecisionMeta}
+            summaryOptionDetails={summaryOptionDetails}
+            choiceToast={null}
+            celebrationActive={celebrationActive}
+            setCelebrationActive={setCelebrationActive}
+            hasLockedDecision={hasLockedDecision}
+            lockCelebrationOpacity={lockCelebrationOpacity}
+            lockCelebrationScale={lockCelebrationScale}
+            lockedDecisionTimestamp={lockedDecisionTimestamp}
+          />
+
+          {showFooterRow && (
+            <View
+              style={[
+                styles.footerRow,
+                showGoHomeButton && styles.footerRowSplit,
+                showGoHomeButton && { gap: scaleSpacing(SPACING.md) },
+              ]}
+            >
+              {showUnlockRibbon && (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.footerRibbon,
+                    nextCaseButtonEnabled && styles.footerRibbonButton,
+                    footerRibbonStyle,
+                    showGoHomeButton && styles.footerRibbonGrow,
+                    pressed && nextCaseButtonEnabled && styles.footerRibbonPressed,
+                  ]}
+                  disabled={!nextCaseButtonEnabled}
+                  accessibilityRole="button"
+                  onPress={handleNextCaseRibbonPress}
+                >
+                  <Text style={[styles.footerLabel, { fontSize: footerLabelSize, color: COLORS.textSecondary }]}>
+                    {unlockLabel.toUpperCase()}
+                  </Text>
+                  <Text style={[styles.footerValue, { fontSize: footerValueSize, color: COLORS.amberLight }]}>
+                    {unlockValue}
+                  </Text>
+                  {nextCaseButtonEnabled && (
+                    <Text style={[styles.footerHint, { color: COLORS.textSecondary, fontSize: slugSize }]}>
+                      Tap to review the next briefing
                     </Text>
-                  </View>
-                )}
+                  )}
+                </Pressable>
+              )}
 
-                {/* BELIEF VERDICT: your sealed reading of the hidden world, borne out or
-                    subverted. Stamps onto the page on arrival (see stampAnim). */}
-                {beliefVerdict && (
-                  <Animated.View
-                    style={[
-                      styles.verdictCard,
-                      beliefVerdict.correct ? styles.verdictTrue : styles.verdictFalse,
-                      { borderRadius: scaleRadius(RADIUS.lg), paddingVertical: scaleSpacing(SPACING.xs), paddingHorizontal: scaleSpacing(SPACING.sm), gap: scaleSpacing(3) },
-                      {
-                        opacity: stampAnim,
-                        transform: [
-                          { scale: stampAnim.interpolate({ inputRange: [0, 1], outputRange: [1.22, 1] }) },
-                          { rotate: stampAnim.interpolate({ inputRange: [0, 1], outputRange: [beliefVerdict.correct ? "-3deg" : "4deg", beliefVerdict.correct ? "0deg" : "-1.5deg"] }) },
-                        ],
-                      },
-                    ]}
-                  >
-                    <ComicPanelCard
-                      source={beliefVerdict.correct ? COMIC_SCREENS.verdict_held : COMIC_SCREENS.verdict_subverted}
-                      anomalyLevel={beliefVerdict.correct ? "bleed" : "fracture"}
-                      aspectRatio={16 / 9}
-                      compact
-                      reducedMotion={reducedMotion}
-                      style={{ marginBottom: 6 }}
-                    />
-                    <Text
-                      style={[
-                        styles.verdictKicker,
-                        { color: beliefVerdict.correct ? COLORS.accentSecondary : COLORS.bloodRed, fontSize: slugSize },
-                      ]}
-                    >
-                      {beliefVerdict.correct ? "◆ YOUR READING HELD TRUE" : "◆ YOUR READING WAS SUBVERTED"}
-                    </Text>
-                    {beliefVerdict.belief ? (
-                      <Text style={[styles.verdictBelief, { color: palette.badgeText, fontSize: slugSize }]} numberOfLines={2}>
-                        You believed: “{beliefVerdict.belief}”
-                      </Text>
-                    ) : null}
-                    {beliefVerdict.line ? (
-                      <Text style={[styles.verdictLine, { color: palette.highlightText, fontSize: narrativeSize, lineHeight: narrativeLineHeight }]}>
-                        {beliefVerdict.line}
-                      </Text>
-                    ) : null}
-                    {beliefVerdict.foilBelief ? (
-                      <Text style={[styles.verdictBelief, { color: COLORS.bloodRed, fontSize: slugSize }]} numberOfLines={3}>
-                        The Other Reader gains ground: “{beliefVerdict.foilBelief}”
-                      </Text>
-                    ) : null}
-                  </Animated.View>
-                )}
-
-                {/* UNDER-MAP ECHO: the loop made visible: this scene follows from what you mapped */}
-                {showEchoCard && (
-                  <View
-                    style={[
-                      styles.echoCard,
-                      { borderRadius: scaleRadius(RADIUS.lg), borderColor: palette.border, paddingVertical: scaleSpacing(SPACING.xs), paddingHorizontal: scaleSpacing(SPACING.sm), gap: scaleSpacing(3) },
-                    ]}
-                  >
-                    <Text style={[styles.echoKicker, { color: palette.accent, fontSize: slugSize }]}>↳ THIS FOLLOWS FROM WHAT YOU MAPPED</Text>
-                    {visibleEchoes.map((e, i) => (
-                      <Text key={i} style={[styles.echoFrom, { color: palette.badgeText, fontSize: slugSize }]} numberOfLines={2}>“{e.nodeRef}”</Text>
-                    ))}
-                  </View>
-                )}
-
-                {/* Narrative Section - Branching or Linear */}
-                {hasBranchingNarrative ? (
-                  <View style={styles.narrativeSection}>
-                    <BranchingNarrativeReader
-                      key={caseNumber || 'branching-narrative'}
-                      branchingNarrative={examinableBranchingNarrative}
-                      caseNumber={caseNumber || '001A'}
-                      pathKey={branchingPathKey}
-                      chapter={chapter}
-                      foilPresence={storyCampaign?.underMap?.foil?.presence || 0}
-                      palette={palette}
-                      onComplete={handleBranchingComplete}
-                      onFirstChoice={handleFirstChoice}
-                      secondChoiceLoading={!!lazyLoadingFor}
-                      secondChoiceError={lazyError}
-                      onRetrySecondChoice={handleRetrySecondChoice}
-                      onSecondChoice={handleSecondChoice}
-                      onEvidenceCollected={handleEvidenceCollected}
-                      onExamineFragment={handleExamineFragment}
-                      initialChoice={branchingChoiceSeed}
-                      history={caseHistory}
-                    />
-                  </View>
-                ) : narrativePages.length > 0 && (
-                  <View style={styles.narrativeSection}>
-                    <NarrativePager
-                      pages={narrativePages}
-                      palette={palette}
-                      reducedMotion={reducedMotion}
-                      showDecisionPrompt={showDecisionPrompt}
-                      onRevealDecision={handleRevealDecisionPanel}
-                      onComplete={() => {
-                        // NARRATIVE-FIRST FLOW: Mark linear narrative as complete
-                        // Applies to fallback scenarios for dynamic chapters
-                        if (isStoryMode) {
-                          setNarrativeComplete(true);
-                        }
-                      }}
-                    />
-                  </View>
-                )}
-
-                {/* CTA for next briefing */}
-                {showNextBriefingCTA && (
-                  <View style={{ marginTop: scaleSpacing(SPACING.xs) }}>
-                    <PrimaryButton
-                      label={isGenerating ? "Generating Chapter..." : generationError ? "Retry Chapter Generation" : "Continue Investigation"}
-                      onPress={onContinueStory}
-                      disabled={isGenerating}
-                      fullWidth
-                    />
-                    {isGenerating && (
-                      <Text style={[styles.generatingHint, { color: palette.badgeText, fontSize: slugSize, marginTop: scaleSpacing(SPACING.xs) }]}>
-                        Please wait while the next chapter is being generated...
-                      </Text>
-                    )}
-                    {generationError && !isGenerating && (
-                      <Text style={[styles.errorHint, { color: '#ff4444', fontSize: slugSize, marginTop: scaleSpacing(SPACING.xs) }]}>
-                        ⚠️ {generationError}
-                      </Text>
-                    )}
-                  </View>
-                )}
-
-                {/* A generation that produced nothing: say so, and offer the retry. */}
-                {showGenerationFailure && !showNextBriefingCTA && (
-                  <View style={{ marginTop: scaleSpacing(SPACING.sm) }}>
-                    <Text style={[styles.errorHint, { color: '#ff4444', fontSize: slugSize, marginBottom: scaleSpacing(SPACING.xs) }]}>
-                      {generationError
-                        ? `⚠️ ${generationError}`
-                        : '⚠️ This chapter did not come through. Check your connection and try again.'}
-                    </Text>
-                    <PrimaryButton
-                      label="Retry Chapter Generation"
-                      onPress={onContinueStory}
-                      fullWidth
-                    />
-                  </View>
-                )}
-
-                {/* Story Prompt Logic (e.g. Next Chapter Ready or Locked) */}
-                {storyPromptConfig && (
-                  <View
-                    style={[
-                      styles.storyPromptCard,
-                      {
-                        borderRadius: scaleRadius(RADIUS.lg),
-                        borderColor: palette.border,
-                        padding: scaleSpacing(SPACING.md),
-                        gap: scaleSpacing(SPACING.xs),
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.storyPromptLabel, { color: palette.accent, fontSize: slugSize }]}>{storyPromptConfig.title}</Text>
-                    <Text style={[styles.storyPromptBody, { color: palette.highlightText, fontSize: narrativeSize, lineHeight: narrativeLineHeight }]}>
-                      {storyPromptConfig.body}
-                    </Text>
-                    {storyPromptConfig.hint && (
-                      <Text style={[styles.storyPromptHint, { color: palette.badgeText, fontSize: slugSize }]}>{storyPromptConfig.hint}</Text>
-                    )}
-                    <PrimaryButton
-                      label={storyPromptConfig.actionLabel}
-                      icon={storyPromptConfig.actionIcon}
-                      onPress={storyPromptConfig.onPress}
-                      disabled={!storyPromptConfig.onPress}
-                      fullWidth
-                    />
-                  </View>
-                )}
-
-                {/* Decision Panel */}
-                <DecisionPanel
-                  palette={palette}
-                  compact={compact}
-                  showDecisionPanel={showDecisionPanel}
-                  showDecisionOptions={showDecisionOptions}
-                  storyDecision={storyDecision}
-                  decisionOptions={decisionOptions}
-                  choiceStatusText={choiceStatusText}
-                  choiceStatusSubtext={choiceStatusSubtext}
-                  handleSelectOption={handleSelectOption}
-                  handleConfirmOption={handleConfirmOption}
-                  resolvedSelectionKey={resolvedSelectionKey}
-                  lockedDecisionMeta={lockedDecisionMeta}
-                  summaryOptionDetails={summaryOptionDetails}
-                  choiceToast={null}
-                  celebrationActive={celebrationActive}
-                  setCelebrationActive={setCelebrationActive}
-                  hasLockedDecision={hasLockedDecision}
-                  lockCelebrationOpacity={lockCelebrationOpacity}
-                  lockCelebrationScale={lockCelebrationScale}
-                  lockedDecisionTimestamp={lockedDecisionTimestamp}
+              {showGoHomeButton && (
+                <SecondaryButton
+                  label="Go Home"
+                  onPress={onReturnHome}
+                  size={compact ? "compact" : "default"}
+                  style={[styles.goHomeButton, compact && styles.goHomeButtonFullWidth]}
                 />
-
-                {/* Footer (only shown when actually locked, advanceable, or Daily mode) */}
-                {showFooterRow && (
-                  <View
-                    style={[
-                      styles.footerRow,
-                      showGoHomeButton && styles.footerRowSplit,
-                      showGoHomeButton && { gap: scaleSpacing(SPACING.md) },
-                    ]}
-                  >
-                    {showUnlockRibbon && (
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.footerRibbon,
-                          nextCaseButtonEnabled && styles.footerRibbonButton,
-                          footerRibbonStyle,
-                          showGoHomeButton && styles.footerRibbonGrow,
-                          pressed && nextCaseButtonEnabled && styles.footerRibbonPressed,
-                        ]}
-                        disabled={!nextCaseButtonEnabled}
-                        accessibilityRole="button"
-                        onPress={handleNextCaseRibbonPress}
-                      >
-                        <Text style={[styles.footerLabel, { fontSize: footerLabelSize, color: palette.badgeText }]}>
-                          {unlockLabel.toUpperCase()}
-                        </Text>
-                        <Text style={[styles.footerValue, { fontSize: footerValueSize, color: palette.accent }]}>
-                          {unlockValue}
-                        </Text>
-                        {nextCaseButtonEnabled && (
-                          <Text style={[styles.footerHint, { color: palette.badgeText, fontSize: slugSize }]}>
-                            Tap to review the next briefing
-                          </Text>
-                        )}
-                      </Pressable>
-                    )}
-
-                    {showGoHomeButton && (
-                      <SecondaryButton
-                        label="Go Home"
-                        onPress={onReturnHome}
-                        size={compact ? "compact" : "default"}
-                        style={[styles.goHomeButton, compact && styles.goHomeButtonFullWidth]}
-                      />
-                    )}
-                  </View>
-                )}
-              </View>
-            </ImageBackground>
-          </LinearGradient>
+              )}
+            </View>
+          )}
         </View>
       </ScrollView>
 
       {/* One-time teaching card: The Other Reader, at the first subverted verdict. */}
       <FieldNoteCard note={fieldNote} visible={!!fieldNote} onDismiss={() => setFieldNote(null)} reducedMotion={reducedMotion} />
-    </ScreenSurface>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flex: 1 },
-  scrollContent: { flexGrow: 1 },
-  backButton: { alignSelf: "flex-start" },
-  boardWrapper: {
-    position: "relative",
-    overflow: "visible",
-    borderWidth: 1,
-    borderColor: "rgba(40, 25, 15, 0.5)",
-    backgroundColor: "#1a120b",
-    shadowColor: "#000",
-    shadowOpacity: 0.6,
-    shadowRadius: 32,
-    shadowOffset: { width: 0, height: 20 },
-    elevation: 24,
+  root: {
+    flex: 1,
+    backgroundColor: '#0D0B0A',
   },
-  boardFrame: { flex: 1, width: "100%", position: "relative", overflow: "hidden", padding: 1 },
-  boardSurface: { flex: 1, width: "100%", position: "relative", overflow: "hidden" },
-  boardGlow: { position: "absolute", top: -120, left: -80, opacity: 0.5 },
-  boardNoise: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", opacity: 0.08 },
-  boardCorner: { position: "absolute", width: 72, height: 72, opacity: 0.4 },
-  boardCornerTl: { top: -4, left: -4 },
-  boardCornerTr: { top: -4, right: -4, transform: [{ scaleX: -1 }] },
-  boardCornerBl: { bottom: -4, left: -4, transform: [{ scaleY: -1 }] },
-  boardCornerBr: { bottom: -4, right: -4, transform: [{ scaleX: -1 }, { scaleY: -1 }] },
-  boardContent: { position: "relative", width: "100%" },
-  boardPin: {
-    position: "absolute",
-    backgroundColor: "#7a2e24",
-    borderWidth: 1,
-    borderColor: "#4a150f",
-    shadowColor: "#000",
-    shadowOpacity: 0.6,
-    shadowRadius: 4,
-    shadowOffset: { width: 1, height: 2 },
-    elevation: 8,
-    zIndex: 4,
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    backgroundColor: 'rgba(13, 11, 10, 0.96)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(245, 230, 205, 0.09)',
+    zIndex: 10,
   },
-  boardPinLeft: { left: "22%" },
-  boardPinRight: { right: "22%" },
-  boardTape: {
-    position: "absolute",
-    backgroundColor: "rgba(245, 230, 200, 0.85)",
+  topBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 40,
+    minWidth: 68,
+    paddingRight: 8,
+    gap: 2,
+  },
+  topBackText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    letterSpacing: 1,
+    color: COLORS.offWhite,
+    textTransform: 'uppercase',
+  },
+  topIssueLabel: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    letterSpacing: 1.8,
+    color: COLORS.textSecondary,
+    flexShrink: 1,
+  },
+  topRightSpacer: {
+    minWidth: 68,
+  },
+  clueCounterPill: {
+    minWidth: 64,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(103, 232, 249, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(103, 232, 249, 0.36)',
+    alignItems: 'center',
+  },
+  clueCounterPillDone: {
+    backgroundColor: 'rgba(241, 197, 114, 0.18)',
+    borderColor: 'rgba(241, 197, 114, 0.5)',
+  },
+  clueCounterText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    color: COLORS.underCyan,
+  },
+  clueCounterTextDone: {
+    color: COLORS.amberLight,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+  },
+  masthead: {
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 16,
+    gap: 6,
+  },
+  mastheadKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 2.2,
+    color: COLORS.amberLight,
+  },
+  mastheadTitle: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 28,
+    lineHeight: 33,
+    color: COLORS.offWhite,
+  },
+  mastheadRule: {
+    width: 44,
+    height: 2,
     borderRadius: 2,
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 8,
-    zIndex: 3,
-    overflow: 'hidden',
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
+    backgroundColor: COLORS.amberLight,
+    marginTop: 6,
+    opacity: 0.8,
   },
-  tapeGloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '40%',
-    backgroundColor: 'rgba(255,255,255,0.15)',
+  paddedBlock: {
+    paddingHorizontal: 20,
   },
-  boardTapeLeft: { left: "18%", transform: [{ rotate: "-9deg" }] },
-  boardTapeRight: { right: "18%", transform: [{ rotate: "7deg" }] },
-  heroDivider: { alignSelf: "stretch", borderRadius: 999 },
-  choiceSignalCard: { borderWidth: 1 },
-  choiceSignalLabel: { fontFamily: FONTS.monoBold, letterSpacing: 2, textTransform: "uppercase" },
-  choiceSignalBody: { fontFamily: FONTS.sansItalic || FONTS.primary, letterSpacing: 0.6 },
-  narrativeSection: { position: "relative", overflow: "visible" },
-  echoCard: { borderWidth: 1, backgroundColor: "rgba(20, 12, 4, 0.78)" },
-  echoKicker: { fontFamily: FONTS.monoBold, letterSpacing: 1.6, textTransform: "uppercase" },
-  echoFrom: { fontFamily: FONTS.sansItalic || FONTS.primary, letterSpacing: 0.4 },
-  echoLine: { fontFamily: FONTS.primary, letterSpacing: 0.4 },
-  verdictCard: { borderWidth: 1 },
-  verdictTrue: { backgroundColor: "rgba(26, 18, 4, 0.82)", borderColor: "rgba(241, 197, 114, 0.45)" },
-  verdictFalse: { backgroundColor: "rgba(26, 8, 6, 0.82)", borderColor: "rgba(200, 90, 80, 0.45)" },
-  verdictKicker: { fontFamily: FONTS.monoBold, letterSpacing: 2, textTransform: "uppercase" },
-  verdictBelief: { fontFamily: FONTS.sansItalic || FONTS.primary, letterSpacing: 0.4 },
-  verdictLine: { fontFamily: FONTS.primary, letterSpacing: 0.4 },
-  storyPromptCard: { borderWidth: 1, backgroundColor: "rgba(8, 4, 2, 0.86)" },
-  storyPromptLabel: { fontFamily: FONTS.monoBold, letterSpacing: 2, textTransform: "uppercase" },
-  storyPromptBody: { fontFamily: FONTS.primary, letterSpacing: 0.6 },
-  storyPromptHint: { fontFamily: FONTS.mono, letterSpacing: 1.4 },
-  footerRow: { width: "100%" },
-  footerRowSplit: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch" },
-  footerRibbon: { borderWidth: 1, gap: 4, alignItems: "flex-start" },
-  footerRibbonButton: { shadowColor: "#000", shadowOpacity: 0.42, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 12 },
-  footerRibbonPressed: { transform: [{ translateY: 2 }], opacity: 0.92 },
-  footerRibbonGrow: { flex: 1, minWidth: 0 },
-  footerLabel: { fontFamily: FONTS.mono, letterSpacing: 2 },
-  footerValue: { fontFamily: FONTS.secondaryBold, letterSpacing: 3 },
-  footerHint: { fontFamily: FONTS.primarySemiBold, textTransform: "uppercase", letterSpacing: 1.2 },
-  goHomeButton: { flexShrink: 0, alignSelf: "flex-start" },
-  goHomeButtonFullWidth: { alignSelf: "stretch", flexGrow: 1 },
-  generatingHint: { fontFamily: FONTS.monoItalic || FONTS.mono, letterSpacing: 1.2, textAlign: "center" },
-  errorHint: { fontFamily: FONTS.mono, letterSpacing: 1.2, textAlign: "center", fontWeight: "bold" },
+  signalCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.25)',
+    backgroundColor: '#161210',
+    padding: 14,
+    gap: 4,
+  },
+  signalLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 2,
+    color: COLORS.amberLight,
+  },
+  signalBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+  },
+  verdictCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 16,
+    gap: 6,
+  },
+  verdictTrue: {
+    backgroundColor: 'rgba(28, 22, 12, 0.9)',
+    borderColor: 'rgba(241, 197, 114, 0.4)',
+  },
+  verdictFalse: {
+    backgroundColor: 'rgba(28, 12, 14, 0.9)',
+    borderColor: 'rgba(220, 98, 89, 0.45)',
+  },
+  verdictKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 2,
+    textTransform: 'uppercase',
+  },
+  verdictBelief: {
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+  },
+  verdictLine: {
+    fontFamily: FONTS.primary,
+    fontSize: 14.5,
+    lineHeight: 22,
+    color: COLORS.offWhite,
+  },
+  echoCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.28)',
+    backgroundColor: '#14111F',
+    padding: 14,
+    gap: 4,
+  },
+  echoKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.6,
+    color: COLORS.underViolet,
+  },
+  echoFrom: {
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.offWhite,
+  },
+  narrativeSection: {
+    position: 'relative',
+    width: '100%',
+  },
+  bottomStack: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    gap: 14,
+  },
+  actionCard: {
+    gap: 10,
+  },
+  storyPromptCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.34)',
+    backgroundColor: '#151220',
+    padding: 20,
+    gap: 10,
+  },
+  storyPromptLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 2.2,
+    color: COLORS.underCyan,
+    textTransform: 'uppercase',
+  },
+  storyPromptBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 15,
+    lineHeight: 23,
+    color: COLORS.offWhite,
+  },
+  storyPromptHint: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    color: COLORS.textSecondary,
+    marginBottom: 4,
+  },
+  footerRow: {
+    width: '100%',
+  },
+  footerRowSplit: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'stretch',
+  },
+  footerRibbon: {
+    borderWidth: 1,
+    gap: 4,
+    alignItems: 'flex-start',
+  },
+  footerRibbonButton: {
+    shadowColor: '#000',
+    shadowOpacity: 0.42,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  footerRibbonPressed: {
+    transform: [{ translateY: 2 }],
+    opacity: 0.92,
+  },
+  footerRibbonGrow: {
+    flex: 1,
+    minWidth: 0,
+  },
+  footerLabel: {
+    fontFamily: FONTS.mono,
+    letterSpacing: 2,
+  },
+  footerValue: {
+    fontFamily: FONTS.secondaryBold,
+    letterSpacing: 3,
+  },
+  footerHint: {
+    fontFamily: FONTS.primarySemiBold,
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+  },
+  goHomeButton: {
+    flexShrink: 0,
+    alignSelf: 'flex-start',
+  },
+  goHomeButtonFullWidth: {
+    alignSelf: 'stretch',
+    flexGrow: 1,
+  },
+  generatingHint: {
+    fontFamily: FONTS.monoItalic || FONTS.mono,
+    fontSize: 11.5,
+    letterSpacing: 0.8,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  errorHint: {
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    color: COLORS.bloodRed,
+    textAlign: 'center',
+  },
 });

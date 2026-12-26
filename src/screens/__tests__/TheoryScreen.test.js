@@ -266,7 +266,7 @@ describe('TheoryScreen', () => {
     });
 
     expect(getAllText(tree)).toContain(
-      'You collected no fragments this chapter, so the map stays dark. You can still commit a read.',
+      'No clues pinned yet. You can still commit a reading above.',
     );
 
     // Select belief A and seal with 0 fragments

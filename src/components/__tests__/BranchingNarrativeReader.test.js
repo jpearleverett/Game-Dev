@@ -10,6 +10,12 @@ jest.mock('expo-image', () => {
   };
 });
 
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return (props) => ReactLib.createElement(View, { testID: `icon-${props.name}` });
+});
+
 const mockGetInstantPanel = jest.fn(() => ({
   source: 1,
   caption: 'Mock panel',
@@ -196,27 +202,13 @@ describe('BranchingNarrativeReader', () => {
       secondChoiceLoading: true,
       onComplete,
     });
-    triggerLayout(tree, 380);
 
     expect(onComplete).not.toHaveBeenCalled();
-
-    const flatList = tree.root.findByType(FlatList);
-    const loadingIndex = flatList.props.data.findIndex((p) => p.key === 'ending-loading');
-    expect(loadingIndex).toBeGreaterThan(-1);
-
-    // Render the loading page element directly to verify ActivityIndicator is present
-    let pageTree;
-    act(() => {
-      pageTree = renderer.create(
-        flatList.props.renderItem({ item: flatList.props.data[loadingIndex], index: loadingIndex }),
-      );
-    });
-    expect(pageTree.root.findAllByType(ActivityIndicator).length).toBeGreaterThanOrEqual(1);
-    act(() => pageTree.unmount());
+    expect(tree.root.findAllByType(ActivityIndicator).length).toBeGreaterThanOrEqual(1);
     unmountClean(tree);
   });
 
-  test('loading page always provides a retry button when not loading and ending is missing', () => {
+  test('loading card always provides a retry button when not loading and ending is missing', () => {
     const onRetrySecondChoice = jest.fn();
     const tree = mount({
       branchingNarrative: narrative(''),
@@ -225,48 +217,37 @@ describe('BranchingNarrativeReader', () => {
       secondChoiceError: null,
       onRetrySecondChoice,
     });
-    triggerLayout(tree, 380);
 
-    const flatList = tree.root.findByType(FlatList);
-    const loadingIndex = flatList.props.data.findIndex((p) => p.key === 'ending-loading');
-    expect(loadingIndex).toBeGreaterThan(-1);
-
-    let pageTree;
-    act(() => {
-      pageTree = renderer.create(
-        flatList.props.renderItem({ item: flatList.props.data[loadingIndex], index: loadingIndex }),
-      );
-    });
-    const retryBtns = findPressablesByLabel(pageTree.root, 'Retry closing pages');
+    const retryBtns = findPressablesByLabel(tree.root, 'Retry closing pages');
     expect(retryBtns.length).toBeGreaterThanOrEqual(1);
     act(() => {
       retryBtns[0].props.onPress();
     });
     expect(onRetrySecondChoice).toHaveBeenCalledWith('1A');
-    act(() => pageTree.unmount());
     unmountClean(tree);
   });
 
-  test('plays page flip audio when turning pages', () => {
-    const tree = mount();
-    triggerLayout(tree, 380);
+  test('plays transition audio and reveals beat 2 immediately when picking a branching choice', () => {
+    const onFirstChoice = jest.fn();
+    const tree = mount({ onFirstChoice });
 
-    const nextButtons = findPressablesByLabel(tree.root, 'Next page').filter(
-      (p) => !p.props.disabled,
+    const choiceBtn = findPressablesByLabel(
+      tree.root,
+      'Choice A: Follow it down into the flooded lower vault',
     );
-    expect(nextButtons.length).toBeGreaterThanOrEqual(1);
+    expect(choiceBtn.length).toBe(1);
 
     act(() => {
-      nextButtons[0].props.onPress();
+      choiceBtn[0].props.onPress();
     });
     expect(mockPlayPageFlip).toHaveBeenCalled();
+    expect(onFirstChoice).toHaveBeenCalledWith('1A');
     unmountClean(tree);
   });
 
   test('colorBlindMode adds distinct shape badges to EXAMINE fragment phrases', () => {
     mockSettings = { reducedMotion: true, colorBlindMode: true, highContrast: true };
     const tree = mount();
-    triggerLayout(tree, 380);
 
     const examineTexts = tree.root.findAllByType(Text).filter(
       (t) => String(t.props.accessibilityLabel || '').includes('The Silver Staircase'),

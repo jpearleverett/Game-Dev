@@ -178,17 +178,53 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const placed = useMemo(() => {
     const frags = [...map.fragments].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const N = Math.max(1, frags.length);
-    const GA = Math.PI * (3 - Math.sqrt(5));
-    const byId = {};
-    frags.forEach((f, i) => {
-      const r = Math.sqrt((i + 0.5) / N) * (N <= 1 ? 0 : 0.38);
-      const th = i * GA;
-      byId[f.id] = {
-        nx: Math.min(0.86, Math.max(0.14, 0.5 + r * Math.cos(th))),
-        ny: Math.min(0.86, Math.max(0.14, 0.46 + r * Math.sin(th))),
+    const N = frags.length;
+    if (N === 0) return {};
+    if (N === 1) return { [frags[0].id]: { nx: 0.5, ny: 0.48 } };
+
+    // Start from spacious staggered ellipse/ring coordinates so small-to-medium
+    // boards read cleanly like a real star chart rather than clumping in the center.
+    const pts = frags.map((f, i) => {
+      const innerCount = N > 7 ? Math.min(3, N - 6) : 0;
+      const isInner = i < innerCount;
+      const ringIdx = isInner ? i : i - innerCount;
+      const ringTotal = isInner ? innerCount : N - innerCount;
+      const angle = (ringIdx / Math.max(1, ringTotal)) * Math.PI * 2 - Math.PI / 2 + (isInner ? 0.45 : 0.18);
+      const rx = isInner ? 0.16 : 0.34;
+      const ry = isInner ? 0.16 : 0.34;
+      const jitterX = (hash01(f.id, 3) - 0.5) * 0.04;
+      const jitterY = (hash01(f.id, 5) - 0.5) * 0.04;
+      return {
+        id: f.id,
+        nx: Math.min(0.84, Math.max(0.16, 0.5 + rx * Math.cos(angle) + jitterX)),
+        ny: Math.min(0.82, Math.max(0.14, 0.48 + ry * Math.sin(angle) + jitterY)),
       };
     });
+
+    // Deterministic pairwise repulsion pass so 96px star labels never collide on 412px screens
+    const minDx = 0.27;
+    const minDy = 0.20;
+    for (let iter = 0; iter < 28; iter += 1) {
+      for (let i = 0; i < pts.length; i += 1) {
+        for (let j = i + 1; j < pts.length; j += 1) {
+          const dx = pts[j].nx - pts[i].nx;
+          const dy = pts[j].ny - pts[i].ny;
+          const ox = minDx - Math.abs(dx);
+          const oy = minDy - Math.abs(dy);
+          if (ox > 0 && oy > 0) {
+            const pushX = (dx >= 0 ? 1 : -1) * ox * 0.22;
+            const pushY = (dy >= 0 ? 1 : -1) * oy * 0.22;
+            pts[i].nx = Math.min(0.84, Math.max(0.16, pts[i].nx - pushX));
+            pts[j].nx = Math.min(0.84, Math.max(0.16, pts[j].nx + pushX));
+            pts[i].ny = Math.min(0.82, Math.max(0.14, pts[i].ny - pushY));
+            pts[j].ny = Math.min(0.82, Math.max(0.14, pts[j].ny + pushY));
+          }
+        }
+      }
+    }
+
+    const byId = {};
+    pts.forEach((p) => { byId[p.id] = { nx: p.nx, ny: p.ny }; });
     return byId;
   }, [map.fragments]);
 
@@ -312,12 +348,12 @@ export default function UnderMapScreen({ navigation, route }) {
   const dailyStirActive = Boolean(!asPuzzle && dailyStir && !dailyStir.resolved && dailyStir.fragmentId);
   const canAcknowledgeCleanStir = dailyStirActive && remaining === 0;
 
-  // Fire just-in-time field notes after dailyStir/latent/tier hydrate from state.
+  // Fire just-in-time field notes only after the player has interacted with the board (never block first entry).
   useEffect(() => {
     if (!asPuzzle && dailyStir && !dailyStir.resolved && maybeNote('dailyThread')) return;
-    if (latentCount > 0 && maybeNote('latent')) return;
+    if (latentCount > 0 && depth.found >= 1 && maybeNote('latent')) return;
     if (tier >= 1) maybeNote('sense');
-  }, [asPuzzle, dailyStir, latentCount, tier, maybeNote]);
+  }, [asPuzzle, dailyStir, latentCount, depth.found, tier, maybeNote]);
 
   const fragById = useCallback((id) => map.fragments.find((f) => f.id === id) || null, [map.fragments]);
 
@@ -620,43 +656,40 @@ export default function UnderMapScreen({ navigation, route }) {
     <ScreenSurface variant="default" glow="violet" frameless contentStyle={styles.surface}>
       <Starfield reducedMotion={reducedMotion} />
 
-      {/* Graphic-novel nocturnal Under-Map header */}
+      {/* Compact nocturnal Under-Map header */}
       <View style={[styles.header, { overflow: 'hidden' }]}>
         <Image
           source={COMIC_SCREENS.undermap_header}
-          style={[StyleSheet.absoluteFill, { opacity: 0.38 }]}
+          style={[StyleSheet.absoluteFill, { opacity: 0.3 }]}
           contentFit="cover"
           pointerEvents="none"
         />
         <LinearGradient
-          colors={['rgba(10,8,20,0.45)', 'rgba(10,8,20,0.88)', 'rgba(7,6,15,0.98)']}
+          colors={['rgba(10,8,20,0.52)', 'rgba(10,8,20,0.88)', 'rgba(7,6,15,0.98)']}
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
         <View style={styles.headRow}>
-          <Text style={styles.kickerCyan} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
-            ◇ DESCENDED · THE LAYER BENEATH
-          </Text>
+          <Text style={styles.umTitle}>The Under-Map</Text>
           <Text style={styles.kicker} numberOfLines={1}>
             {(gateCaseNumber || '001A').slice(0, 3)} · {beat}
           </Text>
         </View>
-        <Text style={styles.umTitle}>The Under-Map</Text>
         <Text style={styles.umInstr}>
-          Trace a line between two fragments that belong together. A true pair surfaces a <Text style={{ color: COLORS.underCyan }}>node</Text>: a truth that does not want to be seen. <Text style={styles.umInstrHold}>Hold a fragment to read its clue.</Text>
+          Tap a clue to read it, then tap a second to link them.
         </Text>
         {map.fragments.length > 0 ? (
           <View style={styles.probeRow}>
             <Text style={[styles.probeGlyphs, probesLeft <= 1 && styles.probeGlyphsLow]}>{probeMeter}</Text>
-            <Text style={styles.probeLabel}>
+            <Text style={styles.probeLabel} numberOfLines={1}>
               {probesLeft === 0
                 ? 'no probes · the rest stays sensed'
-                : `${probesLeft} probe${probesLeft === 1 ? '' : 's'} · a wrong link costs one${probeBonus > 0 ? ` · +${probeBonus} from the daily thread` : ''}`}
+                : `${probesLeft} probe${probesLeft === 1 ? '' : 's'} · a wrong link costs one${probeBonus > 0 ? ` · +${probeBonus} daily` : ''}`}
             </Text>
           </View>
         ) : null}
         {tier > 0 ? (
-          <Text style={styles.senseLine}>
+          <Text style={styles.senseLine} numberOfLines={1}>
             {tier >= 3
               ? '◆◆◆ SENSE · DEEPSIGHT: the first misstep of each descent is forgiven'
               : tier === 2
@@ -758,7 +791,7 @@ export default function UnderMapScreen({ navigation, route }) {
             <View
               key={f.id}
               pointerEvents="box-none"
-              style={[styles.star, { left: x - 48, top: y - 23 }, inert && !attuned && styles.starInert]}
+              style={[styles.star, { left: x - 57, top: y - 23 }, inert && !attuned && styles.starInert]}
             >
               <Pressable
                 onPress={() => handleTapStar(f.id)}
@@ -798,35 +831,27 @@ export default function UnderMapScreen({ navigation, route }) {
         ) : null}
       </Animated.View>
 
-      {/* Depth meter + continue / bench */}
+      {/* Clean bottom dock: live clue preview + progress + continue */}
       <View style={styles.footer}>
+        {/* Compact progress strip */}
         <View style={styles.depthWrap}>
           <View style={styles.depthTrack}>
             <View style={[styles.depthFill, { width: `${Math.max(4, depthPct)}%` }]} />
           </View>
-          <Text style={styles.depthLabel}>
-            {depthPct >= 100 ? 'The hidden world stands revealed' : depthPct >= 50 ? 'The map is taking shape' : 'Something is forming in the dark'} · {depthPct}%
-            {streak > 0 ? `  ·  ${streak} flawless` : ''}
-          </Text>
-          {remaining > 0 ? (
-            <Text style={styles.remainLabel}>{remaining} truth{remaining === 1 ? '' : 's'} still hidden in the dark</Text>
-          ) : null}
-          {blurredCount > 0 ? (
-            <Text style={styles.blurredLabel}>
-              {blurredCount} reading{blurredCount === 1 ? '' : 's'} still blurred. Re-read the scene, then settle {blurredCount === 1 ? 'it' : 'them'}.
+          <View style={styles.depthMetaRow}>
+            <Text style={styles.depthLabel} numberOfLines={1}>
+              {remaining > 0
+                ? `${remaining} truth${remaining === 1 ? '' : 's'} hidden · ${depthPct}% mapped`
+                : `Map ${depthPct}% drawn${streak > 0 ? ` · ${streak} flawless` : ''}`}
             </Text>
-          ) : null}
-          {latentCount > 0 ? (
-            <Text style={styles.latentLabel}>
-              {latentCount} thread{latentCount === 1 ? ' dives' : 's dive'} deeper; the other end isn’t here yet.
-            </Text>
-          ) : null}
-          {foilAhead > 0 ? (
-            <Text style={styles.foilLabel}>
-              THE OTHER READER HAS MAPPED {foilAhead} THREAD{foilAhead === 1 ? '' : 'S'} YOU HAVEN’T
-            </Text>
-          ) : null}
+            {blurredCount > 0 ? (
+              <Text style={styles.blurredLabel}>{blurredCount} blurred</Text>
+            ) : foilAhead > 0 ? (
+              <Text style={styles.foilLabel}>RIVAL +{foilAhead}</Text>
+            ) : null}
+          </View>
         </View>
+
         {canAcknowledgeCleanStir ? (
           <Pressable
             onPress={handleAcknowledgeDailyStir}
@@ -837,22 +862,55 @@ export default function UnderMapScreen({ navigation, route }) {
             <Text style={styles.stirSettleText}>◆ Acknowledge Drift (+1 Probe)</Text>
           </Pressable>
         ) : null}
-        {asPuzzle && canContinue ? (
+
+        {/* Live Clue Preview Bench: ALWAYS visible when holding a fragment so players deduce instead of guessing blind! */}
+        {selected.length === 1 ? (() => {
+          const held = fragById(selected[0]);
+          const kc = colorFor(held?.kind);
+          return held ? (
+            <Pressable
+              onPress={() => setInspect(held)}
+              style={[styles.clueBench, { borderColor: `${kc}55` }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Inspect full note for ${held.label}`}
+            >
+              <View style={styles.clueBenchHead}>
+                <View style={[styles.kdot, { backgroundColor: kc, shadowColor: kc }]} />
+                <Text style={[styles.clueBenchTitle, { color: COLORS.offWhite }]} numberOfLines={1}>
+                  {held.label}
+                </Text>
+                <Text style={styles.clueBenchAction}>TAP PAIR →</Text>
+              </View>
+              {held.detail ? (
+                <Text style={styles.clueBenchDetail} numberOfLines={2}>
+                  {held.detail}
+                </Text>
+              ) : null}
+              {attunedIds.size > 0 ? (
+                <Text style={styles.clueBenchHint}>Something on the board glimmers in answer.</Text>
+              ) : null}
+            </Pressable>
+          ) : null;
+        })() : selected.length === 2 ? (
+          <View style={styles.bench}>
+            <Text style={[styles.benchText, styles.benchReading]}>Reading the connection…</Text>
+          </View>
+        ) : asPuzzle && canContinue ? (
           <>
             <View style={[styles.visitWin, mappedClean && styles.visitWinClean]}>
               <Text style={[styles.visitWinKicker, mappedClean && styles.visitWinKickerClean]}>
                 {mappedClean
                   ? '✦ CHAPTER MAPPED CLEAN'
-                  : revealsThisVisit > 0 ? 'TRUTH SURFACED' : 'THREADS STILL SENSED'}
+                  : revealsThisVisit > 0 ? '✦ TRUTH SURFACED' : 'THREADS STILL SENSED'}
               </Text>
               <Text style={styles.visitWinText}>
                 {mappedClean
-                  ? `Every thread this chapter offered, drawn. ${streak > 0 ? `${streak} flawless descent${streak === 1 ? '' : 's'} and counting.` : 'The hidden world has nothing left to hide here.'}`
+                  ? 'Every link this scene offered is drawn.'
                   : revealsThisVisit > 0
-                    ? `${revealsThisVisit} node${revealsThisVisit === 1 ? '' : 's'} revealed this descent · map ${depthPct}% drawn`
+                    ? `${revealsThisVisit} truth${revealsThisVisit === 1 ? '' : 's'} uncovered. Link more or continue the story.`
                     : blurredCount > 0
-                      ? `${blurredCount} reading${blurredCount === 1 ? '' : 's'} here are still blurred. Re-read the scene and they will settle.`
-                      : 'The dark has gone quiet for now. Unfinished relations stay on the map.'}
+                      ? 'Re-read the scene to clear blurred links, or continue.'
+                      : 'Out of probes for now. Unlinked clues stay on your map.'}
               </Text>
             </View>
             {genError ? <Text style={styles.genError}>{genError}</Text> : null}
@@ -864,28 +922,34 @@ export default function UnderMapScreen({ navigation, route }) {
               accessibilityLabel="Continue the descent"
               accessibilityState={{ disabled: continuing }}
             >
-              <Text style={styles.continueText}>{continuing ? 'Descending…' : genError ? 'Retry' : 'Continue the descent'}</Text>
-              <Text style={styles.continueArrow}>↓</Text>
+              <Text style={styles.continueText}>{continuing ? 'Opening next scene…' : genError ? 'Retry' : 'Continue Story'}</Text>
+              <Text style={styles.continueArrow}>→</Text>
             </Pressable>
           </>
         ) : (
           <View style={styles.bench}>
-            {selected.length === 0 && (
-              <Text style={styles.benchText}>
-                {canAcknowledgeCleanStir
-                  ? 'Every known thread is drawn. Tap the glowing drift fragment or Acknowledge Drift above.'
-                  : 'Tap a fragment to begin a connection.'}
-              </Text>
-            )}
-            {selected.length === 1 && (
-              <Text style={styles.benchText}>
-                Holding <Text style={styles.benchStrong}>{fragById(selected[0])?.label}</Text>. Choose its pair.
-                {attunedIds.size > 0 ? ' Something on the board answers it.' : ''}
-              </Text>
-            )}
-            {selected.length === 2 && <Text style={[styles.benchText, styles.benchReading]}>Reading the resonance…</Text>}
+            <Text style={styles.benchText}>
+              {canAcknowledgeCleanStir
+                ? 'Every thread is drawn. Tap the glowing drift clue above.'
+                : 'Tap any star to read its clue, then tap a second star to link them.'}
+            </Text>
           </View>
         )}
+
+        {/* Even while inspecting a clue after canContinue is unlocked, keep Continue accessible */}
+        {asPuzzle && canContinue && selected.length === 1 ? (
+          <Pressable
+            onPress={handleContinue}
+            disabled={continuing}
+            style={[styles.continueBtnCompact, continuing && { opacity: 0.6 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Continue the descent"
+            accessibilityState={{ disabled: continuing }}
+          >
+            <Text style={styles.continueText}>{continuing ? 'Opening next scene…' : 'Continue Story →'}</Text>
+          </Pressable>
+        ) : null}
+
         {asPuzzle ? (
           <Pressable
             onPress={() => navigation.goBack()}
@@ -937,14 +1001,14 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={styles.inspectHead}>
                   <View style={[styles.kdot, { backgroundColor: colorFor(inspect.kind), shadowColor: colorFor(inspect.kind) }]} />
                   <Text style={[styles.inspectTag, { color: colorFor(inspect.kind) }]}>
-                    {String(inspect.kind || 'anomaly').toUpperCase()}{inspect.anomalous ? ' · ANOMALY' : ''}
+                    {String(inspect.kind || 'anomaly').toUpperCase()}{inspect.anomalous ? ' · CLUE' : ''}
                   </Text>
                 </View>
                 <Text style={styles.nodeTitle}>{inspect.label}</Text>
                 {inspect.detail ? (
                   <Text style={styles.inspectDetail}>{inspect.detail}</Text>
                 ) : (
-                  <Text style={[styles.inspectDetail, { color: COLORS.textMuted }]}>An anomaly Ray collected. Its meaning surfaces when you pair it with another fragment.</Text>
+                  <Text style={[styles.inspectDetail, { color: COLORS.textMuted }]}>A clue Ray pinned from the scene. Pair it with a related clue to uncover what connects them.</Text>
                 )}
                 {inspect.phrase ? (
                   <Text style={styles.inspectPhrase}>Spotted in the scene: “{inspect.phrase}”</Text>
@@ -988,16 +1052,16 @@ export default function UnderMapScreen({ navigation, route }) {
                     <Text style={styles.nodeTitle}>
                       {node.foilClaimed
                         ? 'They drew this one first. Read it true and take it back.'
-                        : node.unresolved ? 'Read it again. What does it mean?' : 'What does this connection mean?'}
+                        : node.unresolved ? 'Read it again. What does it mean?' : 'What connects these two clues?'}
                     </Text>
                     {node.foilClaimed && node.foilReading ? (
                       <Text style={styles.reclaimSub}>They read it as: “{node.foilReading}”</Text>
                     ) : null}
-                    <View style={{ gap: 10, marginTop: 10 }}>
+                    <View style={{ gap: 10, marginTop: 12 }}>
                       {node.options.map((opt, i) => (
                         <Pressable
                           key={i}
-                          style={styles.readingOpt}
+                          style={({ pressed }) => [styles.readingOpt, pressed && { backgroundColor: 'rgba(167,139,250,0.16)' }]}
                           onPress={() => chooseReading(opt)}
                           accessibilityRole="button"
                           accessibilityLabel={opt}
@@ -1010,7 +1074,17 @@ export default function UnderMapScreen({ navigation, route }) {
                 ) : node.mode === 'blurred' ? (
                   <>
                     <Text style={[styles.nodeTag, { color: COLORS.textMuted }]}>◇ THE LINK WON’T SETTLE</Text>
-                    <Text style={styles.nodeRev}>The connection holds, yet its meaning blurs. Read the scene again, then return and read it true.</Text>
+                    <Text style={styles.nodeRev}>Those clues belong together, but that reading missed the mark. Re-read the scene to clear the haze and try again.</Text>
+                    {asPuzzle ? (
+                      <Pressable
+                        style={styles.continueBtn}
+                        onPress={() => { closeNode(); navigation.goBack(); }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Re-read the scene to clear link"
+                      >
+                        <Text style={styles.continueText}>Re-read the scene</Text>
+                      </Pressable>
+                    ) : null}
                     <Pressable
                       style={styles.ghostBtn}
                       onPress={closeNode}
@@ -1029,7 +1103,7 @@ export default function UnderMapScreen({ navigation, route }) {
                       <Text style={styles.reclaimSub}>Their ink burns off the thread. The truth was yours to read.</Text>
                     ) : null}
                     {node.scope === 'arc' ? (
-                      <Text style={styles.arcSub}>The payoff for your long attention: a truth that spans chapters.</Text>
+                      <Text style={styles.arcSub}>A truth that spans chapters.</Text>
                     ) : null}
                     <Text style={styles.nodeTitle}>{node.revelation}</Text>
                     <View style={styles.nodeFrags}>
@@ -1064,29 +1138,23 @@ export default function UnderMapScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   surface: { paddingHorizontal: 0, paddingVertical: 0 },
-  header: { paddingHorizontal: 22, paddingTop: 22, paddingBottom: 12 },
-  headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 },
-  kicker: { flexShrink: 0, fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2.2, color: COLORS.textSecondary },
-  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
-  // which clips this glow to the text box. RN prepends its default, so this wins.
+  header: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10 },
+  headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, marginBottom: 4 },
+  kicker: { flexShrink: 0, fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.textSecondary },
   kickerCyan: { flex: 1, overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } },
-  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
-  // which clips this glow to the text box. RN prepends its default, so this wins.
-  umTitle: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: 31, lineHeight: 33, color: '#f3eeff', textShadowColor: COLORS.underGlow, textShadowRadius: 30, textShadowOffset: { width: 0, height: 0 } },
-  umInstr: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.3, color: COLORS.textSecondary, marginTop: 9, lineHeight: 17 },
+  umTitle: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: 26, lineHeight: 30, color: '#f3eeff', textShadowColor: COLORS.underGlow, textShadowRadius: 20, textShadowOffset: { width: 0, height: 0 } },
+  umInstr: { fontFamily: FONTS.primary, fontSize: 13, color: COLORS.textSecondary, marginTop: 2, lineHeight: 18 },
   umInstrHold: { color: COLORS.underCyan },
-  probeRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12 },
-  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
-  // which clips this glow to the text box. RN prepends its default, so this wins.
-  probeGlyphs: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 14, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },
+  probeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  probeGlyphs: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 13, letterSpacing: 2, color: COLORS.underCyan, textShadowColor: COLORS.underCyanGlow, textShadowRadius: 8, textShadowOffset: { width: 0, height: 0 } },
   probeGlyphsLow: { color: COLORS.bloodRed, textShadowColor: 'transparent' },
-  probeLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.textMuted, textTransform: 'uppercase', flexShrink: 1 },
-  senseLine: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.underCyan, marginTop: 9, opacity: 0.92 },
+  probeLabel: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.7, color: COLORS.textMuted, textTransform: 'uppercase', flexShrink: 1 },
+  senseLine: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.6, color: COLORS.underCyan, marginTop: 6, opacity: 0.9 },
 
   field: { flex: 1, marginHorizontal: 6, position: 'relative', minHeight: 0 },
   bloom: { position: 'absolute', width: 8, height: 8, borderRadius: 8, backgroundColor: '#cfe6ff' },
 
-  star: { position: 'absolute', width: 96, alignItems: 'center', gap: 6, zIndex: 3 },
+  star: { position: 'absolute', width: 114, alignItems: 'center', gap: 5, zIndex: 3 },
   coreWrap: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
   starGlow: { position: 'absolute', width: 40, height: 40, borderRadius: 20, top: 3, left: 3 },
   starRing: { position: 'absolute', width: 26, height: 26, borderRadius: 13, top: 10, left: 10, borderWidth: 1 },
@@ -1094,15 +1162,12 @@ const styles = StyleSheet.create({
     width: 13, height: 13, borderRadius: 7,
     shadowOpacity: 1, shadowRadius: 13, shadowOffset: { width: 0, height: 0 }, elevation: 8,
   },
-  starCoreSel: { transform: [{ scale: 1.4 }], borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.9)' },
+  starCoreSel: { transform: [{ scale: 1.45 }], borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.95)' },
   keystoneRing: { position: 'absolute', width: 30, height: 30, borderRadius: 15, top: 8, left: 8, borderWidth: 1, borderColor: 'rgba(241,197,114,0.7)' },
-  // ATTUNED glimmer: a hidden partner of the held fragment (earned at sense tier 1).
   attunedRing: { position: 'absolute', width: 34, height: 34, borderRadius: 17, top: 6, left: 6, borderWidth: 1.2, borderColor: 'rgba(125,211,252,0.85)' },
   starLabelAttuned: { color: '#dff3ff', fontFamily: FONTS.monoBold },
   motifBadge: { position: 'absolute', top: 0, right: 0, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 3, backgroundColor: 'rgba(167,139,250,0.92)', alignItems: 'center', justifyContent: 'center' },
   motifBadgeText: { fontFamily: FONTS.monoBold, fontSize: 10.5, color: '#120d0a' },
-  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
-  // which clips this glow to the text box. RN prepends its default, so this wins.
   starLabel: { overflow: 'visible', fontFamily: FONTS.mono, fontSize: 10.5, color: COLORS.textSecondary, textAlign: 'center', textShadowColor: '#000', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
   starLabelSel: { color: '#fff', fontFamily: FONTS.monoBold },
   starLabelMapped: { color: COLORS.fogGrayLight },
@@ -1113,22 +1178,21 @@ const styles = StyleSheet.create({
   empty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   emptyText: { fontFamily: FONTS.mono, fontSize: 12, color: COLORS.textMuted, textAlign: 'center', lineHeight: 18 },
 
-  footer: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 16 },
-  depthWrap: { marginBottom: 12, gap: 6 },
-  depthTrack: { height: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.06)', overflow: 'hidden' },
-  depthFill: { height: 6, borderRadius: 999, backgroundColor: COLORS.underViolet },
-  depthLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.underCyan },
-  remainLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.textMuted },
-  blurredLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.kindPhenomenon, marginTop: 2 },
-  latentLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.underViolet, opacity: 0.92 },
-  foilLabel: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1, color: COLORS.bloodRed, opacity: 0.95 },
+  footer: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 12 },
+  depthWrap: { marginBottom: 10, gap: 5 },
+  depthTrack: { height: 5, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
+  depthFill: { height: 5, borderRadius: 999, backgroundColor: COLORS.underViolet },
+  depthMetaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  depthLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.5, color: COLORS.underCyan, flex: 1 },
+  blurredLabel: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 0.8, color: COLORS.kindPhenomenon },
+  foilLabel: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 1, color: COLORS.bloodRed },
 
   stirSettleBtn: {
-    minHeight: 46,
-    marginBottom: 10,
+    minHeight: 44,
+    marginBottom: 8,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(103,232,249,0.5)',
     backgroundColor: 'rgba(103,232,249,0.14)',
@@ -1142,45 +1206,84 @@ const styles = StyleSheet.create({
     color: COLORS.underCyan,
   },
 
+  clueBench: {
+    borderWidth: 1,
+    borderRadius: 14,
+    backgroundColor: 'rgba(18, 15, 30, 0.92)',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
+  },
+  clueBenchHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  clueBenchTitle: {
+    flex: 1,
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 16,
+  },
+  clueBenchAction: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    color: COLORS.underCyan,
+  },
+  clueBenchDetail: {
+    fontFamily: FONTS.primary,
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.textSecondary,
+  },
+  clueBenchHint: {
+    fontFamily: FONTS.mono,
+    fontSize: 10.5,
+    color: COLORS.underCyan,
+  },
+
   visitWin: {
     borderWidth: 1,
     borderColor: 'rgba(125,211,252,0.28)',
-    borderRadius: 14,
-    backgroundColor: 'rgba(14,20,32,0.62)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(14,20,32,0.7)',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginBottom: 10,
+    paddingVertical: 9,
+    marginBottom: 8,
   },
-  visitWinKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.underCyan },
-  visitWinText: { fontFamily: FONTS.primary, fontSize: 12.5, lineHeight: 18, color: COLORS.textSecondary, marginTop: 3 },
-  // Full-clear: every thread the chapter offered, drawn; celebrated, rare.
-  visitWinClean: { borderColor: 'rgba(241,197,114,0.5)', backgroundColor: 'rgba(38,28,14,0.6)' },
-  visitWinKickerClean: { color: COLORS.amberLight, letterSpacing: 2.2 },
+  visitWinKicker: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1.8, color: COLORS.underCyan },
+  visitWinText: { fontFamily: FONTS.primary, fontSize: 12.5, lineHeight: 18, color: COLORS.textSecondary, marginTop: 2 },
+  visitWinClean: { borderColor: 'rgba(241,197,114,0.5)', backgroundColor: 'rgba(38,28,14,0.65)' },
+  visitWinKickerClean: { color: COLORS.amberLight, letterSpacing: 2 },
 
   continueBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 50, paddingVertical: 15, borderRadius: 14,
-    backgroundColor: COLORS.underViolet, shadowColor: COLORS.underViolet, shadowOpacity: 0.5, shadowRadius: 22, shadowOffset: { width: 0, height: 8 },
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, paddingVertical: 13, borderRadius: 12,
+    backgroundColor: COLORS.underViolet, shadowColor: COLORS.underViolet, shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 6 },
   },
-  continueText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#15101f' },
-  continueArrow: { fontFamily: FONTS.mono, fontSize: 14, color: '#15101f' },
+  continueBtnCompact: {
+    marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingVertical: 10, borderRadius: 12,
+    backgroundColor: COLORS.underViolet,
+  },
+  continueText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14.5, color: '#15101f' },
+  continueArrow: { fontFamily: FONTS.monoBold, fontSize: 15, color: '#15101f' },
   genError: { fontFamily: FONTS.mono, fontSize: 11, color: COLORS.bloodRed, textAlign: 'center', marginBottom: 8 },
 
   bench: {
-    minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 8,
-    borderWidth: 1, borderColor: 'rgba(167,139,250,0.2)', borderRadius: 14, backgroundColor: 'rgba(20,16,32,0.4)',
+    minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10,
+    borderWidth: 1, borderColor: 'rgba(167,139,250,0.22)', borderRadius: 12, backgroundColor: 'rgba(20,16,32,0.5)',
   },
-  benchText: { fontFamily: FONTS.mono, fontSize: 11.5, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 17 },
-  benchStrong: { color: COLORS.textPrimary, fontFamily: FONTS.monoBold },
-  benchReading: { color: COLORS.underCyan },
+  benchText: { fontFamily: FONTS.primary, fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 18 },
+  benchStrong: { color: COLORS.textPrimary, fontFamily: FONTS.primarySemiBold },
+  benchReading: { color: COLORS.underCyan, fontFamily: FONTS.mono },
 
-  reread: { alignSelf: 'center', minHeight: 44, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
+  reread: { alignSelf: 'center', minHeight: 40, minWidth: 64, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
   rereadText: { fontFamily: FONTS.mono, fontSize: 12, letterSpacing: 0.6, color: COLORS.textSecondary },
 
   toast: {
-    position: 'absolute', bottom: 150, left: 16, right: 16, alignSelf: 'center', backgroundColor: 'rgba(14,11,24,0.95)',
-    borderWidth: 1, borderColor: 'rgba(167,139,250,0.36)', borderRadius: 18, paddingHorizontal: 18, paddingVertical: 12,
+    position: 'absolute', bottom: 158, left: 16, right: 16, alignSelf: 'center', backgroundColor: 'rgba(14,11,24,0.96)',
+    borderWidth: 1, borderColor: 'rgba(167,139,250,0.4)', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 11,
   },
-  toastText: { fontFamily: FONTS.mono, fontSize: 11.5, letterSpacing: 0.3, color: COLORS.textPrimary, textAlign: 'center', lineHeight: 17 },
+  toastText: { fontFamily: FONTS.primary, fontSize: 13, color: COLORS.textPrimary, textAlign: 'center', lineHeight: 19 },
 
   nodeOverlay: { flex: 1, backgroundColor: 'rgba(7,6,14,0.72)', justifyContent: 'flex-end' },
   nodeCard: {

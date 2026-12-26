@@ -78,6 +78,7 @@ export default function ComicPanelCard({
   isInking = false,
   reducedMotion = false,
   compact = false,
+  fullBleed = false,
   showInspectHint = false,
   onPress = null,
   style = null,
@@ -130,21 +131,21 @@ export default function ComicPanelCard({
   };
 
   const frameStyle = [
-    styles.outerFrame,
-    {
+    fullBleed ? styles.outerFrameBleed : styles.outerFrame,
+    !fullBleed && {
       borderColor: theme.border,
       shadowColor: theme.shadow,
     },
-    compact && styles.outerFrameCompact,
+    compact && !fullBleed && styles.outerFrameCompact,
     !onPress && style,
   ];
 
   const viewportStyle = imageHeight
-    ? [styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
-    : [styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
+    ? [fullBleed ? styles.viewportBleed : styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
+    : [fullBleed ? styles.viewportBleed : styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
 
   const hasRightBadge = Boolean(isInking || (showInspectHint && onPress));
-  const showTopRow = !compact && Boolean(issueTag || hasRightBadge);
+  const showTopRow = !compact && Boolean((!fullBleed && issueTag) || hasRightBadge);
 
   const content = (
     <View style={frameStyle}>
@@ -168,22 +169,22 @@ export default function ComicPanelCard({
         {/* Subtle pulp newsprint edge vignette */}
         <LinearGradient
           colors={[
-            'rgba(8, 6, 5, 0.34)',
+            'rgba(8, 6, 5, 0.28)',
             'rgba(8, 6, 5, 0.0)',
             'rgba(8, 6, 5, 0.0)',
-            'rgba(8, 6, 5, 0.62)',
+            'rgba(8, 6, 5, 0.72)',
           ]}
-          locations={[0, 0.2, 0.68, 1]}
+          locations={[0, 0.2, 0.65, 1]}
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
 
-        {!compact && <HalftoneCorner color={theme.dotColor} position="tl" />}
-        {!compact && <HalftoneCorner color={theme.dotColor} position="br" />}
+        {!compact && !fullBleed && <HalftoneCorner color={theme.dotColor} position="tl" />}
+        {!compact && !fullBleed && <HalftoneCorner color={theme.dotColor} position="br" />}
 
         {showTopRow ? (
           <View style={styles.topHeaderRow} pointerEvents="none">
-            {issueTag ? (
+            {!fullBleed && issueTag ? (
               <View style={[styles.issueTag, { borderColor: theme.border }]}>
                 <Text style={styles.issueTagText} numberOfLines={1} ellipsizeMode="tail">
                   {issueTag}
@@ -201,9 +202,9 @@ export default function ComicPanelCard({
                 </Text>
               </Animated.View>
             ) : showInspectHint && onPress ? (
-              <View style={styles.inspectHint}>
+              <View style={fullBleed ? styles.zoomChip : styles.inspectHint}>
                 <Text style={styles.inspectHintText} numberOfLines={1}>
-                  TAP TO INSPECT
+                  {fullBleed ? '⤢ ZOOM' : 'TAP TO INSPECT'}
                 </Text>
               </View>
             ) : null}
@@ -211,7 +212,7 @@ export default function ComicPanelCard({
         ) : null}
 
         {caption && !compact ? (
-          <View style={styles.captionBar}>
+          <View style={fullBleed ? styles.captionBarBleed : styles.captionBar}>
             <View style={[styles.captionRule, { backgroundColor: theme.badgeAccent }]} />
             <Text style={styles.captionText} numberOfLines={2}>
               {caption}
@@ -247,6 +248,12 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 6,
   },
+  outerFrameBleed: {
+    backgroundColor: '#0C0A08',
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.12)',
+  },
   outerFrameCompact: {
     padding: 3,
     borderWidth: 1,
@@ -258,6 +265,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#120F0C',
     borderWidth: 1,
     borderRadius: 2,
+    position: 'relative',
+  },
+  viewportBleed: {
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: '#120F0C',
     position: 'relative',
   },
   halftoneWrap: {
@@ -333,6 +346,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.26)',
   },
+  zoomChip: {
+    flexShrink: 0,
+    backgroundColor: 'rgba(12, 10, 8, 0.7)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.22)',
+  },
   inspectHintText: {
     fontFamily: FONTS.mono,
     fontSize: 10,
@@ -353,6 +375,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: 2,
+  },
+  captionBarBleed: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(12, 10, 8, 0.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.16)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 6,
   },
   captionRule: {
     width: 3,

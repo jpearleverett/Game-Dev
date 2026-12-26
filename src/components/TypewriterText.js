@@ -152,25 +152,6 @@ function TypewriterText({
       // Only update if we advanced by at least one character
       if (targetIndex > lastRenderedIndexRef.current) {
         setDisplayedText(fullText.slice(0, targetIndex));
-
-        // Haptic Feedback (Throttled & Batch Aware via src/utils/haptics.js).
-        const nowTime = Date.now();
-        if (!reducedMotion && nowTime - hapticThrottleRef.current > 180) {
-          let shouldHaptic = false;
-          for (let i = lastRenderedIndexRef.current; i < targetIndex; i++) {
-            const char = fullText[i];
-            if (char === ' ' || i % 3 === 0) {
-              shouldHaptic = true;
-              break;
-            }
-          }
-
-          if (shouldHaptic) {
-            (haptics.triggerLight || haptics.impactHaptic)?.();
-            hapticThrottleRef.current = nowTime;
-          }
-        }
-
         lastRenderedIndexRef.current = targetIndex;
       }
 

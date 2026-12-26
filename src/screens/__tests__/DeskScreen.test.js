@@ -167,7 +167,7 @@ describe('DeskScreen', () => {
     expect(texts).toContain('The Letter He Never Wrote');
     expect(texts).toContain('OPEN');
     expect(texts).not.toContain('CLOSED');
-    expect(texts).toContain('Read & sense anomalies');
+    expect(texts).toContain('Open case file');
     expect(handlers.onDrawDailyStir).toHaveBeenCalledTimes(1);
 
     act(() => tree.unmount());
@@ -186,7 +186,7 @@ describe('DeskScreen', () => {
 
     expect(texts).toContain('OPEN');
     expect(texts).not.toContain('CLOSED');
-    expect(texts).toContain('Read & sense anomalies');
+    expect(texts).toContain('Open case file');
     expect(texts).not.toContain('Review the case file');
 
     act(() => tree.unmount());
@@ -224,7 +224,7 @@ describe('DeskScreen', () => {
     const premTexts = getAllText(prem.tree);
     expect(premTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(false);
     expect(premTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(false);
-    expect(premTexts).toContain('Read & sense anomalies');
+    expect(premTexts).toContain('Open case file');
     act(() => prem.tree.unmount());
 
     // Unlocked via storyCampaign.fullUnlock
@@ -240,7 +240,7 @@ describe('DeskScreen', () => {
     const campTexts = getAllText(camp.tree);
     expect(campTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(false);
     expect(campTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(false);
-    expect(campTexts).toContain('Read & sense anomalies');
+    expect(campTexts).toContain('Open case file');
     act(() => camp.tree.unmount());
   });
 
@@ -319,7 +319,7 @@ describe('DeskScreen', () => {
       .mockResolvedValueOnce({ ok: true });
 
     const { tree } = mountDesk({ onStartCase });
-    const primaryBtn = findPressableWithText(tree, 'Read & sense anomalies');
+    const primaryBtn = findPressableWithText(tree, 'Open case file');
     expect(primaryBtn).toBeTruthy();
 
     await act(async () => {

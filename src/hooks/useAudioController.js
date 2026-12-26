@@ -32,9 +32,9 @@ import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
  * muted behind the iOS silent switch.
  */
 
-const DEFAULT_MUSIC_VOLUME = 0.6;
-const DEFAULT_AMBIENCE_VOLUME = 0.4;
-const DEFAULT_SFX_VOLUME = 0.8;
+const DEFAULT_MUSIC_VOLUME = 0.52;
+const DEFAULT_AMBIENCE_VOLUME = 0.28;
+const DEFAULT_SFX_VOLUME = 0.58;
 
 const DESK_SCREENS = ['splash', 'desk', 'prologue', 'menu', 'archive', 'stats', 'settings', 'story'];
 

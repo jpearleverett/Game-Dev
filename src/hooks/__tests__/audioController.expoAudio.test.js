@@ -161,8 +161,8 @@ describe('useAudioController on expo-audio', () => {
 
   it('defaults undefined or non-finite volume settings cleanly (zero Web undefined crashes)', async () => {
     mount('desk', {});
-    expect(mockPlayers[0].volume).toBe(0.6);
-    expect(mockPlayers[1].volume).toBeCloseTo(0.4 * 0.5, 5);
+    expect(mockPlayers[0].volume).toBe(0.52);
+    expect(mockPlayers[1].volume).toBeCloseTo(0.28 * 0.5, 5);
 
     await act(async () => {
       await api.playSelect();
@@ -175,7 +175,7 @@ describe('useAudioController on expo-audio', () => {
     sfxPlayers.forEach((p) => {
       expect(typeof p.volume).toBe('number');
       expect(Number.isFinite(p.volume)).toBe(true);
-      expect(p.volume).toBe(0.8);
+      expect(p.volume).toBe(0.58);
     });
   });
 
