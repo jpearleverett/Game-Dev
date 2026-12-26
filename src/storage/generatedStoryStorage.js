@@ -232,26 +232,20 @@ export async function saveGeneratedChapter(caseNumber, pathKey, entry) {
         const existingDate = new Date(existingEntry.generatedAt);
         const newDate = new Date(entry.generatedAt);
 
-        // CRITICAL: If existing entry is an emergency fallback and new entry arrived late,
-        // DO NOT replace the fallback. User may have already started reading it.
-        // This prevents the jarring "content replacement" bug when retries complete after timeout.
-        if (existingEntry.isEmergencyFallback && !entry.isEmergencyFallback) {
-          // Calculate time delta to detect late arrivals
-          const timeDelta = newDate - existingDate;
+        // Allow real generated chapters to overwrite non-emergency fallback entries regardless of clock skew
+        const overwritingFallback = existingEntry.isFallback && !existingEntry.isEmergencyFallback && !entry.isFallback;
 
-          // If the new content arrived more than 10 seconds after fallback,
-          // it's likely a late retry completion. Don't replace to avoid disrupting user.
+        if (existingEntry.isEmergencyFallback && !entry.isEmergencyFallback) {
+          const timeDelta = newDate - existingDate;
           if (timeDelta > 10000) {
             console.warn(`[GeneratedStoryStorage] Skipping late save for ${key} - emergency fallback already shown ${Math.round(timeDelta/1000)}s ago`);
-            console.warn(`[GeneratedStoryStorage] To avoid disrupting user experience, keeping fallback content`);
             return true;
           }
         }
 
-        // Normal case: keep newer or same content
-        if (existingDate >= newDate) {
+        if (!overwritingFallback && existingDate >= newDate) {
           console.log(`[GeneratedStoryStorage] Skipping save for ${key} - existing entry is newer or same`);
-          return true; // Already have this or newer
+          return true;
         }
       }
 
@@ -273,8 +267,6 @@ export async function saveGeneratedChapter(caseNumber, pathKey, entry) {
       }
 
       // Auto-prune if storage utilization is high (async, don't block save).
-      // It reads through loadGeneratedStory, which is now dirty-aware, so it can
-      // no longer clobber the write above.
       const currentChapter = entry.chapter || 2;
       autoPruneIfNeeded(pathKey, currentChapter, 80).then(result => {
         if (result.prunedCount > 0) {
@@ -328,17 +320,18 @@ export async function hasGeneratedEntry(caseNumber, pathKey) {
  * Clear all generated story content (for restart)
  */
 export async function clearGeneratedStory() {
-  try {
-    await AsyncStorage.removeItem(GENERATED_STORY_KEY);
-    await AsyncStorage.removeItem(STORY_CONTEXT_KEY);
-    // Invalidate cache after clearing storage
-    invalidateStoryCache();
-    isDirty = false;
-    return true;
-  } catch (error) {
-    console.warn('[GeneratedStoryStorage] Failed to clear:', error);
-    return false;
-  }
+  return storyWriteLock.withLock(async () => {
+    try {
+      await AsyncStorage.removeItem(GENERATED_STORY_KEY);
+      await AsyncStorage.removeItem(STORY_CONTEXT_KEY);
+      invalidateStoryCache();
+      isDirty = false;
+      return true;
+    } catch (error) {
+      console.warn('[GeneratedStoryStorage] Failed to clear:', error);
+      return false;
+    }
+  });
 }
 
 /**
@@ -348,7 +341,6 @@ export async function clearGeneratedStory() {
 export async function deleteGeneratedEntry(caseNumber, pathKey) {
   return storyWriteLock.withLock(async () => {
     try {
-      // Load into cache if not already there
       if (!storyCache) {
         await loadGeneratedStory();
       }
@@ -361,13 +353,12 @@ export async function deleteGeneratedEntry(caseNumber, pathKey) {
         storyCache.totalGenerated = Object.keys(storyCache.chapters).length;
         isDirty = true;
 
-        // Immediate flush to ensure deletion persists
         await flushCacheToStorage();
         console.log(`[GeneratedStoryStorage] Deleted entry for ${key}`);
         return true;
       }
 
-      return false; // Entry didn't exist
+      return false;
     } catch (error) {
       console.warn('[GeneratedStoryStorage] Failed to delete entry:', error);
       return false;
@@ -411,7 +402,6 @@ export async function getAllGeneratedChaptersInOrder() {
   const story = await loadGeneratedStory();
   const entries = Object.values(story.chapters);
 
-  // Sort by chapter, then subchapter
   return entries.sort((a, b) => {
     if (a.chapter !== b.chapter) return a.chapter - b.chapter;
     return a.subchapter - b.subchapter;
@@ -456,22 +446,27 @@ export async function exportGeneratedStory() {
  * Import generated story from backup
  */
 export async function importGeneratedStory(backup) {
-  try {
-    if (!backup?.story?.chapters) {
-      throw new Error('Invalid backup format');
+  return storyWriteLock.withLock(async () => {
+    try {
+      if (!backup?.story?.chapters) {
+        throw new Error('Invalid backup format');
+      }
+
+      await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(backup.story));
+      storyCache = backup.story;
+      storyCacheTimestamp = Date.now();
+      isDirty = false;
+
+      if (backup.context) {
+        await AsyncStorage.setItem(STORY_CONTEXT_KEY, JSON.stringify(backup.context));
+      }
+
+      return true;
+    } catch (error) {
+      console.warn('[GeneratedStoryStorage] Failed to import:', error);
+      return false;
     }
-
-    await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(backup.story));
-
-    if (backup.context) {
-      await AsyncStorage.setItem(STORY_CONTEXT_KEY, JSON.stringify(backup.context));
-    }
-
-    return true;
-  } catch (error) {
-    console.warn('[GeneratedStoryStorage] Failed to import:', error);
-    return false;
-  }
+  });
 }
 
 // ============================================================================
@@ -509,150 +504,115 @@ export async function getStorageSize() {
 
 /**
  * Prune old generated content to stay under storage limits
- * Strategy: Keep recent chapters and the player's current path, prune alternative paths
- *
- * @param {string} currentPathKey - The player's current path key (to preserve)
- * @param {number} currentChapter - The player's current chapter number
- * @param {number} maxSizeBytes - Maximum allowed storage size
- * @returns {Object} - Pruning results { prunedCount, freedBytes, newSize }
  */
 export async function pruneOldGenerations(currentPathKey, currentChapter, maxSizeBytes = MAX_STORAGE_BYTES) {
-  try {
-    const story = await loadGeneratedStory();
-    const entries = Object.entries(story.chapters);
+  return storyWriteLock.withLock(async () => {
+    try {
+      const story = await loadGeneratedStory();
+      const entries = Object.entries(story.chapters);
 
-    if (entries.length === 0) {
-      return { prunedCount: 0, freedBytes: 0, newSize: 0 };
-    }
-
-    const initialSize = JSON.stringify(story).length;
-
-    // If under limit, no pruning needed
-    if (initialSize <= maxSizeBytes) {
-      console.log('[GeneratedStoryStorage] Storage under limit, no pruning needed');
-      return { prunedCount: 0, freedBytes: 0, newSize: initialSize };
-    }
-
-    console.log(`[GeneratedStoryStorage] Storage at ${initialSize} bytes, pruning to ${maxSizeBytes}`);
-
-    // Score each entry for preservation priority
-    const scoredEntries = entries.map(([key, entry]) => {
-      let score = 0;
-
-      // Higher score = more important to keep
-
-      // Always keep very recent chapters across ALL paths.
-      // This prevents accidental pruning of the player's real path when we prefetch/save
-      // alternative branches (where the "currentPathKey" used for pruning might not match
-      // the active playthrough).
-      const entryChapter = entry.chapter || 1;
-      const chapterDistance = Math.abs(currentChapter - entryChapter);
-      if (chapterDistance <= 2) {
-        score += 600; // pushes above the "never prune" threshold
+      if (entries.length === 0) {
+        return { prunedCount: 0, freedBytes: 0, newSize: 0 };
       }
 
-      // Current path gets highest priority
-      // With cumulative branch keys, earlier chapters will have shorter prefix keys.
-      // Preserve any entry whose path key is a prefix of the current path.
-      const entryPathKey = typeof key === 'string' && key.includes('_') ? key.split('_').slice(1).join('_') : '';
-      if (currentPathKey && entryPathKey) {
-        // 'ROOT' is the path key chapter 1 is stored under (there are no decisions
-        // behind it yet), and it is a prefix of every path that follows even though
-        // it does not look like one. Without this case, "AABBA..." .startsWith('ROOT')
-        // is false, so the OPENING OF THE GAME scored lowest of everything on the
-        // player's own path and was the first thing pruned: the read-back pager
-        // could no longer reach the start, and any prompt reading previous chapters
-        // from storage found a hole where chapter 1 had been.
-        const onPath = entryPathKey === 'ROOT'
-          || String(currentPathKey).startsWith(String(entryPathKey));
-        if (onPath) {
-          score += 1000;
-        } else if (String(entryPathKey).startsWith(String(currentPathKey))) {
-          // Also keep if it is a child/continuation path (rare, but safe)
-          score += 500;
+      const initialSize = JSON.stringify(story).length;
+
+      if (initialSize <= maxSizeBytes) {
+        console.log('[GeneratedStoryStorage] Storage under limit, no pruning needed');
+        return { prunedCount: 0, freedBytes: 0, newSize: initialSize };
+      }
+
+      console.log(`[GeneratedStoryStorage] Storage at ${initialSize} bytes, pruning to ${maxSizeBytes}`);
+
+      const scoredEntries = entries.map(([key, entry]) => {
+        let score = 0;
+
+        const entryChapter = entry.chapter || 1;
+        const chapterDistance = Math.abs(currentChapter - entryChapter);
+        if (chapterDistance <= 2) {
+          score += 600;
         }
+
+        const entryPathKey = typeof key === 'string' && key.includes('_') ? key.split('_').slice(1).join('_') : '';
+        if (currentPathKey && entryPathKey) {
+          const onPath = entryPathKey === 'ROOT'
+            || String(currentPathKey).startsWith(String(entryPathKey));
+          if (onPath) {
+            score += 1000;
+          } else if (String(entryPathKey).startsWith(String(currentPathKey))) {
+            score += 500;
+          }
+        }
+
+        score += (12 - chapterDistance) * 10;
+
+        if (entry.subchapter === 3) {
+          score += 650;
+        }
+
+        const generatedAt = entry.generatedAt ? new Date(entry.generatedAt).getTime() : 0;
+        const age = Date.now() - generatedAt;
+        const ageHours = age / (1000 * 60 * 60);
+        score += Math.max(0, 100 - ageHours);
+
+        if (entry.isFallback) {
+          score -= 200;
+        }
+
+        return { key, entry, score, size: JSON.stringify(entry).length };
+      });
+
+      scoredEntries.sort((a, b) => a.score - b.score);
+
+      let currentSize = initialSize;
+      let prunedCount = 0;
+      const prunedKeys = [];
+
+      for (const { key, size, score } of scoredEntries) {
+        if (currentSize <= maxSizeBytes) {
+          break;
+        }
+
+        if (score > 500) {
+          console.log(`[GeneratedStoryStorage] Skipping high-priority entry: ${key} (score: ${score})`);
+          continue;
+        }
+
+        delete story.chapters[key];
+        currentSize -= size;
+        prunedCount++;
+        prunedKeys.push(key);
+
+        console.log(`[GeneratedStoryStorage] Pruned: ${key} (${size} bytes, score: ${score})`);
       }
 
-      // Recent chapters are more important
-      score += (12 - chapterDistance) * 10; // Closer chapters score higher
-
-      // Subchapter C (decision points) are more important
-      if (entry.subchapter === 3) {
-        // Decision points are continuity anchors; keep aggressively.
-        score += 650;
+      if (prunedCount > 0) {
+        story.totalGenerated = Object.keys(story.chapters).length;
+        story.lastPruned = new Date().toISOString();
+        storyCache = story;
+        storyCacheTimestamp = Date.now();
+        isDirty = false;
+        await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(story));
       }
 
-      // Recently generated content is more important
-      const generatedAt = entry.generatedAt ? new Date(entry.generatedAt).getTime() : 0;
-      const age = Date.now() - generatedAt;
-      const ageHours = age / (1000 * 60 * 60);
-      score += Math.max(0, 100 - ageHours); // Newer content scores higher
+      const freedBytes = initialSize - currentSize;
+      console.log(`[GeneratedStoryStorage] Pruned ${prunedCount} entries, freed ${freedBytes} bytes`);
 
-      // Fallback content is less important
-      if (entry.isFallback) {
-        score -= 200;
-      }
-
-      return { key, entry, score, size: JSON.stringify(entry).length };
-    });
-
-    // Sort by score (lowest first - these will be pruned first)
-    scoredEntries.sort((a, b) => a.score - b.score);
-
-    // Prune lowest-scored entries until we're under the limit
-    let currentSize = initialSize;
-    let prunedCount = 0;
-    const prunedKeys = [];
-
-    for (const { key, size, score } of scoredEntries) {
-      if (currentSize <= maxSizeBytes) {
-        break;
-      }
-
-      // Never prune entries with very high scores (current path, very recent)
-      if (score > 500) {
-        console.log(`[GeneratedStoryStorage] Skipping high-priority entry: ${key} (score: ${score})`);
-        continue;
-      }
-
-      // Prune this entry
-      delete story.chapters[key];
-      currentSize -= size;
-      prunedCount++;
-      prunedKeys.push(key);
-
-      console.log(`[GeneratedStoryStorage] Pruned: ${key} (${size} bytes, score: ${score})`);
+      return {
+        prunedCount,
+        freedBytes,
+        newSize: currentSize,
+        prunedKeys,
+      };
+    } catch (error) {
+      console.error('[GeneratedStoryStorage] Failed to prune:', error);
+      return { prunedCount: 0, freedBytes: 0, newSize: 0, error: error.message };
     }
-
-    // Save the pruned story
-    if (prunedCount > 0) {
-      story.totalGenerated = Object.keys(story.chapters).length;
-      story.lastPruned = new Date().toISOString();
-      await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(story));
-    }
-
-    const freedBytes = initialSize - currentSize;
-    console.log(`[GeneratedStoryStorage] Pruned ${prunedCount} entries, freed ${freedBytes} bytes`);
-
-    return {
-      prunedCount,
-      freedBytes,
-      newSize: currentSize,
-      prunedKeys,
-    };
-  } catch (error) {
-    console.error('[GeneratedStoryStorage] Failed to prune:', error);
-    return { prunedCount: 0, freedBytes: 0, newSize: 0, error: error.message };
-  }
+  });
 }
 
 /**
  * Auto-prune if storage is above threshold
- * Called automatically after saving new content
- *
- * @param {string} currentPathKey - The player's current path key
- * @param {number} currentChapter - The player's current chapter number
- * @param {number} thresholdPercent - Trigger pruning above this utilization (default 80%)
  */
 export async function autoPruneIfNeeded(currentPathKey, currentChapter, thresholdPercent = 80) {
   try {
@@ -660,8 +620,6 @@ export async function autoPruneIfNeeded(currentPathKey, currentChapter, threshol
 
     if (utilizationPercent >= thresholdPercent) {
       console.log(`[GeneratedStoryStorage] Auto-pruning triggered at ${utilizationPercent}% utilization`);
-
-      // Target 60% utilization after pruning
       const targetSize = Math.floor(MAX_STORAGE_BYTES * 0.6);
       return await pruneOldGenerations(currentPathKey, currentChapter, targetSize);
     }
@@ -677,36 +635,39 @@ export async function autoPruneIfNeeded(currentPathKey, currentChapter, threshol
  * Compact storage by removing null/undefined values and optimizing structure
  */
 export async function compactStorage() {
-  try {
-    const story = await loadGeneratedStory();
+  return storyWriteLock.withLock(async () => {
+    try {
+      const story = await loadGeneratedStory();
 
-    // Remove entries with null/undefined branchingNarrative
-    const validEntries = Object.entries(story.chapters).filter(([, entry]) => {
-      if (!entry) return false;
-      // Entry is valid if it has branchingNarrative with opening text
-      return entry.branchingNarrative?.opening?.text?.length > 0;
-    });
+      const validEntries = Object.entries(story.chapters).filter(([, entry]) => {
+        if (!entry) return false;
+        return entry.branchingNarrative?.opening?.text?.length > 0;
+      });
 
-    const compactedStory = {
-      ...story,
-      chapters: Object.fromEntries(validEntries),
-      totalGenerated: validEntries.length,
-      lastCompacted: new Date().toISOString(),
-    };
+      const compactedStory = {
+        ...story,
+        chapters: Object.fromEntries(validEntries),
+        totalGenerated: validEntries.length,
+        lastCompacted: new Date().toISOString(),
+      };
 
-    await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(compactedStory));
+      await AsyncStorage.setItem(GENERATED_STORY_KEY, JSON.stringify(compactedStory));
+      storyCache = compactedStory;
+      storyCacheTimestamp = Date.now();
+      isDirty = false;
 
-    const originalCount = Object.keys(story.chapters).length;
-    const newCount = validEntries.length;
+      const originalCount = Object.keys(story.chapters).length;
+      const newCount = validEntries.length;
 
-    return {
-      removed: originalCount - newCount,
-      remaining: newCount,
-    };
-  } catch (error) {
-    console.warn('[GeneratedStoryStorage] Failed to compact:', error);
-    return { removed: 0, remaining: 0, error: error.message };
-  }
+      return {
+        removed: originalCount - newCount,
+        remaining: newCount,
+      };
+    } catch (error) {
+      console.warn('[GeneratedStoryStorage] Failed to compact:', error);
+      return { removed: 0, remaining: 0, error: error.message };
+    }
+  });
 }
 
 /**

@@ -83,7 +83,7 @@ export default function CodexScreen({ navigation }) {
   const fl = useMemo(() => foil(map), [map]);
   const flPresence = useMemo(() => foilPresence(map), [map]);
   const flLine = flPresence >= 3 ? 'Ascendant. Their reading is becoming the truth of the hidden world.'
-    : flPresence === 2 ? 'Walking Ashport with a face now. The city is bending toward their reading.'
+    : flPresence === 2 ? 'Walking Marden with a face now. The city is bending toward their reading.'
     : flPresence === 1 ? 'Glimpsed twice at the edges. Gaining ground each time you read wrong.'
     : 'A rumor at the margins — the road you did not take, waiting.';
   const depth = useMemo(() => mapDepth(map), [map]);
@@ -91,7 +91,7 @@ export default function CodexScreen({ navigation }) {
   const v = VARIANT[variant] || VARIANT.unproven;
 
   const theories = useMemo(() => [...map.theories].sort((a, b) => (b.chapter || 0) - (a.chapter || 0)), [map.theories]);
-  const nodes = useMemo(() => map.nodes.filter((n) => n && n.revelation && !n.unresolvedReading), [map.nodes]);
+  const nodes = useMemo(() => map.nodes.filter((n) => n && n.revelation && !n.unresolvedReading && !n.foilClaimed), [map.nodes]);
   const motifs = useMemo(
     () => map.fragments.filter(isMotif).sort((a, b) => (b.seen || 0) - (a.seen || 0)),
     [map.fragments],

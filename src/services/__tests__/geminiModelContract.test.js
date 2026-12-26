@@ -25,12 +25,16 @@ const path = require('path');
 
 const {
   GEMINI_MODEL,
+  GEMINI_IMAGE_MODEL,
   GEMINI_API_VERSION,
   GEMINI_MAX_OUTPUT_TOKENS,
   THINKING_LEVELS,
+  DEFAULT_THINKING_LEVEL,
   normalizeThinkingLevel,
   clampMaxOutputTokens,
   isGemini3Model,
+  isGemini4Model,
+  isThinkingModel,
 } = require('../../constants/gemini');
 
 const okResponse = () => ({
@@ -52,7 +56,7 @@ describe('gemini model contract', () => {
     global.fetch = jest.fn(okResponse);
   });
 
-  test('the model id on the wire is the shared constant, with no caller passing one', async () => {
+  test('the model id on the wire is the shared Helium constant, with no caller passing one', async () => {
     const { llmService } = require('../LLMService');
     await llmService.init();
     await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
@@ -60,11 +64,12 @@ describe('gemini model contract', () => {
     await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 10 });
 
     expect(bodyOfLastCall().model).toBe(GEMINI_MODEL);
-    expect(GEMINI_MODEL).toBe('gemini-3.8-flash');
+    expect(GEMINI_MODEL).toBe('gemini-helium');
+    expect(GEMINI_IMAGE_MODEL).toBe('gemini-nano-banana-3');
   });
 
   test('a model id persisted by an older build does not outlive the upgrade', async () => {
-    mockStore.value = JSON.stringify({ provider: 'gemini', model: 'gemini-3.5-flash' });
+    mockStore.value = JSON.stringify({ provider: 'gemini', model: 'gemini-3.8-flash' });
     const { llmService } = require('../LLMService');
     await llmService.init();
     await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
@@ -108,7 +113,7 @@ describe('gemini model contract', () => {
     expect(body.thinkingBudget).toBeUndefined();
   });
 
-  test("'minimal' — which 3.8 Flash rejects outright — is folded to a supported level", async () => {
+  test("'minimal' is natively supported by Gemini 4 Helium and sent verbatim", async () => {
     const { llmService } = require('../LLMService');
     await llmService.init();
     await llmService.setConfig({ proxyUrl: 'https://example.test/proxy' });
@@ -116,7 +121,7 @@ describe('gemini model contract', () => {
     await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 10, thinkingLevel: 'minimal' });
 
     const sent = bodyOfLastCall().thinkingLevel;
-    expect(sent).toBe('low');
+    expect(sent).toBe('minimal');
     expect(THINKING_LEVELS).toContain(sent);
   });
 
@@ -137,10 +142,10 @@ describe('gemini model contract', () => {
     test('normalizeThinkingLevel', () => {
       expect(normalizeThinkingLevel(null)).toBeNull();
       expect(normalizeThinkingLevel('')).toBeNull();
-      expect(normalizeThinkingLevel('minimal')).toBe('low');
+      expect(normalizeThinkingLevel('minimal')).toBe('minimal');
       expect(normalizeThinkingLevel('HIGH')).toBe('high');
       expect(normalizeThinkingLevel(' medium ')).toBe('medium');
-      expect(normalizeThinkingLevel('nonsense')).toBe('medium');
+      expect(normalizeThinkingLevel('nonsense')).toBe(DEFAULT_THINKING_LEVEL);
       THINKING_LEVELS.forEach((l) => expect(normalizeThinkingLevel(l)).toBe(l));
     });
 
@@ -154,19 +159,25 @@ describe('gemini model contract', () => {
       expect(clampMaxOutputTokens(GEMINI_MAX_OUTPUT_TOKENS + 1)).toBe(GEMINI_MAX_OUTPUT_TOKENS);
     });
 
-    test('isGemini3Model matches the 3.x family and nothing adjacent', () => {
+    test('isGemini3Model / isGemini4Model / isThinkingModel match modern Gemini models', () => {
       ['gemini-3-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'models/gemini-3.8-flash']
         .forEach((m) => expect(isGemini3Model(m)).toBe(true));
+      ['gemini-helium', 'models/gemini-helium', 'gemini-4-helium']
+        .forEach((m) => expect(isGemini4Model(m)).toBe(true));
+      expect(isGemini4Model('gemini-nano-banana-3')).toBe(false);
+      ['gemini-helium', 'gemini-3.8-flash', 'gemini-nano-banana-3']
+        .forEach((m) => expect(isThinkingModel(m)).toBe(true));
       ['gemini-2.5-flash', 'gemini-30-flash', 'gemini-flash', '', null, undefined]
-        .forEach((m) => expect(isGemini3Model(m)).toBe(false));
+        .forEach((m) => expect(isThinkingModel(m)).toBe(false));
     });
   });
 
   describe('the separately deployed proxy carries the same contract', () => {
     const proxySrc = fs.readFileSync(path.join(__dirname, '../../../proxy/api/gemini.js'), 'utf8');
 
-    test('default model matches', () => {
+    test('default text and image models match', () => {
       expect(proxySrc).toContain(`const DEFAULT_MODEL = '${GEMINI_MODEL}';`);
+      expect(proxySrc).toContain(`const DEFAULT_IMAGE_MODEL = '${GEMINI_IMAGE_MODEL}';`);
     });
 
     test('output ceiling matches', () => {
@@ -183,11 +194,12 @@ describe('gemini model contract', () => {
       expect(proxySrc).not.toContain('v1alpha');
     });
 
-    test('it can delete and extend a cache, not only create one', () => {
+    test('it can delete and extend a cache, and generate comic panel images', () => {
       // The client keeps a registry of caches it created but holds no API key in
       // proxy mode, so these two operations used to go to Google unauthenticated.
       expect(proxySrc).toContain("body.operation === 'deleteCache'");
       expect(proxySrc).toContain("body.operation === 'updateCache'");
+      expect(proxySrc).toContain("body.operation === 'generateImage'");
       // And only ever addresses a cachedContents resource.
       expect(proxySrc).toMatch(/\^cachedContents\\\/\[A-Za-z0-9_-\]\+\$/);
     });

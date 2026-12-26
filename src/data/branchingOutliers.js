@@ -30,16 +30,16 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Youre under arrest, Silas.' },
-          words: ["YOU'RE", "UNDER", "ARREST", "SILAS"],
-          descriptions: {"YOU'RE": "Part of the 'A' path choice.", "UNDER": "Part of the 'A' path choice.", "ARREST": "Part of the 'A' path choice.", "SILAS": "Part of the 'A' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Youre under arrest, Frank.' },
+          words: ["YOU'RE", "UNDER", "ARREST", "FRANK"],
+          descriptions: {"YOU'RE": "Part of the 'A' path choice.", "UNDER": "Part of the 'A' path choice.", "ARREST": "Part of the 'A' path choice.", "FRANK": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'PRAGMATIC', icon: '🔮', summary: 'Were finding Maya first.' },
-          words: ["WE'RE", "FINDING", "MAYA", "FIRST"],
-          descriptions: {"WE'RE": "Part of the 'B' path choice.", "FINDING": "Part of the 'B' path choice.", "MAYA": "Part of the 'B' path choice.", "FIRST": "Part of the 'B' path choice."}
+          theme: { name: 'PRAGMATIC', icon: '🔮', summary: 'Were finding Tessa first.' },
+          words: ["WE'RE", "FINDING", "TESSA", "FIRST"],
+          descriptions: {"WE'RE": "Part of the 'B' path choice.", "FINDING": "Part of the 'B' path choice.", "TESSA": "Part of the 'B' path choice.", "FIRST": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -48,9 +48,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Silas, youre bait. Call Victoria.' },
-          words: ["SILAS", "YOU'RE", "BAIT", "CALL"],
-          descriptions: {"SILAS": "Part of the 'A' path choice.", "YOU'RE": "Part of the 'A' path choice.", "BAIT": "Part of the 'A' path choice.", "CALL": "Part of the 'A' path choice."}
+          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Frank, youre bait. Call Margot.' },
+          words: ["FRANK", "YOU'RE", "BAIT", "CALL"],
+          descriptions: {"FRANK": "Part of the 'A' path choice.", "YOU'RE": "Part of the 'A' path choice.", "BAIT": "Part of the 'A' path choice.", "CALL": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -190,9 +190,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Ill use the key to leverage Sarahs help.' },
-          words: ["LEVERAGE", "SARAH'S", "HELP", "JUSTICE"],
-          descriptions: {"LEVERAGE": "Part of the 'B' path choice.", "SARAH'S": "Part of the 'B' path choice.", "HELP": "Part of the 'B' path choice.", "JUSTICE": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Ill use the key to leverage Helens help.' },
+          words: ["LEVERAGE", "HELEN'S", "HELP", "JUSTICE"],
+          descriptions: {"LEVERAGE": "Part of the 'B' path choice.", "HELEN'S": "Part of the 'B' path choice.", "HELP": "Part of the 'B' path choice.", "JUSTICE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -219,16 +219,16 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Give Victoria the evidence, meet her alone.' },
-          words: ["GIVE", "VICTORIA", "EVIDENCE", "MEET"],
-          descriptions: {"GIVE": "Part of the 'A' path choice.", "VICTORIA": "Part of the 'A' path choice.", "EVIDENCE": "Part of the 'A' path choice.", "MEET": "Part of the 'A' path choice."}
+          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Give Margot the evidence, meet her alone.' },
+          words: ["GIVE", "MARGOT", "EVIDENCE", "MEET"],
+          descriptions: {"GIVE": "Part of the 'A' path choice.", "MARGOT": "Part of the 'A' path choice.", "EVIDENCE": "Part of the 'A' path choice.", "MEET": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Tell Sarah about James and Teresa.' },
-          words: ["TELL", "SARAH", "ABOUT", "JAMES"],
-          descriptions: {"TELL": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "ABOUT": "Part of the 'B' path choice.", "JAMES": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Tell Helen about James and Teresa.' },
+          words: ["TELL", "HELEN", "ABOUT", "JAMES"],
+          descriptions: {"TELL": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "ABOUT": "Part of the 'B' path choice.", "JAMES": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -283,9 +283,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'INVESTIGATIVE', icon: '🔮', summary: 'Use the Emily Cross journal as leverage.' },
-          words: ["EMILY", "CROSS", "JOURNAL", "LEVERAGE"],
-          descriptions: {"EMILY": "Part of the 'B' path choice.", "CROSS": "Part of the 'B' path choice.", "JOURNAL": "Part of the 'B' path choice.", "LEVERAGE": "Part of the 'B' path choice."}
+          theme: { name: 'INVESTIGATIVE', icon: '🔮', summary: 'Use the Nadine Stroud journal as leverage.' },
+          words: ["NADINE", "STROUD", "JOURNAL", "LEVERAGE"],
+          descriptions: {"NADINE": "Part of the 'B' path choice.", "STROUD": "Part of the 'B' path choice.", "JOURNAL": "Part of the 'B' path choice.", "LEVERAGE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -319,9 +319,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Call Sarah for a legal warrant.' },
-          words: ["CALL", "SARAH", "LEGAL", "WARRANT"],
-          descriptions: {"CALL": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "LEGAL": "Part of the 'B' path choice.", "WARRANT": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Call Helen for a legal warrant.' },
+          words: ["CALL", "HELEN", "LEGAL", "WARRANT"],
+          descriptions: {"CALL": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "LEGAL": "Part of the 'B' path choice.", "WARRANT": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -373,9 +373,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'We should contact Margaret Halloway.' },
-          words: ["SHOULD", "CONTACT", "MARGARET", "HALLOWAY"],
-          descriptions: {"SHOULD": "Part of the 'B' path choice.", "CONTACT": "Part of the 'B' path choice.", "MARGARET": "Part of the 'B' path choice.", "HALLOWAY": "Part of the 'B' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'We should contact Margaret Coyle.' },
+          words: ["SHOULD", "CONTACT", "MARGARET", "COYLE"],
+          descriptions: {"SHOULD": "Part of the 'B' path choice.", "CONTACT": "Part of the 'B' path choice.", "MARGARET": "Part of the 'B' path choice.", "COYLE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -412,9 +412,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Ill call Sarah and let her confront the Overseer.' },
-          words: ["CALL", "SARAH", "CONFRONT", "OVERSEER"],
-          descriptions: {"CALL": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "CONFRONT": "Part of the 'B' path choice.", "OVERSEER": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Ill call Helen and let her confront the Overseer.' },
+          words: ["CALL", "HELEN", "CONFRONT", "OVERSEER"],
+          descriptions: {"CALL": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "CONFRONT": "Part of the 'B' path choice.", "OVERSEER": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -430,9 +430,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I convince Sarah to go to the Gray Zone.' },
-          words: ["CONVINCE", "SARAH", "GRAY", "ZONE"],
-          descriptions: {"CONVINCE": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "GRAY": "Part of the 'B' path choice.", "ZONE": "Part of the 'B' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I convince Helen to go to the Gray Zone.' },
+          words: ["CONVINCE", "HELEN", "GRAY", "ZONE"],
+          descriptions: {"CONVINCE": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "GRAY": "Part of the 'B' path choice.", "ZONE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -448,9 +448,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Ill deliver Grange to Victoria.' },
-          words: ["VICTORIA", "FORCE", "POWER", "STRIKE"],
-          descriptions: {"VICTORIA": "Part of the 'B' path choice.", "FORCE": "Part of the 'B' path choice.", "POWER": "Part of the 'B' path choice.", "STRIKE": "Part of the 'B' path choice."}
+          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Ill deliver Grange to Margot.' },
+          words: ["MARGOT", "FORCE", "POWER", "STRIKE"],
+          descriptions: {"MARGOT": "Part of the 'B' path choice.", "FORCE": "Part of the 'B' path choice.", "POWER": "Part of the 'B' path choice.", "STRIKE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -466,9 +466,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Ill deliver Grange to Victoria.' },
-          words: ["VICTORIA", "FORCE", "POWER", "STRIKE"],
-          descriptions: {"VICTORIA": "Part of the 'B' path choice.", "FORCE": "Part of the 'B' path choice.", "POWER": "Part of the 'B' path choice.", "STRIKE": "Part of the 'B' path choice."}
+          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Ill deliver Grange to Margot.' },
+          words: ["MARGOT", "FORCE", "POWER", "STRIKE"],
+          descriptions: {"MARGOT": "Part of the 'B' path choice.", "FORCE": "Part of the 'B' path choice.", "POWER": "Part of the 'B' path choice.", "STRIKE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -484,9 +484,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Ill call Sarah and let her confront the Overseer.' },
-          words: ["CALL", "SARAH", "CONFRONT", "OVERSEER"],
-          descriptions: {"CALL": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "CONFRONT": "Part of the 'B' path choice.", "OVERSEER": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Ill call Helen and let her confront the Overseer.' },
+          words: ["CALL", "HELEN", "CONFRONT", "OVERSEER"],
+          descriptions: {"CALL": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "CONFRONT": "Part of the 'B' path choice.", "OVERSEER": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -502,9 +502,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I convince Sarah to go to the Gray Zone.' },
-          words: ["CONVINCE", "SARAH", "GRAY", "ZONE"],
-          descriptions: {"CONVINCE": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "GRAY": "Part of the 'B' path choice.", "ZONE": "Part of the 'B' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I convince Helen to go to the Gray Zone.' },
+          words: ["CONVINCE", "HELEN", "GRAY", "ZONE"],
+          descriptions: {"CONVINCE": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "GRAY": "Part of the 'B' path choice.", "ZONE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -531,9 +531,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I go alone. Sarah calls the FBI from a safe location.' },
-          words: ["ALONE", "SARAH", "CALLS", "FROM"],
-          descriptions: {"ALONE": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "CALLS": "Part of the 'A' path choice.", "FROM": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I go alone. Helen calls the FBI from a safe location.' },
+          words: ["ALONE", "HELEN", "CALLS", "FROM"],
+          descriptions: {"ALONE": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "CALLS": "Part of the 'A' path choice.", "FROM": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -549,16 +549,16 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Ill give Victoria the ledger. Save Sarahs career.' },
-          words: ["I'LL", "GIVE", "VICTORIA", "LEDGER"],
-          descriptions: {"I'LL": "Part of the 'A' path choice.", "GIVE": "Part of the 'A' path choice.", "VICTORIA": "Part of the 'A' path choice.", "LEDGER": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Ill give Margot the ledger. Save Helens career.' },
+          words: ["I'LL", "GIVE", "MARGOT", "LEDGER"],
+          descriptions: {"I'LL": "Part of the 'A' path choice.", "GIVE": "Part of the 'A' path choice.", "MARGOT": "Part of the 'A' path choice.", "LEDGER": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I leak Sarahs secret and the ledger to Martinez.' },
-          words: ["LEAK", "SARAH'S", "SECRET", "MARTINEZ"],
-          descriptions: {"LEAK": "Part of the 'B' path choice.", "SARAH'S": "Part of the 'B' path choice.", "SECRET": "Part of the 'B' path choice.", "MARTINEZ": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I leak Helens secret and the ledger to Martinez.' },
+          words: ["LEAK", "HELEN'S", "SECRET", "MARTINEZ"],
+          descriptions: {"LEAK": "Part of the 'B' path choice.", "HELEN'S": "Part of the 'B' path choice.", "SECRET": "Part of the 'B' path choice.", "MARTINEZ": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -567,16 +567,16 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Ill sign a full confession. Save Sarahs career.' },
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Ill sign a full confession. Save Helens career.' },
           words: ["I'LL", "SIGN", "FULL", "CONFESSION"],
           descriptions: {"I'LL": "Part of the 'A' path choice.", "SIGN": "Part of the 'A' path choice.", "FULL": "Part of the 'A' path choice.", "CONFESSION": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'ACTION', icon: '🔮', summary: 'We give Victoria the ledger and save my freedom.' },
-          words: ["GIVE", "VICTORIA", "LEDGER", "SAVE"],
-          descriptions: {"GIVE": "Part of the 'B' path choice.", "VICTORIA": "Part of the 'B' path choice.", "LEDGER": "Part of the 'B' path choice.", "SAVE": "Part of the 'B' path choice."}
+          theme: { name: 'ACTION', icon: '🔮', summary: 'We give Margot the ledger and save my freedom.' },
+          words: ["GIVE", "MARGOT", "LEDGER", "SAVE"],
+          descriptions: {"GIVE": "Part of the 'B' path choice.", "MARGOT": "Part of the 'B' path choice.", "LEDGER": "Part of the 'B' path choice.", "SAVE": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -592,9 +592,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'INVESTIGATIVE', icon: '🔮', summary: 'I take the project, but plan to expose Victoria later.' },
-          words: ["TAKE", "PLAN", "EXPOSE", "VICTORIA"],
-          descriptions: {"TAKE": "Part of the 'B' path choice.", "PLAN": "Part of the 'B' path choice.", "EXPOSE": "Part of the 'B' path choice.", "VICTORIA": "Part of the 'B' path choice."}
+          theme: { name: 'INVESTIGATIVE', icon: '🔮', summary: 'I take the project, but plan to expose Margot later.' },
+          words: ["TAKE", "PLAN", "EXPOSE", "MARGOT"],
+          descriptions: {"TAKE": "Part of the 'B' path choice.", "PLAN": "Part of the 'B' path choice.", "EXPOSE": "Part of the 'B' path choice.", "MARGOT": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -621,9 +621,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Reveal the full truth of Emily Crosss torture and my failure.' },
-          words: ["REVEAL", "FULL", "TRUTH", "EMILY"],
-          descriptions: {"REVEAL": "Part of the 'A' path choice.", "FULL": "Part of the 'A' path choice.", "TRUTH": "Part of the 'A' path choice.", "EMILY": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Reveal the full truth of Nadine Strouds torture and my failure.' },
+          words: ["REVEAL", "FULL", "TRUTH", "NADINE"],
+          descriptions: {"REVEAL": "Part of the 'A' path choice.", "FULL": "Part of the 'A' path choice.", "TRUTH": "Part of the 'A' path choice.", "NADINE": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -657,14 +657,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'ACTION', icon: '🔮', summary: 'I leak the warrant. Judge Chen and Teresa must be saved.' },
-          words: ["LEAK", "WARRANT", "JUDGE", "CHEN"],
-          descriptions: {"LEAK": "Part of the 'A' path choice.", "WARRANT": "Part of the 'A' path choice.", "JUDGE": "Part of the 'A' path choice.", "CHEN": "Part of the 'A' path choice."}
+          theme: { name: 'ACTION', icon: '🔮', summary: 'I leak the warrant. Judge Kovach and Teresa must be saved.' },
+          words: ["LEAK", "WARRANT", "JUDGE", "KOVACH"],
+          descriptions: {"LEAK": "Part of the 'A' path choice.", "WARRANT": "Part of the 'A' path choice.", "JUDGE": "Part of the 'A' path choice.", "KOVACH": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I refuse to break the law again. We rely on Sarahs legal action.' },
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I refuse to break the law again. We rely on Helens legal action.' },
           words: ["REFUSE", "BREAK", "AGAIN", "RELY"],
           descriptions: {"REFUSE": "Part of the 'B' path choice.", "BREAK": "Part of the 'B' path choice.", "AGAIN": "Part of the 'B' path choice.", "RELY": "Part of the 'B' path choice."}
         },
@@ -696,9 +696,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Sarah and take the fall.' },
-          words: ["CONFESS", "BLACKMAILING", "SARAH", "TAKE"],
-          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Helen and take the fall.' },
+          words: ["CONFESS", "BLACKMAILING", "HELEN", "TAKE"],
+          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -840,9 +840,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Sarah and take the fall.' },
-          words: ["CONFESS", "BLACKMAILING", "SARAH", "TAKE"],
-          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Helen and take the fall.' },
+          words: ["CONFESS", "BLACKMAILING", "HELEN", "TAKE"],
+          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -966,9 +966,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Sarah and take the fall.' },
-          words: ["CONFESS", "BLACKMAILING", "SARAH", "TAKE"],
-          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Helen and take the fall.' },
+          words: ["CONFESS", "BLACKMAILING", "HELEN", "TAKE"],
+          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -1218,9 +1218,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Sarah and take the fall.' },
-          words: ["CONFESS", "BLACKMAILING", "SARAH", "TAKE"],
-          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'I confess to blackmailing Helen and take the fall.' },
+          words: ["CONFESS", "BLACKMAILING", "HELEN", "TAKE"],
+          descriptions: {"CONFESS": "Part of the 'A' path choice.", "BLACKMAILING": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
@@ -1275,14 +1275,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'VICTORIARESPECT', icon: '🔮', summary: 'I refuse. I accept prison.' },
+          theme: { name: 'MARGOTRESPECT', icon: '🔮', summary: 'I refuse. I accept prison.' },
           words: ["REFUSE", "ACCEPT", "PRISON", "DEFY"],
           descriptions: {"REFUSE": "Part of the 'A' path choice.", "ACCEPT": "Part of the 'A' path choice.", "PRISON": "Part of the 'A' path choice.", "DEFY": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'VICTORIARESPECT', icon: '🔮', summary: 'I accept. I will join you.' },
+          theme: { name: 'MARGOTRESPECT', icon: '🔮', summary: 'I accept. I will join you.' },
           words: ["WILL", "JOIN", "POWER", "BOSS"],
           descriptions: {"WILL": "Part of the 'B' path choice.", "JOIN": "Part of the 'B' path choice.", "POWER": "Part of the 'B' path choice.", "BOSS": "Part of the 'B' path choice."}
         },
@@ -1314,14 +1314,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'JUSTICE', icon: '🔮', summary: 'I expose Victoria and the Chronos Project.' },
-          words: ["EXPOSE", "VICTORIA", "CHRONOS", "PROJECT"],
-          descriptions: {"EXPOSE": "Part of the 'A' path choice.", "VICTORIA": "Part of the 'A' path choice.", "CHRONOS": "Part of the 'A' path choice.", "PROJECT": "Part of the 'A' path choice."}
+          theme: { name: 'JUSTICE', icon: '🔮', summary: 'I expose Margot and the Chronos Project.' },
+          words: ["EXPOSE", "MARGOT", "CHRONOS", "PROJECT"],
+          descriptions: {"EXPOSE": "Part of the 'A' path choice.", "MARGOT": "Part of the 'A' path choice.", "CHRONOS": "Part of the 'A' path choice.", "PROJECT": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'VICTORIARESPECT', icon: '🔮', summary: 'I accept the crime and stay to contain the damage.' },
+          theme: { name: 'MARGOTRESPECT', icon: '🔮', summary: 'I accept the crime and stay to contain the damage.' },
           words: ["ACCEPT", "CRIME", "STAY", "CONTAIN"],
           descriptions: {"ACCEPT": "Part of the 'B' path choice.", "CRIME": "Part of the 'B' path choice.", "STAY": "Part of the 'B' path choice.", "CONTAIN": "Part of the 'B' path choice."}
         },
@@ -1350,16 +1350,16 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'JUSTICE', icon: '🔮', summary: 'Leak the files and expose Victoria.' },
-          words: ["LEAK", "FILES", "EXPOSE", "VICTORIA"],
-          descriptions: {"LEAK": "Part of the 'A' path choice.", "FILES": "Part of the 'A' path choice.", "EXPOSE": "Part of the 'A' path choice.", "VICTORIA": "Part of the 'A' path choice."}
+          theme: { name: 'JUSTICE', icon: '🔮', summary: 'Leak the files and expose Margot.' },
+          words: ["LEAK", "FILES", "EXPOSE", "MARGOT"],
+          descriptions: {"LEAK": "Part of the 'A' path choice.", "FILES": "Part of the 'A' path choice.", "EXPOSE": "Part of the 'A' path choice.", "MARGOT": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'VICTORIARESPECT', icon: '🔮', summary: 'Flee and protect the Blackwell assets.' },
-          words: ["FLEE", "PROTECT", "BLACKWELL", "ASSETS"],
-          descriptions: {"FLEE": "Part of the 'B' path choice.", "PROTECT": "Part of the 'B' path choice.", "BLACKWELL": "Part of the 'B' path choice.", "ASSETS": "Part of the 'B' path choice."}
+          theme: { name: 'MARGOTRESPECT', icon: '🔮', summary: 'Flee and protect the Perrin assets.' },
+          words: ["FLEE", "PROTECT", "PERRIN", "ASSETS"],
+          descriptions: {"FLEE": "Part of the 'B' path choice.", "PROTECT": "Part of the 'B' path choice.", "PERRIN": "Part of the 'B' path choice.", "ASSETS": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -1389,14 +1389,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'POWER', icon: '🔮', summary: 'I force Sarah to take the kill-switch.' },
-          words: ["FORCE", "SARAH", "TAKE", "KILL-SWITCH"],
-          descriptions: {"FORCE": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice.", "KILL-SWITCH": "Part of the 'A' path choice."}
+          theme: { name: 'POWER', icon: '🔮', summary: 'I force Helen to take the kill-switch.' },
+          words: ["FORCE", "HELEN", "TAKE", "KILL-SWITCH"],
+          descriptions: {"FORCE": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "TAKE": "Part of the 'A' path choice.", "KILL-SWITCH": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'SARAHTRUST', icon: '🔮', summary: 'I sacrifice the kill-switch to protect Sarah.' },
+          theme: { name: 'HELENTRUST', icon: '🔮', summary: 'I sacrifice the kill-switch to protect Helen.' },
           words: ["SACRIFICE", "PROTECT", "TRUST", "BOND"],
           descriptions: {"SACRIFICE": "Part of the 'B' path choice.", "PROTECT": "Part of the 'B' path choice.", "TRUST": "Part of the 'B' path choice.", "BOND": "Part of the 'B' path choice."}
         },
@@ -1414,9 +1414,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'I return to the shadow to eliminate Vance.' },
-          words: ["RETURN", "SHADOW", "ELIMINATE", "VANCE"],
-          descriptions: {"RETURN": "Part of the 'B' path choice.", "SHADOW": "Part of the 'B' path choice.", "ELIMINATE": "Part of the 'B' path choice.", "VANCE": "Part of the 'B' path choice."}
+          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'I return to the shadow to eliminate Barton.' },
+          words: ["RETURN", "SHADOW", "ELIMINATE", "BARTON"],
+          descriptions: {"RETURN": "Part of the 'B' path choice.", "SHADOW": "Part of the 'B' path choice.", "ELIMINATE": "Part of the 'B' path choice.", "BARTON": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -1432,9 +1432,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Return to Sarah. Surrender for final cleanup.' },
-          words: ["RETURN", "SARAH", "SURRENDER", "FINAL"],
-          descriptions: {"RETURN": "Part of the 'B' path choice.", "SARAH": "Part of the 'B' path choice.", "SURRENDER": "Part of the 'B' path choice.", "FINAL": "Part of the 'B' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'Return to Helen. Surrender for final cleanup.' },
+          words: ["RETURN", "HELEN", "SURRENDER", "FINAL"],
+          descriptions: {"RETURN": "Part of the 'B' path choice.", "HELEN": "Part of the 'B' path choice.", "SURRENDER": "Part of the 'B' path choice.", "FINAL": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -1443,14 +1443,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I force Sarah to break the law and retrieve the file.' },
-          words: ["FORCE", "SARAH", "BREAK", "RETRIEVE"],
-          descriptions: {"FORCE": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "BREAK": "Part of the 'A' path choice.", "RETRIEVE": "Part of the 'A' path choice."}
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I force Helen to break the law and retrieve the file.' },
+          words: ["FORCE", "HELEN", "BREAK", "RETRIEVE"],
+          descriptions: {"FORCE": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "BREAK": "Part of the 'A' path choice.", "RETRIEVE": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I accept defeat and tell Sarah to focus on my appeal.' },
+          theme: { name: 'LAWFUL', icon: '🔮', summary: 'I accept defeat and tell Helen to focus on my appeal.' },
           words: ["ACCEPT", "DEFEAT", "TELL", "FOCUS"],
           descriptions: {"ACCEPT": "Part of the 'B' path choice.", "DEFEAT": "Part of the 'B' path choice.", "TELL": "Part of the 'B' path choice.", "FOCUS": "Part of the 'B' path choice."}
         },
@@ -1468,9 +1468,9 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'POWER', icon: '🔮', summary: 'Ill use Blackwell assets to eliminate the threat.' },
-          words: ["BLACKWELL", "ASSETS", "ELIMINATE", "THREAT"],
-          descriptions: {"BLACKWELL": "Part of the 'B' path choice.", "ASSETS": "Part of the 'B' path choice.", "ELIMINATE": "Part of the 'B' path choice.", "THREAT": "Part of the 'B' path choice."}
+          theme: { name: 'POWER', icon: '🔮', summary: 'Ill use Perrin assets to eliminate the threat.' },
+          words: ["PERRIN", "ASSETS", "ELIMINATE", "THREAT"],
+          descriptions: {"PERRIN": "Part of the 'B' path choice.", "ASSETS": "Part of the 'B' path choice.", "ELIMINATE": "Part of the 'B' path choice.", "THREAT": "Part of the 'B' path choice."}
         },
       ]
     },
@@ -1479,14 +1479,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'POWER', icon: '🔮', summary: 'Expose Sarah and turn her in to the FBI.' },
-          words: ["EXPOSE", "SARAH", "TURN", "GRIP"],
-          descriptions: {"EXPOSE": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "TURN": "Part of the 'A' path choice.", "GRIP": "Part of the 'A' path choice."}
+          theme: { name: 'POWER', icon: '🔮', summary: 'Expose Helen and turn her in to the FBI.' },
+          words: ["EXPOSE", "HELEN", "TURN", "GRIP"],
+          descriptions: {"EXPOSE": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "TURN": "Part of the 'A' path choice.", "GRIP": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'SARAHTRUST', icon: '🔮', summary: 'Warn Sarah and let her escape.' },
+          theme: { name: 'HELENTRUST', icon: '🔮', summary: 'Warn Helen and let her escape.' },
           words: ["WARN", "ESCAPE", "TRUST", "BOND"],
           descriptions: {"WARN": "Part of the 'B' path choice.", "ESCAPE": "Part of the 'B' path choice.", "TRUST": "Part of the 'B' path choice.", "BOND": "Part of the 'B' path choice."}
         },
@@ -1515,14 +1515,14 @@ export const BRANCHING_OUTLIER_SETS = {
         {
           optionKey: 'A',
           label: 'A',
-          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Persuade Sarah to use the illegal key.' },
-          words: ["PERSUADE", "SARAH", "ILLEGAL", "HEART"],
-          descriptions: {"PERSUADE": "Part of the 'A' path choice.", "SARAH": "Part of the 'A' path choice.", "ILLEGAL": "Part of the 'A' path choice.", "HEART": "Part of the 'A' path choice."}
+          theme: { name: 'EMPATHETIC', icon: '🔮', summary: 'Persuade Helen to use the illegal key.' },
+          words: ["PERSUADE", "HELEN", "ILLEGAL", "HEART"],
+          descriptions: {"PERSUADE": "Part of the 'A' path choice.", "HELEN": "Part of the 'A' path choice.", "ILLEGAL": "Part of the 'A' path choice.", "HEART": "Part of the 'A' path choice."}
         },
         {
           optionKey: 'B',
           label: 'B',
-          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Tell Sarah to use the key to save me.' },
+          theme: { name: 'AGGRESSIVE', icon: '🔮', summary: 'Tell Helen to use the key to save me.' },
           words: ["TELL", "SAVE", "FORCE", "POWER"],
           descriptions: {"TELL": "Part of the 'B' path choice.", "SAVE": "Part of the 'B' path choice.", "FORCE": "Part of the 'B' path choice.", "POWER": "Part of the 'B' path choice."}
         },

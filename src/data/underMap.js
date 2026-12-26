@@ -595,7 +595,16 @@ export const readingChoices = (readings, rng = Math.random) => {
 // budget shrinks as threads are drawn — so a player who took the game's own
 // advice ("Re-read the scene, then return") came back to a smaller budget than
 // the one they had already spent against, sometimes to none at all.
-export const EMPTY_DESCENT = { caseNumber: null, probesUsed: 0, probeBudget: 0, hadMisstep: false, firstMissForgiven: false, blockedPairs: [] };
+export const EMPTY_DESCENT = {
+  caseNumber: null,
+  probesUsed: 0,
+  probeBudget: 0,
+  hadMisstep: false,
+  firstMissForgiven: false,
+  blockedPairs: [],
+  dayKey: null,
+  chapter: null,
+};
 
 // The freeform board (opened from the Desk) meters separately from a gated
 // descent: it is the daily on-ramp, not the chapter's puzzle.
@@ -613,6 +622,8 @@ const readDescent = (d, caseNumber) => ({
   hadMisstep: !!d.hadMisstep,
   firstMissForgiven: !!d.firstMissForgiven,
   blockedPairs: Array.isArray(d.blockedPairs) ? d.blockedPairs : [],
+  dayKey: typeof d.dayKey === 'string' ? d.dayKey : null,
+  chapter: Number.isFinite(d.chapter) ? d.chapter : null,
 });
 
 const sameDescent = (a, b) => (
@@ -622,32 +633,65 @@ const sameDescent = (a, b) => (
   && (a.probeBudget || 0) === (b.probeBudget || 0)
   && !!a.hadMisstep === b.hadMisstep
   && !!a.firstMissForgiven === b.firstMissForgiven
+  && (a.dayKey || null) === (b.dayKey || null)
+  && (a.chapter ?? null) === (b.chapter ?? null)
   && Array.isArray(a.blockedPairs)
   && a.blockedPairs.length === b.blockedPairs.length
   && a.blockedPairs.every((k, i) => k === b.blockedPairs[i])
 );
 
-/** The persisted descent state for `caseNumber`, or a fresh one if it has none. */
-export const descentStateFor = (map, caseNumber) => {
+/**
+ * The persisted descent state for `caseNumber`, or a fresh one if it has none.
+ * For the freeform Desk board, passing `{ dayKey, chapter }` automatically
+ * grants a fresh probe budget on a new calendar day or new chapter so the
+ * freeform board can never lock permanently at 0 probes.
+ */
+export const descentStateFor = (map, caseNumber, { dayKey = null, chapter = null } = {}) => {
   const m = normalizeUnderMap(map);
   if (!caseNumber) return { ...EMPTY_DESCENT, caseNumber: null };
   const stored = m.descents?.[caseNumber]
     || (m.descent && m.descent.caseNumber === caseNumber ? m.descent : null);
-  if (!stored) return { ...EMPTY_DESCENT, caseNumber };
-  return readDescent(stored, caseNumber);
+  if (!stored) return { ...EMPTY_DESCENT, caseNumber, dayKey, chapter };
+  const parsed = readDescent(stored, caseNumber);
+  if (caseNumber === FREEFORM_DESCENT_KEY) {
+    const dayChanged = Boolean(dayKey && parsed.dayKey && parsed.dayKey !== dayKey);
+    const chapterChanged = Boolean(
+      Number.isFinite(chapter) && Number.isFinite(parsed.chapter) && parsed.chapter !== chapter,
+    );
+    if (dayChanged || chapterChanged) {
+      return { ...EMPTY_DESCENT, caseNumber, dayKey, chapter };
+    }
+  }
+  return parsed;
+};
+
+/** Clear the persisted freeform Desk board descent so fresh probes are granted. */
+export const resetFreeformDescent = (map) => {
+  const m = normalizeUnderMap(map);
+  const descents = { ...(m.descents || {}) };
+  const hadFreeform = Object.prototype.hasOwnProperty.call(descents, FREEFORM_DESCENT_KEY);
+  if (hadFreeform) delete descents[FREEFORM_DESCENT_KEY];
+  const clearsLegacy = m.descent?.caseNumber === FREEFORM_DESCENT_KEY;
+  if (!hadFreeform && !clearsLegacy) return m;
+  return {
+    ...m,
+    descent: clearsLegacy ? null : m.descent,
+    descents,
+  };
 };
 
 /** Merge a patch into the descent state for `caseNumber`, leaving the others alone. */
 export const updateDescentState = (map, caseNumber, patch = {}) => {
   const m = normalizeUnderMap(map);
   if (!caseNumber) return m;
-  const current = descentStateFor(m, caseNumber);
+  const current = descentStateFor(m, caseNumber, {
+    dayKey: patch.dayKey || null,
+    chapter: Number.isFinite(patch.chapter) ? patch.chapter : null,
+  });
   const next = { ...current, ...patch, caseNumber };
   if (sameDescent(m.descents?.[caseNumber], next)) return m;
 
   const descents = { ...(m.descents || {}), [caseNumber]: next };
-  // Bounded, oldest-inserted first, but never at the cost of the entry just
-  // written or the freeform slot.
   const keys = Object.keys(descents);
   if (keys.length > MAX_REMEMBERED_DESCENTS) {
     for (const k of keys) {
@@ -661,17 +705,9 @@ export const updateDescentState = (map, caseNumber, patch = {}) => {
 
 export const recordDescent = (map, { hadMisstep = false, used = true, caseNumber = null } = {}) => {
   const m = normalizeUnderMap(map);
-  // `used` is false for a descent the player opened and left without probing
-  // anything. It still ENDS (the per-descent state has to be cleared, or the
-  // next visit to this gate restores a stale one), but it neither advances the
-  // flawless streak nor spends the banked daily probe: the bank is the daily
-  // loop's payment into the campaign, and walking through a board without
-  // touching it should not burn it.
   const flawlessStreak = used ? (hadMisstep ? 0 : (m.flawlessStreak || 0) + 1) : (m.flawlessStreak || 0);
   const bestFlawlessStreak = Math.max(m.bestFlawlessStreak || 0, flawlessStreak);
   const pendingProbeBonus = used ? 0 : (m.pendingProbeBonus || 0);
-  // End only THIS descent. Clearing the whole store would wipe the freeform
-  // board's state (and any other gate's) along with it.
   const descents = { ...(m.descents || {}) };
   const endedKey = caseNumber || m.descent?.caseNumber || null;
   const hadEntry = endedKey ? Object.prototype.hasOwnProperty.call(descents, endedKey) : false;
@@ -707,14 +743,10 @@ const clampPresence = (n) =>
 export const recordTheory = (map, theory) => {
   const m = normalizeUnderMap(map);
   if (!theory || !String(theory.interpretation || '').trim()) return m;
-  // The strongest reading the player turned away from becomes the foil's creed.
-  // `presence` persists across C-beats (one evolving antagonist, not one per chapter).
   const rejected = cleanFalseReadings(theory.rejected);
   const foilBelief = rejected[0] || null;
-  // `fromChapter: null` is what marks a NEW GAME+ foil as a prior-season reader
-  // (the prompt's "they know how Jack reads" framing hangs off it). Stamping this
-  // chapter over it at the first C-beat threw that away for the whole run.
   const carriedOver = !!(m.foil && m.foil.belief && m.foil.fromChapter == null);
+  const prevFoilSnapshot = m.foil ? { ...m.foil } : null;
   const nextFoil = foilBelief
     ? {
         belief: foilBelief,
@@ -726,11 +758,6 @@ export const recordTheory = (map, theory) => {
   return {
     ...m,
     foil: nextFoil,
-    // Idempotent per chapter: an unresolved belief for this chapter is REPLACED,
-    // not stacked. Sealing, tapping Reconsider and sealing again used to leave two
-    // contradictory beliefs for one chapter, and resolveTheory flips every
-    // unresolved theory for a chapter, so clarity double-counted it and the ending
-    // was computed from more beliefs than the campaign has chapters.
     theories: [
       {
         chapter: theory.chapter ?? null,
@@ -738,15 +765,32 @@ export const recordTheory = (map, theory) => {
         interpretation: String(theory.interpretation || '').trim(),
         rejected,
         correct: theory.correct != null ? !!theory.correct : null,
-        // EVIDENCE-GROUNDED BELIEFS: whether the player chose the reading the
-        // revealed truths better supported (true), chose against the evidence
-        // (false), or there was no grounding signal (null). Steers resolution:
-        // mapping well should causally buy clarity.
         grounded: theory.grounded != null ? !!theory.grounded : null,
+        prevFoil: prevFoilSnapshot,
         at: new Date().toISOString(),
       },
       ...m.theories.filter((t) => !(t && t.chapter === (theory.chapter ?? null) && t.correct == null)),
     ],
+  };
+};
+
+/**
+ * Roll back an unresolved belief for `chapter` (used by TheoryScreen's Reconsider
+ * action so a reconsidered reading leaves zero stale theory or foil mutation).
+ */
+export const removeTheory = (map, chapter) => {
+  const m = normalizeUnderMap(map);
+  if (chapter == null) return m;
+  const target = m.theories.find((t) => t && t.chapter === chapter && t.correct == null);
+  if (!target) return m;
+  const remaining = m.theories.filter((t) => t !== target);
+  const restoredFoil = target.prevFoil !== undefined
+    ? target.prevFoil
+    : (m.foil && m.foil.fromChapter === chapter ? null : m.foil);
+  return {
+    ...m,
+    foil: restoredFoil,
+    theories: remaining,
   };
 };
 
@@ -1147,12 +1191,23 @@ export const foilThreadsAhead = (map) => {
 export const unresolvedReadingCount = (map) =>
   normalizeUnderMap(map).nodes.filter((n) => n.unresolvedReading).length;
 
+/** Nodes whose revelation the player has genuinely confirmed (excludes blurred and foil-claimed nodes). */
+export const confirmedNodes = (map) =>
+  normalizeUnderMap(map).nodes.filter(
+    (n) => n && (n.revelation || n.label) && !n.unresolvedReading && !n.foilClaimed,
+  );
+
 export const flawlessStreak = (map) => normalizeUnderMap(map).flawlessStreak || 0;
 export const bestFlawlessStreak = (map) => normalizeUnderMap(map).bestFlawlessStreak || 0;
 export const latestNode = (map) => normalizeUnderMap(map).nodes[0] || null;
 
+/** Unresolved (dangling) relations whose missing endpoint can still be paid off by a future scene. */
+export const latentRelations = (map) => normalizeUnderMap(map).latentRelations || [];
+
 /** A fragment is a MOTIF once it has re-surfaced more than once. */
 export const isMotif = (fragment) => !!fragment && (fragment.seen || 1) > 1;
+/** All fragments that have recurred as motifs. */
+export const motifFragments = (map) => normalizeUnderMap(map).fragments.filter(isMotif);
 /** How many collected fragments have become recurring motifs. */
 export const motifCount = (map) => normalizeUnderMap(map).fragments.filter(isMotif).length;
 

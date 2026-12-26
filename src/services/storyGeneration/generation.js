@@ -11,15 +11,16 @@ import {
   STORY_CONTENT_LAYER1_SCHEMA,
   SECOND_CHOICE_RESPONSES_SCHEMA,
 } from './schemas';
-
-import { isChapterStartCacheKey } from './promptAssembly';
+import { TASK_THINKING_LEVELS } from '../../constants/gemini';
 import {
   DECISION_SUBCHAPTER,
   MAX_RETRIES,
   MIN_WORDS_PER_SUBCHAPTER,
   SUBCHAPTERS_PER_CHAPTER,
+  TOTAL_CHAPTERS,
 } from './constants';
-import { ABSOLUTE_FACTS, GENERATION_CONFIG, STORY_STRUCTURE } from '../../data/storyBible';
+import { ABSOLUTE_FACTS, BANNED_AI_NAMES, GENERATION_CONFIG, STORY_STRUCTURE } from '../../data/storyBible';
+import { normalizeVisualBeat } from '../../data/visualBible';
 import { saveGeneratedChapter } from '../../storage/generatedStoryStorage';
 import { underMapGenerationSignature } from '../../utils/underMapGeneration';
 
@@ -62,15 +63,8 @@ const normalizeBranchingChoice = (choice) => {
 };
 
 /**
- * No schema declares a top-level `narrative`; the prose lives inside
- * branchingNarrative. This synthesizes the canonical read-through (opening +
- * 1A + 1A-2A) that validation, word counts, prior-chapter context and the
- * stored entry all read.
- *
- * It has to be re-runnable: _fixContent returns a freshly parsed object whose
- * `narrative` is empty, so calling this only once (before validation) left a
- * repaired entry stored with an empty narrative and wordCount 0 — which later
- * chapters then read as the story so far.
+ * Synthesizes the canonical read-through (opening + 1A + 1A-2A) that validation,
+ * word counts, prior-chapter context and the stored entry all read.
  */
 const ensureCanonicalNarrative = (content) => {
   if (!content) return content;
@@ -102,22 +96,10 @@ const normalizeBranchingChoices = (choices = []) => {
     .filter(Boolean);
 };
 
-// NOTE: `_generateDecisionStructure` (a two-pass decision generator) used to sit
-// here. Generation went single-pass with context caching -- the decision field is
-// ordered before the narrative in the schema, so it can never be truncated away
-// -- and nothing has called this since. It carried its own prompt, its own schema
-// and a hand-written fallback decision that would have been indistinguishable
-// from generated content if anything ever had.
-
-
 // ==========================================================================
 // GENERATION CONCURRENCY CONTROL
 // ==========================================================================
 
-/**
- * Wait for a generation slot to become available
- * Called when we're at maxConcurrentGenerations capacity
- */
 async function _waitForGenerationSlot(generationKey, isUserFacing = false) {
   return new Promise((resolve, reject) => {
     this.generationWaitQueue.push({ resolve, reject, key: generationKey, isUserFacing });
@@ -125,17 +107,21 @@ async function _waitForGenerationSlot(generationKey, isUserFacing = false) {
   });
 }
 
-/**
- * Acquire a generation slot, waiting if necessary
- * Returns true when slot is acquired
- * Throws if queue is too long (prevents queue explosion from aggressive prefetching)
- */
 async function _acquireGenerationSlot(generationKey, isUserFacing = false) {
-  // Prevent queue explosion - reject if queue is already too long
-  const MAX_QUEUE_SIZE = 6; // Allow some queuing but prevent explosion
+  const MAX_QUEUE_SIZE = 6;
   if (this.generationWaitQueue.length >= MAX_QUEUE_SIZE) {
-    console.warn(`[StoryGenerationService] Queue full (${this.generationWaitQueue.length} waiting), rejecting ${generationKey}`);
-    throw new Error('Generation queue full - try again later');
+    if (isUserFacing) {
+      // Never reject a player waiting on a live screen: evict the oldest speculative background waiter instead.
+      const bgIdx = this.generationWaitQueue.findIndex((w) => !w.isUserFacing);
+      if (bgIdx >= 0) {
+        const [evicted] = this.generationWaitQueue.splice(bgIdx, 1);
+        console.warn(`[StoryGenerationService] Evicting background waiter ${evicted.key} to make room for user-facing ${generationKey}`);
+        evicted.reject(new Error('Generation queue full - evicted by user-facing request'));
+      }
+    } else {
+      console.warn(`[StoryGenerationService] Queue full (${this.generationWaitQueue.length} waiting), rejecting background ${generationKey}`);
+      throw new Error('Generation queue full - try again later');
+    }
   }
 
   if (this.activeGenerationCount < this.maxConcurrentGenerations) {
@@ -144,25 +130,15 @@ async function _acquireGenerationSlot(generationKey, isUserFacing = false) {
     return;
   }
 
-  // At capacity - wait for a slot (sequential mode means waiting for current to finish)
   await this._waitForGenerationSlot(generationKey, isUserFacing);
   this.activeGenerationCount++;
   console.log(`[StoryGenerationService] Acquired slot after wait for ${generationKey} (${this.activeGenerationCount}/${this.maxConcurrentGenerations} active)`);
 }
 
-/**
- * Release a generation slot and process next in queue
- */
 function _releaseGenerationSlot(generationKey) {
   this.activeGenerationCount = Math.max(0, this.activeGenerationCount - 1);
   console.log(`[StoryGenerationService] Released slot for ${generationKey} (${this.activeGenerationCount}/${this.maxConcurrentGenerations} active, ${this.generationWaitQueue.length} waiting)`);
 
-  // Process next waiting generation if any. A player standing at a gate is
-  // drained before speculative work: the queue was strictly FIFO, so a
-  // user-facing request sat behind however many prefetches happened to be in
-  // flight — pure loss, since nothing the player can see is being produced by
-  // the work ahead of it. Raising maxConcurrentGenerations is NOT the fix (2 is
-  // the mobile ceiling, see CLAUDE.md); ordering is.
   if (this.generationWaitQueue.length > 0) {
     let nextIndex = this.generationWaitQueue.findIndex((w) => w.isUserFacing);
     if (nextIndex < 0) nextIndex = 0;
@@ -391,182 +367,67 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
       const schema = isDecisionPoint
         ? (useLazyBranching ? DECISION_CONTENT_LAYER1_SCHEMA : DECISION_CONTENT_SCHEMA)
         : (useLazyBranching ? STORY_CONTENT_LAYER1_SCHEMA : STORY_CONTENT_SCHEMA);
-      let response;
-      // True once the cached model call has actually been issued, so the catch
-      // below can tell a cache-setup failure from a generation failure.
-      let cachedCallReady = false;
 
-      // Try cached generation first (works in both proxy and direct mode)
-      try {
-        const beatType = this._getBeatType(chapter, subchapter);
-        const chapterBeatType = STORY_STRUCTURE.chapterBeatTypes?.[chapter];
+      // ========== GEMINI 4 HELIUM UNIFIED GENERATION ==========
+      // Prefix-stable prompt leverages Helium's automatic durable implicit prefix cache
+      // (95% read discount on prefixes >= 4,096 tokens, zero explicit cache API calls).
+      const prompt = this.buildHeliumPrompt(context, chapter, subchapter, isDecisionPoint, {
+        lazyLayer1: useLazyBranching,
+      });
+      const messages = [{ role: 'user', content: prompt }];
 
-        // Prefer a chapter-start cache (static + story up to previous chapter) to reduce prompt size.
-        // Falls back to the static-only cache if chapter-start caching fails for any reason.
-        let cacheKey;
-        try {
-          cacheKey = await this._ensureChapterStartCache(
-            chapter,
-            subchapter,
-            effectivePathKey,
-            choiceHistory,
-            context
-          );
-        } catch (e) {
-          console.warn('[StoryGenerationService] ⚠️ Chapter-start cache unavailable, falling back to static cache:', e?.message);
-          cacheKey = await this._ensureStaticCache(beatType, chapterBeatType);
-        }
+      llmTrace('StoryGenerationService', traceId, 'prompt.built', {
+        caseNumber,
+        pathKey: effectivePathKey,
+        chapter,
+        subchapter,
+        isDecisionPoint,
+        cachingMode: 'helium-implicit-prefix',
+        promptLength: prompt?.length || 0,
+        schema: isDecisionPoint
+          ? (useLazyBranching ? 'DECISION_CONTENT_LAYER1_SCHEMA' : 'DECISION_CONTENT_SCHEMA')
+          : (useLazyBranching ? 'STORY_CONTENT_LAYER1_SCHEMA' : 'STORY_CONTENT_SCHEMA'),
+        contextSummary: {
+          previousChapters: context?.previousChapters?.length || 0,
+          establishedFacts: context?.establishedFacts?.length || 0,
+          playerChoices: context?.playerChoices?.length || 0,
+          narrativeThreads: context?.narrativeThreads?.length || 0,
+        },
+        reason,
+      }, 'debug');
 
-        // Build only dynamic prompt (delta context + current state + task).
-        // If cacheKey is a chapter-start cache, omit story history up to previous chapter.
-        const usingChapterStartCache = isChapterStartCacheKey(cacheKey, chapter);
-        // Build dynamic prompt - many-shot examples are in the cache, not here
-        const dynamicPrompt = this._buildDynamicPrompt(
-          context,
-          chapter,
-          subchapter,
-          isDecisionPoint,
-          {
-            cachedHistoryMaxChapter: usingChapterStartCache ? chapter - 1 : null,
-          }
-        );
-
-        // ========== THOUGHT SIGNATURE CONTINUITY ==========
-        // Intentionally no signature replay. Per the Gemini 3.x Flash contract,
-        // signatures are optional for non-function-call JSON (omitting them does not
-        // error, only "may degrade"), and carrying one forward would require replaying
-        // the prior subchapter's full unmodified response (it must stay attached to the
-        // exact part) — which doubles narrative tokens and re-triggers RECITATION.
-        // Continuity is carried by explicit context instead (full story text, the
-        // ESTABLISHED FACTS ledger, Under-Map state, and the <continuity_anchors> block).
-        const priorMessages = [];
-        const hasThoughtSignatureFromPrevious = false;
-
-        console.log(`[StoryGenerationService] ✅ Cached generation for Chapter ${chapter}.${subchapter}`);
-        llmTrace('StoryGenerationService', traceId, 'prompt.built', {
+      if (this.fullPromptLoggingEnabled && typeof this._logCompletePrompt === 'function') {
+        this._logCompletePrompt({
           caseNumber,
-          pathKey,
           chapter,
           subchapter,
-          isDecisionPoint,
-          cacheKey,
-          cachingEnabled: true,
-          dynamicPromptLength: dynamicPrompt?.length || 0,
-          hasThoughtSignatureFromPrevious,
-          schema: isDecisionPoint ? 'DECISION_CONTENT_SCHEMA' : 'STORY_CONTENT_SCHEMA',
-          contextSummary: {
-            previousChapters: context?.previousChapters?.length || 0,
-            establishedFacts: context?.establishedFacts?.length || 0,
-            playerChoices: context?.playerChoices?.length || 0,
-            narrativeThreads: context?.narrativeThreads?.length || 0,
-          },
-          reason,
-        }, 'debug');
-
-        // Log the complete prompt for debugging
-        if (this.fullPromptLoggingEnabled) {
-          this._logCompletePrompt({
-            caseNumber,
-            chapter,
-            subchapter,
-            cacheKey,
-            dynamicPrompt,
-            isCached: true,
-          });
-        }
-
-        cachedCallReady = true;
-        response = await llmService.completeWithCache({
-          cacheKey,
-          dynamicPrompt,
-          priorMessages,
-          options: {
-            maxTokens: GENERATION_CONFIG.maxTokens.subchapter,
-            responseSchema: schema,
-            // Core narrative uses Gemini's medium reasoning tier to keep TTFT low
-            // enough for background generation to finish while the player reads /
-            // maps. Path-decisions / personality / validation stay low.
-            thinkingLevel: options?.thinkingLevel || 'medium',
-          },
+          fullPrompt: prompt,
+          isCached: false,
         });
-      } catch (cacheError) {
-        // Only CACHE SETUP failures fall back to an uncached run. This catch used
-        // to span the model call too, so a 500, a RECITATION block or a timeout
-        // was reported as "Caching failed" and immediately retried as a full
-        // uncached generation: the player waited out two ~70s generations at one
-        // gateway, and a permanent failure was hidden behind a misleading log.
-        if (cachedCallReady) throw cacheError;
-        console.warn('[StoryGenerationService] ⚠️ Cache setup failed:', cacheError.message);
-        console.warn('[StoryGenerationService] Falling back to non-cached generation');
-        response = null;
       }
 
-      // Fallback: Use regular generation if caching failed
-      if (!response) {
-        console.log(`[StoryGenerationService] Regular generation for Chapter ${chapter}.${subchapter} (no caching)`);
-
-        const prompt = this._buildGenerationPrompt(context, chapter, subchapter, isDecisionPoint);
-
-        // No signature replay here either (see the cached-path note above): a fresh
-        // single-turn request, with continuity carried by the explicit context blocks.
-        const messages = [{ role: 'user', content: prompt }];
-
-        llmTrace('StoryGenerationService', traceId, 'prompt.built', {
-          caseNumber,
-          pathKey,
-          chapter,
-          subchapter,
-          isDecisionPoint,
-          cachingEnabled: false,
-          promptLength: prompt?.length || 0,
-          hasThoughtSignatureFromPrevious: false,
-          schema: isDecisionPoint ? 'DECISION_CONTENT_SCHEMA' : 'STORY_CONTENT_SCHEMA',
-          contextSummary: {
-            previousChapters: context?.previousChapters?.length || 0,
-            establishedFacts: context?.establishedFacts?.length || 0,
-            playerChoices: context?.playerChoices?.length || 0,
-            narrativeThreads: context?.narrativeThreads?.length || 0,
-          },
-          reason,
-        }, 'debug');
-
-        // Log the complete prompt for debugging
-        if (this.fullPromptLoggingEnabled) {
-          this._logCompletePrompt({
+      const response = await llmService.complete(
+        messages,
+        {
+          systemPrompt: buildMasterSystemPrompt(),
+          maxTokens: GENERATION_CONFIG.maxTokens.subchapter,
+          responseSchema: schema,
+          thinkingLevel: options?.thinkingLevel || TASK_THINKING_LEVELS.narrative || 'medium',
+          traceId,
+          requestContext: {
             caseNumber,
             chapter,
             subchapter,
-            fullPrompt: prompt,
-            isCached: false,
-          });
+            pathKey: effectivePathKey,
+            isDecisionPoint,
+            reason,
+          },
         }
+      );
 
-        response = await llmService.complete(
-          messages,
-          {
-            systemPrompt: buildMasterSystemPrompt(),
-            maxTokens: GENERATION_CONFIG.maxTokens.subchapter,
-            responseSchema: schema,
-            thinkingLevel: options?.thinkingLevel || 'medium',
-            traceId,
-            requestContext: {
-              caseNumber,
-              chapter,
-              subchapter,
-              pathKey,
-              isDecisionPoint,
-              hasThoughtSignatureFromPrevious: false,
-              reason,
-            },
-          }
-        );
-      }
-
-      // Capture the thought signature for telemetry/debug only (not replayed; see
-      // the THOUGHT SIGNATURE CONTINUITY note above for why).
+      // Capture the thought signature for telemetry/debug only (not replayed).
       const firstCallThoughtSignature = response?.thoughtSignature || null;
 
-      // Log model thoughts if includeThoughts is enabled (debug mode)
       if (response?.candidates?.[0]?.content?.parts) {
         response.candidates[0].content.parts.forEach(part => {
           if (part.thought) {
@@ -589,14 +450,8 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         hasThoughtSignature: !!firstCallThoughtSignature,
       }, 'debug');
 
-      // Track token usage for first call
       this._trackTokenUsage(response?.usage, `Chapter ${chapter}.${subchapter} (main content)`);
 
-      // A response cut off at the output ceiling is not parseable JSON, and the
-      // partial-content recovery can only rebuild the opening — the branches,
-      // the fragments and (on a C beat) the decision are simply gone. Retrying
-      // costs one more generation; accepting it costs the player a broken scene
-      // that is then written into the save as canon.
       if (response?.isTruncated || response?.finishReason === 'MAX_TOKENS' || response?.finishReason === 'LENGTH') {
         llmTrace('StoryGenerationService', traceId, 'llm.response.truncated', {
           finishReason: response?.finishReason,
@@ -619,14 +474,11 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         hasBridgeText: !!generatedContent?.bridgeText,
         hasPreviously: !!generatedContent?.previously,
         hasPuzzleCandidates: Array.isArray(generatedContent?.puzzleCandidates),
-        // UNDER-MAP: how many collectable fragments + relations this scene surfaced.
         fragments: Array.isArray(generatedContent?.fragments) ? generatedContent.fragments.length : 0,
         relations: Array.isArray(generatedContent?.relations) ? generatedContent.relations.length : 0,
       }, 'debug');
 
       // ========== SECOND CALL: Generate path-specific decisions ==========
-      // If this is a decision point and we only have a simple decision (not full pathDecisions),
-      // make a second API call with minimal schema to generate all 9 path-specific decisions
       if (isDecisionPoint && generatedContent.decision && !generatedContent.pathDecisions) {
         console.log('[StoryGenerationService] 🔄 Making second API call for pathDecisions...');
         llmTrace('StoryGenerationService', traceId, 'pathDecisions.secondCall.starting', {
@@ -636,13 +488,10 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         }, 'debug');
 
         try {
-          // Build prompt using LABELS ONLY to avoid RECITATION safety filter
-          // IMPORTANT: Do NOT echo back generated narrative content - this triggers RECITATION
           const bn = generatedContent.branchingNarrative || {};
           const firstChoiceOpts = bn.firstChoice?.options || [];
           const secondChoices = bn.secondChoices || [];
 
-          // Helper to infer tone from choice label
           const inferTone = (label) => {
             const lower = (label || '').toLowerCase();
             if (lower.includes('confront') || lower.includes('demand') || lower.includes('force') || lower.includes('direct')) return 'aggressive/direct approach';
@@ -650,8 +499,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             return 'balanced approach';
           };
 
-          // Build path summaries from the generated branching narrative
-          // Uses the new 'summary' field (15-25 words each) instead of full narrative excerpts
           const pathSummaryMap = {};
           const pathSummaries = secondChoices.map((sc, scIdx) => {
             const afterChoice = sc.afterChoice || `1${String.fromCharCode(65 + scIdx)}`;
@@ -664,13 +511,11 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             }).join('\n');
           }).join('\n');
 
-          // Build richer structured notes without echoing full narrative (avoids RECITATION).
-          // We include: per-path labels, summaries, evidence card labels, and extracted keywords.
           const extractKeywords = (text, max = 10) => {
             const STOP = new Set([
               'the','a','an','and','or','to','of','in','on','for','with','at','from','into','over','under','before','after',
               'he','she','they','him','her','them','his','their','its','this','that','these','those','as','is','be','been','being',
-              'jack','halloway','now','then',
+              'ray','coyle','now','then',
             ]);
             const tokens = String(text || '')
               .toLowerCase()
@@ -706,11 +551,8 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             const opts = Array.isArray(sc.options) ? sc.options : [];
             return opts.map((endOpt) => {
               const rawKey = String(endOpt?.key || '').toUpperCase();
-              // Normalize keys if generator returned "2C" (we still want stable path keys in prompt)
               const normalizedKey = /^2[ABC]$/.test(rawKey) && /^1[ABC]$/.test(afterChoice) ? `${afterChoice}-${rawKey}` : rawKey;
               const evidenceCards = [
-                // NOTE: Use `bn` (generatedContent.branchingNarrative) in this scope.
-                // Referencing an undefined identifier here can break the whole second-call pipeline.
                 ...getEvidenceCards(bn?.opening?.details),
                 ...getEvidenceCards(first?.details),
                 ...getEvidenceCards(endOpt?.details),
@@ -735,23 +577,26 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             }).join('\n');
           }).join('\n');
 
+          const isFinale = chapter >= TOTAL_CHAPTERS;
+          const finaleClause = isFinale
+            ? 'SEASON FINALE (CHAPTER 12): Frame both options as Ray Coyle\'s final decisive judgment on Marden\'s Under-Map and Margot Perrin — a permanent stance that closes the 12-day investigation rather than opening a next chapter.'
+            : `CHAPTER ${chapter} BELIEF SEAL: Frame both options as rival declarative beliefs about what the hidden city beneath Marden actually is and demands; the chosen belief steers Chapter ${chapter + 1}.`;
+
           const pathDecisionsPrompt = fillTemplate(
             PATHDECISIONS_PROMPT_TEMPLATE,
             {
               caseNumber: caseNumber || `${chapter}.${subchapter}`,
               chapter: String(chapter),
               subchapter: String(subchapter),
-              // First choice options with labels and summaries (not full narrative)
+              finaleClause,
               firstChoice1ALabel: firstChoiceOpts[0]?.label || 'Option 1A',
               firstChoice1ASummary: firstChoiceOpts[0]?.summary || inferTone(firstChoiceOpts[0]?.label),
               firstChoice1BLabel: firstChoiceOpts[1]?.label || 'Option 1B',
               firstChoice1BSummary: firstChoiceOpts[1]?.summary || inferTone(firstChoiceOpts[1]?.label),
               firstChoice1CLabel: firstChoiceOpts[2]?.label || 'Option 1C',
               firstChoice1CSummary: firstChoiceOpts[2]?.summary || inferTone(firstChoiceOpts[2]?.label),
-              // Path summaries (15-25 words each, not full narrative content)
               pathSummaries: pathSummaries || 'Not available',
               pathStructuredNotes: pathStructuredNotes || 'Not available',
-              // Simple decision base
               optionATitle: generatedContent.decision?.optionA?.title || 'Option A',
               optionAFocus: generatedContent.decision?.optionA?.focus || 'Not specified',
               optionBTitle: generatedContent.decision?.optionB?.title || 'Option B',
@@ -760,44 +605,15 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             { label: 'PATHDECISIONS_PROMPT_TEMPLATE' }
           );
 
-          // Log what context we're sending
-          console.log('[StoryGenerationService] 📋 pathDecisions second call context:');
-          console.log(`  - First choices: ${firstChoiceOpts.map(o => `"${o?.label || '?'}" (${o?.summary ? 'has summary' : 'no summary'})`).join(', ')}`);
-          console.log(`  - Path summaries: ${secondChoices.reduce((sum, sc) => sum + (sc.options?.filter(o => o?.summary)?.length || 0), 0)}/9 have summaries`);
-          console.log(`  - Base decision: "${generatedContent.decision?.optionA?.title}" vs "${generatedContent.decision?.optionB?.title}"`);
-          console.log(`  - Prompt length: ${pathDecisionsPrompt.length} chars (uses summaries, not full narrative)`);
-
-          // UNDER-MAP: ground the 9 belief pairs in the living map — the
-          // fragments collected, the truths revealed, the belief last sealed.
-          //
-          // Two things matter about how this is spliced in. It uses mode
-          // 'decisions', which drops every instruction that names a field this
-          // call's schema does not have (beliefResolution, relations,
-          // falseReadings, echoes) — a low-thinking call should not be spending
-          // its budget reconciling impossible asks. And it goes BEFORE
-          // <output_requirements> rather than after it, because that block is
-          // the ask: per Gemini 3.x guidance the instruction comes last, with
-          // the context it reasons over above it.
           const pdContext = [];
           const pdTheory = this._buildPlayerTheorySection?.(requestUnderMap, chapter, { mode: 'decisions' });
           if (pdTheory) {
             pdContext.push(`<under_map_state>\n${pdTheory}\n</under_map_state>`);
           }
-          // The rejected reading's champion shapes which belief is worth
-          // rejecting, so the decisions call needs to know them too.
           const pdFoil = this._buildOtherReaderSection?.(requestUnderMap);
           if (pdFoil) {
             pdContext.push(`<the_other_reader>\n${pdFoil}\n</the_other_reader>`);
           }
-          // The canon. This call authors the nine readings the player actually
-          // picks between at a chapter climax, and it starts a FRESH conversation
-          // that carries no story text by design (echoing narrative back is what
-          // trips the recitation filter). Without the anchors it also carried no
-          // record of the run: the finale's competing beliefs were written by a
-          // model that had never been told which of the player's earlier readings
-          // the world had already borne out or subverted, and could offer one it
-          // had contradicted five chapters ago. The anchors are short declarative
-          // canon lines, not prose, so they add the record without the risk.
           const pdAnchors = this._buildContinuityAnchorSection?.({ ...context, underMap: requestUnderMap }, chapter);
           if (pdAnchors) {
             pdContext.push(`<continuity_anchors>\n${pdAnchors}\n</continuity_anchors>`);
@@ -813,63 +629,45 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
               : `${basePathPrompt}\n\n${block}`;
           }
 
-          // Single user message - start fresh conversation for pathDecisions
-          //
-          // Why we don't use the thoughtSignature from the first call:
-          // Per Gemini docs, thought signatures should be returned with the EXACT content
-          // that generated them. Including the full 33k+ char first response just to use
-          // the signature would be expensive and hit context limits. Since signatures are
-          // optional for non-function-call responses (only recommended, not required),
-          // we start a fresh request with a minimal prompt instead.
-          //
-          // The RECITATION issue was caused by echoing large chunks of LLM-generated
-          // narrative content back to the model, which triggered the anti-memorization
-          // safety filter. Using short summaries (15-25 words each) instead of full
-          // narrative excerpts (~300 words each) provides necessary context without
-          // triggering the safety filter.
-          const messages = [{ role: 'user', content: basePathPrompt }];
-
+          const pdMessages = [{ role: 'user', content: basePathPrompt }];
           const pathDecisionsStartTime = Date.now();
 
-          // Retry logic for RECITATION - this can happen if content still triggers safety filter
           let pathDecisionsResponse = null;
           let retryAttempt = 0;
           const MAX_PATHDECISIONS_RETRIES = 2;
 
           while (retryAttempt < MAX_PATHDECISIONS_RETRIES) {
             pathDecisionsResponse = await llmService.complete(
-              messages,
+              pdMessages,
               {
-                // Use enhanced system prompt with story context, character info, and constraints
-                // This significantly improves path-decision quality by grounding the model in the narrative world
                 systemPrompt: buildPathDecisionsSystemPrompt(),
-                maxTokens: GENERATION_CONFIG.maxTokens.pathDecisions, // 16k tokens for complex branching + thinking
+                maxTokens: GENERATION_CONFIG.maxTokens.pathDecisions,
                 responseSchema: PATHDECISIONS_ONLY_SCHEMA,
-                // 'low' thinking for fast multi-path decision generation.
-                thinkingLevel: 'low',
+                thinkingLevel: TASK_THINKING_LEVELS.pathDecisions || 'medium',
                 traceId: traceId + '-pathDecisions' + (retryAttempt > 0 ? `-retry${retryAttempt}` : ''),
                 requestContext: {
                   caseNumber,
                   chapter,
                   subchapter,
-                  pathKey,
+                  pathKey: effectivePathKey,
                   secondCallFor: 'pathDecisions',
                   attempt: retryAttempt + 1,
                 },
               }
             );
 
-            // Check for RECITATION - if so, retry with slightly modified prompt
-            if (pathDecisionsResponse?.finishReason === 'RECITATION') {
+            const emptyOrBlocked = !pathDecisionsResponse?.content
+              || pathDecisionsResponse?.finishReason === 'RECITATION'
+              || pathDecisionsResponse?.finishReason === 'SAFETY';
+            if (emptyOrBlocked) {
               retryAttempt++;
-              console.warn(`[StoryGenerationService] ⚠️ RECITATION detected on pathDecisions (attempt ${retryAttempt}/${MAX_PATHDECISIONS_RETRIES})`);
+              console.warn(`[StoryGenerationService] ⚠️ pathDecisions retry (${pathDecisionsResponse?.finishReason || 'empty'}, attempt ${retryAttempt}/${MAX_PATHDECISIONS_RETRIES})`);
               if (retryAttempt < MAX_PATHDECISIONS_RETRIES) {
-                // Add uniqueness hint to prompt for retry
-                messages[0].content = basePathPrompt + `\n\nIMPORTANT: Generate ORIGINAL decision variants. Each path should have unique framing. Attempt ${retryAttempt + 1}.`;
-                await new Promise(r => setTimeout(r, 1000)); // Brief delay before retry
+                pdMessages[0].content = basePathPrompt + `\n\nIMPORTANT: Generate ORIGINAL decision variants with fresh phrasing for all 9 paths. Attempt ${retryAttempt + 1}.`;
+                await new Promise(r => setTimeout(r, 1000));
               }
             } else {
-              break; // Success or other failure - exit retry loop
+              break;
             }
           }
 
@@ -884,10 +682,8 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             retryAttempts: retryAttempt,
           }, 'debug');
 
-          // Track token usage for second call (pathDecisions)
           this._trackTokenUsage(pathDecisionsResponse?.usage, `Chapter ${chapter}.${subchapter} (pathDecisions)`);
 
-          // Parse the pathDecisions response
           let pathDecisionsParsed;
           try {
             const rawContent = pathDecisionsResponse?.content;
@@ -898,16 +694,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
           }
 
           if (pathDecisionsParsed?.pathDecisions && Array.isArray(pathDecisionsParsed.pathDecisions)) {
-            // Convert array format to object format for compatibility.
-            //
-            // This MUST go through _convertDecisionFormat rather than a hand-rolled
-            // literal. The literal dropped `groundedKey`, which is the whole
-            // evidence-grounded belief chain: without it decisionOptionsFrom stamps
-            // grounded:null on every option, TheoryScreen seals theory.grounded as
-            // null, and _buildPlayerTheorySection emits neither the hold nor the
-            // subvert steering — so mapping well stopped buying clarity, silently.
-            // The converter also normalizes personalityAlignment, clamps evidence to
-            // two entries, and builds the options[] array the UI iterates.
             const pathDecisionsObj = {};
             for (const pd of pathDecisionsParsed.pathDecisions) {
               if (pd.pathKey) {
@@ -916,33 +702,19 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             }
             generatedContent.pathDecisions = pathDecisionsObj;
 
-            // Detailed logging of all 9 pathDecisions
             console.log(`[StoryGenerationService] ✅ pathDecisions merged: ${Object.keys(pathDecisionsObj).length} paths`);
-            console.log('[StoryGenerationService] 📊 Path-specific decisions received:');
-            for (const [pathKey, decision] of Object.entries(pathDecisionsObj)) {
-              console.log(`  - ${pathKey}: A="${decision.optionA?.title || '?'}" | B="${decision.optionB?.title || '?'}"`);
-            }
-
-            // No clamping/fallback here: per-path pathDecisions are authoritative by design.
-            // If the model drifts, we allow it. This is still better than collapsing to one decision.
-
             llmTrace('StoryGenerationService', traceId, 'pathDecisions.secondCall.merged', {
               pathCount: Object.keys(pathDecisionsObj).length,
               paths: Object.keys(pathDecisionsObj),
-              decisions: Object.fromEntries(
-                Object.entries(pathDecisionsObj).map(([k, v]) => [k, { optionA: v.optionA?.title, optionB: v.optionB?.title }])
-              ),
             }, 'debug');
           } else {
-            console.warn('[StoryGenerationService] ⚠️ Second call didn\'t return valid pathDecisions, using simple decision fallback');
+            console.warn('[StoryGenerationService] ⚠️ Second call did not return valid pathDecisions');
           }
         } catch (secondCallError) {
           console.warn('[StoryGenerationService] ⚠️ Second call for pathDecisions failed:', secondCallError.message);
           llmTrace('StoryGenerationService', traceId, 'pathDecisions.secondCall.failed', {
             error: secondCallError.message,
           }, 'error');
-          // Do not silently fall back for decision-point subchapters.
-          // If pathDecisions cannot be generated, force a retry so the player doesn't see a collapsed decision set.
           const err = new Error(`Failed to generate pathDecisions: ${secondCallError.message}`);
           err.retryable = true;
           err.isPathDecisionsFailure = true;
@@ -950,8 +722,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         }
       }
 
-      // Enforce: decision-point subchapters must have pathDecisions so the UI can show the correct
-      // two-path decision set for the player's realized branching path.
       if (isDecisionPoint && !generatedContent.pathDecisions) {
         const err = new Error('Decision subchapter missing pathDecisions');
         err.retryable = true;
@@ -959,26 +729,12 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         throw err;
       }
 
-      // Validate decision structure for decision points (path-specific decisions)
       if (isDecisionPoint && generatedContent.pathDecisions) {
         const pathKeys = Object.keys(generatedContent.pathDecisions);
         const sampleDecision = generatedContent.pathDecisions['1A-2A'] || generatedContent.pathDecisions[pathKeys[0]];
         console.log(`[StoryGenerationService] Path-specific decisions generated: ${pathKeys.length} paths, sample: "${sampleDecision?.optionA?.title}" vs "${sampleDecision?.optionB?.title}"`);
-        llmTrace('StoryGenerationService', traceId, 'pathDecisions.generated', {
-          pathCount: pathKeys.length,
-          paths: pathKeys,
-          samplePath: '1A-2A',
-          sampleDecision: sampleDecision ? {
-            optionA: { key: sampleDecision.optionA?.key, title: sampleDecision.optionA?.title },
-            optionB: { key: sampleDecision.optionB?.key, title: sampleDecision.optionB?.title },
-          } : null,
-        }, 'debug');
       }
 
-      // A parse that fell all the way through to raw text is not a scene: no
-      // branching narrative, no fragments, no decision. Stored, it becomes a
-      // chapter with nothing to examine and no way forward, cached under its
-      // path key forever. Retry instead.
       if (generatedContent?.isFallback) {
         const parseErr = new Error(
           `Generation produced no usable structure (${generatedContent.fallbackReason || 'parse failure'})`,
@@ -987,20 +743,13 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         throw parseErr;
       }
 
-      // Build canonical narrative from branchingNarrative for validation/expansion
-      // Uses opening + first choice (1A) + first ending (1A-2A) as the canonical path
       ensureCanonicalNarrative(generatedContent);
 
-      // Word count check - log but DO NOT expand
-      // Expansion was causing text corruption (duplicate content, mid-word cuts like "ike taffy")
-      // Shorter stories are preferable to corrupted text
       const wordCount = generatedContent.narrative?.split(/\s+/).length || 0;
       if (wordCount < MIN_WORDS_PER_SUBCHAPTER) {
-        console.log(`[StoryGenerationService] Word count ${wordCount} below minimum ${MIN_WORDS_PER_SUBCHAPTER}, proceeding without expansion (expansion disabled)`);
+        console.log(`[StoryGenerationService] Word count ${wordCount} below minimum ${MIN_WORDS_PER_SUBCHAPTER}, proceeding without expansion`);
       }
 
-      // Validate consistency (check for obvious violations)
-      // FIRST: Fix simple typos locally without LLM call
       generatedContent = this._fixTyposLocally(generatedContent);
 
       let validationResult = this._validateConsistency(generatedContent, context);
@@ -1021,25 +770,15 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
       };
       const enableProseQualityValidation = resolveQualityFlag('enableProseQualityValidation');
       const enableSentenceVarietyValidation = resolveQualityFlag('enableSentenceVarietyValidation');
-      // Post-generation LLM validation disabled for now: it adds a serial ~5s LLM
-      // call after every subchapter. Regex/prose checks below still run. To
-      // re-enable, restore: resolveQualityFlag('enableLLMValidation').
-      const enableLLMValidation = false;
+      const enableLLMValidation = resolveQualityFlag('enableLLMValidation', false);
 
-      // ========== A+ QUALITY VALIDATION (Warnings Only - Don't Block Generation) ==========
-      // These validators provide feedback but should NOT cause generation failures.
-      // Only critical continuity issues should block generation.
-
-      // Track setups for major revelations
       this._trackSetups(generatedContent.narrative, chapter, subchapter);
 
       if (enableProseQualityValidation) {
-        // Run prose quality validation - WARNINGS ONLY
         const proseQuality = this._validateProseQuality(generatedContent.narrative);
         if (proseQuality.warnings.length > 0) {
           validationResult.warnings = [...(validationResult.warnings || []), ...proseQuality.warnings];
         }
-        // Convert issues to warnings - prose quality should not block generation
         if (proseQuality.issues.length > 0) {
           validationResult.warnings = [...(validationResult.warnings || []), ...proseQuality.issues.map(i => `[Style] ${i}`)];
         }
@@ -1047,7 +786,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
       }
 
       if (enableSentenceVarietyValidation) {
-        // Run sentence variety validation - WARNINGS ONLY
         const sentenceVariety = this._validateSentenceVariety(generatedContent.narrative);
         if (sentenceVariety.warnings.length > 0) {
           validationResult.warnings = [...(validationResult.warnings || []), ...sentenceVariety.warnings];
@@ -1057,7 +795,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         }
       }
 
-      // Run character voice validation - WARNINGS ONLY
       const characterVoice = this._validateCharacterVoices(generatedContent.narrative);
       if (characterVoice.warnings.length > 0) {
         validationResult.warnings = [...(validationResult.warnings || []), ...characterVoice.warnings];
@@ -1066,7 +803,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         validationResult.warnings = [...(validationResult.warnings || []), ...characterVoice.issues.map(i => `[Voice] ${i}`)];
       }
 
-      // Validate setup/payoff balance - WARNINGS ONLY
       const setupPayoff = this._validateSetupPayoff(chapter, generatedContent.narrative);
       if (setupPayoff.warnings.length > 0) {
         validationResult.warnings = [...(validationResult.warnings || []), ...setupPayoff.warnings];
@@ -1075,7 +811,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         validationResult.warnings = [...(validationResult.warnings || []), ...setupPayoff.issues.map(i => `[Setup] ${i}`)];
       }
 
-      // Validate arc closure for final chapters (11-12) - WARNINGS ONLY
       const arcClosure = this._validateArcClosure(chapter, context);
       if (arcClosure.warnings.length > 0) {
         validationResult.warnings = [...(validationResult.warnings || []), ...arcClosure.warnings];
@@ -1084,36 +819,27 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         validationResult.warnings = [...(validationResult.warnings || []), ...arcClosure.issues.map(i => `[Arc] ${i}`)];
       }
 
-      // ========== LLM-BASED VALIDATION (Semantic Understanding) ==========
-      // This catches violations that regex can't detect (wrong years, subtle contradictions)
-      // Only run if regex validation passed (to avoid wasting tokens on obviously broken content)
       if (enableLLMValidation && validationResult.issues.length === 0) {
         try {
           const llmValidation = await this._validateWithLLM(generatedContent, context);
           if (llmValidation.validated && llmValidation.issues.length > 0) {
-            // LLM found issues that regex missed - these are blocking issues
             validationResult.issues = [...validationResult.issues, ...llmValidation.issues.map(i => `[LLM] ${i}`)];
             console.log(`[StoryGen] LLM validation found ${llmValidation.issues.length} issues that regex missed`);
           }
         } catch (llmValError) {
           console.warn('[StoryGen] LLM validation skipped due to error:', llmValError.message);
-          // Don't fail generation if LLM validation fails - regex validation already passed
         }
       }
 
-      // Log all warnings for debugging without blocking generation
       if (validationResult.warnings?.length > 0) {
         console.log(`[A+Quality] ${validationResult.warnings.length} style warnings (non-blocking):`,
           validationResult.warnings.slice(0, 5));
       }
 
-      // Check if there are any HARD issues that actually require fixing
-      // If all issues are soft (non-critical), skip the retry loop entirely
       const allIssues = Array.isArray(validationResult.issues) ? validationResult.issues : [];
       const hardIssuesBeforeRetry = allIssues.filter((i) => this._isContinuityCriticalIssue(i));
 
       if (!validationResult.valid && hardIssuesBeforeRetry.length === 0) {
-        // All issues are soft - convert to warnings and proceed without retry
         console.log(`[StoryGenerationService] ${allIssues.length} soft issues converted to warnings (no retry needed):`,
           allIssues.slice(0, 3));
         validationResult.warnings = [...(validationResult.warnings || []), ...allIssues.map(i => `[Soft] ${i}`)];
@@ -1123,13 +849,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
 
       let retries = 0;
 
-      // _fixContent re-generates against DECISION_CONTENT_SCHEMA / STORY_CONTENT_SCHEMA,
-      // neither of which carries pathDecisions, and the C-beat schema carries none of
-      // the Under-Map fields either. A single repair pass therefore used to return an
-      // object with those fields absent, and the entry was stored that way: nine
-      // path-specific beliefs collapsed to one generic decision, no fragments for the
-      // board, no belief verdict. Hold them here and restore whatever the repair did
-      // not itself produce.
       const preservedAcrossRepair = {
         pathDecisions: generatedContent.pathDecisions,
         fragments: generatedContent.fragments,
@@ -1138,8 +857,8 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         beliefResolution: generatedContent.beliefResolution,
         foilName: generatedContent.foilName,
       };
+      const originalBranchingNarrative = generatedContent.branchingNarrative;
 
-      // Only retry if there are HARD continuity issues that require fixing
       while (!validationResult.valid && retries < MAX_RETRIES) {
         console.warn(`Consistency check failed (Attempt ${retries + 1}/${MAX_RETRIES}). Issues:`, validationResult.issues);
 
@@ -1151,29 +870,27 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
             const repairedIsEmpty = repaired == null || (Array.isArray(repaired) && repaired.length === 0);
             if (repairedIsEmpty && value != null) generatedContent[field] = value;
           }
-          ensureCanonicalNarrative(generatedContent);
-
-          // Log word count after fix (expansion disabled to prevent text corruption)
-          const fixedWordCount = (generatedContent.narrative || '').split(/\s+/).filter(Boolean).length;
-          if (fixedWordCount < MIN_WORDS_PER_SUBCHAPTER) {
-            console.log(`[StoryGenerationService] Post-fix word count ${fixedWordCount} below minimum, proceeding without expansion`);
+          if (generatedContent.branchingNarrative && originalBranchingNarrative && typeof this._mergePreservedVisualBeats === 'function') {
+            generatedContent.branchingNarrative = this._mergePreservedVisualBeats(
+              generatedContent.branchingNarrative,
+              originalBranchingNarrative,
+            );
           }
+          ensureCanonicalNarrative(generatedContent);
 
           validationResult = this._validateConsistency(generatedContent, context);
           retries++;
         } catch (error) {
           console.error('Error during content regeneration:', error);
-          break; // Stop retrying if generation fails
+          break;
         }
       }
 
       if (!validationResult.valid) {
-        const allIssues = Array.isArray(validationResult.issues) ? validationResult.issues : [];
-        const hardIssues = allIssues.filter((i) => this._isContinuityCriticalIssue(i));
+        const allIssuesAfter = Array.isArray(validationResult.issues) ? validationResult.issues : [];
+        const hardIssues = allIssuesAfter.filter((i) => this._isContinuityCriticalIssue(i));
 
         if (hardIssues.length > 0) {
-          // Hard continuity failure: throw error to prompt player retry.
-          // No fallback narratives - player should retry generation.
           console.error('[StoryGenerationService] Hard validation failure after retries:', hardIssues);
           llmTrace('StoryGenerationService', traceId, 'validation.hard_fail.error', {
             caseNumber,
@@ -1194,13 +911,9 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
           throw error;
         }
 
-        console.warn('Consistency warning (Unresolved):', allIssues);
+        console.warn('Consistency warning (Unresolved):', allIssuesAfter);
       }
 
-      // Build the story entry
-      // NOTE: Schema was slimmed down - beatSheet, jackActionStyle, jackRiskLevel, jackBehaviorDeclaration,
-      // storyDay, chapterSummary, consistencyFacts, previousThreadsAddressed were removed from output.
-      // These are now handled via <scene_requirements> in the system prompt (Gemini 3 thinking handles internally).
       const shouldGenerateBoard = isDecisionPoint;
       const storyEntry = {
         chapter,
@@ -1208,71 +921,50 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         pathKey: effectivePathKey,
         caseNumber,
         title: generatedContent.title,
-        // Store canonical narrative (built from branchingNarrative 1A->1A-2A path) for context fallback
         narrative: generatedContent.narrative || null,
-        // BRANCHING NARRATIVE: Interactive story structure with player choices
         branchingNarrative: generatedContent.branchingNarrative || null,
         bridgeText: generatedContent.bridgeText,
         previously: generatedContent.previously || '',
         briefing: generatedContent.briefing || { summary: '', objectives: [] },
         pathDecisions: isDecisionPoint ? generatedContent.pathDecisions : null,
         decision: isDecisionPoint ? generatedContent.decision : null,
-        // UNDER-MAP / EXAMINE: carry the scene's collectable fragments + relations
-        // onto the stored entry. (This whitelist previously dropped them, so the
-        // board never populated for generated chapters.)
         fragments: Array.isArray(generatedContent.fragments) ? generatedContent.fragments : [],
         relations: Array.isArray(generatedContent.relations) ? generatedContent.relations : [],
-        // UNDER-MAP ECHO: callbacks tying this scene to truths the player revealed.
         echoes: Array.isArray(generatedContent.echoes) ? generatedContent.echoes : [],
-        // BELIEF RESOLUTION: whether a sealed belief was borne out here (drives Clarity).
         beliefResolution: generatedContent.beliefResolution || null,
-        // THE OTHER READER: the name the model gave the foil, captured once.
         foilName: generatedContent.foilName || null,
         board: shouldGenerateBoard
           ? this._generateBoardData(isDecisionPoint, generatedContent.pathDecisions || generatedContent.decision)
           : null,
         narrativeThreads: Array.isArray(generatedContent.narrativeThreads) ? generatedContent.narrativeThreads : [],
-        // The Under-Map state this scene was written against. Freshness used to
-        // be tracked only in a session-lifetime ref in useStoryGeneration, so an
-        // app restart, a Metro reload or an Android low-memory kill made every
-        // gate regenerate a scene already sitting on disk and already correct.
-        // Stored WITH the entry, the answer survives the process.
         underMapSignature: requestUnderMap ? underMapGenerationSignature(requestUnderMap) : null,
         generatedAt: new Date().toISOString(),
         wordCount: generatedContent.narrative?.split(/\s+/).length || 0,
-        // NOTE: the thought signature is intentionally NOT persisted on the entry —
-        // it has no consumer (cross-subchapter replay is disabled by design; see the
-        // THOUGHT SIGNATURE CONTINUITY note above) and would only bloat stored JSON.
       };
 
-      // Save the generated content
       await saveGeneratedChapter(caseNumber, effectivePathKey, storyEntry);
       llmTrace('StoryGenerationService', traceId, 'storage.saved', {
         caseNumber,
-        pathKey,
+        pathKey: effectivePathKey,
         wordCount: storyEntry.wordCount,
         hasBranchingNarrative: !!storyEntry.branchingNarrative?.opening?.text,
         generatedAt: storyEntry.generatedAt,
         hasPathDecisions: !!storyEntry.pathDecisions,
       }, 'debug');
 
-      // Update local cache
       if (!this.generatedStory) {
         this.generatedStory = { chapters: {} };
       }
       this.generatedStory.chapters[`${caseNumber}_${effectivePathKey}`] = storyEntry;
 
-      // Update story context
       await this._updateStoryContext(storyEntry);
       llmTrace('StoryGenerationService', traceId, 'context.updated', {
         caseNumber,
-        pathKey,
+        pathKey: effectivePathKey,
         chapter,
         subchapter,
       }, 'debug');
 
-      // ========== NEW: Create consistency checkpoint for state validation ==========
-      // Checkpoints are created after each subchapter C (end of chapter) for validation
       if (subchapter === 3) {
         await this._createConsistencyCheckpoint(chapter, effectivePathKey, storyEntry, choiceHistory);
         llmTrace('StoryGenerationService', traceId, 'checkpoint.created', { chapter, pathKey: effectivePathKey, caseNumber }, 'debug');
@@ -1294,7 +986,6 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
     } catch (error) {
       this.isGenerating = false;
 
-      // ========== GRACEFUL DEGRADATION: Use fallback content on failure ==========
       console.error(`[StoryGenerationService] Generation failed for ${caseNumber}_${effectivePathKey}:`, error.message);
       llmTrace('StoryGenerationService', traceId, 'generation.error', {
         generationKey,
@@ -1308,12 +999,10 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         reason,
       }, 'error');
 
-      // Track attempts
       const attemptKey = `${caseNumber}_${effectivePathKey}`;
       const attempts = (this.generationAttempts.get(attemptKey) || 0) + 1;
       this.generationAttempts.set(attemptKey, attempts);
 
-      // If we've exhausted retries, throw error - no fallback narratives
       if (attempts >= this.maxGenerationAttempts) {
         console.error(`[StoryGenerationService] Generation failed for ${caseNumber} after ${attempts} attempts - no fallback`);
         llmTrace('StoryGenerationService', traceId, 'generation.exhausted.error', {
@@ -1326,10 +1015,8 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
           reason,
         }, 'error');
 
-        // Clear attempt count
         this.generationAttempts.delete(attemptKey);
 
-        // Throw retryable error for UI to handle
         const retryError = new Error(`Story generation failed after ${attempts} attempts: ${error.message}`);
         retryError.isGenerationFailure = true;
         retryError.attempts = attempts;
@@ -1339,17 +1026,10 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         throw retryError;
       }
 
-      // Re-throw to allow caller to retry if attempts remain
       throw error;
     }
   })();
 
-  // Registered synchronously, immediately after construction. It used to be
-  // registered two awaits after the dedup check, so two callers arriving inside
-  // that window both missed the map and both generated — including the
-  // documented seal case, where the C-beat prefetch and crossThreshold are given
-  // the same key precisely so they dedupe. With two slots, the duplicate took the
-  // one the player was waiting on.
   generationPromise._createdAt = Date.now();
   generationPromise._settled = false;
   generationPromise.then(
@@ -1358,36 +1038,24 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
   );
   this.pendingGenerations.set(generationKey, generationPromise);
 
-  // Create a timeout promise to prevent indefinite hangs
-  // IMPORTANT: Must be longer than LLMService timeout (300s) * max retries (2)
-  // to allow retries to complete. Adding buffer for network delays.
-  // Formula: (300s * 2 attempts) + 60s buffer = 660s ≈ 11 minutes
-  const GENERATION_TIMEOUT_MS = 11 * 60 * 1000; // 11 minutes (allows for 2 retries @ 300s each)
-  // The handle is kept so the loser of the race can be cancelled. Discarded, an
-  // eleven-minute timer stayed armed after every successful generation, holding
-  // its closure alive and eventually rejecting a promise nothing was waiting on.
+  const GENERATION_TIMEOUT_MS = 11 * 60 * 1000;
   let timeoutHandle = null;
   const timeoutPromise = new Promise((_, reject) => {
     timeoutHandle = setTimeout(() => {
       reject(new Error(`Generation timeout after ${GENERATION_TIMEOUT_MS / 1000}s for ${generationKey}`));
     }, GENERATION_TIMEOUT_MS);
   });
-  // An unobserved rejection from the loser is not an error condition.
   timeoutPromise.catch(() => {});
 
   try {
-    // Race between the actual generation and the timeout
     const result = await Promise.race([generationPromise, timeoutPromise]);
     this.pendingGenerations.delete(generationKey);
     return result;
   } catch (e) {
     this.pendingGenerations.delete(generationKey);
 
-    // CRITICAL: If this is user-facing generation, NEVER show fallback
-    // Instead, throw the error and let the UI show a proper retry screen
     if (isUserFacing) {
       console.error(`[StoryGenerationService] User-facing generation failed for ${generationKey}: ${e.message}`);
-      console.error('[StoryGenerationService] Throwing error to UI - no fallback for user-facing content');
       llmTrace('StoryGenerationService', traceId, 'generation.userFacing.failed', {
         generationKey,
         caseNumber,
@@ -1395,12 +1063,10 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
         error: e.message,
         reason
       }, 'error');
-      throw e; // Let UI handle retry
+      throw e;
     }
 
-    // For background/prefetch generation, also throw error - no fallback narratives
-    // The prefetch will fail, and when player needs content, a new generation will be triggered
-    console.error(`[StoryGenerationService] Background generation failure for ${generationKey} - no fallback: ${e.message}`);
+    console.error(`[StoryGenerationService] Background generation failure for ${generationKey}: ${e.message}`);
     llmTrace('StoryGenerationService', traceId, 'generation.background.failed', {
       generationKey,
       caseNumber,
@@ -1409,13 +1075,9 @@ async function generateSubchapter(chapter, subchapter, pathKey, choiceHistory = 
       reason,
     }, 'error');
 
-    // Throw error - caller (prefetch) will catch and log, player retries when needed
     throw e;
   } finally {
     if (timeoutHandle) { clearTimeout(timeoutHandle); timeoutHandle = null; }
-    // Release exactly what was acquired: the slot is taken inside the tracked
-    // promise now, and _acquireGenerationSlot can throw (queue full) without
-    // ever taking one.
     if (holdsSlot) {
       holdsSlot = false;
       this._releaseGenerationSlot(generationKey);
@@ -1438,10 +1100,9 @@ async function generateChapter(chapter, pathKey, choiceHistory = []) {
 }
 
 /**
- * LAZY BRANCHING — Layer 2: generate the three second-choice response bodies for
- * one firstChoice, given a Layer-1 branching narrative. Focused, fast (low
- * thinking), and consistent with the scene already written. Returns a payload
- * { afterChoice, responses } to be merged via mergeSecondChoiceResponses.
+ * LAZY BRANCHING — Layer 2: generate the three second-choice response bodies
+ * AND visualBeat panel specs for one firstChoice, given a Layer-1 branching narrative.
+ * Runs with user-facing slot priority so the live reader never stalls behind prefetches.
  */
 async function generateSecondChoiceResponses(afterChoice, branchingNarrative, options = {}) {
   const norm = (v) => String(v || '').trim().toUpperCase();
@@ -1458,10 +1119,11 @@ async function generateSecondChoiceResponses(afterChoice, branchingNarrative, op
   const opening = branchingNarrative.opening?.text || '';
   const firstResponse = firstOpt?.response || '';
   const endings = group.options.map((o) => `- ${o.key}: "${o.label}"${o.summary ? ` — ${o.summary}` : ''}`).join('\n');
+  const bannedSample = BANNED_AI_NAMES.slice(0, 30).join(', ');
 
   const userPrompt = [
     '<task>',
-    `Write the THREE ending segments for path ${target} of this scene. Each runs 380-420 words (never below 320) and concludes that branch with momentum, in the established voice. Develop each fully — a thin ending reads as unfinished.`,
+    `Write the THREE ending segments for path ${target} of this Marden scene (third-person limited close on Ray Coyle, past tense, ZERO em dashes). Each runs 380-420 words (never below 320) and concludes that branch with momentum. Do not use AI-cliché names (${bannedSample}, etc.).`,
     '</task>',
     '<scene_so_far>',
     opening,
@@ -1469,22 +1131,18 @@ async function generateSecondChoiceResponses(afterChoice, branchingNarrative, op
     firstResponse,
     '</scene_so_far>',
     '<endings_to_write>',
-    'Write exactly one ending per option below, matched by its key. Stay consistent with the scene above; do not contradict it.',
+    'Write exactly one ending per option below, matched by its key. Stay consistent with the scene above.',
     endings,
-    'Each ending carries 1-2 tappable `details`: a short verbatim phrase from that ending where an anomaly of the hidden world appears, a one-line note on why it is strange, a 2-4 word evidenceCard label, and its kind. Without them the last third of every path has nothing for the player to examine.',
+    'Each ending carries 1-2 tappable `details` (verbatim phrase, one-line note, 2-4 word evidenceCard, kind) AND a `visualBeat` comic panel spec (locationKey, camera, subject, action, lighting, anomalyLevel, characters, caption <= 80 chars, no text inside image).',
     '</endings_to_write>',
     '<output_contract>',
-    `Return ONLY JSON: { "afterChoice": "${target}", "responses": [ { "key": "...", "response": "...", "details": [ { "phrase": "...", "note": "...", "evidenceCard": "...", "kind": "symbol|place|person|phenomenon" } ] } ] } with exactly 3 responses. No commentary, no markdown.`,
+    `Return ONLY JSON matching the schema for afterChoice "${target}" with exactly 3 responses. No commentary, no markdown.`,
     '</output_contract>',
   ].join('\n');
 
-  // Layer 2 goes through the same slot discipline as a full subchapter. It used
-  // to call straight through, so it could run alongside BOTH full generations and
-  // put three concurrent requests on the wire from a device the limiter exists to
-  // keep at two — and it fires exactly when the player is waiting on the reader,
-  // which is the worst possible moment to be third in line at the API.
   const slotKey = `l2_${target}_${options.traceId || 'anon'}`;
-  await this._acquireGenerationSlot(slotKey);
+  // CRITICAL: Layer-2 fires while the player is actively reading this scene — treat as user-facing!
+  await this._acquireGenerationSlot(slotKey, true);
   let response;
   try {
     response = await llmService.complete(
@@ -1493,7 +1151,7 @@ async function generateSecondChoiceResponses(afterChoice, branchingNarrative, op
         systemPrompt: buildMasterSystemPrompt(),
         responseSchema: SECOND_CHOICE_RESPONSES_SCHEMA,
         maxTokens: 16000,
-        thinkingLevel: 'low',
+        thinkingLevel: TASK_THINKING_LEVELS.layer2 || 'low',
         traceId: options.traceId || createTraceId(`scResp_${target}`),
         requestContext: { secondChoiceResponsesFor: target, ...(options.requestContext || {}) },
       },
@@ -1512,7 +1170,18 @@ async function generateSecondChoiceResponses(afterChoice, branchingNarrative, op
   const responses = rawResponses.map((r) => ({
     key: r?.key,
     response: typeof r?.response === 'string' ? this._cleanBranchingProse(r.response) : '',
-    ...(Array.isArray(r?.details) ? { details: r.details } : {}),
+    ...(Array.isArray(r?.details)
+      ? {
+        details: r.details.map((d) => (
+          d && typeof d.phrase === 'string'
+            ? { ...d, phrase: this._cleanBranchingProse(d.phrase) }
+            : d
+        )),
+      }
+      : {}),
+    ...(r?.visualBeat && typeof r.visualBeat === 'object'
+      ? { visualBeat: normalizeVisualBeat(r.visualBeat) }
+      : {}),
   }));
   return { afterChoice: target, responses };
 }

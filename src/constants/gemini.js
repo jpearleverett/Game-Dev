@@ -1,67 +1,122 @@
 /**
- * Single source of truth for the Gemini model this app talks to.
+ * Single source of truth for the Gemini models this app talks to.
  *
- * Keeping the id in one place stops the model string from drifting between the
- * client, the proxy, the context caches and the tests — a drift that silently
- * splits the context cache (a cache is bound to the model that created it) and
- * costs the player a full regeneration.
+ * Keeping ids, thinking levels, and caching capabilities in one place stops
+ * drift between the client, the Vercel proxy, and the contract tests.
  *
- * Current model: Gemini 3.8 Flash (GA, released 2026-09-02).
- *  - 1M token input context window, 65,536 max output tokens.
- *  - thinkingLevel: 'low' | 'medium' | 'high'. Default 'medium'.
- *    'minimal' is NOT supported by 3.8 Flash and returns an API validation error.
- *  - Sampling parameters (temperature / topP / topK / candidateCount) and the
- *    older thinkingBudget are deprecated for Gemini 3.x and must not be sent.
- *    Lowering temperature degrades reasoning and can cause looping.
+ * Text / narrative / art-direction model: Gemini 4 Helium (`gemini-helium`, GA Dec 2026).
+ *  - 1,048,576 unified token window (input + thinking + output), 65,536 single-request max output.
+ *  - thinkingLevel: 'minimal' | 'low' | 'medium' | 'high' (default) | 'xhigh'.
+ *  - Explicit context caching (`cachedContents`) is NOT supported; automatic durable
+ *    implicit prefix caching applies a 95% read discount on shared prefixes >= 4,096 tokens.
+ *  - Sampling parameters (temperature / topP / topK / candidateCount) and legacy
+ *    thinkingBudget are deprecated/unsupported and must not be sent.
+ *
+ * Image generation model: Gemini Nano Banana 3 (`gemini-nano-banana-3`, GA Dec 2026).
+ *  - Paid tier generateContent with responseModalities: ['IMAGE'], imageConfig,
+ *    and multi-reference image inputs for character & visual-style consistency.
  */
 
-export const GEMINI_MODEL = 'gemini-3.8-flash';
+export const GEMINI_MODEL = 'gemini-helium';
+export const GEMINI_IMAGE_MODEL = 'gemini-nano-banana-3';
 
-/**
- * REST API version. Explicit context caching (cachedContents) and cached
- * generateContent both live on v1beta; v1alpha is a preview surface that a
- * GA model is not guaranteed to be served on, and pointing cache traffic at it
- * fails every cached call (which is the primary generation path).
- */
+/** REST API version (generateContent for both Gemini Helium and Nano Banana 3). */
 export const GEMINI_API_VERSION = 'v1beta';
 export const GEMINI_API_BASE = `https://generativelanguage.googleapis.com/${GEMINI_API_VERSION}`;
 
-/** Output-token ceiling for the current model family. */
+/** Single-request output-token ceiling for Gemini Helium. */
 export const GEMINI_MAX_OUTPUT_TOKENS = 65536;
 
-/** Thinking levels accepted by Gemini 3.x. Ordered cheapest -> deepest. */
-export const THINKING_LEVELS = ['low', 'medium', 'high'];
+/** Thinking levels accepted by Gemini Helium, ordered fastest -> deepest. */
+export const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 
-/** The level Gemini applies when thinkingConfig is omitted entirely. */
-export const DEFAULT_THINKING_LEVEL = 'medium';
+/** Thinking levels accepted by Nano Banana 3 image generation. */
+export const IMAGE_THINKING_LEVELS = ['minimal', 'medium', 'high'];
+
+/** The level Gemini Helium applies when thinkingConfig is omitted. */
+export const DEFAULT_THINKING_LEVEL = 'high';
 
 /**
- * True for any Gemini 3.x model id ('gemini-3-flash', 'gemini-3.5-flash',
- * 'gemini-3.8-flash', 'models/gemini-3.8-flash', ...).
- *
- * Deliberately anchored on a following separator so a future 'gemini-30-*'
- * family cannot be mistaken for 3.x.
+ * Tiered thinking levels tuned per gameplay task for best latency vs. literary depth.
+ * Always passed explicitly because Gemini Helium defaults to 'high' if omitted.
+ */
+export const TASK_THINKING_LEVELS = {
+  narrative: 'medium',
+  pathDecisions: 'medium',
+  layer2: 'low',
+  repair: 'low',
+  personality: 'minimal',
+  validation: 'low',
+  imageGen: 'minimal',
+};
+
+/**
+ * True for any Gemini 3.x model id ('gemini-3-flash', 'gemini-3.8-flash', ...).
+ * Kept for backwards compatibility with older callers/tests.
  */
 export function isGemini3Model(model) {
   return typeof model === 'string' && /gemini-3(?:[.\-_]|$)/.test(model);
 }
 
 /**
- * Coerce a requested thinking level into one this model actually accepts.
- *
- * Returns null when no level was requested (so the caller omits thinkingConfig
- * entirely and Gemini applies its own 'medium' default). 'minimal' — valid on
- * some other Gemini 3 models but rejected by 3.8 Flash — is folded down to
- * 'low' rather than being allowed to fail the request.
+ * True for any Gemini 4 family model id ('gemini-helium', 'gemini-4-neon',
+ * 'gemini-4-carbon', 'gemini-4-hydrogen', 'models/gemini-helium', ...).
+ */
+export function isGemini4Model(model) {
+  return typeof model === 'string' && /(?:^|\/)gemini-(?:4(?:[.\-_]|$)|helium(?:[.\-_]|$))/i.test(model);
+}
+
+/**
+ * True for any modern Gemini thinking model (Gemini 3.x, Gemini 4 / Helium,
+ * and Nano Banana 3) that uses `thinkingConfig.thinkingLevel` and rejects/ignores
+ * legacy sampling parameters (`temperature`/`topP`/`topK`/`thinkingBudget`).
+ */
+export function isThinkingModel(model) {
+  if (typeof model !== 'string') return false;
+  return (
+    isGemini4Model(model)
+    || isGemini3Model(model)
+    || /(?:^|\/)gemini-nano-banana-3(?:[.\-_]|$)/i.test(model)
+  );
+}
+
+/**
+ * Explicit context caching (`cachedContents` / `cached_content`) is NOT supported
+ * by Gemini 4 / Helium (which uses automatic 95%-discounted implicit prefix caching)
+ * or image models. Returns false for those models so callers never waste 400 RPCs.
+ */
+export function supportsExplicitCaching(model) {
+  if (typeof model !== 'string' || !model.trim()) return false;
+  if (isGemini4Model(model)) return false;
+  if (/nano-banana|image/i.test(model)) return false;
+  return true;
+}
+
+/**
+ * Coerce a requested thinking level into one Gemini Helium accepts.
+ * Returns null when no level was requested (caller omits thinkingConfig).
  */
 export function normalizeThinkingLevel(level) {
   if (!level) return null;
   const normalized = String(level).toLowerCase().trim();
   if (THINKING_LEVELS.includes(normalized)) return normalized;
-  if (normalized === 'minimal' || normalized === 'none' || normalized === 'off') {
-    return 'low';
+  if (normalized === 'none' || normalized === 'off') {
+    return 'minimal';
   }
   return DEFAULT_THINKING_LEVEL;
+}
+
+/**
+ * Coerce a requested thinking level into one Nano Banana 3 accepts
+ * ('minimal' | 'medium' | 'high'). Defaults to 'minimal' for snappy panel latency.
+ */
+export function normalizeImageThinkingLevel(level) {
+  if (!level) return TASK_THINKING_LEVELS.imageGen;
+  const normalized = String(level).toLowerCase().trim();
+  if (IMAGE_THINKING_LEVELS.includes(normalized)) return normalized;
+  if (normalized === 'low' || normalized === 'none' || normalized === 'off') return 'minimal';
+  if (normalized === 'xhigh') return 'high';
+  return TASK_THINKING_LEVELS.imageGen;
 }
 
 /**

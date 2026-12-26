@@ -142,7 +142,7 @@ export default function CaseBriefOverlay({
             {/* Footer Signature */}
             <View style={styles.footerSection}>
               <Text style={styles.signatureLabel}>APPROVED FOR INVESTIGATION</Text>
-              <Text style={styles.signature}>Jack Halloway</Text>
+              <Text style={styles.signature}>Ray Coyle</Text>
             </View>
           </ScrollView>
 
@@ -151,7 +151,7 @@ export default function CaseBriefOverlay({
             <PrimaryButton 
               label="ACCEPT ASSIGNMENT" 
               onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Medium)?.catch?.(() => {});
                 onDismiss();
               }} 
               fullWidth

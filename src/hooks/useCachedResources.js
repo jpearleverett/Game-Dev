@@ -15,20 +15,16 @@ import {
 } from '@expo-google-fonts/playfair-display';
 import { CourierPrime_400Regular, CourierPrime_700Bold } from '@expo-google-fonts/courier-prime';
 
-// Gather critical assets that should be preloaded
+// Gather critical assets that should be preloaded at boot (keep boot lightweight;
+// Daily EvidenceBoard portraits load lazily when that screen opens).
 const CRITICAL_IMAGES = [
+  require('../../assets/comic/screens/splash_cover.jpg'),
+  require('../../assets/comic/screens/desk_window.jpg'),
   require('../../assets/images/ui/backgrounds/noise-texture.png'),
   require('../../assets/images/ui/decorative/corner-ornament-tl.png'),
   require('../../assets/images/ui/decorative/corner-ornament-tr.png'),
   require('../../assets/images/ui/decorative/corner-ornament-bl.png'),
   require('../../assets/images/ui/decorative/corner-ornament-br.png'),
-  require('../../assets/images/characters/portraits/buyer.png'),
-  require('../../assets/images/characters/portraits/default.png'),
-  require('../../assets/images/characters/portraits/keeper.png'),
-  require('../../assets/images/characters/portraits/lex.png'),
-  require('../../assets/images/characters/portraits/silence.png'),
-  require('../../assets/images/characters/portraits/sparkle.png'),
-  require('../../assets/images/characters/portraits/voice.png'),
 ];
 
 export default function useCachedResources() {

@@ -1,16 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
-
-const SPLASH_IMAGE = require('../../assets/splash-icon.png');
+import { COMIC_SCREENS } from '../assets/comicAssets';
 
 export default function SplashScreen({ onContinue, bootReady }) {
   const enter = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
 
-  // Gentle entrance for the prompt.
   useEffect(() => {
     const anim = Animated.timing(enter, {
       toValue: 1,
@@ -23,7 +22,6 @@ export default function SplashScreen({ onContinue, bootReady }) {
     return () => anim.stop();
   }, [enter]);
 
-  // "Press start" breathing once the game is ready to enter.
   useEffect(() => {
     if (!bootReady) return undefined;
     const loop = Animated.loop(
@@ -55,8 +53,19 @@ export default function SplashScreen({ onContinue, bootReady }) {
       accessibilityRole="button"
       accessibilityLabel="Begin Dead Letters"
     >
-      <Image source={SPLASH_IMAGE} style={styles.image} contentFit="cover" pointerEvents="none" />
+      <Image source={COMIC_SCREENS.splash_cover} style={styles.image} contentFit="cover" pointerEvents="none" />
+      <LinearGradient
+        colors={['rgba(7,5,4,0.82)', 'rgba(7,5,4,0.18)', 'rgba(7,5,4,0.12)', 'rgba(7,5,4,0.88)']}
+        locations={[0, 0.28, 0.62, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
       <View style={styles.content} pointerEvents="none">
+        <View style={styles.masthead}>
+          <Text style={styles.issueKicker}>ISSUE NO. 01 · A MARDEN MYSTERY</Text>
+          <Text style={styles.title}>DEAD LETTERS</Text>
+        </View>
+
         <Animated.View
           style={[
             styles.promptContainer,
@@ -86,10 +95,36 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    paddingTop: 72,
     paddingBottom: 64,
     paddingHorizontal: 24,
+  },
+  masthead: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  issueKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 3,
+    color: COLORS.underCyan,
+    textShadowColor: 'rgba(0, 0, 0, 0.9)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
+    overflow: 'visible',
+  },
+  title: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 40,
+    letterSpacing: 4,
+    color: COLORS.offWhite,
+    textAlign: 'center',
+    textShadowColor: 'rgba(0, 0, 0, 0.95)',
+    textShadowOffset: { width: 0, height: 3 },
+    textShadowRadius: 12,
+    overflow: 'visible',
   },
   promptContainer: {
     paddingHorizontal: 28,
@@ -119,9 +154,6 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.9)',
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 8,
-    // RN 0.86 defaults every <Text> to overflow:'hidden'
-    // (defaultTextToOverflowHidden), which clips this glow to the
-    // text box. RN prepends its default, so this wins.
     overflow: 'visible',
   },
   promptTextDisabled: {

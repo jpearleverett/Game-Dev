@@ -24,7 +24,7 @@ import { GENERATION_STATUS, GENERATION_TYPE } from '../hooks/useStoryGeneration'
 const QUOTES = [
   'The map is not found. It answers.',
   'A wrong reading still leaves a line.',
-  'Ashport keeps two versions of every street.',
+  'Marden keeps two versions of every street.',
   'What returns as a motif is asking to be named.',
   'The Other Reader walks the road you refused.',
   'Every belief is a lantern and a blindfold.',
@@ -33,13 +33,12 @@ const QUOTES = [
 ];
 
 // Diegetic loading messages for unexpected path choices (cache misses)
-// These make the loading delay feel like part of the investigation
 const CACHE_MISS_MESSAGES = {
   titles: [
     'Reading a New Line',
     'The Map is Redrawing',
     'Following the Road Not Taken',
-    'Letting Ashport Answer',
+    'Letting Marden Answer',
     'Tracing an Unexpected Thread',
   ],
   progress: [
@@ -54,7 +53,7 @@ const CACHE_MISS_MESSAGES = {
     'A fragment can return sharper than it arrived...',
     'Every belief opens one door and darkens another...',
     'The map remembers what you connected...',
-    'You surprised Ashport. Now it has to answer...',
+    'You surprised Marden. Now it has to answer...',
   ],
 };
 
@@ -73,7 +72,7 @@ const ERROR_MESSAGES = {
   api: [
     "The informant backed out. Check your credentials and try again.",
     "Access denied. The key doesn't fit this lock anymore.",
-    "Your contact's gone cold. Verify your API key in Settings.",
+    "Your contact's gone cold. Verify your story engine configuration.",
   ],
   blocked: [
     "The story hit a wall. Some truths are too dark to tell.",
@@ -118,25 +117,22 @@ export default function StoryGenerationOverlay({
   error,
   generationType,
   isPreloading,
-  isCacheMiss = false, // True when player chose an unexpected/unpredicted path
-  retryAttempt = 0, // Current retry attempt number (0 = first attempt)
-  maxRetries = 3, // Maximum retries before fallback
-  isFallback = false, // True when using fallback content
-  shouldAutoRetry = false, // True when returning from background with failed generation
+  isCacheMiss = false,
+  retryAttempt = 0,
+  maxRetries = 3,
+  isFallback = false,
+  shouldAutoRetry = false,
   onCancel,
   onRetry,
-  onAutoRetry, // Called when auto-retry should happen (after returning from background)
+  onAutoRetry,
   onGoToSettings,
   onBackToHub,
 }) {
-  // Auto-retry when returning from background after network failure
   const autoRetryTriggeredRef = useRef(false);
 
   useEffect(() => {
     if (shouldAutoRetry && !autoRetryTriggeredRef.current && onAutoRetry) {
       autoRetryTriggeredRef.current = true;
-      console.log('[StoryGenerationOverlay] Auto-retry triggered after background return');
-      // Brief delay so user sees "Reconnecting..." message
       const timer = setTimeout(() => {
         onAutoRetry();
       }, 1500);
@@ -152,35 +148,30 @@ export default function StoryGenerationOverlay({
   const cacheMissIndex = useRef(Math.floor(Math.random() * CACHE_MISS_MESSAGES.titles.length)).current;
   const noirErrorRef = useRef(null);
 
-  // Generate noir error message once per error
   if (error && !noirErrorRef.current) {
     noirErrorRef.current = getNoirError(error);
   } else if (!error) {
     noirErrorRef.current = null;
   }
 
-  // Store animation loop references for proper cleanup
   const spinLoopRef = useRef(null);
   const pulseLoopRef = useRef(null);
 
   useEffect(() => {
     if (visible && status === GENERATION_STATUS.GENERATING) {
-      // Reset animation values
       spinAnim.setValue(0);
       pulseAnim.setValue(1);
 
-      // Create and store spin animation loop
       spinLoopRef.current = Animated.loop(
         Animated.timing(spinAnim, {
           toValue: 1,
           duration: 2000,
           easing: Easing.linear,
           useNativeDriver: true,
-        })
+        }),
       );
       spinLoopRef.current.start();
 
-      // Create and store pulse animation loop
       pulseLoopRef.current = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, {
@@ -195,11 +186,10 @@ export default function StoryGenerationOverlay({
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: true,
           }),
-        ])
+        ]),
       );
       pulseLoopRef.current.start();
     } else {
-      // Properly stop the loops using stored references
       if (spinLoopRef.current) {
         spinLoopRef.current.stop();
         spinLoopRef.current = null;
@@ -212,7 +202,6 @@ export default function StoryGenerationOverlay({
       pulseAnim.stopAnimation();
     }
 
-    // Cleanup on unmount
     return () => {
       if (spinLoopRef.current) spinLoopRef.current.stop();
       if (pulseLoopRef.current) pulseLoopRef.current.stop();
@@ -230,15 +219,12 @@ export default function StoryGenerationOverlay({
   const hasError = status === GENERATION_STATUS.ERROR;
   const notConfigured = status === GENERATION_STATUS.NOT_CONFIGURED;
 
-  // Different messages for immediate generation vs pre-loading
   const isPreloadingContent = isPreloading || generationType === GENERATION_TYPE.PRELOAD;
 
-  // Build retry status string
   const retryStatusText = retryAttempt > 0
     ? `Attempt ${retryAttempt + 1}/${maxRetries}`
     : null;
 
-  // Use diegetic messages for cache misses (unexpected player choices)
   let progressText;
   if (isFallback) {
     progressText = 'Using backup story content...';
@@ -256,7 +242,6 @@ export default function StoryGenerationOverlay({
     progressText = 'Preparing story...';
   }
 
-  // Append retry status if applicable
   if (retryStatusText && !isFallback) {
     progressText = `${progressText} (${retryStatusText})`;
   }
@@ -281,7 +266,7 @@ export default function StoryGenerationOverlay({
         ? CACHE_MISS_MESSAGES.hints[cacheMissIndex]
         : retryAttempt > 0
           ? `Previous attempt failed. Retrying... (${maxRetries - retryAttempt} attempts remaining)`
-          : 'The AI is writing your unique story continuation...';
+          : 'Gemini 4 Helium is writing your next chapter...';
 
   return (
     <Modal
@@ -296,12 +281,10 @@ export default function StoryGenerationOverlay({
           style={styles.gradient}
         >
           <View style={styles.content}>
-            {/* Title */}
             <Text style={styles.title}>
               {titleText}
             </Text>
 
-            {/* Spinner or Error Icon */}
             {isGenerating && (
               <Animated.View
                 style={[
@@ -327,13 +310,10 @@ export default function StoryGenerationOverlay({
               </View>
             )}
 
-            {/* Status Text */}
             {isGenerating && (
               <>
                 <Text style={styles.statusText}>{progressText}</Text>
-                <Text style={styles.hintText}>
-                  {hintText}
-                </Text>
+                <Text style={styles.hintText}>{hintText}</Text>
                 <Text style={styles.quoteText}>{QUOTES[quoteIndex]}</Text>
               </>
             )}
@@ -341,18 +321,16 @@ export default function StoryGenerationOverlay({
             {hasError && (
               <>
                 {shouldAutoRetry ? (
-                  // Auto-retry in progress after returning from background
                   <>
-                    <Text style={styles.progressText}>Reconnecting...</Text>
+                    <Text style={styles.statusText}>Reconnecting...</Text>
                     <Text style={styles.hintText}>
                       Connection was interrupted. Resuming where we left off...
                     </Text>
                   </>
                 ) : (
-                  // Normal error state
                   <>
                     <Text style={styles.errorText}>
-                      {noirErrorRef.current || "The trail went cold."}
+                      {noirErrorRef.current || 'The trail went cold.'}
                     </Text>
                     <Text style={styles.technicalError}>
                       {error || 'Unknown error'}
@@ -385,11 +363,10 @@ export default function StoryGenerationOverlay({
             {notConfigured && (
               <>
                 <Text style={styles.configText}>
-                  The city's secrets won't reveal themselves without the right connections.
+                  Marden's secrets won't reveal themselves without the right connections.
                 </Text>
                 <Text style={styles.hintText}>
-                  To continue past Chapter 1, you need to configure your Gemini API key in Settings.
-                  The AI will write your unique story based on your choices.
+                  Configure GEMINI_PROXY_URL or GEMINI_API_KEY to continue past Chapter 1A.
                 </Text>
                 <Text style={styles.blockingText}>
                   No key, no story. That's how it works in this town.
@@ -407,7 +384,6 @@ export default function StoryGenerationOverlay({
               </>
             )}
 
-            {/* Cancel Button */}
             {isGenerating && onCancel && (
               <Pressable style={styles.cancelButton} onPress={onCancel}>
                 <Text style={styles.cancelText}>Cancel</Text>
@@ -438,7 +414,7 @@ const styles = StyleSheet.create({
     maxWidth: 400,
   },
   title: {
-    fontFamily: FONTS.display,
+    fontFamily: FONTS.secondaryBold,
     fontSize: FONT_SIZES.xl,
     color: '#E8D5B5',
     textAlign: 'center',
@@ -468,14 +444,14 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E8D5B5',
   },
   statusText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.md,
     color: '#E8D5B5',
     textAlign: 'center',
     marginBottom: SPACING.sm,
   },
   hintText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: 'rgba(232, 213, 181, 0.7)',
     textAlign: 'center',
@@ -483,7 +459,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
   quoteText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: 'rgba(232, 213, 181, 0.5)',
     textAlign: 'center',
@@ -503,12 +479,12 @@ const styles = StyleSheet.create({
     borderColor: '#C83C3C',
   },
   errorIconText: {
-    fontFamily: FONTS.display,
+    fontFamily: FONTS.secondaryBold,
     fontSize: 40,
     color: '#C83C3C',
   },
   errorText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.md,
     color: '#E8D5B5',
     textAlign: 'center',
@@ -516,7 +492,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
   technicalError: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.mono,
     fontSize: FONT_SIZES.xs,
     color: '#C83C3C',
     textAlign: 'center',
@@ -524,7 +500,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   blockingText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: 'rgba(232, 213, 181, 0.6)',
     textAlign: 'center',
@@ -544,12 +520,12 @@ const styles = StyleSheet.create({
     borderColor: '#E8D5B5',
   },
   configIconText: {
-    fontFamily: FONTS.display,
+    fontFamily: FONTS.secondaryBold,
     fontSize: 40,
     color: '#E8D5B5',
   },
   configText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.md,
     color: '#E8D5B5',
     textAlign: 'center',
@@ -572,7 +548,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(232, 213, 181, 0.5)',
   },
   buttonText: {
-    fontFamily: FONTS.display,
+    fontFamily: FONTS.monoBold,
     fontSize: FONT_SIZES.sm,
     color: '#E8D5B5',
     textTransform: 'uppercase',
@@ -584,14 +560,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   cancelText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: 'rgba(232, 213, 181, 0.6)',
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
   backButton: {
-    marginTop: SPACING.lg,
     paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.lg,
     borderTopWidth: 1,
@@ -602,7 +577,7 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.lg,
   },
   backText: {
-    fontFamily: FONTS.body,
+    fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: 'rgba(232, 213, 181, 0.5)',
     letterSpacing: 1,

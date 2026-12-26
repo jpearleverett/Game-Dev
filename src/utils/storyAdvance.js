@@ -24,7 +24,8 @@ export const FIRST_GATED_CHAPTER = 3; // chapters 1-2 are never gated
 export const LONG_GATE_CHAPTER = 6;   // full-length gates from here
 export const TOTAL_CHAPTERS = STORY_STRUCTURE?.totalChapters || 12;
 
-function nextUnlockAt(nextChapter) {
+function nextUnlockAt(nextChapter, { dailyPacingEnabled = true, fullUnlock = false } = {}) {
+  if (fullUnlock || !dailyPacingEnabled) return null;
   if (nextChapter < FIRST_GATED_CHAPTER) return null;
   const delay = nextChapter >= LONG_GATE_CHAPTER ? CHAPTER_UNLOCK_DELAY_MS : EARLY_CHAPTER_UNLOCK_DELAY_MS;
   return new Date(Date.now() + delay).toISOString();
@@ -43,14 +44,20 @@ export function caseOrder(caseNumber) {
  * completed C case (e.g. "001C"); the next chapter is derived from IT, not from
  * current.chapter. Returns the updated storyCampaign.
  */
-export function advanceWithDecision(current, { decisionCase, optionKey, optionTitle = null, optionFocus = null, timestamp }) {
+export function advanceWithDecision(
+  current,
+  {
+    decisionCase,
+    optionKey,
+    optionTitle = null,
+    optionFocus = null,
+    timestamp,
+    dailyPacingEnabled = true,
+    fullUnlock = false,
+  },
+) {
   const { chapter } = parseCaseNumber(decisionCase);
 
-  // There is no chapter 13. TheoryScreen guards the finale on its own path, but
-  // the other callers (the post-puzzle decision, applyPreDecision, selectDecision)
-  // did not, and advancing past the last chapter produced an activeCaseNumber of
-  // "013A" that resolves to no case: the campaign is left pointing at content
-  // that cannot exist, behind a fresh 12-hour gate, with no way back.
   if (chapter >= TOTAL_CHAPTERS) {
     return {
       ...current,
@@ -88,7 +95,10 @@ export function advanceWithDecision(current, { decisionCase, optionKey, optionTi
     chapter: nextChapter,
     subchapter: 1,
     activeCaseNumber: nextCaseNumber,
-    nextStoryUnlockAt: nextUnlockAt(nextChapter),
+    nextStoryUnlockAt: nextUnlockAt(nextChapter, {
+      dailyPacingEnabled,
+      fullUnlock: fullUnlock || !!current.fullUnlock,
+    }),
   };
 }
 

@@ -24,8 +24,6 @@ export function useStoryEngine(progress, updateProgress) {
 
   const selectDecision = useCallback((optionKey) => {
     const decisionTime = new Date().toISOString();
-    // Functional update reads the LATEST campaign at write time (clobber-safe);
-    // persistence handled by the debounced auto-save.
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       if (!current.awaitingDecision) return null;
@@ -36,26 +34,17 @@ export function useStoryEngine(progress, updateProgress) {
         optionTitle: selectedOption.title || null,
         optionFocus: selectedOption.focus || null,
         timestamp: decisionTime,
+        dailyPacingEnabled: !!prev.settings?.dailyPacingEnabled,
+        fullUnlock: !!(prev.premiumUnlocked || current.fullUnlock),
       });
       return { storyCampaign: updatedStory, nextUnlockAt: updatedStory.nextStoryUnlockAt };
     });
   }, [updateProgress]);
 
-  /**
-   * NARRATIVE-FIRST FLOW: Select a decision BEFORE solving the puzzle.
-   * This stores the decision as pending - it will be applied after the puzzle is solved.
-   * Used in C subchapters where we show the decision options before the puzzle.
-   *
-   * @param {string} optionKey - The selected option ('A' or 'B')
-   * @param {object} optionDetails - Details about the selected option (title, focus, etc.)
-   * @param {string} explicitCaseNumber - The case number from the UI (to avoid stale state issues)
-   */
   const selectDecisionBeforePuzzle = useCallback((optionKey, optionDetails = {}, explicitCaseNumber = null) => {
     if (!optionKey) return;
 
     const timestamp = new Date().toISOString();
-    // Functional update reads the LATEST campaign so we never clobber a concurrent
-    // write. Persistence is handled by the debounced auto-save.
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       const caseNumber = explicitCaseNumber || current.activeCaseNumber;
@@ -81,24 +70,11 @@ export function useStoryEngine(progress, updateProgress) {
     });
   }, [updateProgress]);
 
-  /**
-   * Apply a pre-made decision after solving the puzzle.
-   * This is called by submitGuess when a C subchapter puzzle is solved
-   * and a preDecision exists for that case.
-   */
   const applyPreDecision = useCallback(() => {
-    // Functional update: read the LATEST campaign at write time so the advance can
-    // never be clobbered by (or clobber) a concurrent write. Persistence is handled
-    // by usePersistence's debounced auto-save — no manual saveStoredProgress here.
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       const preDecision = current.preDecision;
       if (!preDecision) return null;
-      // FORWARD-ONLY, not equality. An exact match against activeCaseNumber is
-      // the same guard that once stranded the campaign: any drift between the
-      // navigation and the campaign (a background write landing between the seal
-      // and this call) dropped the decision on the floor, and with it the whole
-      // advance. Only a decision the campaign has already moved PAST is stale.
       if (caseOrder(preDecision.caseNumber) < caseOrder(current.activeCaseNumber)) {
         console.warn('[useStoryEngine] Pre-decision is behind the campaign:', preDecision.caseNumber, 'vs', current.activeCaseNumber);
         return null;
@@ -109,6 +85,8 @@ export function useStoryEngine(progress, updateProgress) {
         optionTitle: preDecision.optionTitle || null,
         optionFocus: preDecision.optionFocus || null,
         timestamp: preDecision.timestamp,
+        dailyPacingEnabled: !!prev.settings?.dailyPacingEnabled,
+        fullUnlock: !!(prev.premiumUnlocked || current.fullUnlock),
       });
       log.debug('useStoryEngine', `Applied pre-decision for ${preDecision.caseNumber}: advancing to Chapter ${updatedStory.chapter}`);
       return { storyCampaign: updatedStory, nextUnlockAt: updatedStory.nextStoryUnlockAt };
@@ -117,15 +95,6 @@ export function useStoryEngine(progress, updateProgress) {
     return true;
   }, [updateProgress]);
 
-  /**
-   * Save player's branching choice within a subchapter (for true infinite branching).
-   * This tracks which path the player took through the interactive narrative,
-   * allowing future content to continue from their ACTUAL experience.
-   *
-   * @param {string} caseNumber - The case where the choice was made (e.g., "002A")
-   * @param {string} firstChoice - The first choice key (e.g., "1A", "1B", "1C")
-   * @param {string} secondChoice - The second choice key (e.g., "1A-2A", "1B-2C")
-   */
   const saveBranchingChoice = useCallback((caseNumber, firstChoice, secondChoice, options = {}) => {
     if (!caseNumber || !firstChoice || !secondChoice) {
       console.warn('[useStoryEngine] saveBranchingChoice called with missing params:', { caseNumber, firstChoice, secondChoice });
@@ -133,13 +102,6 @@ export function useStoryEngine(progress, updateProgress) {
     }
     const isComplete = options?.isComplete !== false;
 
-    // Normalize + validate choice keys.
-    // Branching narrative keys are expected to be:
-    // - firstChoice: "1A" | "1B" | "1C"
-    // - secondChoice: "1A-2A" .. "1C-2C"
-    //
-    // We've seen malformed keys get persisted (e.g. "A-A-B" or "1B-1B-2C").
-    // Reject/normalize here so downstream story context and pathDecisions lookup stay correct.
     const fc = String(firstChoice).trim().toUpperCase();
     let sc = String(secondChoice).trim().toUpperCase();
 
@@ -151,8 +113,6 @@ export function useStoryEngine(progress, updateProgress) {
       sc = `${fc}-${sc}`;
     }
 
-    // If caller passed a duplicated form like "1B-1B-2C", collapse it.
-    // Keep the trailing "1B-2C" segment.
     const dupMatch = sc.match(/^(1[ABC])-(1[ABC]-2[ABC])$/);
     if (dupMatch) {
       sc = dupMatch[2];
@@ -170,8 +130,6 @@ export function useStoryEngine(progress, updateProgress) {
     }
 
     const nowIso = new Date().toISOString();
-    // Functional update: read the LATEST campaign at write time so branching writes
-    // never clobber a concurrent story advance. Persistence via debounced auto-save.
     updateProgress((prev) => {
       const current = normalizeStoryCampaignShape(prev.storyCampaign);
       const existingChoices = current.branchingChoices || [];
@@ -206,17 +164,19 @@ export function useStoryEngine(progress, updateProgress) {
     return true;
   }, [updateProgress]);
 
-  // This logic was previously in 'activateStoryCase'
   const activateStoryCase = useCallback(({ skipLock = false } = {}) => {
       const caseNumber = storyCampaign.activeCaseNumber;
       if (!caseNumber) return { ok: false, reason: 'missing-case' };
-      
+
+      const pacingActive = !!progress?.settings?.dailyPacingEnabled
+        && !progress?.premiumUnlocked
+        && !storyCampaign.fullUnlock;
+
       if (!skipLock) {
           if (storyCampaign.awaitingDecision) {
               return { ok: false, reason: 'decision-required' };
           }
-          if (storyCampaign.nextStoryUnlockAt) {
-              // Use Date objects for comparison to avoid timezone issues
+          if (pacingActive && storyCampaign.nextStoryUnlockAt) {
               const now = new Date();
               const unlockTime = new Date(storyCampaign.nextStoryUnlockAt);
               if (now < unlockTime) {
@@ -224,12 +184,9 @@ export function useStoryEngine(progress, updateProgress) {
               }
           }
       }
-      
-      // We need to find the case ID for this number.
-      // Since we don't have the full 'cases' list here, we return the caseNumber 
-      // and let the GameContext map it to an ID.
+
       return { ok: true, caseNumber };
-  }, [storyCampaign]);
+  }, [storyCampaign, progress?.settings?.dailyPacingEnabled, progress?.premiumUnlocked]);
 
   return {
       storyCampaign,

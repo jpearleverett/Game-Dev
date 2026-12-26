@@ -1,203 +1,179 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
   Text,
   View,
   Pressable,
-  Dimensions,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Svg, { Path } from 'react-native-svg';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
+import PrimaryButton from '../components/PrimaryButton';
+import ComicPanelCard from '../components/ComicPanelCard';
 import Stagger from '../components/motion/Stagger';
+import { getEndingArtAsset } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
-import { ENDINGS_LIST, ENDING_COUNT, SILHOUETTE_PATHS } from '../data/endingsData';
+import { ENDINGS_LIST, ENDING_COUNT } from '../data/endingsData';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const ENDING_ANOMALY = {
+  clear_sighted: 'bleed',
+  half_drawn: 'subtle',
+  deceived: 'fracture',
+  unproven: 'none',
+};
 
-/**
- * Ending Card Component - Shows locked silhouette or unlocked ending
- */
-function EndingCard({ ending, isUnlocked, discoveredAt, onPress, cardSize, compact }) {
-  const rarityColors = {
-    common: COLORS.fogGray,
-    uncommon: COLORS.successGreen,
-    rare: COLORS.rainBlue,
-    legendary: COLORS.amberLight,
-  };
+function EndingCard({ ending, isUnlocked, discoveredAt, onPress, cardWidth, reducedMotion }) {
+  const art = getEndingArtAsset(ending.id);
+  const accent = ending.color || COLORS.amberLight;
 
-  const cardContent = isUnlocked ? (
+  return (
     <Pressable
       style={({ pressed }) => [
         styles.card,
-        styles.cardUnlocked,
-        { width: cardSize, height: cardSize * 1.3 },
+        {
+          width: cardWidth,
+          borderColor: isUnlocked ? `${accent}88` : 'rgba(157, 150, 141, 0.22)',
+        },
         pressed && styles.cardPressed,
       ]}
       onPress={() => onPress?.(ending)}
+      accessibilityRole="button"
+      accessibilityLabel={isUnlocked ? ending.title : 'Locked ending'}
     >
-      <LinearGradient
-        colors={[ending.color + '40', ending.color + '20', 'rgba(0,0,0,0.3)']}
-        style={styles.cardGradient}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        <View style={styles.cardIconContainer}>
-          <Text style={[styles.cardIcon, { fontSize: compact ? 28 : 36 }]}>
-            {ending.icon}
-          </Text>
-        </View>
-        <Text
-          style={[
-            styles.cardTitle,
-            { fontSize: compact ? FONT_SIZES.xs : FONT_SIZES.sm },
-          ]}
-          numberOfLines={2}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-        >
-          {ending.title}
-        </Text>
-        <View style={styles.cardFooter}>
-          <MaterialCommunityIcons
-            name="check-circle"
-            size={compact ? 12 : 14}
-            color={COLORS.successGreen}
-          />
-          {discoveredAt && (
-            <Text style={[styles.cardDate, { fontSize: compact ? 8 : 10 }]}>
-              {new Date(discoveredAt).toLocaleDateString()}
-            </Text>
-          )}
-        </View>
-      </LinearGradient>
-    </Pressable>
-  ) : (
-    <Pressable
-      style={({ pressed }) => [
-        styles.card,
-        styles.cardLocked,
-        { width: cardSize, height: cardSize * 1.3 },
-        pressed && styles.cardPressed,
-      ]}
-      onPress={() => onPress?.(ending)}
-    >
-      <View style={styles.cardLockedInner}>
-        <View style={styles.silhouetteContainer}>
-          <Svg
-            width={compact ? 32 : 44}
-            height={compact ? 32 : 44}
-            viewBox="0 0 24 24"
-          >
-            <Path
-              d={SILHOUETTE_PATHS[ending.silhouette] || SILHOUETTE_PATHS.crown}
-              fill="rgba(157, 150, 141, 0.3)"
-            />
-          </Svg>
-        </View>
-        <MaterialCommunityIcons
-          name="lock"
-          size={compact ? 16 : 20}
-          color="rgba(157, 150, 141, 0.5)"
-          style={styles.lockIcon}
+      <View style={styles.cardThumbWrap}>
+        <Image
+          source={art}
+          style={[StyleSheet.absoluteFill, !isUnlocked && styles.lockedThumbImg]}
+          contentFit="cover"
+          transition={reducedMotion ? 0 : 200}
         />
-        <Text
-          style={[
-            styles.cardHint,
-            { fontSize: compact ? 8 : 9 },
-          ]}
-          numberOfLines={2}
-        >
-          {ending.hint}
+        <LinearGradient
+          colors={
+            isUnlocked
+              ? ['rgba(12,10,8,0.1)', 'rgba(12,10,8,0.75)']
+              : ['rgba(12,10,8,0.76)', 'rgba(12,10,8,0.92)']
+          }
+          style={StyleSheet.absoluteFill}
+        />
+        {!isUnlocked ? (
+          <View style={styles.lockOverlay}>
+            <MaterialCommunityIcons name="lock-outline" size={24} color="rgba(246,236,219,0.68)" />
+          </View>
+        ) : (
+          <View style={[styles.unlockedDot, { borderColor: accent }]}>
+            <MaterialCommunityIcons name="check" size={12} color={accent} />
+          </View>
+        )}
+      </View>
+
+      <View style={styles.cardBody}>
+        <Text style={[styles.cardBadge, { color: isUnlocked ? accent : COLORS.textMuted }]} numberOfLines={1}>
+          {isUnlocked ? (ending.superPath || 'WORLDVIEW').toUpperCase() : 'UNDISCOVERED'}
+        </Text>
+        <Text style={styles.cardTitle} numberOfLines={2}>
+          {isUnlocked ? ending.title : 'Sealed Finale'}
+        </Text>
+        <Text style={styles.cardHint} numberOfLines={2}>
+          {isUnlocked
+            ? (discoveredAt ? `Discovered ${new Date(discoveredAt).toLocaleDateString()}` : ending.summary)
+            : ending.hint}
         </Text>
       </View>
     </Pressable>
   );
-
-  return cardContent;
 }
 
-/**
- * Ending Detail Modal Content
- */
-function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, compact }) {
+function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, onSelectEnding, reducedMotion }) {
   if (!ending) return null;
+  const art = getEndingArtAsset(ending.id);
+  const accent = ending.color || COLORS.amberLight;
 
   return (
-    <View style={styles.detailContainer}>
+    <ScrollView contentContainerStyle={styles.detailContainer} showsVerticalScrollIndicator={false}>
       <View style={styles.detailHeader}>
         <SecondaryButton label="Back" arrow onPress={onClose} />
       </View>
 
-      <View style={[styles.detailCard, { borderColor: isUnlocked ? ending.color + '60' : COLORS.panelOutline }]}>
-        <LinearGradient
-          colors={isUnlocked 
-            ? [ending.color + '30', 'rgba(31, 27, 24, 0.95)']
-            : ['rgba(40, 36, 32, 0.95)', 'rgba(31, 27, 24, 0.95)']}
-          style={styles.detailGradient}
-        >
-          <View style={styles.detailIconRow}>
-            <Text style={styles.detailIcon}>{isUnlocked ? ending.icon : '❓'}</Text>
-            <View style={styles.detailBadges}>
-              <View style={[styles.pathBadge, { backgroundColor: ending.superPath === 'Aggressive' ? 'rgba(212, 106, 93, 0.2)' : 'rgba(111, 170, 213, 0.2)' }]}>
-                <Text style={[styles.pathBadgeText, { color: ending.superPath === 'Aggressive' ? COLORS.accentPrimary : COLORS.rainBlue }]}>
-                  {ending.superPath}
-                </Text>
-              </View>
-              {isUnlocked && (
-                <View style={styles.unlockedBadge}>
-                  <MaterialCommunityIcons name="check-decagram" size={14} color={COLORS.successGreen} />
-                  <Text style={styles.unlockedBadgeText}>Discovered</Text>
-                </View>
-              )}
-            </View>
+      {isUnlocked ? (
+        <ComicPanelCard
+          source={art}
+          issueTag={`FINALE · ${(ending.superPath || 'WORLDVIEW').toUpperCase()}`}
+          caption={ending.summary}
+          anomalyLevel={ENDING_ANOMALY[ending.id] || 'subtle'}
+          aspectRatio={4 / 3}
+          reducedMotion={reducedMotion}
+        />
+      ) : (
+        <View style={styles.lockedBanner}>
+          <Image source={art} style={[StyleSheet.absoluteFill, styles.lockedThumbImg]} contentFit="cover" />
+          <View style={styles.lockedBannerVeil}>
+            <MaterialCommunityIcons name="lock-outline" size={34} color={COLORS.amberLight} />
+            <Text style={styles.lockedBannerTag}>UNDISCOVERED FINALE</Text>
           </View>
+        </View>
+      )}
 
-          <Text style={styles.detailTitle}>
-            {isUnlocked ? ending.title : 'Unknown Ending'}
-          </Text>
-
-          <Text style={styles.detailSummary}>
-            {isUnlocked ? ending.summary : ending.hint}
-          </Text>
-
-          {isUnlocked && (
-            <>
-              <View style={styles.detailDivider} />
-              <Text style={styles.detailDescription}>
-                {ending.fullDescription}
-              </Text>
-              {discoveredAt && (
-                <Text style={styles.detailDate}>
-                  Discovered: {new Date(discoveredAt).toLocaleDateString('en-US', {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })}
-                </Text>
-              )}
-            </>
-          )}
-
-          {!isUnlocked && (
-            <View style={styles.lockedHintContainer}>
-              <MaterialCommunityIcons name="lightbulb-outline" size={18} color={COLORS.amberLight} />
-              <Text style={styles.lockedHintText}>
-                {ending.hint}
-              </Text>
+      <View style={[styles.detailCard, { borderColor: isUnlocked ? `${accent}66` : COLORS.panelOutline }]}>
+        <View style={styles.detailBadges}>
+          <View style={[styles.pathBadge, { borderColor: `${accent}66`, backgroundColor: `${accent}1A` }]}>
+            <Text style={[styles.pathBadgeText, { color: accent }]}>
+              {ending.superPath || 'Worldview'}
+            </Text>
+          </View>
+          {isUnlocked ? (
+            <View style={styles.unlockedBadge}>
+              <MaterialCommunityIcons name="check-decagram" size={14} color={COLORS.successGreen} />
+              <Text style={styles.unlockedBadgeText}>Discovered</Text>
             </View>
-          )}
-        </LinearGradient>
+          ) : null}
+        </View>
+
+        <Text style={styles.detailTitle}>
+          {isUnlocked ? ending.title : 'Unknown Ending'}
+        </Text>
+
+        <Text style={styles.detailSummary}>
+          {isUnlocked ? ending.summary : ending.hint}
+        </Text>
+
+        {isUnlocked ? (
+          <>
+            <View style={styles.detailDivider} />
+            <Text style={styles.detailDescription}>{ending.fullDescription}</Text>
+            {discoveredAt ? (
+              <Text style={styles.detailDate}>
+                Discovered:{' '}
+                {new Date(discoveredAt).toLocaleDateString('en-US', {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
+              </Text>
+            ) : null}
+            {typeof onSelectEnding === 'function' ? (
+              <PrimaryButton
+                label="Revisit Closing File"
+                onPress={() => onSelectEnding(ending)}
+                style={{ marginTop: SPACING.md }}
+              />
+            ) : null}
+          </>
+        ) : (
+          <View style={styles.lockedHintContainer}>
+            <MaterialCommunityIcons name="lightbulb-outline" size={18} color={COLORS.amberLight} />
+            <Text style={styles.lockedHintText}>{ending.hint}</Text>
+          </View>
+        )}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -212,15 +188,13 @@ export default function EndingGalleryScreen({
   const game = useGame();
   const reducedMotion = !!game?.progress?.settings?.reducedMotion;
 
-  const [selectedEnding, setSelectedEnding] = React.useState(null);
+  const [selectedEnding, setSelectedEnding] = useState(null);
 
-  // Calculate compact gallery card size
   const gridPadding = scaleSpacing(SPACING.md);
-  const gridGap = scaleSpacing(compact ? SPACING.xs : SPACING.sm);
-  const availableWidth = width - gridPadding * 2;
-  const cardSize = Math.floor((availableWidth - gridGap * 3) / 4);
+  const gridGap = scaleSpacing(compact ? SPACING.sm : SPACING.md);
+  const availableWidth = Math.max(260, width - gridPadding * 2);
+  const cardWidth = Math.floor((availableWidth - gridGap) / 2);
 
-  // Prepare endings with unlock status
   const enrichedEndings = useMemo(() => {
     return ENDINGS_LIST.map((ending) => ({
       ...ending,
@@ -229,17 +203,8 @@ export default function EndingGalleryScreen({
     }));
   }, [unlockedEndingIds, endingDetails]);
 
-  // Stats
-  const unlockedCount = unlockedEndingIds.length;
-  const progressPercent = Math.round((unlockedCount / ENDING_COUNT) * 100);
-
-  const handleCardPress = (ending) => {
-    setSelectedEnding(ending);
-  };
-
-  const handleCloseDetail = () => {
-    setSelectedEnding(null);
-  };
+  const unlockedCount = enrichedEndings.filter((e) => e.isUnlocked).length;
+  const progressPercent = Math.round((unlockedCount / Math.max(1, ENDING_COUNT)) * 100);
 
   if (selectedEnding) {
     const isUnlocked = unlockedEndingIds.includes(selectedEnding.id);
@@ -250,8 +215,9 @@ export default function EndingGalleryScreen({
           ending={selectedEnding}
           isUnlocked={isUnlocked}
           discoveredAt={discoveredAt}
-          onClose={handleCloseDetail}
-          compact={compact}
+          onClose={() => setSelectedEnding(null)}
+          onSelectEnding={onSelectEnding}
+          reducedMotion={reducedMotion}
         />
       </ScreenSurface>
     );
@@ -266,66 +232,59 @@ export default function EndingGalleryScreen({
         <SecondaryButton label="Back" arrow onPress={onBack} />
 
         <Stagger reducedMotion={reducedMotion} distance={14}>
-        <View style={styles.header}>
-          <Text style={styles.eyebrow}>THE WAYS IT ENDS</Text>
-          <Text style={[styles.title, { fontSize: moderateScale(compact ? FONT_SIZES.title : FONT_SIZES.display) }]}>
-            ENDING GALLERY
-          </Text>
-          <Text style={[styles.subtitle, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
-            Season 1 · The Under-Map
-          </Text>
-        </View>
-
-        {/* Progress Bar */}
-        <View style={styles.progressContainer}>
-          <View style={styles.progressBar}>
-            <LinearGradient
-              colors={[COLORS.amberLight, COLORS.amberGlow]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={[styles.progressFill, { width: `${progressPercent}%` }]}
-            />
-          </View>
-          <Text style={styles.progressText}>
-            {unlockedCount}/{ENDING_COUNT} Endings Discovered
-          </Text>
-        </View>
-
-        {/* Ending grid */}
-        <View style={[styles.grid, { gap: gridGap }]}>
-          {enrichedEndings.map((ending) => (
-            <EndingCard
-              key={ending.id}
-              ending={ending}
-              isUnlocked={ending.isUnlocked}
-              discoveredAt={ending.discoveredAt}
-              onPress={handleCardPress}
-              cardSize={cardSize}
-              compact={compact}
-            />
-          ))}
-        </View>
-
-        {/* Hint Section */}
-        {unlockedCount < ENDING_COUNT && (
-          <View style={styles.hintSection}>
-            <MaterialCommunityIcons name="information-outline" size={18} color={COLORS.textMuted} />
-            <Text style={styles.hintText}>
-              Tap any card to see hints. Your sealed beliefs and their verdicts decide which worldview you reach.
+          <View style={styles.header}>
+            <Text style={styles.eyebrow}>THE WAYS IT ENDS</Text>
+            <Text style={[styles.title, { fontSize: moderateScale(compact ? FONT_SIZES.title : FONT_SIZES.display) }]}>
+              ENDING GALLERY
+            </Text>
+            <Text style={[styles.subtitle, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
+              Season 1 · The Under-Map of Marden
             </Text>
           </View>
-        )}
 
-        {/* Completionist Message */}
-        {unlockedCount === ENDING_COUNT && (
-          <View style={styles.completionSection}>
-            <Text style={styles.completionIcon}>🏆</Text>
-            <Text style={styles.completionTitle}>Completionist!</Text>
-            <Text style={styles.completionText}>
-              You've discovered every worldview the Under-Map can leave you with.
+          <View style={styles.progressContainer}>
+            <View style={styles.progressBar}>
+              <LinearGradient
+                colors={[COLORS.amberLight, COLORS.amberGlow]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[styles.progressFill, { width: `${progressPercent}%` }]}
+              />
+            </View>
+            <Text style={styles.progressText}>
+              {unlockedCount}/{ENDING_COUNT} Endings Discovered
             </Text>
           </View>
-        )}
+
+          <View style={[styles.grid, { gap: gridGap }]}>
+            {enrichedEndings.map((ending) => (
+              <EndingCard
+                key={ending.id}
+                ending={ending}
+                isUnlocked={ending.isUnlocked}
+                discoveredAt={ending.discoveredAt}
+                onPress={setSelectedEnding}
+                cardWidth={cardWidth}
+                reducedMotion={reducedMotion}
+              />
+            ))}
+          </View>
+
+          {unlockedCount < ENDING_COUNT ? (
+            <View style={styles.hintSection}>
+              <MaterialCommunityIcons name="information-outline" size={18} color={COLORS.textMuted} />
+              <Text style={styles.hintText}>
+                Tap any issue card to inspect clues. Your sealed beliefs and their verdicts decide which ending Marden leaves you with.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.completionSection}>
+              <Text style={styles.completionTitle}>ALL FOUR ENDINGS UNLOCKED</Text>
+              <Text style={styles.completionText}>
+                You've discovered every worldview the Under-Map can leave Ray Coyle with.
+              </Text>
+            </View>
+          )}
         </Stagger>
       </ScrollView>
     </ScreenSurface>
@@ -333,271 +292,106 @@ export default function EndingGalleryScreen({
 }
 
 const styles = StyleSheet.create({
-  surface: {
-    paddingHorizontal: 0,
-  },
-  container: {
-    flexGrow: 1,
-    paddingVertical: SPACING.xl,
-    gap: SPACING.lg,
-  },
-  header: {
-    gap: 2,
-  },
+  surface: { paddingHorizontal: 0 },
+  container: { flexGrow: 1, paddingVertical: SPACING.xl, gap: SPACING.lg },
+  header: { gap: 2 },
   eyebrow: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZES.xs, letterSpacing: 4, color: COLORS.underViolet, textTransform: 'uppercase' },
-  title: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.display,
-    color: COLORS.offWhite,
-    letterSpacing: 4,
-    textTransform: 'uppercase',
-  },
-  subtitle: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-    letterSpacing: 2,
-  },
-  progressContainer: {
-    gap: SPACING.sm,
-  },
-  progressBar: {
-    height: 8,
-    backgroundColor: 'rgba(157, 150, 141, 0.2)',
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  progressText: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-    letterSpacing: 1.2,
-    textAlign: 'center',
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
+  title: { fontFamily: FONTS.secondaryBold, fontSize: FONT_SIZES.display, color: COLORS.offWhite, letterSpacing: 4, textTransform: 'uppercase' },
+  subtitle: { fontFamily: FONTS.mono, fontSize: FONT_SIZES.sm, color: COLORS.textSecondary, letterSpacing: 1.5 },
+  progressContainer: { gap: SPACING.sm },
+  progressBar: { height: 8, backgroundColor: 'rgba(157, 150, 141, 0.2)', borderRadius: 4, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 4 },
+  progressText: { fontFamily: FONTS.mono, fontSize: FONT_SIZES.sm, color: COLORS.textSecondary, letterSpacing: 1.2, textAlign: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   card: {
     borderRadius: RADIUS.md,
+    borderWidth: 1.2,
+    backgroundColor: '#17130F',
     overflow: 'hidden',
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.xs,
   },
-  cardUnlocked: {
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.3)',
+  cardPressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
+  cardThumbWrap: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    position: 'relative',
+    backgroundColor: '#0E0B08',
   },
-  cardLocked: {
-    borderWidth: 1,
-    borderColor: 'rgba(157, 150, 141, 0.2)',
-    backgroundColor: 'rgba(31, 27, 24, 0.8)',
-  },
-  cardPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
-  },
-  cardGradient: {
-    flex: 1,
-    padding: SPACING.sm,
-    justifyContent: 'space-between',
+  lockedThumbImg: { opacity: 0.22 },
+  lockOverlay: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
-  },
-  cardIconContainer: {
-    flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
   },
-  cardIcon: {
-    fontSize: 36,
-  },
-  cardTitle: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textPrimary,
-    textAlign: 'center',
-    letterSpacing: 0.5,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: SPACING.xs,
-  },
-  cardDate: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    color: COLORS.textMuted,
-  },
-  cardLockedInner: {
-    flex: 1,
-    padding: SPACING.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  silhouetteContainer: {
-    opacity: 0.6,
-  },
-  lockIcon: {
+  unlockedDot: {
     position: 'absolute',
-    top: SPACING.xs,
-    right: SPACING.xs,
-  },
-  cardHint: {
-    fontFamily: FONTS.primary,
-    fontSize: 9,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    fontStyle: 'italic',
-  },
-  hintSection: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-    padding: SPACING.md,
-    backgroundColor: 'rgba(157, 150, 141, 0.08)',
-    borderRadius: RADIUS.md,
+    top: 8,
+    right: 8,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 1,
-    borderColor: 'rgba(157, 150, 141, 0.15)',
-  },
-  hintText: {
-    flex: 1,
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textMuted,
-    lineHeight: LINE_HEIGHTS.cozy,
-  },
-  completionSection: {
+    backgroundColor: 'rgba(12,10,8,0.85)',
     alignItems: 'center',
-    padding: SPACING.xl,
-    backgroundColor: 'rgba(241, 197, 114, 0.1)',
+    justifyContent: 'center',
+  },
+  cardBody: { padding: SPACING.sm, gap: 4 },
+  cardBadge: { fontFamily: FONTS.monoBold, fontSize: 9, letterSpacing: 1.4 },
+  cardTitle: { fontFamily: FONTS.secondaryBold, fontSize: FONT_SIZES.md, color: COLORS.offWhite, lineHeight: 20 },
+  cardHint: { fontFamily: FONTS.primary, fontSize: 11.5, color: COLORS.textMuted, lineHeight: 16 },
+  hintSection: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm, padding: SPACING.md,
+    backgroundColor: 'rgba(157, 150, 141, 0.08)', borderRadius: RADIUS.md, borderWidth: 1, borderColor: 'rgba(157, 150, 141, 0.15)',
+  },
+  hintText: { flex: 1, fontFamily: FONTS.primary, fontSize: FONT_SIZES.sm, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
+  completionSection: {
+    alignItems: 'center', padding: SPACING.xl, backgroundColor: 'rgba(241, 197, 114, 0.1)',
+    borderRadius: RADIUS.lg, borderWidth: 1, borderColor: 'rgba(241, 197, 114, 0.3)', gap: SPACING.sm,
+  },
+  completionTitle: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZES.md, color: COLORS.amberLight, letterSpacing: 2 },
+  completionText: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.textSecondary, textAlign: 'center', lineHeight: LINE_HEIGHTS.relaxed },
+  detailContainer: { flexGrow: 1, padding: SPACING.lg, gap: SPACING.lg },
+  detailHeader: { flexDirection: 'row' },
+  lockedBanner: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    borderRadius: RADIUS.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.16)',
+    backgroundColor: '#120E0B',
+  },
+  lockedBannerVeil: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(10,8,6,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  lockedBannerTag: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 2.2, color: COLORS.amberLight },
+  detailCard: {
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.3)',
-    gap: SPACING.sm,
-  },
-  completionIcon: {
-    fontSize: 48,
-  },
-  completionTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.xl,
-    color: COLORS.amberLight,
-    letterSpacing: 2,
-  },
-  completionText: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.md,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    lineHeight: LINE_HEIGHTS.relaxed,
-  },
-  // Detail View Styles
-  detailContainer: {
-    flex: 1,
     padding: SPACING.lg,
-    gap: SPACING.lg,
-  },
-  detailHeader: {
-    flexDirection: 'row',
-  },
-  detailCard: {
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  detailGradient: {
-    padding: SPACING.xl,
-    gap: SPACING.md,
-  },
-  detailIconRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  detailIcon: {
-    fontSize: 56,
-  },
-  detailBadges: {
-    gap: SPACING.xs,
-    alignItems: 'flex-end',
-  },
-  pathBadge: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADIUS.sm,
-  },
-  pathBadgeText: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  unlockedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    backgroundColor: 'rgba(123, 165, 141, 0.15)',
-    borderRadius: RADIUS.sm,
-  },
-  unlockedBadgeText: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.successGreen,
-    letterSpacing: 1,
-  },
-  detailTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.title,
-    color: COLORS.textPrimary,
-    letterSpacing: 2,
-  },
-  detailSummary: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.lg,
-    color: COLORS.textSecondary,
-    lineHeight: LINE_HEIGHTS.relaxed,
-    fontStyle: 'italic',
-  },
-  detailDivider: {
-    height: 1,
-    backgroundColor: 'rgba(157, 150, 141, 0.2)',
-    marginVertical: SPACING.sm,
-  },
-  detailDescription: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.md,
-    color: COLORS.textSecondary,
-    lineHeight: LINE_HEIGHTS.relaxed,
-  },
-  detailDate: {
-    fontFamily: FONTS.mono,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textMuted,
-    marginTop: SPACING.md,
-  },
-  lockedHintContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    backgroundColor: 'rgba(24, 19, 15, 0.92)',
     gap: SPACING.sm,
-    padding: SPACING.md,
-    backgroundColor: 'rgba(241, 197, 114, 0.1)',
-    borderRadius: RADIUS.md,
-    marginTop: SPACING.md,
   },
-  lockedHintText: {
-    flex: 1,
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.md,
-    color: COLORS.amberLight,
-    lineHeight: LINE_HEIGHTS.cozy,
-    fontStyle: 'italic',
+  detailBadges: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACING.sm },
+  pathBadge: { paddingHorizontal: SPACING.sm, paddingVertical: 4, borderRadius: RADIUS.sm, borderWidth: 1 },
+  pathBadgeText: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZES.xs, letterSpacing: 1.2, textTransform: 'uppercase' },
+  unlockedBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: SPACING.sm, paddingVertical: 4,
+    backgroundColor: 'rgba(123, 165, 141, 0.15)', borderRadius: RADIUS.sm,
   },
+  unlockedBadgeText: { fontFamily: FONTS.mono, fontSize: FONT_SIZES.xs, color: COLORS.successGreen, letterSpacing: 1 },
+  detailTitle: { fontFamily: FONTS.secondaryBold, fontSize: FONT_SIZES.title, color: COLORS.textPrimary, letterSpacing: 1.5 },
+  detailSummary: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.textSecondary, lineHeight: LINE_HEIGHTS.relaxed, fontStyle: 'italic' },
+  detailDivider: { height: 1, backgroundColor: 'rgba(157, 150, 141, 0.2)', marginVertical: SPACING.xs },
+  detailDescription: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.textSecondary, lineHeight: LINE_HEIGHTS.relaxed },
+  detailDate: { fontFamily: FONTS.mono, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, marginTop: SPACING.xs },
+  lockedHintContainer: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm, padding: SPACING.md,
+    backgroundColor: 'rgba(241, 197, 114, 0.1)', borderRadius: RADIUS.md, marginTop: SPACING.xs,
+  },
+  lockedHintText: { flex: 1, fontFamily: FONTS.primary, fontSize: FONT_SIZES.md, color: COLORS.amberLight, lineHeight: LINE_HEIGHTS.cozy, fontStyle: 'italic' },
 });

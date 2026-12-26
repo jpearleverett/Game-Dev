@@ -5,6 +5,8 @@ import Svg, { Line as SvgLine, Circle as SvgCircle } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
+import ComicPanelCard from '../components/ComicPanelCard';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import DustLayer from '../components/DustLayer';
 import Celebration from '../components/Celebration';
 import PressableScale from '../components/PressableScale';
@@ -40,16 +42,12 @@ const KIND_META = {
 };
 const metaFor = (kind) => KIND_META[kind] || KIND_META[FRAGMENT_KIND.PHENOMENON];
 
-// Per-belief tone (the design cycles amber → violet → cyan across the cards).
 const BELIEF_TONES = [COLORS.amberLight, COLORS.underViolet, COLORS.underCyan];
 const toneFor = (i) => BELIEF_TONES[i % BELIEF_TONES.length];
 
-// Diegetic hold while the next chapter finishes taking shape (usually an instant
-// cache hit via the prefetch; on a cold cache this dresses the honest wait as the
-// threshold itself instead of a spinner).
 const CROSSING_LINES = [
   'The threshold takes what it is owed.',
-  'The city is answering your reading.',
+  'Marden is answering your reading.',
   'The Under-Map is settling into its next shape.',
   'Hold. Something on the other side is finishing its sentence.',
 ];
@@ -62,9 +60,6 @@ function ThresholdHold({ active, reducedMotion }) {
     return () => clearInterval(t);
   }, [active, reducedMotion]);
   if (!active) return null;
-  // Blocks input on purpose: this covers the live footer during a wait that can
-  // run tens of seconds, and pointerEvents="none" let taps land on the buttons
-  // underneath it (Reconsider, in particular, mid-cross).
   return (
     <View style={styles.crossingOverlay}>
       <MaterialCommunityIcons name="door-open" size={26} color={COLORS.underViolet} />
@@ -74,7 +69,6 @@ function ThresholdHold({ active, reducedMotion }) {
   );
 }
 
-/** A small staked-fragment constellation glyph, tone-colored (design's belief-glyph). */
 function BeliefGlyph({ tone, on }) {
   const pts = [
     { x: 26, y: 10 }, { x: 42, y: 34 }, { x: 10, y: 34 },
@@ -98,6 +92,7 @@ export default function TheoryScreen({ navigation, route }) {
   const {
     progress,
     recordUnderMapTheory,
+    retractUnderMapTheory,
     completeLogicPuzzle,
     selectDecisionBeforePuzzle,
     prefetchTheoryBranches,
@@ -108,25 +103,19 @@ export default function TheoryScreen({ navigation, route }) {
 
   const storyCampaign = progress?.storyCampaign || {};
   const caseNumber = route?.params?.caseNumber || storyCampaign.activeCaseNumber || null;
-  const caseId = route?.params?.caseId || game.activeCase?.id || null;
-  // From the CASE being sealed first. Everything downstream (recordUnderMapTheory,
-  // the prefetch's TOTAL_CHAPTERS guard, crossThreshold's sealedChapter) keys on
-  // the case number, so preferring the campaign's own position meant a campaign
-  // that had drifted sealed the belief against the wrong chapter and the verdict
-  // could never resolve it.
+  const matchingActiveCase = game.activeCase?.caseNumber === caseNumber ? game.activeCase : null;
+  const caseId = route?.params?.caseId || matchingActiveCase?.id || null;
   const chapter = (caseNumber ? parseCaseNumber(caseNumber).chapter : null) ?? storyCampaign.chapter ?? null;
+  const isFinale = Boolean(chapter && chapter >= TOTAL_CHAPTERS);
 
   const map = useMemo(
     () => normalizeUnderMap(storyCampaign.underMap),
     [storyCampaign.underMap],
   );
 
-  // CLARITY (Move 3): how truly the player has read the hidden world so far, and
-  // the most recent belief the story has borne out or subverted.
-  // Only nodes the player actually read TRUE. A blurred or foil-claimed node
-  // still stores the true revelation, so anything unfiltered leaks the answer.
+  // Only nodes the player actually read TRUE (exclude blurred AND foil-claimed nodes).
   const surfacedNodes = useMemo(
-    () => (Array.isArray(map.nodes) ? map.nodes : []).filter((n) => n && n.revelation && !n.unresolvedReading),
+    () => (Array.isArray(map.nodes) ? map.nodes : []).filter((n) => n && n.revelation && !n.unresolvedReading && !n.foilClaimed),
     [map.nodes],
   );
   const cl = useMemo(() => clarity(map), [map]);
@@ -137,19 +126,11 @@ export default function TheoryScreen({ navigation, route }) {
     : variant === 'deceived' ? 'The hidden world is wearing the shape you want.'
     : 'No belief has been borne out yet.';
 
-  // The competing beliefs (the chapter decision, framed as interpretations of the
-  // hidden world). Prefer options passed from the CaseFile; otherwise resolve them
-  // ourselves so a direct/resumed entry still works.
-  // getStoryEntry is the SYNCHRONOUS in-memory lookup, which is empty on a
-  // resumed session: entering the climax straight from the Desk found no
-  // pathDecisions and rendered "the chapter's competing readings did not come
-  // through" over a chapter that had them on disk all along. Hydrate the same
-  // way the Case File builds its read-back, and hold the screen while it lands.
   const [hydratedMeta, setHydratedMeta] = useState(null);
   const [metaPending, setMetaPending] = useState(false);
   const metaPathKey = storyCampaign.pathHistory?.[chapter] || storyCampaign.currentPathKey || ROOT_PATH_KEY;
   useEffect(() => {
-    if (game.activeCase?.storyMeta || !caseNumber) { setMetaPending(false); return undefined; }
+    if (matchingActiveCase?.storyMeta || !caseNumber) { setMetaPending(false); return undefined; }
     const sync = getStoryEntry(caseNumber, metaPathKey, null);
     if (sync) { setHydratedMeta(sync); setMetaPending(false); return undefined; }
     let cancelled = false;
@@ -159,20 +140,20 @@ export default function TheoryScreen({ navigation, route }) {
       .catch(() => { if (!cancelled) setHydratedMeta(null); })
       .finally(() => { if (!cancelled) setMetaPending(false); });
     return () => { cancelled = true; };
-  }, [caseNumber, metaPathKey, game.activeCase?.storyMeta]);
+  }, [caseNumber, metaPathKey, matchingActiveCase?.storyMeta]);
 
   const resolvedDecision = useMemo(() => {
-    const storyMeta = game.activeCase?.storyMeta || hydratedMeta || null;
+    const storyMeta = matchingActiveCase?.storyMeta || hydratedMeta || null;
     const branchingPath = (storyCampaign.branchingChoices || [])
       .find((bc) => bc.caseNumber === caseNumber)?.secondChoice || null;
     return resolveStoryDecision({
-      activeCaseStoryDecision: game.activeCase?.storyDecision,
+      activeCaseStoryDecision: matchingActiveCase?.storyDecision,
       metaDecision: storyMeta?.decision,
       metaPathDecisions: storyMeta?.pathDecisions,
       subchapterLetter: caseNumber ? caseNumber.slice(3, 4) : null,
       branchingPath,
     });
-  }, [game.activeCase, hydratedMeta, caseNumber, storyCampaign.branchingChoices]);
+  }, [matchingActiveCase, hydratedMeta, caseNumber, storyCampaign.branchingChoices]);
 
   const beliefs = useMemo(() => {
     const passed = route?.params?.decisionOptions;
@@ -180,24 +161,20 @@ export default function TheoryScreen({ navigation, route }) {
     return decisionOptionsFrom(resolvedDecision);
   }, [route?.params?.decisionOptions, resolvedDecision]);
 
-  // The path-specific framing of the climax question. Generated for all nine
-  // paths every chapter and, until now, never rendered anywhere.
   const beliefIntro = useMemo(
     () => route?.params?.decisionIntro || decisionIntroFrom(resolvedDecision),
     [route?.params?.decisionIntro, resolvedDecision],
   );
 
   const [beliefKey, setBeliefKey] = useState(null);
-  // FIELD NOTE: first contact with evidence echoes (the ◆/◇ marks) — teach what
-  // they mean the first time a belief actually carries evidence.
   const [fieldNote, setFieldNote] = useState(null);
   useEffect(() => {
     if (!beliefs.some((b) => Array.isArray(b.evidence) && b.evidence.length)) return;
     if ((progress?.seenLessons || {})[FIELD_NOTES.echoes.key]) return;
     setFieldNote(FIELD_NOTES.echoes);
     markLessonSeen?.(FIELD_NOTES.echoes.key);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const [expanded, setExpanded] = useState(() => new Set()); // fragments whose clue is opened
+  }, [beliefs, progress?.seenLessons, markLessonSeen]);
+  const [expanded, setExpanded] = useState(() => new Set());
   const [sealed, setSealed] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [genError, setGenError] = useState(null);
@@ -210,33 +187,24 @@ export default function TheoryScreen({ navigation, route }) {
   const buildTheoryMapForBelief = useCallback((belief) => {
     if (!belief) return map;
     const fragmentIds = map.fragments.map((f) => f.id);
-    if (!fragmentIds.length) return map;
     const interpretation = belief.title || belief.focus || 'A reading of the hidden world.';
     const rejected = beliefs
       .filter((b) => b && b.key !== belief.key)
       .map((b) => b.title || b.focus || '')
       .filter(Boolean);
-    // `grounded` (did the player pick the evidence-supported reading?) steers
-    // beliefResolution in the prefetched generation, so it must be on the map here.
     return umRecordTheory(map, { chapter, fragmentIds, interpretation, rejected, grounded: belief.grounded ?? null });
   }, [beliefs, chapter, map]);
 
-  // EVIDENCE ECHOES: does a belief's cited evidence match a truth the player has
-  // actually surfaced? Matched lines burn solid (the map vouches for them);
-  // unmatched ones stay hollow — the reading leans on something never mapped.
   const evidenceSurfaced = useCallback((ev) => {
     const normTxt = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const e = normTxt(ev);
     if (!e) return false;
     return map.nodes.some((n) => {
-      if (n.unresolvedReading) return false; // a blurred node vouches for nothing
+      if (n.unresolvedReading || n.foilClaimed) return false;
       const r = normTxt(n.revelation);
       if (!r) return false;
       if (r.includes(e) || e.includes(r)) return true;
       const ew = new Set(e.split(' ').filter((w) => w.length >= 5));
-      // Count DISTINCT shared words. Counting every occurrence let one word
-      // repeated twice in a revelation vouch for a reading it has nothing to do
-      // with, and the ◆ mark is the whole basis of the evidence-grounded choice.
       const rw = new Set(r.split(' ').filter((w) => w.length >= 5));
       let hits = 0;
       rw.forEach((w) => { if (ew.has(w)) hits += 1; });
@@ -247,14 +215,6 @@ export default function TheoryScreen({ navigation, route }) {
   useEffect(() => {
     if (!caseNumber || !beliefs.length || chapter >= TOTAL_CHAPTERS) return;
     if (typeof prefetchTheoryBranches !== 'function') return;
-    // CRITICAL: do NOT re-run after the belief is sealed. Sealing calls
-    // recordUnderMapTheory, which mutates the campaign Under-Map (M0 → M1). That
-    // re-renders this screen with a new `map`, which would otherwise re-fire this
-    // effect and prefetch the next chapter from a DOUBLE-recorded map (M1 already
-    // holds the theory). That overwrites the correctly-signed speculative prefetch
-    // with a wrong-signature one, so crossThreshold's signature check misses and the
-    // player eats a full from-scratch regeneration. Freezing the prefetch at the
-    // pre-seal map keeps the signatures aligned so the cross is an instant cache hit.
     if (sealed) return;
     const underMapByOption = {};
     beliefs.forEach((belief) => {
@@ -270,8 +230,6 @@ export default function TheoryScreen({ navigation, route }) {
     prefetchTheoryBranches(caseNumber, underMapByOption);
   }, [beliefs, buildTheoryMapForBelief, caseNumber, chapter, prefetchTheoryBranches, storyCampaign.branchingChoices, sealed]);
 
-  // Evidence is read-only reference: tapping a fragment expands its full clue to help
-  // the player weigh their reading. It is NOT staked/graded — the belief is the choice.
   const toggleExpand = useCallback((id) => {
     selectionHaptic();
     setExpanded((prev) => {
@@ -283,26 +241,17 @@ export default function TheoryScreen({ navigation, route }) {
 
   const sealTheory = useCallback(() => {
     if (sealed) return;
-    // A belief must be chosen (when options exist) — it IS the chapter decision.
     if (beliefs.length && !chosenBelief) {
       impactHaptic(Haptics.ImpactFeedbackStyle.Rigid);
       setGenError('Choose what you believe before you seal it.');
       return;
     }
-    // All collected fragments are recorded with the sealed reading (for the record /
-    // Codex). There is no player-facing staking — evidence is reference, not a choice.
     const fragmentIds = map.fragments.map((f) => f.id);
-    // No placeholder fallback. This used to seal the literal string "A reading of
-    // the hidden world." whenever pathDecisions failed to generate, which then
-    // became the belief in the Codex, in the closing report, and in the next
-    // chapter's prompt as the thing the player committed to.
     const interpretation = chosenBelief?.title || chosenBelief?.focus || '';
     if (!interpretation) {
-      setGenError('The chapter\'s readings did not come through. Go back and re-enter the climax to try again.');
+      setGenError("The chapter's readings did not come through. Go back and re-enter the climax to try again.");
       return;
     }
-    // The readings the player turned away from — these seed "The Other Reader" (the
-    // foil born from the road not taken). underMap.recordTheory takes the strongest.
     const rejected = beliefs
       .filter((b) => b && b.key !== chosenBelief?.key)
       .map((b) => b.title || b.focus || '')
@@ -310,20 +259,12 @@ export default function TheoryScreen({ navigation, route }) {
     const sealedMap = chosenBelief ? buildTheoryMapForBelief(chosenBelief) : map;
     sealedMapRef.current = sealedMap;
 
-    // The belief is the chapter decision: store it as the pre-decision (drives the
-    // branch into the next chapter) AND record it on the Under-Map as a sealed theory.
     selectDecisionBeforePuzzle?.(
       chosenBelief?.key || 'A',
       { title: chosenBelief?.title, focus: chosenBelief?.focus },
       caseNumber,
       { underMap: sealedMap },
     );
-    // Always record the belief. It used to be gated on holding at least one
-    // fragment, which meant a player who reached the climax with an empty map
-    // (a fallback scene with no tappable phrases is enough) lost the seal
-    // outright: no theory, no foil creed, no verdict, and an ending computed
-    // from a campaign missing a chapter's belief. fragmentIds is recorded but
-    // read by nothing, so it was never a fit gate for the chapter's one decision.
     recordUnderMapTheory?.({ chapter, fragmentIds, interpretation, rejected, grounded: chosenBelief?.grounded ?? null });
 
     setGenError(null);
@@ -335,8 +276,15 @@ export default function TheoryScreen({ navigation, route }) {
     else { Animated.spring(sealAnim, { toValue: 1, friction: 5, tension: 60, useNativeDriver: true }).start(); }
   }, [sealed, beliefs, chosenBelief, map, buildTheoryMapForBelief, selectDecisionBeforePuzzle, caseNumber, recordUnderMapTheory, chapter, audio, sealAnim, reducedMotion]);
 
-  // Cross into the next chapter: pre-warm generation under the SAME key the advance
-  // will set, then apply the sealed decision (clobber-safe) and navigate.
+  const handleReconsider = useCallback(() => {
+    if (continuing) return;
+    selectionHaptic();
+    retractUnderMapTheory?.(chapter);
+    sealedMapRef.current = null;
+    setSealed(false);
+    setGenError(null);
+  }, [continuing, retractUnderMapTheory, chapter]);
+
   const crossThreshold = useCallback(async () => {
     if (continuing || !caseNumber) return;
     const pre = storyCampaign.preDecision;
@@ -347,18 +295,14 @@ export default function TheoryScreen({ navigation, route }) {
     setContinuing(true);
     setGenError(null);
 
-    // FINALE (Move 3, §5): after the last chapter's belief is sealed there is no
-    // chapter to generate — the clarity spectrum decides which ending is reached.
     const sealedChapter = parseCaseNumber(caseNumber).chapter;
     if (sealedChapter >= TOTAL_CHAPTERS) {
-      const ending = selectEnding(map);
+      const ending = selectEnding(sealedMapRef.current || map);
       unlockEnding?.(ending.id, {
         variant: ending.variant,
         clarityRatio: ending.clarity?.ratio ?? 0,
         finalChapter: sealedChapter,
       });
-      // Freeze the campaign in its post-game state: marks 012C complete and clears
-      // the pre-decision so the ending can't be re-sealed/re-triggered from here.
       game.markCampaignComplete?.({ caseNumber, endingId: ending.id });
       navigation.replace('Ending', { ending });
       return;
@@ -377,12 +321,6 @@ export default function TheoryScreen({ navigation, route }) {
     ];
     const nextPathKey = computeBranchPathKey(nextChoiceHistory, nextChapter);
 
-    // Wait for the next chapter to be READY before crossing — navigating early drops
-    // the player into placeholder/fallback prose, which reads as broken. The sealed-
-    // belief prefetch (kicked on mount, kept correctly-signed by the `sealed` guard
-    // above) means this is usually an instant cache hit; when it isn't, the honest
-    // "Crossing…" hold is still better than fallback text. We pass the sealed-belief
-    // map + requireFreshUnderMap so the lookup is keyed to THIS belief.
     const waitStart = Date.now();
     let ensured;
     try {
@@ -395,20 +333,14 @@ export default function TheoryScreen({ navigation, route }) {
       setGenError('The next chapter would not take shape. Tap to try again.');
       return;
     }
-    // ensureStoryContent RESOLVES with { ok: false } on a generation failure; it
-    // does not throw. The catch above was therefore dead, and a failed generation
-    // advanced the campaign into a chapter with no content: the player crossed
-    // the threshold into a blank case behind a fresh gate.
     if (ensured && ensured.ok === false) {
       setContinuing(false);
       setGenError('The next chapter would not take shape. Tap to try again.');
       return;
     }
-    // How long the player ACTUALLY waited at the threshold (cache hit ≈ 0).
     analytics.logEvent('generation_wait', { where: 'cross-threshold', ms: Date.now() - waitStart });
 
     completeLogicPuzzle?.({ caseId, caseNumber, mistakes: 0 });
-    // Cross via the wax-seal chapter-close (design's Sealed screen).
     navigation.replace('Sealed', {
       beliefTitle: chosenBelief?.title || (map.theories[0] && map.theories[0].interpretation) || null,
       chapter: sealedChapter,
@@ -424,7 +356,6 @@ export default function TheoryScreen({ navigation, route }) {
       {!reducedMotion ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}><DustLayer /></View>
       ) : null}
-      {/* light-shaft from above — the threshold (design) */}
       <View pointerEvents="none" style={styles.lightShaft} />
 
       <View style={styles.header}>
@@ -434,12 +365,23 @@ export default function TheoryScreen({ navigation, route }) {
         </View>
         <Text style={styles.title}>What do you believe?</Text>
         <Text style={styles.lede}>
-          Choose what you believe is really happening beneath Ashport. The chapter ahead bears your reading out — or subverts it — and steers where the story goes.
+          {isFinale
+            ? 'Choose what you believe is really happening beneath Marden. Nothing after this tests it — this final reading closes the case.'
+            : 'Choose what you believe is really happening beneath Marden. The chapter ahead bears your reading out — or subverts it — and steers where the story goes.'}
         </Text>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* How the LAST belief was borne out, and the player's running Clarity */}
+        <ComicPanelCard
+          source={COMIC_SCREENS.theory_header}
+          issueTag={chapter ? `CHAPTER ${String(chapter).padStart(2, '0')} · THRESHOLD` : 'THEORY BOARD'}
+          anomalyLevel="bleed"
+          aspectRatio={16 / 9}
+          compact
+          reducedMotion={reducedMotion}
+          style={{ marginBottom: SPACING.md }}
+        />
+
         {lastResolved ? (
           <View style={[styles.resolvedCard, lastResolved.correct ? styles.resolvedTrue : styles.resolvedFalse]}>
             <View style={styles.resolvedHeader}>
@@ -463,10 +405,6 @@ export default function TheoryScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {/* What the map has revealed so far (context for the choice; full list in the Codex).
-            Blurred and foil-claimed nodes are excluded: their `revelation` holds the TRUE
-            reading even when the player read it wrong, so listing them printed the answer
-            that the re-read gate and the whole choose-the-truth step exist to withhold. */}
         {surfacedNodes.length > 0 ? (
           <>
             <Text style={styles.sectionLabel}>WHAT THE MAP HAS REVEALED</Text>
@@ -485,7 +423,6 @@ export default function TheoryScreen({ navigation, route }) {
           </>
         ) : null}
 
-        {/* YOUR EVIDENCE — read-only reference to weigh BEFORE the choice. Tap to read a clue. */}
         <Text style={[styles.sectionLabel, { marginTop: surfacedNodes.length ? SPACING.lg : 0 }]}>YOUR EVIDENCE</Text>
         {map.fragments.length === 0 ? (
           <Text style={styles.muted}>You collected no fragments this chapter — the map stays dark. You can still commit a read.</Text>
@@ -523,15 +460,14 @@ export default function TheoryScreen({ navigation, route }) {
           </>
         )}
 
-        {/* WHAT DO YOU BELIEVE? — the chapter's one decision, the climax (last, above SEAL) */}
         <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>WHAT DO YOU BELIEVE?</Text>
         {beliefs.length > 0 && beliefIntro ? (
           <Text style={styles.beliefIntro}>{beliefIntro}</Text>
         ) : null}
         {beliefs.length > 0 ? (
           <Text style={styles.sectionHint}>
-            {chapter >= TOTAL_CHAPTERS
-              ? 'Your one real choice. Nothing after this tests it; this is the reading Jack walks out with.'
+            {isFinale
+              ? 'Your one real choice. Nothing after this tests it; this is the reading Ray walks out with.'
               : 'Your one real choice. The chapter ahead bears it out — or subverts it.'}
           </Text>
         ) : null}
@@ -603,7 +539,9 @@ export default function TheoryScreen({ navigation, route }) {
             <Text style={styles.sealedKicker}>THEORY SEALED</Text>
             {chosenBelief?.title ? <Text style={styles.sealedBelief}>“{chosenBelief.title}”</Text> : null}
             <Text style={styles.sealedText}>
-              You've committed your reading. Cross the threshold — the next chapter will answer it.
+              {isFinale
+                ? 'Your final reading is sealed. Cross the threshold — Marden delivers its closing reckoning.'
+                : "You've committed your reading. Cross the threshold — the next chapter will answer it."}
             </Text>
           </Animated.View>
         ) : null}
@@ -613,7 +551,7 @@ export default function TheoryScreen({ navigation, route }) {
         <SecondaryButton
           label={sealed ? 'Reconsider' : 'Back'}
           size="compact"
-          onPress={() => (sealed ? setSealed(false) : navigation.goBack())}
+          onPress={sealed ? handleReconsider : () => navigation.goBack()}
           icon={<MaterialCommunityIcons name={sealed ? 'lock-open-variant-outline' : 'arrow-left'} size={16} color={COLORS.textSecondary} />}
         />
         {!sealed ? (

@@ -12,16 +12,21 @@ import {
   Text,
   View,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 
 import TypewriterText from "./TypewriterText";
+import ComicPanelCard from "./ComicPanelCard";
+import ComicPanelLightbox from "./ComicPanelLightbox";
 import { FONTS, FONT_SIZES } from "../constants/typography";
 import { SPACING, RADIUS } from "../constants/layout";
 import { COLORS } from "../constants/colors";
 import { useGame } from "../context/GameContext";
 import { useAudioOptional } from "../context/AudioContext";
 import { mapDepth } from "../data/underMap";
+import { LOCATION_ANCHORS, normalizeVisualBeat } from "../data/visualBible";
+import { comicPanelService } from "../services/ComicPanelService";
 import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { paginateNarrativeSegments, calculatePaginationParams } from "../utils/textPagination";
 
@@ -46,27 +51,29 @@ const NOIR_PADDING = {
   vertical: 48,
 };
 
-// Page types for the paginated narrative
+// Page types for the graphic-novel + dossier narrative
 const PAGE_TYPES = {
+  PANEL: 'panel',
   NARRATIVE: 'narrative',
   CHOICE: 'choice',
+  LOADING: 'loading',
 };
 
-/**
- * BranchingNarrativeReader - Paginated interactive story with choices
- *
- * Now uses fixed-height pages to prevent the background from resizing.
- * Structure:
- * - Opening pages (paginated text)
- * - First choice page
- * - Middle pages (paginated text based on first choice)
- * - Second choice page
- * - Ending pages (paginated text based on both choices)
- */
+// Safe haptics helper (web / simulator safe)
+function triggerImpact(style) {
+  try {
+    Haptics.impactAsync?.(style)?.catch?.(() => {});
+  } catch (_e) { /* noop */ }
+}
+
+function triggerNotification(type) {
+  try {
+    Haptics.notificationAsync?.(type)?.catch?.(() => {});
+  } catch (_e) { /* noop */ }
+}
 
 // Inline tappable phrase component
 // EXAMINE: ink-tones for fragment kinds, tuned to read on the aged-paper texture.
-// Anomaly inks matched to the design's k-text-* values (on aged paper).
 const KIND_INK = {
   symbol: '#97681a',
   place: '#2f6f7e',
@@ -79,7 +86,6 @@ const KIND_TINT = {
   person: 'rgba(154,59,46,0.16)',
   phenomenon: 'rgba(106,74,160,0.16)',
 };
-// rgb triples (for the shimmer's animated highlight — see InlineTappablePhrase).
 const KIND_RGB = {
   symbol: '151,104,26',
   place: '47,111,126',
@@ -95,27 +101,16 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
   isFragment,
   onTap,
   isRevealed,
-  shimmer, // shared Animated.Value (0..1) — pulses uncollected anomalies to invite the tap
-  // The phrase as the DETAIL declares it. `phrase` above is the prose casing,
-  // which is what gets rendered; this is the key everything else agrees on.
-  // Reporting the prose casing while isRevealed read the canonical one meant a
-  // phrase whose casing differed (the model writes "the tide ledger", the prose
-  // says "The Tide Ledger") could be tapped forever without ever being marked
-  // collected: no tint, and the page's anomaly meter never completed.
+  shimmer,
   canonicalPhrase,
 }) {
   const handlePress = useCallback(() => {
-    Haptics.impactAsync(
-      isRevealed ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium
+    triggerImpact(
+      isRevealed ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium,
     );
     onTap({ phrase: canonicalPhrase || phrase, note, evidenceCard, kind, isFragment, isRevealed });
   }, [isRevealed, phrase, canonicalPhrase, note, evidenceCard, kind, isFragment, onTap]);
 
-  // Fragment anomalies get a kind-colored ink treatment so the things that
-  // "don't belong" visibly stand out from ordinary observations.
-  // Keep the page's typewriter font; mark anomalies with kind-colored ink + an
-  // underline so the things that "don't belong" stand out without breaking the
-  // monospace rhythm of the prose.
   const fragmentStyle = isFragment
     ? {
         color: KIND_INK[kind] || KIND_INK.phenomenon,
@@ -134,10 +129,6 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
       : isRevealed ? styles.inlineTappableRevealed : styles.inlineTappableUnrevealed,
   ];
 
-  // Uncollected anomalies breathe — a kind-colored highlight that pulses up and back
-  // to say "something here doesn't belong, tap me." Collected ones go solid. Ordinary
-  // observations never pulse. NOTE: we animate backgroundColor (not opacity) because
-  // opacity on a nested <Text> is a no-op in RN — inline text isn't its own view layer.
   if (isFragment && !isRevealed && shimmer) {
     const rgb = KIND_RGB[kind] || KIND_RGB.phenomenon;
     const backgroundColor = shimmer.interpolate({
@@ -160,13 +151,14 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
 
 // Parse narrative text for tappable phrases
 function parseTextWithDetails(text, details) {
-  if (!details || details.length === 0) {
-    return [{ type: 'text', content: text }];
+  if (!details || details.length === 0 || !text) {
+    return [{ type: 'text', content: text || '' }];
   }
 
   const phrasePositions = [];
+  const lowerText = text.toLowerCase();
   for (const detail of details) {
-    const lowerText = text.toLowerCase();
+    if (!detail?.phrase) continue;
     const lowerPhrase = detail.phrase.toLowerCase();
     let startIndex = 0;
 
@@ -176,17 +168,13 @@ function parseTextWithDetails(text, details) {
       phrasePositions.push({
         start: pos,
         end: pos + detail.phrase.length,
-        detail: detail,
+        detail,
         actualPhrase: text.substring(pos, pos + detail.phrase.length),
       });
       startIndex = pos + 1;
     }
   }
 
-  // Earliest first; on a tie the longest match wins, and a fragment anomaly
-  // beats a plain observation. Without the tiebreaks this was insertion order,
-  // so an ordinary detail sharing a start offset could swallow a fragment and
-  // leave it permanently uncollectable.
   phrasePositions.sort((a, b) => (
     (a.start - b.start)
     || ((b.end - b.start) - (a.end - a.start))
@@ -229,21 +217,18 @@ const NarrativeTextWithDetails = React.memo(function NarrativeTextWithDetails({
   revealedDetails,
   textStyle,
   reducedMotion,
-  dropCap, // raise the first letter into a versal — the scene "sets" like a printed page
+  dropCap,
 }) {
   const segments = useMemo(() => parseTextWithDetails(text, details), [text, details]);
   const shimmer = useRef(new Animated.Value(0)).current;
 
-  // Run one shared pulse for the whole page while any anomaly is still uncollected.
   const hasUncollected = useMemo(
     () => segments.some((s) => s.type === 'tappable' && s.detail.__fragment && !revealedDetails.has(s.detail.phrase)),
     [segments, revealedDetails],
   );
   useEffect(() => {
-    // backgroundColor isn't native-drivable, so this loop runs on the JS driver.
-    if (reducedMotion || !hasUncollected || !isActive) { shimmer.setValue(0); return undefined; }
-    if (reducedMotion) {
-      pulseAnim.setValue(1);
+    if (reducedMotion || !hasUncollected || !isActive) {
+      shimmer.setValue(0);
       return undefined;
     }
     const loop = Animated.loop(Animated.sequence([
@@ -256,7 +241,6 @@ const NarrativeTextWithDetails = React.memo(function NarrativeTextWithDetails({
 
   const renderSegment = (segment, index) => {
     if (segment.type === 'text') {
-      // Drop-cap: raise the first letter of the scene opening into a versal.
       if (index === 0 && dropCap) {
         const ci = segment.content.search(/\S/);
         if (ci !== -1) {
@@ -293,8 +277,7 @@ const NarrativeTextWithDetails = React.memo(function NarrativeTextWithDetails({
   return <Text style={textStyle}>{segments.map(renderSegment)}</Text>;
 });
 
-// Per-page anomaly meter — turns reading into a hunt. Ticks + flares a kind-colored
-// mote each time you sense one, and stamps the page once every anomaly is collected.
+// Per-page anomaly meter
 const AnomalyMeter = React.memo(function AnomalyMeter({ total, found, reducedMotion }) {
   const prev = useRef(found);
   const pulse = useRef(new Animated.Value(0)).current;
@@ -304,7 +287,7 @@ const AnomalyMeter = React.memo(function AnomalyMeter({ total, found, reducedMot
   useEffect(() => {
     if (found > prev.current) {
       if (found >= total && total > 0) {
-        Haptics.notificationAsync?.(Haptics.NotificationFeedbackType.Success).catch?.(() => {});
+        triggerNotification(Haptics.NotificationFeedbackType.Success);
       }
       if (!reducedMotion) {
         pulse.setValue(0); moteY.setValue(0); moteO.setValue(1);
@@ -357,14 +340,18 @@ const ObservationPopup = React.memo(function ObservationPopup({
       Animated.spring(slideAnim, { toValue: 0, friction: 8, tension: 100, useNativeDriver: true }),
       Animated.timing(opacityAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
     ]).start();
-  }, []);
+  }, [reducedMotion, slideAnim, opacityAnim]);
 
   const handleDismiss = useCallback(() => {
+    if (reducedMotion) {
+      onDismiss();
+      return;
+    }
     Animated.parallel([
       Animated.timing(slideAnim, { toValue: 50, duration: 150, useNativeDriver: true }),
       Animated.timing(opacityAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
     ]).start(onDismiss);
-  }, [onDismiss, slideAnim, opacityAnim]);
+  }, [onDismiss, slideAnim, opacityAnim, reducedMotion]);
 
   return (
     <Modal visible={true} transparent={true} animationType="none" statusBarTranslucent={true} onRequestClose={handleDismiss}>
@@ -412,7 +399,7 @@ const ChoiceButton = React.memo(function ChoiceButton({
   reducedMotion,
 }) {
   const scaleAnim = useRef(new Animated.Value(0)).current;
-  const { moderateScale, scaleSpacing, scaleRadius, sizeClass } = useResponsiveLayout();
+  const { moderateScale, sizeClass } = useResponsiveLayout();
   const compact = sizeClass === 'xsmall' || sizeClass === 'small';
 
   useEffect(() => {
@@ -427,15 +414,13 @@ const ChoiceButton = React.memo(function ChoiceButton({
       delay: index * 100,
       useNativeDriver: true,
     }).start();
-  }, [index]);
+  }, [index, reducedMotion, scaleAnim]);
 
   const handlePress = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    triggerImpact(Haptics.ImpactFeedbackStyle.Heavy);
     onSelect(option);
   }, [option, onSelect]);
 
-  // The design's fork choice-card: an ink-toned slip on the ledger with an A/B
-  // tag and a colored accent (amber for the first path, tide-cyan for the rest).
   const pc = index === 0 ? '#97681a' : '#2f6f7e';
   const tag = String.fromCharCode(65 + (index || 0));
 
@@ -479,8 +464,8 @@ const PulsingArrow = React.memo(function PulsingArrow({ reducedMotion }) {
     loopRef.current = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.2, duration: 800, useNativeDriver: true })
-      ])
+        Animated.timing(opacity, { toValue: 0.2, duration: 800, useNativeDriver: true }),
+      ]),
     );
     loopRef.current.start();
 
@@ -498,30 +483,42 @@ const PulsingArrow = React.memo(function PulsingArrow({ reducedMotion }) {
 });
 
 /**
- * Main BranchingNarrativeReader component
+ * Main BranchingNarrativeReader component — Graphic-Novel + Noir Dossier Reader.
+ *
+ * Structure:
+ * - Opening comic panel page -> Opening dossier pages
+ * - First choice page
+ * - Middle comic panel page (for chosen 1A/1B/1C) -> Middle dossier pages
+ * - Second choice page
+ * - Ending comic panel page (for chosen 1X-2Y) -> Ending dossier pages
+ *   (or dedicated loading/retry page while lazy Layer-2 generates)
  */
 export default function BranchingNarrativeReader({
   branchingNarrative,
+  caseNumber = '001A',
+  pathKey = 'ROOT',
+  chapter = 1,
+  foilPresence = 0,
   palette,
   onComplete,
   onFirstChoice,
   onSecondChoice,
   onEvidenceCollected,
-  onExamineFragment, // EXAMINE: a kind-tagged anomaly was tapped — collect it onto the Under-Map
+  onExamineFragment,
   initialChoice,
   style,
-  secondChoiceLoading = false, // LAZY BRANCHING: true while a chosen path's ending is still generating
-  history = [], // READ-BACK: prior subchapters' realized prose, prepended as read-only pages
+  secondChoiceLoading = false,
+  secondChoiceError = null,
+  onRetrySecondChoice = null,
+  history = [],
 }) {
-  const { width: screenWidth, sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
+  const { sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
   const compact = sizeClass === 'xsmall' || sizeClass === 'small';
   const { progress } = useGame();
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const audio = useAudioOptional?.();
 
-  // ATMOSPHERIC ESCALATION: the Under-Map bleeds through the page margins, deepening
-  // as the player maps more of the hidden world ("reality is thinning"). A baseline
-  // tint is always present; mapDepth pushes it further.
+  // Atmospheric escalation: Under-Map bleed deepens as player maps the hidden city
   const bleed = useMemo(() => {
     const r = progress?.storyCampaign?.underMap ? (mapDepth(progress.storyCampaign.underMap).ratio || 0) : 0;
     return Math.min(0.32, 0.07 + r * 0.25);
@@ -532,6 +529,7 @@ export default function BranchingNarrativeReader({
   const flipAnim = useRef(new Animated.Value(0)).current;
   const flipLockRef = useRef(false);
   const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 60 });
+  const pendingScrollKeyRef = useRef(null);
 
   // State
   const [containerWidth, setContainerWidth] = useState(0);
@@ -542,6 +540,10 @@ export default function BranchingNarrativeReader({
   const [revealedDetails, setRevealedDetails] = useState(new Set());
   const [collectedEvidence, setCollectedEvidence] = useState([]);
   const [activePopup, setActivePopup] = useState(null);
+  const [lightboxPanel, setLightboxPanel] = useState(null);
+
+  // Live comic panels keyed by segment ('opening' | 'middle' | 'ending')
+  const [segmentPanels, setSegmentPanels] = useState({});
 
   // Layout constants
   const blockRadius = scaleRadius(RADIUS.lg);
@@ -550,7 +552,7 @@ export default function BranchingNarrativeReader({
   const pageGap = scaleSpacing(compact ? SPACING.sm : SPACING.md);
   const arrowSize = Math.max(40, Math.round(scaleSpacing(compact ? SPACING.xl : SPACING.xxl)));
   const arrowFontSize = Math.round(arrowSize * 0.48);
-  const pageHeight = Math.round(moderateScale(compact ? 450 : 540));
+  const pageHeight = Math.round(moderateScale(compact ? 470 : 560));
 
   const handleLayout = useCallback((event) => {
     const { width } = event.nativeEvent.layout;
@@ -565,15 +567,15 @@ export default function BranchingNarrativeReader({
     return w > 0 ? w : 0;
   }, [containerWidth, sectionPaddingH]);
 
-  // Pagination parameters
+  // Pagination parameters (prose pages keep their full height!)
   const paginationParams = useMemo(() => calculatePaginationParams({
     pageHeight,
     pageWidth: pageWidth || 300,
     fontSize: NOIR_TYPOGRAPHY.fontSize,
     lineHeight: NOIR_TYPOGRAPHY.lineHeight,
     verticalPadding: NOIR_PADDING.vertical * 2,
-    labelHeight: 24,
-    bottomReserved: 32, // Just enough for page number
+    labelHeight: 30,
+    bottomReserved: 36,
   }), [pageHeight, pageWidth]);
 
   // Normalize path key
@@ -598,15 +600,15 @@ export default function BranchingNarrativeReader({
     if (!secondChoiceMade) setSecondChoiceMade(normalizedSecond);
   }, [initialChoice, normalizePathKey, firstChoiceMade, secondChoiceMade]);
 
-  // Get current segments based on choices
+  // Active chosen segments
   const currentMiddleSegment = useMemo(() => {
     if (!firstChoiceMade || !branchingNarrative?.firstChoice?.options) return null;
-    return branchingNarrative.firstChoice.options.find(o => o.key === firstChoiceMade);
+    return branchingNarrative.firstChoice.options.find((o) => o.key === firstChoiceMade) || null;
   }, [firstChoiceMade, branchingNarrative]);
 
   const currentSecondChoice = useMemo(() => {
     if (!firstChoiceMade || !branchingNarrative?.secondChoices) return null;
-    return branchingNarrative.secondChoices.find(sc => sc.afterChoice === firstChoiceMade);
+    return branchingNarrative.secondChoices.find((sc) => sc.afterChoice === firstChoiceMade) || null;
   }, [firstChoiceMade, branchingNarrative]);
 
   const currentEndingSegment = useMemo(() => {
@@ -617,6 +619,103 @@ export default function BranchingNarrativeReader({
     }) || null;
   }, [secondChoiceMade, currentSecondChoice, firstChoiceMade, normalizePathKey]);
 
+  const hasRealEnding = Boolean(
+    typeof currentEndingSegment?.response === 'string' && currentEndingSegment.response.trim().length > 0,
+  );
+
+  // Helper to resolve a segment's panel just-in-time (instant bundled/fallback -> live Nano Banana 3)
+  const resolveSegmentPanel = useCallback((segmentId, nodeKey, segmentObj) => {
+    const visualBeat = normalizeVisualBeat(segmentObj?.visualBeat);
+    const panelKey = segmentObj?.panelKey || null;
+    const instant = comicPanelService.getInstantPanel({
+      caseNumber,
+      pathKey,
+      nodeKey,
+      panelKey,
+      visualBeat,
+    });
+
+    const needsLive = !instant.isBundled && !instant.isLive;
+    setSegmentPanels((prev) => ({
+      ...prev,
+      [segmentId]: {
+        source: instant.source,
+        visualBeat,
+        isInking: needsLive,
+        isLive: instant.isLive,
+        nodeKey,
+      },
+    }));
+
+    if (!needsLive) return () => {};
+
+    let cancelled = false;
+    comicPanelService
+      .getOrGeneratePanel({
+        caseNumber,
+        pathKey,
+        nodeKey,
+        panelKey,
+        visualBeat,
+        chapter,
+        foilPresence,
+        aspectRatio: '3:4',
+        allowGeneration: true,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setSegmentPanels((prev) => ({
+          ...prev,
+          [segmentId]: {
+            source: res?.source || instant.source,
+            visualBeat: res?.visualBeat || visualBeat,
+            isInking: false,
+            isLive: Boolean(res?.isLive),
+            nodeKey,
+          },
+        }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSegmentPanels((prev) => ({
+          ...prev,
+          [segmentId]: {
+            source: instant.source,
+            visualBeat,
+            isInking: false,
+            isLive: false,
+            nodeKey,
+          },
+        }));
+      });
+
+    return () => { cancelled = true; };
+  }, [caseNumber, pathKey, chapter, foilPresence]);
+
+  // Just-in-time panel 1: Opening beat (fires on scene open)
+  useEffect(() => {
+    if (!branchingNarrative?.opening) return undefined;
+    return resolveSegmentPanel('opening', 'opening', branchingNarrative.opening);
+  }, [branchingNarrative?.opening, resolveSegmentPanel]);
+
+  // Just-in-time panel 2: Chosen firstChoice beat (fires ONLY when player picks 1A/1B/1C)
+  useEffect(() => {
+    if (!firstChoiceMade || !currentMiddleSegment) return undefined;
+    return resolveSegmentPanel('middle', firstChoiceMade, currentMiddleSegment);
+  }, [firstChoiceMade, currentMiddleSegment, resolveSegmentPanel]);
+
+  // Just-in-time panel 3: Chosen secondChoice ending beat (fires ONLY when player picks 1X-2Y & prose exists)
+  useEffect(() => {
+    if (!secondChoiceMade || !currentEndingSegment || !hasRealEnding) return undefined;
+    return resolveSegmentPanel('ending', secondChoiceMade, currentEndingSegment);
+  }, [secondChoiceMade, currentEndingSegment, hasRealEnding, resolveSegmentPanel]);
+
+  const chapterIssueTag = useMemo(() => {
+    const ch = String(chapter || 1).padStart(2, '0');
+    const letter = String(caseNumber || '001A').slice(3, 4) || 'A';
+    return `ISSUE ${ch} · CASE ${ch}${letter}`;
+  }, [chapter, caseNumber]);
+
   // Build paginated pages array
   const pages = useMemo(() => {
     if (!branchingNarrative) return [];
@@ -624,7 +723,15 @@ export default function BranchingNarrativeReader({
     const result = [];
     let pageIndex = 0;
 
-    // Opening pages
+    // 1. Opening Panel + Opening Prose
+    result.push({
+      key: 'opening-panel',
+      type: PAGE_TYPES.PANEL,
+      segment: 'opening',
+      issueTag: `${chapterIssueTag} · SCENE I`,
+      globalIndex: pageIndex++,
+    });
+
     const openingText = branchingNarrative.opening?.text || '';
     const openingDetails = branchingNarrative.opening?.details || [];
     const openingPages = paginateNarrativeSegments([openingText], paginationParams);
@@ -641,19 +748,26 @@ export default function BranchingNarrativeReader({
       });
     });
 
-    // First choice page (only if opening is complete and no choice made)
+    // 2. First Choice OR Middle Panel + Middle Prose
     if (!firstChoiceMade) {
       result.push({
         key: 'first-choice',
         type: PAGE_TYPES.CHOICE,
         segment: 'firstChoice',
-        prompt: branchingNarrative.firstChoice?.prompt || "What does Jack do?",
+        prompt: branchingNarrative.firstChoice?.prompt || 'What does Ray do?',
         options: branchingNarrative.firstChoice?.options || [],
         globalIndex: pageIndex++,
       });
     } else {
-      // Middle pages (based on first choice)
       if (currentMiddleSegment) {
+        result.push({
+          key: 'middle-panel',
+          type: PAGE_TYPES.PANEL,
+          segment: 'middle',
+          issueTag: `${chapterIssueTag} · SCENE II`,
+          globalIndex: pageIndex++,
+        });
+
         const middleText = currentMiddleSegment.response || '';
         const middleDetails = currentMiddleSegment.details || [];
         const middlePages = paginateNarrativeSegments([middleText], paginationParams);
@@ -671,58 +785,73 @@ export default function BranchingNarrativeReader({
         });
       }
 
-      // Second choice page (only if middle is complete and no second choice made)
+      // 3. Second Choice OR Ending Loading/Error OR Ending Panel + Ending Prose
       if (!secondChoiceMade && currentSecondChoice) {
         result.push({
           key: 'second-choice',
           type: PAGE_TYPES.CHOICE,
           segment: 'secondChoice',
-          prompt: currentSecondChoice.prompt || "What does Jack focus on?",
+          prompt: currentSecondChoice.prompt || 'What does Ray focus on?',
           options: currentSecondChoice.options || [],
           globalIndex: pageIndex++,
         });
       } else if (secondChoiceMade && currentEndingSegment) {
-        // Ending pages (based on both choices). LAZY BRANCHING: if the response
-        // hasn't arrived yet, show a brief placeholder; it fills in when the
-        // merged narrative prop updates (pages recompute).
-        // A real ending, or a placeholder while the lazy second-choice body is
-        // still being generated. The distinction matters below: the placeholder
-        // must NOT count as the last page, or the reader reports the narrative
-        // complete against prose that has no ending.
-        const hasRealEnding = typeof currentEndingSegment.response === 'string'
-          && currentEndingSegment.response.trim().length > 0;
-        const endingText = hasRealEnding
-          ? currentEndingSegment.response
-          : (secondChoiceLoading ? 'Following the thread…' : '…');
-        const endingDetails = currentEndingSegment.details || [];
-        const endingPages = paginateNarrativeSegments([endingText], paginationParams);
-
-        endingPages.forEach((page, idx) => {
+        if (!hasRealEnding) {
+          // Dedicated loading / retry page with its own unique key and negative globalIndex
+          // so it NEVER collides with `ending-0` or triggers premature narrative completion.
           result.push({
-            key: `ending-${idx}`,
-            type: PAGE_TYPES.NARRATIVE,
+            key: 'ending-loading',
+            type: PAGE_TYPES.LOADING,
             segment: 'ending',
-            text: page.text,
-            details: endingDetails,
-            isLastOfSegment: idx === endingPages.length - 1,
-            // The placeholder finishes typing in a few hundred milliseconds; if
-            // it carried isLastPage, completion fired against it — the descend
-            // CTA appeared over a scene with no ending, and the Under-Map
-            // backfill ingested fragments from prose the player never read.
-            isLastPage: hasRealEnding && idx === endingPages.length - 1,
+            isLoading: Boolean(secondChoiceLoading),
+            errorMessage: secondChoiceError || null,
+            globalIndex: -9999,
+          });
+        } else {
+          result.push({
+            key: 'ending-panel',
+            type: PAGE_TYPES.PANEL,
+            segment: 'ending',
+            issueTag: `${chapterIssueTag} · SCENE III`,
             globalIndex: pageIndex++,
           });
-        });
+
+          const endingText = currentEndingSegment.response;
+          const endingDetails = currentEndingSegment.details || [];
+          const endingPages = paginateNarrativeSegments([endingText], paginationParams);
+
+          endingPages.forEach((page, idx) => {
+            result.push({
+              key: `ending-${idx}`,
+              type: PAGE_TYPES.NARRATIVE,
+              segment: 'ending',
+              text: page.text,
+              details: endingDetails,
+              isLastOfSegment: idx === endingPages.length - 1,
+              isLastPage: idx === endingPages.length - 1,
+              globalIndex: pageIndex++,
+            });
+          });
+        }
       }
     }
 
     return result;
-  }, [branchingNarrative, firstChoiceMade, secondChoiceMade, currentMiddleSegment, currentSecondChoice, currentEndingSegment, paginationParams, secondChoiceLoading]);
+  }, [
+    branchingNarrative,
+    chapterIssueTag,
+    firstChoiceMade,
+    secondChoiceMade,
+    currentMiddleSegment,
+    currentSecondChoice,
+    currentEndingSegment,
+    hasRealEnding,
+    paginationParams,
+    secondChoiceLoading,
+    secondChoiceError,
+  ]);
 
-  // READ-BACK: paginate each PRIOR subchapter's realized prose into read-only pages and
-  // prepend them, so paging back from page 1 walks continuously into the earlier case —
-  // same paper, same flip — all the way to the start. `liveStartIndex` is where the live,
-  // interactive current-subchapter pages begin.
+  // READ-BACK: prepend prior subchapters' realized prose (plus cached/bundled panel thumbnail when available)
   const historyPages = useMemo(() => {
     if (!Array.isArray(history) || history.length === 0) return [];
     const out = [];
@@ -730,6 +859,13 @@ export default function BranchingNarrativeReader({
     history.forEach((entry) => {
       const text = String(entry?.text || '').trim();
       if (!text) return;
+      const instantPanel = comicPanelService.getInstantPanel({
+        caseNumber: entry.caseNumber,
+        pathKey: entry.pathKey || 'ROOT',
+        nodeKey: 'opening',
+        panelKey: entry.panelKey || null,
+        visualBeat: entry.visualBeat || null,
+      });
       const paged = paginateNarrativeSegments([text], paginationParams);
       const label = `CHAPTER ${String(entry.chapter).padStart(2, '0')} · ${entry.letter}${entry.title ? `  —  ${String(entry.title).toUpperCase()}` : ''}`;
       paged.forEach((pg, idx) => {
@@ -741,9 +877,11 @@ export default function BranchingNarrativeReader({
           text: pg.text,
           details: [],
           histLabel: idx === 0 ? label : null,
+          histPanelSource: idx === 0 ? instantPanel?.source || null : null,
+          histPanelCaption: idx === 0 ? instantPanel?.visualBeat?.caption || entry.title || '' : '',
           histStamp: `${String(entry.chapter).padStart(2, '0')}${entry.letter} · EARLIER`,
           isLastOfSegment: idx === paged.length - 1,
-          globalIndex: -h, // negative space so it can never collide with live globalIndex
+          globalIndex: -h,
         });
       });
     });
@@ -752,20 +890,16 @@ export default function BranchingNarrativeReader({
 
   const allPages = useMemo(() => [...historyPages, ...pages], [historyPages, pages]);
   const liveStartIndex = historyPages.length;
-  // Read by the viewability callback, which is created once in a ref and so
-  // cannot close over the current value.
   const liveStartIndexRef = useRef(liveStartIndex);
   liveStartIndexRef.current = liveStartIndex;
 
-  // Position the reader on the LIVE page (not the start of history) on first layout, and
-  // preserve the page under the player if history arrives late (async): shift by the delta
-  // so the same content stays put rather than jumping into the prepended pages.
+  // Position on the first live page on mount, and preserve position if async history shifts indices
   const prevLiveStartRef = useRef(0);
   const didInitPosRef = useRef(false);
   useEffect(() => {
     if (!pageWidth || allPages.length === 0) return;
     const scrollTo = (idx) => requestAnimationFrame(() => {
-      try { listRef.current?.scrollToIndex({ index: idx, animated: false }); } catch (_e) { /* getItemLayout fallback */ }
+      try { listRef.current?.scrollToIndex({ index: idx, animated: false }); } catch (_e) { /* noop */ }
     });
     if (!didInitPosRef.current) {
       didInitPosRef.current = true;
@@ -785,12 +919,34 @@ export default function BranchingNarrativeReader({
     }
   }, [pageWidth, liveStartIndex, allPages.length]);
 
+  // Smoothly scroll to a newly revealed panel/page after a choice (avoids stale closure lengths!)
+  useEffect(() => {
+    const targetKey = pendingScrollKeyRef.current;
+    if (!targetKey || !allPages.length) return;
+    const targetIdx = allPages.findIndex((p) => p.key === targetKey);
+    if (targetIdx === -1) return;
+    pendingScrollKeyRef.current = null;
+    const timer = setTimeout(() => {
+      try {
+        listRef.current?.scrollToIndex({ index: targetIdx, animated: true });
+      } catch (_e) {
+        if (pageWidth) {
+          listRef.current?.scrollToOffset({ offset: targetIdx * (pageWidth + pageGap), animated: true });
+        }
+      }
+      setActivePage(targetIdx);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [allPages, pageWidth, pageGap]);
+
   const itemStride = (pageWidth || 1) + pageGap;
   const getItemLayout = useCallback(
     (_data, index) => ({ length: itemStride, offset: itemStride * index, index }),
     [itemStride],
   );
   const inHistory = activePage < liveStartIndex;
+
+  const lastLiveIndexRef = useRef(0);
   const snapToLatest = useCallback(() => {
     const target = Math.max(
       liveStartIndex,
@@ -800,50 +956,46 @@ export default function BranchingNarrativeReader({
     setActivePage(target);
   }, [liveStartIndex, allPages.length]);
 
-  // Handle first choice
   const handleFirstChoice = useCallback((option) => {
+    pendingScrollKeyRef.current = 'middle-panel';
     setFirstChoiceMade(option.key);
-    if (onFirstChoice) {
-      onFirstChoice(option.key);
-    }
-    // Navigate to next page after choice
-    setTimeout(() => {
-      if (listRef.current) {
-        const nextIndex = activePage + 1;
-        listRef.current.scrollToIndex({ index: Math.min(nextIndex, allPages.length - 1), animated: true });
-      }
-    }, 300);
-  }, [onFirstChoice, activePage, allPages.length]);
+    onFirstChoice?.(option.key);
+  }, [onFirstChoice]);
 
-  // Handle second choice
   const handleSecondChoice = useCallback((option) => {
     const normalized = normalizePathKey(firstChoiceMade, option.key);
+    pendingScrollKeyRef.current = 'ending-panel';
     setSecondChoiceMade(normalized);
-    if (onSecondChoice) {
-      onSecondChoice({
-        path: normalized,
-        firstChoice: firstChoiceMade,
-        secondChoice: normalized,
-        rawSecondChoice: option?.key || null,
-      });
-    }
-    // Navigate to next page after choice
-    setTimeout(() => {
-      if (listRef.current) {
-        const nextIndex = activePage + 1;
-        listRef.current.scrollToIndex({ index: Math.min(nextIndex, allPages.length - 1), animated: true });
-      }
-    }, 300);
-  }, [firstChoiceMade, normalizePathKey, activePage, allPages.length, onSecondChoice]);
+    onSecondChoice?.({
+      path: normalized,
+      firstChoice: firstChoiceMade,
+      secondChoice: normalized,
+      rawSecondChoice: option?.key || null,
+    });
+  }, [firstChoiceMade, normalizePathKey, onSecondChoice]);
 
-  // Handle narrative complete (when reaching last page of ending)
+  // If Layer-2 was loading when second choice was picked, scroll to ending-loading immediately,
+  // and once ending-panel arrives, keep active view aligned cleanly.
+  useEffect(() => {
+    if (!secondChoiceMade) return;
+    if (!hasRealEnding) {
+      const loadingIdx = allPages.findIndex((p) => p.key === 'ending-loading');
+      if (loadingIdx !== -1 && activePage < loadingIdx) {
+        try { listRef.current?.scrollToIndex({ index: loadingIdx, animated: true }); } catch (_e) { /* noop */ }
+        setActivePage(loadingIdx);
+      }
+    }
+  }, [secondChoiceMade, hasRealEnding, allPages, activePage]);
+
+  // Handle narrative complete (only fires when last real ending page finishes typing)
   const onCompleteCalledRef = useRef(false);
   useEffect(() => {
     if (
       onComplete &&
       !onCompleteCalledRef.current &&
       pages.length > 0 &&
-      secondChoiceMade
+      secondChoiceMade &&
+      hasRealEnding
     ) {
       const lastPage = pages[pages.length - 1];
       if (lastPage?.isLastPage && completedPages.has(lastPage.globalIndex)) {
@@ -856,17 +1008,15 @@ export default function BranchingNarrativeReader({
         });
       }
     }
-  }, [pages, completedPages, secondChoiceMade, firstChoiceMade, collectedEvidence, onComplete]);
+  }, [pages, completedPages, secondChoiceMade, firstChoiceMade, hasRealEnding, collectedEvidence, onComplete]);
 
   // Handle detail tap
   const handleDetailTap = useCallback((detail) => {
     setActivePopup(detail);
     if (!detail.isRevealed) {
-      setRevealedDetails(prev => new Set(prev).add(detail.phrase));
+      setRevealedDetails((prev) => new Set(prev).add(detail.phrase));
       if (detail.isFragment) {
-        // EXAMINE: pin this anomaly onto the Under-Map — a haptic + a soft sting
-        // mark the discovery (the Under-Map noticing you noticing it).
-        Haptics.notificationAsync?.(Haptics.NotificationFeedbackType.Success).catch?.(() => {});
+        triggerNotification(Haptics.NotificationFeedbackType.Success);
         audio?.playSelect?.();
         onExamineFragment?.({
           label: detail.evidenceCard || detail.phrase,
@@ -876,29 +1026,38 @@ export default function BranchingNarrativeReader({
         });
       } else if (detail.evidenceCard) {
         const newEvidence = { label: detail.evidenceCard, phrase: detail.phrase, note: detail.note };
-        setCollectedEvidence(prev => [...prev, newEvidence]);
+        setCollectedEvidence((prev) => [...prev, newEvidence]);
         onEvidenceCollected?.(newEvidence);
       }
     }
   }, [onEvidenceCollected, onExamineFragment, audio]);
 
-  // Handle popup dismiss
   const handlePopupDismiss = useCallback(() => {
     setActivePopup(null);
   }, []);
+
+  const openPanelLightbox = useCallback((panelState, issueTag) => {
+    if (!panelState?.source) return;
+    const locKey = panelState.visualBeat?.locationKey;
+    const locLabel = locKey ? LOCATION_ANCHORS[locKey]?.label || '' : '';
+    setLightboxPanel({
+      source: panelState.source,
+      caption: panelState.visualBeat?.caption || '',
+      issueTag: issueTag || chapterIssueTag,
+      locationLabel: locLabel,
+    });
+  }, [chapterIssueTag]);
 
   // Page flip animation
   const triggerPageFlip = useCallback((direction) => {
     if (!direction || flipLockRef.current) return;
     const targetIndex = activePage + direction;
-    // Clamps across the WHOLE reader (prepended read-back history + live pages).
     if (targetIndex < 0 || targetIndex > allPages.length - 1) return;
 
     flipLockRef.current = true;
     flipAnim.setValue(0);
 
     if (reducedMotion) {
-      // No page-tilt under reduced motion — just settle the lock.
       flipLockRef.current = false;
     } else {
       Animated.sequence([
@@ -922,7 +1081,7 @@ export default function BranchingNarrativeReader({
     if (listRef.current) {
       try {
         listRef.current.scrollToIndex({ index: targetIndex, animated: true });
-      } catch (e) {
+      } catch (_e) {
         if (pageWidth) {
           listRef.current.scrollToOffset({ offset: targetIndex * (pageWidth + pageGap), animated: true });
         }
@@ -938,11 +1097,6 @@ export default function BranchingNarrativeReader({
 
   const perspective = Math.max(620, Math.round((pageWidth || scaleSpacing(SPACING.xl)) * 1.6));
 
-  // Where "now" actually is. RETURN TO NOW jumped to liveStartIndex, the FIRST
-  // live page, so a player four pages into the current scene who flipped back to
-  // read something earlier was returned to the top of the subchapter and had to
-  // page forward through prose they had already read.
-  const lastLiveIndexRef = useRef(0);
   const handleViewableItemsChanged = useRef(({ viewableItems }) => {
     if (viewableItems?.length) {
       const nextIndex = viewableItems[0]?.index ?? 0;
@@ -953,26 +1107,128 @@ export default function BranchingNarrativeReader({
     }
   });
 
-  // Render individual page
   const renderItem = useCallback(({ item, index }) => {
     const isLastPage = index === allPages.length - 1;
     const isActive = index === activePage;
-    // Read-back history pages are always "completed" (static, never typewritten).
-    const isPageCompleted = item.readonly ? true : completedPages.has(item.globalIndex);
+    const isPageCompleted = item.readonly || item.type === PAGE_TYPES.PANEL
+      ? true
+      : completedPages.has(item.globalIndex);
 
-    // For choice pages, check if preceding narrative segment is complete
+    const prevItem = index > 0 ? allPages[index - 1] : null;
     const canShowChoice = item.type === PAGE_TYPES.CHOICE && (
-      index === 0 || completedPages.has(allPages[index - 1]?.globalIndex)
+      index === 0
+      || prevItem?.type === PAGE_TYPES.PANEL
+      || completedPages.has(prevItem?.globalIndex)
     );
 
-    // EXAMINE hunt: count the anomalies actually present on this page + how many
-    // the player has sensed, for the per-page meter (only once the page is readable).
-    // Skipped for read-only history pages (they carry no live fragments).
+    // 1. GRAPHIC-NOVEL PANEL PAGE
+    if (item.type === PAGE_TYPES.PANEL) {
+      const panelState = segmentPanels[item.segment] || {};
+      const beat = panelState.visualBeat || normalizeVisualBeat(null);
+      const panelImgHeight = Math.max(280, pageHeight - 96);
+
+      return (
+        <View
+          style={[
+            styles.page,
+            styles.panelPageOuter,
+            {
+              width: pageWidth || "100%",
+              height: pageHeight,
+              borderRadius: blockRadius,
+              marginRight: isLastPage ? 0 : pageGap,
+            },
+          ]}
+        >
+          <View style={styles.panelPageInner}>
+            <ComicPanelCard
+              source={panelState.source}
+              caption={beat.caption}
+              issueTag={item.issueTag}
+              anomalyLevel={beat.anomalyLevel}
+              isInking={Boolean(panelState.isInking)}
+              reducedMotion={reducedMotion}
+              showInspectHint
+              imageHeight={panelImgHeight}
+              onPress={() => openPanelLightbox(panelState, item.issueTag)}
+              accessibilityLabel={`Inspect ${item.issueTag} illustration`}
+            />
+
+            <View style={styles.panelFooterRow}>
+              <Text style={styles.panelLocationTag} numberOfLines={1}>
+                {(LOCATION_ANCHORS[beat.locationKey]?.label || 'MARDEN').toUpperCase()}
+              </Text>
+              {!isLastPage ? (
+                <Pressable
+                  style={({ pressed }) => [styles.turnPageBtn, pressed && styles.turnPageBtnPressed]}
+                  onPress={() => triggerPageFlip(1)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Turn to narrative page"
+                >
+                  <Text style={styles.turnPageBtnText}>TURN PAGE →</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      );
+    }
+
+    // 2. LAZY LAYER-2 LOADING / RETRY PAGE
+    if (item.type === PAGE_TYPES.LOADING) {
+      const hasError = Boolean(item.errorMessage) && !item.isLoading;
+      return (
+        <View
+          style={[
+            styles.page,
+            {
+              width: pageWidth || "100%",
+              height: pageHeight,
+              borderRadius: blockRadius,
+              marginRight: isLastPage ? 0 : pageGap,
+            },
+          ]}
+        >
+          <ImageBackground
+            source={CASE_FILE_BG}
+            resizeMode="cover"
+            style={styles.pageBackground}
+            imageStyle={{ borderRadius: blockRadius }}
+          >
+            <View style={[styles.lightenOverlay, { borderRadius: blockRadius }]} pointerEvents="none" />
+            <View style={styles.loadingPageInner}>
+              <Text style={styles.loadingKicker}>
+                {hasError ? 'THE THREAD SLIPPED' : 'FOLLOWING THE THREAD…'}
+              </Text>
+              <Text style={styles.loadingBody}>
+                {hasError
+                  ? item.errorMessage
+                  : 'Marden is answering your choice. The closing pages are being written.'}
+              </Text>
+              {hasError && typeof onRetrySecondChoice === 'function' ? (
+                <Pressable
+                  style={({ pressed }) => [styles.retryEndingBtn, pressed && styles.turnPageBtnPressed]}
+                  onPress={() => onRetrySecondChoice(firstChoiceMade)}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.retryEndingBtnText}>RETRY ENDING</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </ImageBackground>
+        </View>
+      );
+    }
+
+    // 3. NARRATIVE & CHOICE DOSSIER PAGES
     const pageAnoms = item.type === PAGE_TYPES.NARRATIVE && !item.readonly
       ? parseTextWithDetails(item.text, item.details).filter((s) => s.type === 'tappable' && s.detail.__fragment)
       : [];
     const anomTotal = pageAnoms.length;
     const anomFound = pageAnoms.reduce((n, s) => n + (revealedDetails.has(s.detail.phrase) ? 1 : 0), 0);
+    const activeSegPanel = item.type === PAGE_TYPES.NARRATIVE && !item.readonly
+      ? segmentPanels[item.segment]
+      : null;
 
     return (
       <View
@@ -992,18 +1248,12 @@ export default function BranchingNarrativeReader({
           style={styles.pageBackground}
           imageStyle={{ borderRadius: blockRadius }}
         >
-          {/* Light overlay to brighten the paper texture */}
-          <View
-            style={[styles.lightenOverlay, { borderRadius: blockRadius }]}
-            pointerEvents="none"
-          />
-          {/* Subtle gradient for text readability at bottom */}
+          <View style={[styles.lightenOverlay, { borderRadius: blockRadius }]} pointerEvents="none" />
           <LinearGradient
             colors={['transparent', 'rgba(0,0,0,0.2)']}
             style={[styles.gradientOverlay, { borderRadius: blockRadius }]}
             pointerEvents="none"
           />
-          {/* ATMOSPHERE: the Under-Map seeping through the margins (violet above, cyan below) */}
           <LinearGradient
             colors={[`rgba(167,139,250,${bleed})`, 'transparent']}
             style={[styles.bleedTop, { borderTopLeftRadius: blockRadius, borderTopRightRadius: blockRadius }]}
@@ -1015,8 +1265,7 @@ export default function BranchingNarrativeReader({
             pointerEvents="none"
           />
 
-          {/* Tap Zones for navigation. Paging left walks back through earlier subchapters
-              (read-only history pages) all the way to the start; right is clamped/at choices. */}
+          {/* Tap Zones for navigation (outer margins only) */}
           <Pressable
             style={[styles.tapZone, styles.tapZoneLeft]}
             disabled={index === 0}
@@ -1028,11 +1277,25 @@ export default function BranchingNarrativeReader({
             onPress={() => triggerPageFlip(1)}
           />
 
+          {/* Compact corner comic panel preview button on live prose pages */}
+          {activeSegPanel?.source ? (
+            <Pressable
+              style={({ pressed }) => [styles.cornerPanelChip, pressed && { opacity: 0.8 }]}
+              onPress={() => openPanelLightbox(activeSegPanel, chapterIssueTag)}
+              accessibilityRole="button"
+              accessibilityLabel="View scene comic panel"
+            >
+              <Image source={activeSegPanel.source} style={styles.cornerPanelThumb} contentFit="cover" />
+              <Text style={styles.cornerPanelChipText}>PANEL</Text>
+            </Pressable>
+          ) : null}
+
           <ScrollView
             style={{ flex: 1, zIndex: 11 }}
             contentContainerStyle={{
               paddingHorizontal: NOIR_PADDING.horizontal,
-              paddingVertical: NOIR_PADDING.vertical,
+              paddingTop: activeSegPanel?.source ? NOIR_PADDING.vertical + 4 : NOIR_PADDING.vertical,
+              paddingBottom: NOIR_PADDING.vertical,
               flexGrow: 1,
             }}
             showsVerticalScrollIndicator={false}
@@ -1040,7 +1303,23 @@ export default function BranchingNarrativeReader({
             {item.type === PAGE_TYPES.NARRATIVE ? (
               <>
                 {item.readonly && item.histLabel ? (
-                  <Text style={styles.histLabel}>{item.histLabel}</Text>
+                  <View style={styles.histHeaderRow}>
+                    {item.histPanelSource ? (
+                      <Pressable
+                        onPress={() =>
+                          setLightboxPanel({
+                            source: item.histPanelSource,
+                            caption: item.histPanelCaption || '',
+                            issueTag: item.histStamp || '',
+                            locationLabel: 'ARCHIVE PANEL',
+                          })
+                        }
+                      >
+                        <Image source={item.histPanelSource} style={styles.histThumb} contentFit="cover" />
+                      </Pressable>
+                    ) : null}
+                    <Text style={[styles.histLabel, { flex: 1 }]}>{item.histLabel}</Text>
+                  </View>
                 ) : null}
                 {isActive && !isPageCompleted ? (
                   <TypewriterText
@@ -1050,7 +1329,7 @@ export default function BranchingNarrativeReader({
                     isActive={true}
                     isFinished={false}
                     reducedMotion={reducedMotion}
-                    onComplete={() => setCompletedPages(prev => new Set(prev).add(item.globalIndex))}
+                    onComplete={() => setCompletedPages((prev) => new Set(prev).add(item.globalIndex))}
                     style={styles.noirText}
                   />
                 ) : (
@@ -1073,7 +1352,6 @@ export default function BranchingNarrativeReader({
                 )}
               </>
             ) : (
-              // Choice page
               <View style={styles.choicePageContainer}>
                 <Text style={[styles.noirLabel, { letterSpacing: compact ? 1.8 : 2.4, marginBottom: 16 }]}>
                   {item.segment === 'firstChoice' ? 'DECISION POINT' : 'FINAL DECISION'}
@@ -1081,10 +1359,6 @@ export default function BranchingNarrativeReader({
                 <Text style={[styles.choicePromptText, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
                   {item.prompt}
                 </Text>
-                {/* canShowChoice was computed and never used, so a player could
-                    tap through the setup page mid-typewriter and commit a branch
-                    having read none of it. The fork now waits for the page
-                    before it. */}
                 {canShowChoice ? (
                   <View style={[styles.choiceButtonsRow, { gap: scaleSpacing(SPACING.sm) }]}>
                     {item.options.map((option, optIndex) => (
@@ -1111,12 +1385,10 @@ export default function BranchingNarrativeReader({
             )}
           </ScrollView>
 
-          {/* EXAMINE hunt meter — only once the page is readable (anomalies tappable) */}
           {item.type === PAGE_TYPES.NARRATIVE && isPageCompleted && anomTotal > 0 ? (
             <AnomalyMeter total={anomTotal} found={anomFound} reducedMotion={reducedMotion} />
           ) : null}
 
-          {/* Page indicator — chapter tag for read-back history, live page number otherwise */}
           <View style={styles.pageStamp} pointerEvents="none">
             <Text style={styles.noirPageStampText}>
               {item.readonly ? item.histStamp : `PAGE ${String(Math.max(1, index - liveStartIndex + 1)).padStart(2, "0")}`}
@@ -1130,10 +1402,12 @@ export default function BranchingNarrativeReader({
     liveStartIndex,
     activePage,
     completedPages,
+    segmentPanels,
     pageWidth,
     pageHeight,
     blockRadius,
     pageGap,
+    bleed,
     compact,
     moderateScale,
     scaleSpacing,
@@ -1146,6 +1420,9 @@ export default function BranchingNarrativeReader({
     secondChoiceMade,
     normalizePathKey,
     reducedMotion,
+    openPanelLightbox,
+    chapterIssueTag,
+    onRetrySecondChoice,
   ]);
 
   if (!branchingNarrative) {
@@ -1178,17 +1455,16 @@ export default function BranchingNarrativeReader({
           getItemLayout={getItemLayout}
           initialScrollIndex={Math.min(liveStartIndex, Math.max(0, allPages.length - 1))}
           onScrollToIndexFailed={(info) => {
-            // getItemLayout makes this rare; fall back to an offset scroll.
             requestAnimationFrame(() => {
               try { listRef.current?.scrollToOffset({ offset: info.index * itemStride, animated: false }); } catch (_e) { /* noop */ }
             });
           }}
           viewabilityConfig={viewabilityConfig.current}
           onViewableItemsChanged={handleViewableItemsChanged.current}
-          initialNumToRender={1}
-          maxToRenderPerBatch={1}
+          initialNumToRender={2}
+          maxToRenderPerBatch={2}
           windowSize={3}
-          removeClippedSubviews={true}
+          removeClippedSubviews={false}
           contentContainerStyle={{
             paddingHorizontal: sectionPaddingH,
             paddingVertical: sectionPaddingV,
@@ -1207,7 +1483,7 @@ export default function BranchingNarrativeReader({
             borderRadius: arrowSize / 2,
             transform: [{ translateY: -arrowSize / 2 }],
           },
-          activePage === 0 && styles.arrowDisabled
+          activePage === 0 && styles.arrowDisabled,
         ]}
         onPress={() => triggerPageFlip(-1)}
         disabled={activePage === 0}
@@ -1225,7 +1501,7 @@ export default function BranchingNarrativeReader({
             borderRadius: arrowSize / 2,
             transform: [{ translateY: -arrowSize / 2 }],
           },
-          (activePage === allPages.length - 1 || allPages[activePage]?.type === PAGE_TYPES.CHOICE) && styles.arrowDisabled
+          (activePage === allPages.length - 1 || allPages[activePage]?.type === PAGE_TYPES.CHOICE) && styles.arrowDisabled,
         ]}
         onPress={() => triggerPageFlip(1)}
         disabled={activePage === allPages.length - 1 || allPages[activePage]?.type === PAGE_TYPES.CHOICE}
@@ -1233,8 +1509,7 @@ export default function BranchingNarrativeReader({
         <Text style={[styles.arrowLabel, { fontSize: arrowFontSize }]}>{">"}</Text>
       </Pressable>
 
-      {/* READ-BACK: while paging through earlier subchapters, a one-tap jump back to the
-          live page the player was on. */}
+      {/* Return to Now pill when paging back through earlier subchapters */}
       {inHistory ? (
         <Pressable style={styles.returnToNow} onPress={snapToLatest} accessibilityRole="button" accessibilityLabel="Return to the latest page">
           <Text style={styles.returnToNowText}>RETURN TO NOW</Text>
@@ -1246,6 +1521,17 @@ export default function BranchingNarrativeReader({
       {activePopup && (
         <ObservationPopup detail={activePopup} onDismiss={handlePopupDismiss} reducedMotion={reducedMotion} />
       )}
+
+      {/* Fullscreen Comic Panel Lightbox */}
+      <ComicPanelLightbox
+        visible={Boolean(lightboxPanel)}
+        source={lightboxPanel?.source || null}
+        caption={lightboxPanel?.caption || ''}
+        issueTag={lightboxPanel?.issueTag || ''}
+        locationLabel={lightboxPanel?.locationLabel || ''}
+        reducedMotion={reducedMotion}
+        onClose={() => setLightboxPanel(null)}
+      />
     </View>
   );
 }
@@ -1255,18 +1541,146 @@ const styles = StyleSheet.create({
     width: "100%",
     position: "relative",
   },
-  // READ-BACK: header label on the first page of each earlier subchapter.
+  panelPageOuter: {
+    backgroundColor: '#120E0B',
+    borderColor: 'rgba(241, 197, 114, 0.25)',
+  },
+  panelPageInner: {
+    flex: 1,
+    padding: 12,
+    justifyContent: 'space-between',
+    backgroundColor: '#120E0B',
+  },
+  panelFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 10,
+    paddingHorizontal: 4,
+  },
+  panelLocationTag: {
+    flex: 1,
+    fontFamily: FONTS.mono,
+    fontSize: 10.5,
+    letterSpacing: 1.4,
+    color: COLORS.fogGray,
+  },
+  turnPageBtn: {
+    backgroundColor: 'rgba(241, 197, 114, 0.16)',
+    borderWidth: 1,
+    borderColor: COLORS.amberLight,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 3,
+  },
+  turnPageBtnPressed: {
+    opacity: 0.78,
+  },
+  turnPageBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.4,
+    color: COLORS.amberLight,
+  },
+  cornerPanelChip: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    zIndex: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(18, 14, 11, 0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.45)',
+    borderRadius: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 6,
+  },
+  cornerPanelThumb: {
+    width: 22,
+    height: 28,
+    borderRadius: 2,
+    backgroundColor: '#0C0A08',
+  },
+  cornerPanelChipText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 1.2,
+    color: COLORS.amberLight,
+  },
+  loadingPageInner: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 28,
+    gap: 14,
+  },
+  loadingKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 13,
+    letterSpacing: 2,
+    color: '#3a2614',
+    textAlign: 'center',
+  },
+  loadingBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 15,
+    lineHeight: 24,
+    color: '#4c3824',
+    textAlign: 'center',
+    fontStyle: 'italic',
+  },
+  retryEndingBtn: {
+    marginTop: 8,
+    backgroundColor: '#1a120b',
+    borderWidth: 1.5,
+    borderColor: COLORS.amberLight,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 4,
+  },
+  retryEndingBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    letterSpacing: 1.5,
+    color: COLORS.amberLight,
+  },
+  histHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 14,
+  },
+  histThumb: {
+    width: 34,
+    height: 44,
+    borderRadius: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(51, 38, 23, 0.4)',
+    backgroundColor: '#120E0B',
+  },
   histLabel: {
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 10.5, letterSpacing: 1.4, fontWeight: 'bold',
-    color: 'rgba(51,38,23,0.62)', marginBottom: 14,
+    fontSize: 10.5,
+    letterSpacing: 1.4,
+    fontWeight: 'bold',
+    color: 'rgba(51,38,23,0.62)',
   },
-  // READ-BACK: floating "return to now" pill, only while paging through earlier pages.
   returnToNow: {
-    position: 'absolute', bottom: 14, alignSelf: 'center',
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 7, paddingHorizontal: 14, borderRadius: 18,
-    backgroundColor: 'rgba(34,28,52,0.92)', borderWidth: 1, borderColor: 'rgba(167,139,250,0.5)',
+    position: 'absolute',
+    bottom: 14,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    backgroundColor: 'rgba(34,28,52,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(167,139,250,0.5)',
   },
   returnToNowText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 11, letterSpacing: 1.6, color: '#e9e3ff', fontWeight: 'bold' },
   returnToNowArrow: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 12, color: '#a78bfa' },
@@ -1292,11 +1706,6 @@ const styles = StyleSheet.create({
   gradientOverlay: {
     ...StyleSheet.absoluteFill,
   },
-  // The page-flip zones live in the OUTER MARGIN only, and sit below the
-  // content. At 20% width with zIndex 10 they covered roughly the first and last
-  // six characters of every line of prose, so tapping an anomaly that happened
-  // to sit at a line edge turned the page instead of collecting it, and on a
-  // choice page the left zone covered the A/B cards outright.
   tapZone: {
     position: "absolute",
     top: 0,
@@ -1454,7 +1863,6 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 10,
   },
-  // Design's choice-card (ledger fork): cream slip + ink tag + colored accent.
   choiceCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1470,8 +1878,13 @@ const styles = StyleSheet.create({
   },
   choiceCardPressed: { transform: [{ scale: 0.985 }], opacity: 0.92 },
   choiceTag: {
-    width: 30, height: 30, borderRadius: 8, borderWidth: 1,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.04)',
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.04)',
   },
   choiceTagText: { fontFamily: FONTS.secondaryBold, fontSize: 15 },
   choiceCardLabel: {
@@ -1481,38 +1894,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   choiceArrow: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 16, fontWeight: 'bold' },
-  choiceButton: {
-    backgroundColor: '#1a120b',
-    borderWidth: 2,
-    borderColor: '#3a2515',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  choiceButtonPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.9,
-  },
-  choiceButtonSelected: {
-    backgroundColor: '#8a2a22',
-    borderColor: '#5a1a15',
-  },
-  choiceLabel: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: 'bold',
-    color: '#f8d8a8',
-    textAlign: 'center',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    textShadowColor: 'rgba(0, 0, 0, 0.4)',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 2,
-  },
-  choiceLabelSelected: {
-    color: '#fff',
-  },
   inlineTappable: {},
   inlineTappableUnrevealed: {
     backgroundColor: 'rgba(139, 90, 43, 0.15)',

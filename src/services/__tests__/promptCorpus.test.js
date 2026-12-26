@@ -44,9 +44,9 @@ describe('the prompt corpus is the game\'s own prose', () => {
     expect(text).not.toMatch(/Mystic River|Dennis Lehane/i);
   });
 
-  test('every exemplar is grounded in Ashport', () => {
+  test('every exemplar is grounded in Marden', () => {
     allPassages().forEach(([name, prose]) => {
-      expect(`${name}: ${prose}`).toMatch(/Ashport|Jack|Halloway|Blackwell|Under-?Map|Murphy|Underbridge|Civic Archive/);
+      expect(`${name}: ${prose}`).toMatch(/Marden|Ray|Coyle|Perrin|Under-?Map|Tully|Underbridge|Civic Archive|Records Annex|Fulton/);
     });
   });
 });

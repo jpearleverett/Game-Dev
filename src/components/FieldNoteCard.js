@@ -1,7 +1,7 @@
 /**
  * One-time, just-in-time teaching card (see src/data/fieldNotes.js). Shown the
  * first time a system touches the player — a held moment, not a toast. Diegetic:
- * a note pinned into Jack's field book.
+ * a note pinned into Ray's field book.
  *
  * <FieldNoteCard note={FIELD_NOTES.x} visible onDismiss />
  */

@@ -6,19 +6,19 @@ const RAW_SEASON_ONE_CASES = [
       caseNumber: '001A',
 
       day: 1,
-      title: 'The Visitor',
+      title: 'The Letter He Never Wrote',
     mainTheme: { name: 'IMPOSSIBILITY', icon: '✉️' },
     outlierTheme: { name: 'THE IMPOSSIBLE', icon: '🔮' },
     attempts: 4,
       dailyIntro:
-        `The letter on the desk was stamped 'Undeliverable', but the handwriting was unmistakably his own.`,
+        `A heavy black envelope arrives at 4:47 PM, sealed in cold red wax and addressed in Ray's own hand.`,
       briefing: {
         summary:
-          'Investigate the origin of the impossible letter and the nature of the silver glyph.',
+          'Investigate the black envelope, the cold compass-and-eye seal, and the silver ink that refuses cameras.',
         objectives: [
-          'Analyze the silver ink\'s properties.',
-          'Verify the connection between the photo and the alley door.',
-          'Identify who \'Victoria\' is.'
+          'Examine the cold wax seal and shifting silver ink.',
+          'Trace the coordinates past the canneries to Fulton Exchange.',
+          'Find out who Margot Perrin is.'
         ]
       },
 
@@ -27,23 +27,23 @@ const RAW_SEASON_ONE_CASES = [
           {
             id: '001A-dead-letter',
             imageKey: 'silence',
-            title: 'DEAD LETTER',
-            subtitle: 'RETURN TO SENDER',
-            detail: 'A cream-colored envelope stamped "Undeliverable" addressed to Victoria at The Threshold, 404 Acheron Ave. The return address was in Jack\'s own handwriting.'
+            title: 'BLACK ENVELOPE',
+            subtitle: 'COLD RED WAX',
+            detail: 'Heavy black paper hand-delivered by Benny from the front desk. Addressed in Ray\'s exact backward-leaning handwriting, though he never wrote it.'
           },
           {
             id: '001A-silver-glyph',
             imageKey: 'sparkle',
-            title: 'SILVER GLYPH',
-            subtitle: 'THE PHOTOGRAPH',
-            detail: 'A glossy photo of the alley behind Murphy\'s. A complex shape in shimmering silver ink drawn on the door. The ink seems to vibrate when stared at too long.'
+            title: 'SHIFTING INK',
+            subtitle: 'UNSEEN LIGHT',
+            detail: 'Silver ink that leans away from the desk lamp toward a light that is not in the room, and refuses to resolve on a phone camera.'
           },
           {
-            id: '001A-alley-door',
+            id: '001A-fulton-exchange',
             imageKey: 'default',
-            title: 'MURPHY\'S ALLEY',
-            subtitle: 'BLANK DOOR',
-            detail: 'The photo shows a silver glyph on the door, but in reality the door is blank. Yet the photo grows warm when near it, and the ink seems to move.'
+            title: 'FULTON EXCHANGE',
+            subtitle: 'PAST THE CANNERIES',
+            detail: 'Soaped-over windows, a rusted padlock, and a 1952 newspaper clipping showing Margot Perrin standing unaged in the front row.'
           }
         ]
       },
@@ -53,25 +53,25 @@ const RAW_SEASON_ONE_CASES = [
         'ENVELOPE',
         'PHOTO',
         'DOOR',
-        'MURPHY',
-        'VICTORIA',
-        'HALLOWAY',
-        'ALLEY',
+        'TULLY',
+        'MARGOT',
+        'COYLE',
+        'EXCHANGE',
         'HANDWRITING',
         'OFFICE',
-        'STAMP',
+        'SEAL',
         'INK'
       ],
-      outlierWords: ['THRESHOLD', 'ACHERON', 'SILVER', 'GLYPH']
+      outlierWords: ['THRESHOLD', 'FULTON', 'SILVER', 'GLYPH']
     },
     clueSummaries: {
       main:
-        'You found the IMPOSSIBLE elements. Now read the journal to see how Jack investigates them.',
+        'You found the IMPOSSIBLE elements. Now read the case file to see how Ray investigates them.',
       outliers: {
-        THRESHOLD: 'The address mentions "The Threshold" - a place that may not exist on any map.',
-        ACHERON: 'Acheron Avenue was paved over 5 years ago. How can a letter be addressed there?',
-        SILVER: 'The silver ink is not normal. It moves. It reacts. It might be alive.',
-        GLYPH: 'The symbol hurts to look at, vibrating against the photo paper like something trying to escape.'
+        THRESHOLD: 'The raised pressure along the envelope names "The Threshold", a seam between Marden and what stands under it.',
+        FULTON: 'Fulton Exchange has stood dead past the canneries for twenty years, yet its doors hum with another city.',
+        SILVER: 'The silver ink leans toward a light not in the room and declines to appear in photographs.',
+        GLYPH: 'A compass crossed with a closed eye, pressed into wax that never warmed to melt.'
       }
     }
 
@@ -87,13 +87,13 @@ const RAW_SEASON_ONE_CASES = [
       mainTheme: { name: 'MYSTERY', icon: '🔍' },
       outlierTheme: { name: 'EVIDENCE', icon: '🔮' },
       attempts: 4,
-      dailyIntro: `PREVIOUSLY: A letter Jack wrote but didn't write. A photo of a glyph that doesn't exist. The silver ink moved.`,
+      dailyIntro: `PREVIOUSLY: A letter Ray wrote but didn't write. A photo of a glyph that doesn't exist. The silver ink moved.`,
       briefing: {
         summary:
           'Continue investigating the impossible letter and the silver glyph.',
         objectives: [
           'Follow up on the discoveries from 1A.',
-          'Investigate Victoria and The Threshold.',
+          'Investigate Margot and The Threshold.',
           'Understand the nature of the silver ink.'
         ]
       },
@@ -104,7 +104,7 @@ const RAW_SEASON_ONE_CASES = [
             imageKey: 'sparkle',
             title: 'THE INVESTIGATION',
             subtitle: 'CONTINUING',
-            detail: 'Jack follows the trail from the impossible letter. The questions multiply faster than answers.'
+            detail: 'Ray follows the trail from the impossible letter. The questions multiply faster than answers.'
           },
           {
             id: '001B-threshold',
@@ -116,9 +116,9 @@ const RAW_SEASON_ONE_CASES = [
           {
             id: '001B-victoria',
             imageKey: 'default',
-            title: 'VICTORIA',
+            title: 'MARGOT',
             subtitle: 'UNKNOWN RECIPIENT',
-            detail: 'Who is Victoria? Why was Jack\'s handwriting used to address a letter to her?'
+            detail: 'Who is Margot? Why was Ray\'s handwriting used to address a letter to her?'
           }
         ]
       },
@@ -126,16 +126,16 @@ const RAW_SEASON_ONE_CASES = [
         // Placeholder - actual board data comes from generated content
         mainWords: [
           'THRESHOLD',
-          'VICTORIA',
+          'MARGOT',
           'GLYPH',
           'SILVER',
           'INK',
           'LETTER',
           'PHOTO',
           'DOOR',
-          'MURPHY',
+          'TULLY',
           'ALLEY',
-          'ACHERON',
+          'FULTON',
           'EVIDENCE'
         ],
         outlierWords: ['CLUE', 'TRACE', 'PROOF', 'SIGN']
@@ -168,9 +168,9 @@ const RAW_SEASON_ONE_CASES = [
 The investigation has led to a crossroads. Two paths forward, each with its own risks.`,
       briefing: {
         summary:
-          'The investigation reaches a critical decision point. Choose how Jack will proceed.',
+          'The investigation reaches a critical decision point. Choose how Ray will proceed.',
         objectives: [
-          'Review what has been discovered about Victoria and The Threshold.',
+          'Review what has been discovered about Margot and The Threshold.',
           'Weigh the evidence and the risks.',
           'Make a choice that will shape the rest of the investigation.'
         ]
@@ -183,7 +183,7 @@ The investigation has led to a crossroads. Two paths forward, each with its own 
             imageKey: 'default',
             title: 'CROSSROADS',
             subtitle: 'DECISION TIME',
-            detail: 'The investigation has led Jack to a fork in the road. Each path leads to different truths, different dangers.'
+            detail: 'The investigation has led Ray to a fork in the road. Each path leads to different truths, different dangers.'
           },
           {
             id: '001C-path-a',
@@ -226,8 +226,8 @@ The investigation has led to a crossroads. Two paths forward, each with its own 
           'The decision point. Content is dynamically generated.',
         outliers: {
           FORK: 'A fork in the investigation. Two paths, one choice.',
-          BRANCH: 'The story branches based on Jack\'s decision.',
-          ROUTE: 'The route Jack takes will determine what he discovers.',
+          BRANCH: 'The story branches based on Ray\'s decision.',
+          ROUTE: 'The route Ray takes will determine what he discovers.',
           WAY: 'There\'s always another way, but not always a better one.'
         }
       }
@@ -243,8 +243,8 @@ The investigation has led to a crossroads. Two paths forward, each with its own 
       outlierTheme: { name: 'COVER-UP', icon: '🧤' },
       attempts: 4,
       dailyIntro:
-        `PREVIOUSLY: The widow spoke of the woman in red. Maya vanished. The sapphire was planted.
-Victoria Ashford is Emily Cross—the ghost Jack declared dead. Evidence can be manufactured.`,
+        `PREVIOUSLY: The widow spoke of the woman in red. Tessa vanished. The sapphire was planted.
+Margot Perrin is Nadine Stroud—the ghost Ray declared dead. Evidence can be manufactured.`,
       briefing: {
         summary:
           'The suicide scene feels staged. Find the four cleaning supplies that shouldn\'t be in a dirty holding cell.',
@@ -260,23 +260,23 @@ Victoria Ashford is Emily Cross—the ghost Jack declared dead. Evidence can be 
           {
             id: '002A-claire-dossier',
             imageKey: 'voice',
-            title: 'CLAIRE THORNHILL',
+            title: 'RUTH HALVORSEN',
             subtitle: 'DAUGHTER\'S GRIEF',
             detail: 'Waitress at the Blueline. Eyes full of rage. She\'s been documenting my failures for four years, ever since her father died in my custody.'
           },
           {
             id: '002A-silas-surveillance',
             imageKey: 'keeper',
-            title: 'SILAS REED',
+            title: 'FRANK DOLAN',
             subtitle: 'PARTNER SIGNATURE',
-            detail: 'Claire\'s evidence points to Silas. He signed the witness statements. He handled the transfer records. He smoothed the edges.'
+            detail: 'Ruth\'s evidence points to Frank. He signed the witness statements. He handled the transfer records. He smoothed the edges.'
           },
           {
             id: '002A-blueline-backroom',
             imageKey: 'default',
             title: 'BLUELINE DINER',
             subtitle: 'MIDNIGHT COFFEE',
-            detail: 'A booth patched with duct tape. Claire served coffee and truth. "Trust is just another word for blindness," she said.'
+            detail: 'A booth patched with duct tape. Ruth served coffee and truth. "Trust is just another word for blindness," she said.'
           }
         ]
       },
@@ -299,7 +299,7 @@ Victoria Ashford is Emily Cross—the ghost Jack declared dead. Evidence can be 
       },
       clueSummaries: {
         main:
-          'You found the COVER-UP. Now read the journal to see how Jack uses it.',
+          'You found the COVER-UP. Now read the journal to see how Ray uses it.',
         outliers: { BLEACH: 'Used to clean the cell.', WIPE: 'Removes fingerprints.', SCRUB: 'Erases biological evidence.', SOLVENT: 'Dissolves residue.' }
       }
             
@@ -313,14 +313,14 @@ Victoria Ashford is Emily Cross—the ghost Jack declared dead. Evidence can be 
       mainTheme: { name: 'CRIME SCENE', icon: '🩸' },
       outlierTheme: { name: 'BLACKMAIL', icon: '🗝️' },
       attempts: 4,
-      dailyIntro: `PREVIOUSLY: Marcus Thornhill's photos, annotated in red. Egyptian cotton where there should be polyester.
-Claire served coffee at midnight, delivered rage with cream and sugar. Her father hung in lockup.
-Victoria's warning: Day Two coming. Jack's phone, locked in his drawer, buzzing with ghosts.`,
+      dailyIntro: `PREVIOUSLY: Walter Halvorsen's photos, annotated in red. Egyptian cotton where there should be polyester.
+Ruth served coffee at midnight, delivered rage with cream and sugar. Her father hung in lockup.
+Margot's warning: Day Two coming. Ray's phone, locked in his drawer, buzzing with ghosts.`,
       briefing: {
         summary:
-          'Silas didn\'t do this for money. Find the words describing the leverage used against him.',
+          'Frank didn\'t do this for money. Find the words describing the leverage used against him.',
         objectives: [
-          'Investigate Silas\'s personal records for coercion.',
+          'Investigate Frank\'s personal records for coercion.',
           'Identify the threats used to force his compliance.',
           'Uncover the blackmail material holding him hostage.'
         ]
@@ -331,7 +331,7 @@ Victoria's warning: Day Two coming. Jack's phone, locked in his drawer, buzzing 
           {
             id: '002B-silas-confession',
             imageKey: 'keeper',
-            title: 'SILAS CONFESSES',
+            title: 'FRANK CONFESSES',
             subtitle: 'MARINA BALCONY',
             detail: 'Twenty-third floor. A glass of bourbon and a ruined career. He was blackmailed. "I sacrificed a stranger to save my family."'
           },
@@ -340,14 +340,14 @@ Victoria's warning: Day Two coming. Jack's phone, locked in his drawer, buzzing 
             imageKey: 'buyer',
             title: 'SHADOW LEDGER',
             subtitle: 'BLACKMAIL ORDERS',
-            detail: 'Encrypted files sent to Silas. Directives to frame Thornhill. "Sign here. Backdate this." The price of his secret.'
+            detail: 'Encrypted files sent to Frank. Directives to frame Halvorsen. "Sign here. Backdate this." The price of his secret.'
           },
           {
             id: '002B-marina-balcony',
             imageKey: 'default',
             title: 'MARINA TOWER',
             subtitle: 'THE FALL',
-            detail: 'The view from the balcony costs six figures. Silas paid for it with Marcus Thornhill\'s life. Now he pays with his own.'
+            detail: 'The view from the balcony costs six figures. Frank paid for it with Walter Halvorsen\'s life. Now he pays with his own.'
           }
         ]
       },
@@ -370,7 +370,7 @@ Victoria's warning: Day Two coming. Jack's phone, locked in his drawer, buzzing 
       },
         clueSummaries: {
           main:
-            'You found the BLACKMAIL. Now read the journal to see how Jack uses it.',
+            'You found the BLACKMAIL. Now read the journal to see how Ray uses it.',
           outliers: { THREAT: 'The leverage used against him.', PHOTO: 'The evidence of his affair.', SECRET: 'What he wanted to hide.', EXPOSURE: 'The fear that drove him.' }
         }
             
@@ -384,11 +384,11 @@ Victoria's warning: Day Two coming. Jack's phone, locked in his drawer, buzzing 
       mainTheme: { name: 'CRIME SCENE', icon: '🩸' },
       outlierTheme: { name: 'REVENGE', icon: '🗡️' },
       attempts: 4,
-      dailyIntro: `PREVIOUSLY: Silas Reed confessed through tears. Blackmailed seven years ago, signed documents that framed Marcus. Thirty years as partners. Jack never saw it. Never asked. Certainty made him blind.
-The system protects itself. Victoria taught Silas that lesson first.`,
+      dailyIntro: `PREVIOUSLY: Frank Dolan confessed through tears. Blackmailed seven years ago, signed documents that framed Walter. Thirty years as partners. Ray never saw it. Never asked. Certainty made him blind.
+The system protects itself. Margot taught Frank that lesson first.`,
       briefing: {
         summary:
-          'Victoria staged the penthouse to manipulate you. Identify the theatrical props she used to set the scene.',
+          'Margot staged the penthouse to manipulate you. Identify the theatrical props she used to set the scene.',
         objectives: [
           'Survey the penthouse environment for staged elements.',
           'Isolate the objects placed to curate a specific narrative.',
@@ -401,23 +401,23 @@ The system protects itself. Victoria taught Silas that lesson first.`,
           {
             id: '002C-maya-hostage',
             imageKey: 'sparkle',
-            title: 'MAYA BELLAMY',
+            title: 'TESSA BRENNER',
             subtitle: 'PENTHOUSE GUEST',
             detail: 'Drinking tea on a white leather sofa. Confused, terrified, but unharmed. A pawn used to demonstrate reach.'
           },
           {
             id: '002C-victoria-reveal',
             imageKey: 'silence',
-            title: 'VICTORIA ASHFORD',
+            title: 'MARGOT PERRIN',
             subtitle: 'THE REVEAL',
-            detail: 'Emily Cross, alive. In a deep red dress. "Certainty is just another word for blindness." She built an empire to teach this lesson.'
+            detail: 'Nadine Stroud, alive. In a deep red dress. "Certainty is just another word for blindness." She built an empire to teach this lesson.'
           },
           {
             id: '002C-blackwell-skyline',
             imageKey: 'default',
-            title: 'BLACKWELL VIEW',
+            title: 'PERRIN VIEW',
             subtitle: 'CITY OVERLOOK',
-            detail: 'The entire city looks like a toy set from up here. Victoria watches Ashport burn from the highest tower.'
+            detail: 'The entire city looks like a toy set from up here. Margot watches Marden burn from the highest tower.'
           }
         ]
       },
@@ -440,12 +440,12 @@ The system protects itself. Victoria taught Silas that lesson first.`,
       },
       clueSummaries: {
         main:
-          'You found the REVENGE. Now read the journal to see how Jack uses it.',
+          'You found the REVENGE. Now read the journal to see how Ray uses it.',
         outliers: {
           PAYBACK: 'Signals that every choice is designed to settle the score.',
           VENDETTA: 'Names the personal crusade driving the entire spectacle.',
-          SCORE: 'Reminds Jack that Victoria is keeping tally for every injustice.',
-          GRUDGE: 'Underscores that revenge is the currency Victoria deals in.'
+          SCORE: 'Reminds Ray that Margot is keeping tally for every injustice.',
+          GRUDGE: 'Underscores that revenge is the currency Margot deals in.'
         }
       }
             
@@ -455,16 +455,16 @@ The system protects itself. Victoria taught Silas that lesson first.`,
       caseNumber: '003A',
 
       day: 3,
-      title: "Sarah's Investigation",
+      title: "Helen's Investigation",
       mainTheme: { name: 'IDENTITY', icon: '🪪' },
       outlierTheme: { name: 'BURIED', icon: '🕳️' },
       attempts: 4,
       dailyIntro:
-        `PREVIOUSLY: Claire Thornhill served rage. Silas confessed to blackmail, framed Marcus.
-Victoria held Maya like a chess piece. Offered Jack her empire. Trust is blindness.`,
+        `PREVIOUSLY: Ruth Halvorsen served rage. Frank confessed to blackmail, framed Walter.
+Margot held Tessa like a chess piece. Offered Ray her empire. Trust is blindness.`,
       briefing: {
         summary:
-          'Sarah claims the evidence was never lost. Find the words that prove it was deliberately buried in the archives.',
+          'Helen claims the evidence was never lost. Find the words that prove it was deliberately buried in the archives.',
         objectives: [
           'Search the archive logs.',
           'Identify terms of concealment.',
@@ -476,7 +476,7 @@ Victoria held Maya like a chess piece. Offered Jack her empire. Trust is blindne
           {
             id: '003A-archive-raid',
             imageKey: 'voice',
-            title: 'SARAH REEVES',
+            title: 'HELEN NOVAK',
             subtitle: 'ARCHIVE BREACH',
             detail: 'She didn\'t wait for permission. Broke into the condemned precinct. Pulled every file I ever touched.'
           },
@@ -492,7 +492,7 @@ Victoria held Maya like a chess piece. Offered Jack her empire. Trust is blindne
             imageKey: 'default',
             title: 'BLACK DRIVE',
             subtitle: 'THE EVIDENCE',
-            detail: 'Sarah handed it to me at dawn. Twenty-one cases. Every single one had a witness I ignored or a clue I buried.'
+            detail: 'Helen handed it to me at dawn. Twenty-one cases. Every single one had a witness I ignored or a clue I buried.'
           }
         ]
       },
@@ -516,8 +516,8 @@ Victoria held Maya like a chess piece. Offered Jack her empire. Trust is blindne
     },
       clueSummaries: {
         main:
-            'You found the BURIED. Now read the journal to see how Jack uses it.',
-        outliers: { DUST: 'Covering the forgotten files.', BASEMENT: 'Where the truth was hidden.', ARCHIVE: 'The deep storage unit.', BURIED: 'Evidence Jack tried to ignore.' }
+            'You found the BURIED. Now read the journal to see how Ray uses it.',
+        outliers: { DUST: 'Covering the forgotten files.', BASEMENT: 'Where the truth was hidden.', ARCHIVE: 'The deep storage unit.', BURIED: 'Evidence Ray tried to ignore.' }
       }
               
   },
@@ -530,12 +530,12 @@ Victoria held Maya like a chess piece. Offered Jack her empire. Trust is blindne
       mainTheme: { name: 'IDENTITY', icon: '🪪' },
       outlierTheme: { name: 'SECRETS', icon: '🔐' },
       attempts: 4,
-      dailyIntro: `PREVIOUSLY: Sarah broke into Jack's condemned precinct. Found every dismissed witness, every buried report.
+      dailyIntro: `PREVIOUSLY: Helen broke into Ray's condemned precinct. Found every dismissed witness, every buried report.
 Every case had the same pattern—evidence appearing perfectly, witnesses marked unreliable.
-Helen Price prosecuted all five innocents. The Queen built her crown on Jack's fraud.`,
+Helen Price prosecuted all five innocents. The Queen built her crown on Ray's fraud.`,
       briefing: {
         summary:
-          'Marcus claims he was just Richard\'s friend. Filter the board for terms that suggest a deeper, romantic connection.',
+          'Walter claims he was just Richard\'s friend. Filter the board for terms that suggest a deeper, romantic connection.',
         objectives: [
           'Analyze the relationship.',
           'Identify romantic terms.',
@@ -548,14 +548,14 @@ Helen Price prosecuted all five innocents. The Queen built her crown on Jack's f
           {
             id: '003B-marcus-backroom',
             imageKey: 'buyer',
-            title: 'MARCUS WEBB',
+            title: 'WALTER GORMAN',
             subtitle: 'ANTIQUE DEALER',
-            detail: 'He deals in secrets and old money. Loved Richard Bellamy for fifteen years. Stayed silent while Eleanor went to prison.'
+            detail: 'He deals in secrets and old money. Loved Richard Brenner for fifteen years. Stayed silent while Beatrice went to prison.'
           },
           {
             id: '003B-emily-portrait',
             imageKey: 'sparkle',
-            title: 'EMILY CROSS',
+            title: 'NADINE STROUD',
             subtitle: 'GALLERY PORTRAIT',
             detail: 'Young. Talented. Richard\'s hand on her shoulder, too possessive. The photo proves the affair—and the motive.'
           },
@@ -564,7 +564,7 @@ Helen Price prosecuted all five innocents. The Queen built her crown on Jack's f
             imageKey: 'default',
             title: 'SECRET LEDGER',
             subtitle: 'EMBEZZLEMENT',
-            detail: 'Richard was stealing from his clients to pay blackmail. Marcus had the proofs. Cowardice kept them hidden in a drawer.'
+            detail: 'Richard was stealing from his clients to pay blackmail. Walter had the proofs. Cowardice kept them hidden in a drawer.'
           }
         ]
       },
@@ -587,8 +587,8 @@ Helen Price prosecuted all five innocents. The Queen built her crown on Jack's f
       },
       clueSummaries: {
         main:
-          'You found the SECRETS. Now read the journal to see how Jack uses it.',
-        outliers: { LOVER: 'The role Marcus really played.', SECRET: 'What Richard was hiding.', AFFAIR: 'The reason for the secrecy.', TRYST: 'Meetings in the dark.' }
+          'You found the SECRETS. Now read the journal to see how Ray uses it.',
+        outliers: { LOVER: 'The role Walter really played.', SECRET: 'What Richard was hiding.', AFFAIR: 'The reason for the secrecy.', TRYST: 'Meetings in the dark.' }
       }
             
   },
@@ -601,9 +601,9 @@ Helen Price prosecuted all five innocents. The Queen built her crown on Jack's f
       mainTheme: { name: 'IDENTITY', icon: '🪪' },
       outlierTheme: { name: 'CORRUPTION', icon: '💵' },
       attempts: 4,
-      dailyIntro: `PREVIOUSLY: Marcus Webb dealt in secrets at his antique shop. Loved Richard for fifteen years, stayed silent.
-Emily Cross was Richard's victim—affair that wasn't consensual. Marcus inherited money, knew Eleanor was innocent.
-Victoria blackmailed him into testifying. Tomorrow at ten AM. Cowardice dressed as redemption.`,
+      dailyIntro: `PREVIOUSLY: Walter Gorman dealt in secrets at his antique shop. Loved Richard for fifteen years, stayed silent.
+Nadine Stroud was Richard's victim—affair that wasn't consensual. Walter inherited money, knew Beatrice was innocent.
+Margot blackmailed him into testifying. Tomorrow at ten AM. Cowardice dressed as redemption.`,
       briefing: {
         summary:
           'Helen\'s conviction rate is perfect. Find the financial terms that bought those verdicts.',
@@ -628,7 +628,7 @@ Victoria blackmailed him into testifying. Tomorrow at ten AM. Cowardice dressed 
             imageKey: 'default',
             title: 'RED DOSSIER',
             subtitle: 'ANNOTATED FILES',
-            detail: 'Victoria delivered it herself. Every manufactured conviction circled in red ink. A roadmap of our corruption.'
+            detail: 'Margot delivered it herself. Every manufactured conviction circled in red ink. A roadmap of our corruption.'
           },
           {
             id: '003C-interview-room',
@@ -658,7 +658,7 @@ Victoria blackmailed him into testifying. Tomorrow at ten AM. Cowardice dressed 
     },
       clueSummaries: {
         main:
-            'You found the CORRUPTION. Now read the journal to see how Jack uses it.',
+            'You found the CORRUPTION. Now read the journal to see how Ray uses it.',
         outliers: { PAYOFF: 'Money for silence.', KICKBACK: 'The price of a conviction.', BRIBE: 'Buying the verdict.', GRAFT: 'The rot in the system.' }
       }
               
@@ -673,8 +673,8 @@ Victoria blackmailed him into testifying. Tomorrow at ten AM. Cowardice dressed 
     outlierTheme: { name: 'INHERITANCE', icon: '📜' },
     attempts: 4,
       dailyIntro:
-        `PREVIOUSLY: Sarah found dismissed witnesses, walked away to build clean.
-Marcus Webb loved Richard, stayed silent. Helen Price crumbled—fifty-three wins, Jack's fraud.
+        `PREVIOUSLY: Helen found dismissed witnesses, walked away to build clean.
+Walter Gorman loved Richard, stayed silent. Helen Price crumbled—fifty-three wins, Ray's fraud.
 Twenty-one innocents. Tom Wade's name on every case. The system buries truth.`,
     briefing: {
         summary:
@@ -707,7 +707,7 @@ Twenty-one innocents. Tom Wade's name on every case. The system buries truth.`,
                 imageKey: 'default',
                 title: 'TORTURE TAPE',
                 subtitle: 'THE PROOF',
-                detail: 'The footage Victoria supplied. It shows Grange\'s methods. It shows what we allowed to happen in the name of "results."'
+                detail: 'The footage Margot supplied. It shows Grange\'s methods. It shows what we allowed to happen in the name of "results."'
               }
             ]
           },    board: {
@@ -729,7 +729,7 @@ Twenty-one innocents. Tom Wade's name on every case. The system buries truth.`,
     },
     clueSummaries: {
       main:
-        'You found the INHERITANCE. Now read the journal to see how Jack uses it.',
+        'You found the INHERITANCE. Now read the journal to see how Ray uses it.',
       outliers: { GUILT: 'The emotion behind the apology.', SHAME: 'What she felt in private.', SUICIDE: 'The tragic end she chose.', NOTE: 'Her final confession.' }
     }
           
@@ -740,13 +740,13 @@ Twenty-one innocents. Tom Wade's name on every case. The system buries truth.`,
     caseNumber: '004B',
 
     day: 4,
-    title: "Sarah's Move",
+    title: "Helen's Move",
     mainTheme: { name: 'GOVERNMENT', icon: '🏛️' },
     outlierTheme: { name: 'CORRUPTION', icon: '💵' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Helen's press conference—Queen of Convictions crumbled. Jack confessed at the podium.
-Victoria sent video: Emily alive, screaming, while Jack declared her dead. Grange visible, badge clear.
-Victoria played checkmate. Confessions became prologue. The real monster exposed at noon.`,
+    dailyIntro: `PREVIOUSLY: Helen's press conference—Queen of Convictions crumbled. Ray confessed at the podium.
+Margot sent video: Nadine alive, screaming, while Ray declared her dead. Grange visible, badge clear.
+Margot played checkmate. Confessions became prologue. The real monster exposed at noon.`,
     briefing: {
         summary:
           'Grange claims he\'s a decorated officer. Find the \'Criminal\' acts hidden in his record.',
@@ -763,15 +763,15 @@ Victoria played checkmate. Confessions became prologue. The real monster exposed
                 id: '004B-sarah-briefing',
                 imageKey: 'voice',
                 title: 'FBI BRIEFING',
-                subtitle: 'SARAH\'S MOVE',
-                detail: 'Sarah found twenty-three victims in seventy-two hours. Handed the binder to Agent Martinez. She didn\'t wait for my permission.'
+                subtitle: 'HELEN\'S MOVE',
+                detail: 'Helen found twenty-three victims in seventy-two hours. Handed the binder to Agent Martinez. She didn\'t wait for my permission.'
               },
               {
                 id: '004B-witness-binder',
                 imageKey: 'default',
                 title: 'WITNESS BINDER',
                 subtitle: 'DISMISSED VOICES',
-                detail: 'Twelve witnesses I marked "unreliable." Sex workers. Addicts. Homeless. Sarah listened. They led her straight to Grange\'s operation.'
+                detail: 'Twelve witnesses I marked "unreliable." Sex workers. Addicts. Homeless. Helen listened. They led her straight to Grange\'s operation.'
               },
               {
                 id: '004B-grange-arrest',
@@ -800,8 +800,8 @@ Victoria played checkmate. Confessions became prologue. The real monster exposed
     },
     clueSummaries: {
       main:
-        'You found the CORRUPTION. Now read the journal to see how Jack uses it.',
-      outliers: { TORTURE: 'What Grange did in that room.', KIDNAP: 'Taking Emily Cross.', ABUSE: 'Power weaponised.', FORCE: 'The only language he spoke.' }
+        'You found the CORRUPTION. Now read the journal to see how Ray uses it.',
+      outliers: { TORTURE: 'What Grange did in that room.', KIDNAP: 'Taking Nadine Stroud.', ABUSE: 'Power weaponised.', FORCE: 'The only language he spoke.' }
     }
           
   },
@@ -815,12 +815,12 @@ Victoria played checkmate. Confessions became prologue. The real monster exposed
     mainTheme: { name: 'IDENTITY', icon: '💡' },
     outlierTheme: { name: 'BETRAYAL', icon: '🗡️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Grange arrested. Sarah brought down twenty-three kidnapping victims in seventy-two hours—witnesses Jack dismissed.
-She found his operation by following leads Jack marked insufficient. Twelve witnesses who didn't matter.
-Sarah walked away. Starting her own firm. Jack had made her better by being worse.`,
+    dailyIntro: `PREVIOUSLY: Grange arrested. Helen brought down twenty-three kidnapping victims in seventy-two hours—witnesses Ray dismissed.
+She found his operation by following leads Ray marked insufficient. Twelve witnesses who didn't matter.
+Helen walked away. Starting her own firm. Ray had made her better by being worse.`,
     briefing: {
         summary:
-          'Victoria painted a portrait. Find the \'Empty\' words describing what she sees in Jack\'s eyes.',
+          'Margot painted a portrait. Find the \'Empty\' words describing what she sees in Ray\'s eyes.',
         objectives: [
           'Analyze the portrait.',
           'Identify terms of hollowness.',
@@ -833,7 +833,7 @@ Sarah walked away. Starting her own firm. Jack had made her better by being wors
               {
                 id: '004C-victoria-lesson',
                 imageKey: 'silence',
-                title: 'VICTORIA ASHFORD',
+                title: 'MARGOT PERRIN',
                 subtitle: 'PENTHOUSE LESSON',
                 detail: 'She poured bourbon with a shaking hand. Admitted I surprised her. "For six hours, I thought you\'d beaten me."'
               },
@@ -842,14 +842,14 @@ Sarah walked away. Starting her own firm. Jack had made her better by being wors
                 imageKey: 'sparkle',
                 title: 'LUCIA MARTINEZ',
                 subtitle: 'VICTIM NINETEEN',
-                detail: 'Nursing student. Engaged. Taken three months after I closed the Cross case. Died because I stopped looking.'
+                detail: 'Nursing student. Engaged. Taken three months after I closed the Stroud case. Died because I stopped looking.'
               },
               {
                 id: '004C-lisa-envelope',
                 imageKey: 'default',
                 title: 'DAY FIVE',
                 subtitle: 'NEXT ENVELOPE',
-                detail: 'Black paper. Red seal. Inside: Dr. Lisa Chen. The woman my best friend destroyed to protect himself.'
+                detail: 'Black paper. Red seal. Inside: Dr. Lisa Kovach. The woman my best friend destroyed to protect himself.'
               }
             ]
           },    board: {
@@ -871,8 +871,8 @@ Sarah walked away. Starting her own firm. Jack had made her better by being wors
     },
     clueSummaries: {
       main:
-        'You found the BETRAYAL. Now read the journal to see how Jack uses it.',
-      outliers: { HOLLOW: 'Jack\'s eyes in the portrait.', VOID: 'Where his soul should be.', DEAD: 'How he looked at victims.', EMPTY: 'The cost of certainty.' }
+        'You found the BETRAYAL. Now read the journal to see how Ray uses it.',
+      outliers: { HOLLOW: 'Ray\'s eyes in the portrait.', VOID: 'Where his soul should be.', DEAD: 'How he looked at victims.', EMPTY: 'The cost of certainty.' }
     }
           
   },
@@ -887,8 +887,8 @@ Sarah walked away. Starting her own firm. Jack had made her better by being wors
     outlierTheme: { name: 'TAMPERING', icon: '🧪' },
     attempts: 4,
     dailyIntro:
-      `PREVIOUSLY: Helen fell. Grange video showed Emily screaming while Jack closed her case.
-Sarah brought down Grange—twenty-three victims, eight dead. Victoria's scars visible.
+      `PREVIOUSLY: Helen fell. Grange video showed Nadine screaming while Ray closed her case.
+Helen brought down Grange—twenty-three victims, eight dead. Margot's scars visible.
 Monsters wear badges. Being right about being wrong changes nothing.`,
     briefing: {
         summary:
@@ -905,7 +905,7 @@ Monsters wear badges. Being right about being wrong changes nothing.`,
               {
                 id: '005A-lisa-release',
                 imageKey: 'lex',
-                title: 'LISA CHEN',
+                title: 'LISA KOVACH',
                 subtitle: 'GREYSTONE RELEASE',
                 detail: 'Released at 9:15 AM. Four years older. Thinner. Harder. "Statistically speaking, I calculated a 73% probability you\'d appear."'
               },
@@ -914,7 +914,7 @@ Monsters wear badges. Being right about being wrong changes nothing.`,
                 imageKey: 'default',
                 title: 'BLACK ENVELOPE',
                 subtitle: 'DAY FIVE ORDERS',
-                detail: '"The real fraud was her supervisor—your friend." Victoria\'s handwriting. Elegant. Mocking. Truthful.'
+                detail: '"The real fraud was her supervisor—your friend." Margot\'s handwriting. Elegant. Mocking. Truthful.'
               },
               {
                 id: '005A-evidence-drive',
@@ -943,7 +943,7 @@ Monsters wear badges. Being right about being wrong changes nothing.`,
     },
     clueSummaries: {
       main:
-        'You found the TAMPERING. Now read the journal to see how Jack uses it.',
+        'You found the TAMPERING. Now read the journal to see how Ray uses it.',
       outliers: { LOGIN: 'Digital footprint of the forgery.', PASSWORD: 'Stolen credentials.', ACCESS: 'Unauthorized entry.', STAMP: 'The fake approval.' }
     }
         
@@ -954,12 +954,12 @@ Monsters wear badges. Being right about being wrong changes nothing.`,
     caseNumber: '005B',
 
     day: 5,
-    title: 'Sarah Finds the Lab',
+    title: 'Helen Finds the Lab',
     mainTheme: { name: 'INVESTIGATION', icon: '🕵️' },
     outlierTheme: { name: 'FABRICATION', icon: '🧵' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Lisa Chen released from Greystone. Four years for Tom's crimes. She calculated probabilities, spoke in data.
-Tom framed her when she caught him altering DNA. She handed Jack a flash drive—two hundred seventeen cases.
+    dailyIntro: `PREVIOUSLY: Lisa Kovach released from Greystone. Four years for Tom's crimes. She calculated probabilities, spoke in data.
+Tom framed her when she caught him altering DNA. She handed Ray a flash drive—two hundred seventeen cases.
 At least sixty provably false. Best friend, mass murderer. Prison as weapon.`,
     briefing: {
         summary:
@@ -983,16 +983,16 @@ At least sixty provably false. Best friend, mass murderer. Prison as weapon.`,
               {
                 id: '005B-sarah-command',
                 imageKey: 'voice',
-                title: 'SARAH REEVES',
+                title: 'HELEN NOVAK',
                 subtitle: 'THE REAL DETECTIVE',
-                detail: 'She found it in three days. Cross-referenced property records. Did the work I was too arrogant to do. "You\'re contaminated evidence, Jack."'
+                detail: 'She found it in three days. Stroud-referenced property records. Did the work I was too arrogant to do. "You\'re contaminated evidence, Ray."'
               },
               {
                 id: '005B-tom-wade-call',
                 imageKey: 'keeper',
                 title: 'TOM WADE',
                 subtitle: '2 AM CALL',
-                detail: '"I\'m not a monster, Jack. I\'m a soldier." He confessed. Justified it. Said he saved society by ensuring convictions. Then the line went dead.'
+                detail: '"I\'m not a monster, Ray. I\'m a soldier." He confessed. Justified it. Said he saved society by ensuring convictions. Then the line went dead.'
               }
             ]
           },    board: {
@@ -1014,7 +1014,7 @@ At least sixty provably false. Best friend, mass murderer. Prison as weapon.`,
     },
     clueSummaries: {
       main:
-        'You found the FABRICATION. Now read the journal to see how Jack uses it.',
+        'You found the FABRICATION. Now read the journal to see how Ray uses it.',
       outliers: { STRANGLE: 'Cause of death hidden by the rope.', FORCE: 'Signs of struggle.', BRUISE: 'Marks on the neck.', STAGE: 'Making it look like suicide.' }
     }
         
@@ -1029,12 +1029,12 @@ At least sixty provably false. Best friend, mass murderer. Prison as weapon.`,
     mainTheme: { name: 'LEVERAGE', icon: '♟️' },
     outlierTheme: { name: 'BETRAYAL', icon: '🗡️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Sarah found Tom's secret lab. Forty-eight phantom locations. Evidence labeled with Jack's case numbers.
+    dailyIntro: `PREVIOUSLY: Helen found Tom's secret lab. Forty-eight phantom locations. Evidence labeled with Ray's case numbers.
 Tom called at 2 AM. Confessed his philosophy—ensuring justice by manufacturing it. Then hung himself.
-Or Victoria staged it. Marine-grade rope. Foreign DNA. Perfect evidence is usually manufactured.`,
+Or Margot staged it. Marine-grade rope. Foreign DNA. Perfect evidence is usually manufactured.`,
     briefing: {
         summary:
-          'Jack is fighting back. Find the \'Action\' verbs to start the offensive.',
+          'Ray is fighting back. Find the \'Action\' verbs to start the offensive.',
         objectives: [
           'Plan the counter-attack.',
           'Identify active measures.',
@@ -1049,19 +1049,19 @@ Or Victoria staged it. Marine-grade rope. Foreign DNA. Perfect evidence is usual
                 imageKey: 'default',
                 title: 'MARINE ROPE',
                 subtitle: 'STAGED SUICIDE',
-                detail: 'Tom never owned a boat. The rope was marine-grade. Traced back to a marina owned by one of Victoria\'s shell companies.'
+                detail: 'Tom never owned a boat. The rope was marine-grade. Traced back to a marina owned by one of Margot\'s shell companies.'
               },
               {
                 id: '005C-dna-scrapings',
                 imageKey: 'default',
                 title: 'DEFENSIVE DNA',
                 subtitle: 'UNDER NAILS',
-                detail: 'Foreign DNA under Tom\'s fingernails. Female. Victoria didn\'t just order it. She was there. She made sure he didn\'t choose his own ending.'
+                detail: 'Foreign DNA under Tom\'s fingernails. Female. Margot didn\'t just order it. She was there. She made sure he didn\'t choose his own ending.'
               },
               {
                 id: '005C-marina-map',
                 imageKey: 'silence',
-                title: 'VICTORIA ASHFORD',
+                title: 'MARGOT PERRIN',
                 subtitle: 'THE EXECUTIONER',
                 detail: '"He didn\'t get to choose his ending. Just like I didn\'t get to choose mine." She admitted it. And she knew I wouldn\'t arrest her yet.'
               }
@@ -1085,8 +1085,8 @@ Or Victoria staged it. Marine-grade rope. Foreign DNA. Perfect evidence is usual
     },
     clueSummaries: {
       main:
-        'You found the BETRAYAL. Now read the journal to see how Jack uses it.',
-      outliers: { HUNT: 'Jack goes on the offensive.', TRAP: 'Setting the snare.', CHASE: 'Running her down.', STRIKE: 'The counter-move.' }
+        'You found the BETRAYAL. Now read the journal to see how Ray uses it.',
+      outliers: { HUNT: 'Ray goes on the offensive.', TRAP: 'Setting the snare.', CHASE: 'Running her down.', STRIKE: 'The counter-move.' }
     }
         
     },
@@ -1100,8 +1100,8 @@ Or Victoria staged it. Marine-grade rope. Foreign DNA. Perfect evidence is usual
       outlierTheme: { name: 'REVENGE', icon: '🩸' },
       attempts: 4,
     dailyIntro:
-      `PREVIOUSLY: Lisa walked free with Tom's flash drive. Sarah found his secret lab—two hundred seventeen cases.
-Tom confessed at 2 AM, then hung himself. Or Victoria staged it. Jack chose learning over certainty.
+      `PREVIOUSLY: Lisa walked free with Tom's flash drive. Helen found his secret lab—two hundred seventeen cases.
+Tom confessed at 2 AM, then hung himself. Or Margot staged it. Ray chose learning over certainty.
 Best friends make you weapons you don't know you've become.`,
     briefing: {
         summary:
@@ -1127,12 +1127,12 @@ Best friends make you weapons you don't know you've become.`,
                 imageKey: 'default',
                 title: 'CARJACKING REPORT',
                 subtitle: 'FIVE YEARS AGO',
-                detail: 'She was held at gunpoint. Terrorized. It wasn\'t random. It was Marcus Thornhill\'s revenge against me, taken out on her.'
+                detail: 'She was held at gunpoint. Terrorized. It wasn\'t random. It was Walter Halvorsen\'s revenge against me, taken out on her.'
               },
               {
                 id: '006A-kitchen-wall',
                 imageKey: 'default',
-                title: 'EMMA HALLOWAY',
+                title: 'EMMA COYLE',
                 subtitle: 'MY DAUGHTER',
                 detail: 'Six years old. Blonde pigtails. "Who\'s that?" she asked. "Just someone who used to know mommy." I\'m a stranger to my own child.'
               }
@@ -1156,11 +1156,11 @@ Best friends make you weapons you don't know you've become.`,
     },
     clueSummaries: {
       main:
-        'You found the REVENGE. Now read the journal to see how Jack uses it.',
+        'You found the REVENGE. Now read the journal to see how Ray uses it.',
       outliers: {
-        TARGET: 'Marks the moment Thornhill aimed at Margaret instead of Jack.',
+        TARGET: 'Marks the moment Halvorsen aimed at Margaret instead of Ray.',
         PAYBACK: 'Connects the carjacking to revenge for a framed conviction.',
-        RETALIATE: 'Shows how justice twisted back on the innocents in Jack’s orbit.',
+        RETALIATE: 'Shows how justice twisted back on the innocents in Ray’s orbit.',
         THREAT: 'Keeps the lingering danger in view every time the player clears a row.'
       }
     }
@@ -1172,16 +1172,16 @@ Best friends make you weapons you don't know you've become.`,
     caseNumber: '006B',
 
     day: 6,
-    title: "Jack's Choice",
+    title: "Ray's Choice",
     mainTheme: { name: 'LOYALTY', icon: '🤝' },
     outlierTheme: { name: 'ISOLATION', icon: '🌒' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Margaret's house. White picket fence, vanilla candles. She was carjacked five years ago—Marcus Thornhill's revenge.
-She told Jack she was terrified to leave the house. Divorced him because staying married was dangerous.
-Emma ran in. Six years old. Doesn't know Jack exists. Margaret's built a life without him.`,
+    dailyIntro: `PREVIOUSLY: Margaret's house. White picket fence, vanilla candles. She was carjacked five years ago—Walter Halvorsen's revenge.
+She told Ray she was terrified to leave the house. Divorced him because staying married was dangerous.
+Emma ran in. Six years old. Doesn't know Ray exists. Margaret's built a life without him.`,
     briefing: {
         summary:
-          'Sarah is considering the promotion. Find the words that describe the isolation she will face if she accepts.',
+          'Helen is considering the promotion. Find the words that describe the isolation she will face if she accepts.',
         objectives: [
           'Assess the social cost.',
           'Identify terms of solitude.',
@@ -1194,23 +1194,23 @@ Emma ran in. Six years old. Doesn't know Jack exists. Margaret's built a life wi
               {
                 id: '006B-murphys-booth',
                 imageKey: 'voice',
-                title: 'SARAH REEVES',
-                subtitle: 'MURPHY\'S BAR',
-                detail: 'She looked exhausted. Victoria offered her Deputy Director. "I\'m considering it. She\'s actually effective."'
+                title: 'HELEN NOVAK',
+                subtitle: 'TULLY\'S BAR',
+                detail: 'She looked exhausted. Margot offered her Deputy Director. "I\'m considering it. She\'s actually effective."'
               },
               {
                 id: '006B-job-offer',
                 imageKey: 'silence',
                 title: 'JOB OFFER',
                 subtitle: 'DEPUTY DIRECTOR',
-                detail: 'Three times her salary. Real resources. Victoria was recruiting the only person who could actually stop her.'
+                detail: 'Three times her salary. Real resources. Margot was recruiting the only person who could actually stop her.'
               },
               {
                 id: '006B-wade-case-box',
                 imageKey: 'default',
                 title: 'WADE EVIDENCE',
                 subtitle: 'THE LEVERAGE',
-                detail: 'I gave Sarah the proof Victoria killed Tom. "Use it. Burn her if she touches you." I chose Sarah over the game.'
+                detail: 'I gave Helen the proof Margot killed Tom. "Use it. Burn her if she touches you." I chose Helen over the game.'
               }
             ]
           },    board: {
@@ -1232,12 +1232,12 @@ Emma ran in. Six years old. Doesn't know Jack exists. Margaret's built a life wi
     },
     clueSummaries: {
       main:
-        'You found the ISOLATION. Now read the journal to see how Jack uses it.',
+        'You found the ISOLATION. Now read the journal to see how Ray uses it.',
       outliers: {
-        ALONE: 'Warns that whichever path Sarah chooses leaves someone isolated.',
-        EXILE: 'Foreshadows careers and friendships lost once Victoria reacts.',
+        ALONE: 'Warns that whichever path Helen chooses leaves someone isolated.',
+        EXILE: 'Foreshadows careers and friendships lost once Margot reacts.',
         DISTANCE: 'Echoes the gap growing between partner and mentor.',
-        SILENCE: 'Reminds players the only reply Victoria fears is the evidence Jack surrendered.'
+        SILENCE: 'Reminds players the only reply Margot fears is the evidence Ray surrendered.'
       }
     }
         
@@ -1252,9 +1252,9 @@ Emma ran in. Six years old. Doesn't know Jack exists. Margaret's built a life wi
     mainTheme: { name: 'TRUTH', icon: '🕯️' },
     outlierTheme: { name: 'REVELATION', icon: '✨' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Murphy's Bar at noon. Sarah exhausted, considering Victoria's job offer—Deputy Director, real resources.
-Jack showed her Tom's murder evidence. Made a choice: threatened Victoria to protect Sarah.
-Sarah forwarded it. Victoria backed down. Jack made an active move and won.`,
+    dailyIntro: `PREVIOUSLY: Tully's Bar at noon. Helen exhausted, considering Margot's job offer—Deputy Director, real resources.
+Ray showed her Tom's murder evidence. Made a choice: threatened Margot to protect Helen.
+Helen forwarded it. Margot backed down. Ray made an active move and won.`,
     briefing: {
         summary:
           'The official report calls it a \'cold case\'. Find the words that prove it was a calculated cover-up.',
@@ -1270,21 +1270,21 @@ Sarah forwarded it. Victoria backed down. Jack made an active move and won.`,
               {
                 id: '006C-silas-arraignment',
                 imageKey: 'keeper',
-                title: 'SILAS REED',
+                title: 'FRANK DOLAN',
                 subtitle: 'GUILTY PLEA',
                 detail: 'He wept in open court. His family wouldn\'t look at him. I did that. I created the world where he broke.'
               },
               {
                 id: '006C-emily-scar-study',
                 imageKey: 'silence',
-                title: 'VICTORIA / EMILY',
+                title: 'MARGOT / NADINE',
                 subtitle: 'THE SCAR',
-                detail: 'Above the left eyebrow. Same bone structure. Same eyes. Victoria Ashford is Emily Cross. The woman I declared dead.'
+                detail: 'Above the left eyebrow. Same bone structure. Same eyes. Margot Perrin is Nadine Stroud. The woman I declared dead.'
               },
               {
                 id: '006C-cross-files',
                 imageKey: 'default',
-                title: 'CROSS FILE',
+                title: 'STROUD FILE',
                 subtitle: 'CLOSED TOO SOON',
                 detail: 'I closed her case while she was being tortured. She survived. Rebuilt herself. And came back to teach me.'
               }
@@ -1308,11 +1308,11 @@ Sarah forwarded it. Victoria backed down. Jack made an active move and won.`,
     },
     clueSummaries: {
       main:
-        'You found the REVELATION. Now read the journal to see how Jack uses it.',
+        'You found the REVELATION. Now read the journal to see how Ray uses it.',
       outliers: {
-        REVEAL: 'Signals the mask dropping when Jack says her name aloud.',
+        REVEAL: 'Signals the mask dropping when Ray says her name aloud.',
         EPIPHANY: 'Marks the shock that he closed the case while she was still alive.',
-        AWAKENING: 'Shows Jack finally seeing what Emily wanted him to learn.',
+        AWAKENING: 'Shows Ray finally seeing what Nadine wanted him to learn.',
         VISION: 'Captures the act of staring at photos until truth becomes undeniable.'
       }
     }
@@ -1328,12 +1328,12 @@ Sarah forwarded it. Victoria backed down. Jack made an active move and won.`,
     outlierTheme: { name: 'DECEPTION', icon: '🎭' },
     attempts: 4,
       dailyIntro:
-        `PREVIOUSLY: Margaret's terror—Thornhill's revenge five years ago. Sarah leveraged Tom's evidence.
-Jack laid photos side by side. Victoria Ashford is Emily Cross—the ghost he declared dead.
+        `PREVIOUSLY: Margaret's terror—Halvorsen's revenge five years ago. Helen leveraged Tom's evidence.
+Ray laid photos side by side. Margot Perrin is Nadine Stroud—the ghost he declared dead.
 Everyone you love pays for crimes they didn't commit.`,
     briefing: {
         summary:
-          'Victoria\'s evidence seems perfect. Find the words that show how she manufactured the timeline.',
+          'Margot\'s evidence seems perfect. Find the words that show how she manufactured the timeline.',
         objectives: [
           'Deconstruct the timeline.',
           'Identify fabricated events.',
@@ -1348,19 +1348,19 @@ Everyone you love pays for crimes they didn't commit.`,
                 imageKey: 'sparkle',
                 title: 'APPEALS COURT',
                 subtitle: 'THE GAMBIT',
-                detail: 'I took the stand. Told them my word was worthless. Presented Victoria\'s evidence instead. "Believe the documents, not me."'
+                detail: 'I took the stand. Told them my word was worthless. Presented Margot\'s evidence instead. "Believe the documents, not me."'
               },
               {
                 id: '007A-exhibit-folder',
                 imageKey: 'default',
                 title: 'EXHIBIT A',
                 subtitle: 'THE PROOF',
-                detail: 'Receipts. Security footage. Everything Victoria gathered. Authentic. Irrefutable. The truth I was too lazy to find.'
+                detail: 'Receipts. Security footage. Everything Margot gathered. Authentic. Irrefutable. The truth I was too lazy to find.'
               },
               {
                 id: '007A-eleanor-freed',
                 imageKey: 'sparkle',
-                title: 'ELEANOR FREED',
+                title: 'BEATRICE FREED',
                 subtitle: 'CONVICTION OVERTURNED',
                 detail: 'She walked out. Didn\'t thank me. Just acknowledged that I\'d finally done my job. Eight years too late.'
               }
@@ -1384,11 +1384,11 @@ Everyone you love pays for crimes they didn't commit.`,
     },
     clueSummaries: {
       main:
-        'You found the DECEPTION. Now read the journal to see how Jack uses it.',
+        'You found the DECEPTION. Now read the journal to see how Ray uses it.',
       outliers: {
-        FORGED: 'Calls out the fabricated records Jack once trusted.',
+        FORGED: 'Calls out the fabricated records Ray once trusted.',
         CONCEALED: 'Highlights the evidence the prosecution buried eight years ago.',
-        SHELL: 'Points to the corporations Victoria traced to expose the frame.',
+        SHELL: 'Points to the corporations Margot traced to expose the frame.',
         STAGED: 'Reminds the player that Richard’s murder scene was orchestrated.'
       }
     }
@@ -1400,18 +1400,18 @@ Everyone you love pays for crimes they didn't commit.`,
     caseNumber: '007B',
 
     day: 7,
-    title: "Sarah's Decision",
+    title: "Helen's Decision",
     mainTheme: { name: 'LOYALTY', icon: '🤝' },
     outlierTheme: { name: 'BETRAYAL', icon: '🗡️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Eleanor's appeal. Ten AM. Jack used Victoria's evidence—shell companies, security footage, credit cards.
-Three-hour recess. Documents verified authentic. Motion granted. Eleanor freed after eight years.
-Evidence beats testimony. Victoria's manipulation worked. Results matter more than Jack's pride.`,
+    dailyIntro: `PREVIOUSLY: Beatrice's appeal. Ten AM. Ray used Margot's evidence—shell companies, security footage, credit cards.
+Three-hour recess. Documents verified authentic. Motion granted. Beatrice freed after eight years.
+Evidence beats testimony. Margot's manipulation worked. Results matter more than Ray's pride.`,
     briefing: {
         summary:
-          'Sarah left the force. Find the words that prove she didn\'t quit, but was recruiting.',
+          'Helen left the force. Find the words that prove she didn\'t quit, but was recruiting.',
         objectives: [
-          'Trace Sarah\'s movements.',
+          'Trace Helen\'s movements.',
           'Identify recruitment terms.',
           'Reveal the new alliance.'
         ]
@@ -1422,23 +1422,23 @@ Evidence beats testimony. Victoria's manipulation worked. Results matter more th
               {
                 id: '007B-sarah-packing',
                 imageKey: 'voice',
-                title: 'SARAH LEAVES',
+                title: 'HELEN LEAVES',
                 subtitle: 'PACKING BOXES',
-                detail: 'She declined Victoria\'s offer. Declined me too. "I\'m a better detective than both of you."'
+                detail: 'She declined Margot\'s offer. Declined me too. "I\'m a better detective than both of you."'
               },
               {
                 id: '007B-integrity-roadmap',
                 imageKey: 'lex',
                 title: 'INTEGRITY PROJECT',
                 subtitle: 'NEW TEAM',
-                detail: 'Claire Thornhill. Lisa Chen. Eleanor Bellamy. Sarah\'s building an army from the people I destroyed.'
+                detail: 'Ruth Halvorsen. Lisa Kovach. Beatrice Brenner. Helen\'s building an army from the people I destroyed.'
               },
               {
                 id: '007B-shell-architect',
                 imageKey: 'default',
                 title: 'PRICE FIRM',
                 subtitle: 'THE ARCHITECTS',
-                detail: 'Sarah found the link. Geoffrey Price\'s law firm built Victoria\'s shell companies. Helen\'s father. The rot goes deep.'
+                detail: 'Helen found the link. Geoffrey Price\'s law firm built Margot\'s shell companies. Helen\'s father. The rot goes deep.'
               }
             ]
           },    board: {
@@ -1460,12 +1460,12 @@ Evidence beats testimony. Victoria's manipulation worked. Results matter more th
     },
     clueSummaries: {
       main:
-        'You found the BETRAYAL. Now read the journal to see how Jack uses it.',
+        'You found the BETRAYAL. Now read the journal to see how Ray uses it.',
       outliers: {
-        DEFECTION: 'Signals how Victoria tried to flip her with promises of power.',
-        SEVER: 'Marks the break from Jack and the department.',
+        DEFECTION: 'Signals how Margot tried to flip her with promises of power.',
+        SEVER: 'Marks the break from Ray and the department.',
         RECRUIT: 'Points to the allies she brings into the Integrity Project.',
-        LEVERAGE: 'Shows Sarah holds evidence against both Victoria and Jack if needed.'
+        LEVERAGE: 'Shows Helen holds evidence against both Margot and Ray if needed.'
       }
     }
         
@@ -1480,9 +1480,9 @@ Evidence beats testimony. Victoria's manipulation worked. Results matter more th
     mainTheme: { name: 'ISOLATION', icon: '🌑' },
     outlierTheme: { name: 'ABSENCE', icon: '🚪' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Sarah's office. Empty boxes. Shield on desk like evidence. She's been gone three days—just paperwork.
-Ashport Conviction Integrity Project. Claire, Lisa, Eleanor. Building something real with people Jack destroyed.
-Victoria offered Deputy Director. Sarah said no. She's a better detective than both of them.`,
+    dailyIntro: `PREVIOUSLY: Helen's office. Empty boxes. Shield on desk like evidence. She's been gone three days—just paperwork.
+Marden Conviction Integrity Project. Ruth, Lisa, Beatrice. Building something real with people Ray destroyed.
+Margot offered Deputy Director. Helen said no. She's a better detective than both of them.`,
     briefing: {
         summary:
           'The office feels empty. Find the words that define what is missing from your life.',
@@ -1514,7 +1514,7 @@ Victoria offered Deputy Director. Sarah said no. She's a better detective than b
                 imageKey: 'silence',
                 title: 'E.C. TEXT',
                 subtitle: 'DAY SEVEN ENDS',
-                detail: '"Truth without power is just noise." She signed it E.C. Emily Cross. She knows I know.'
+                detail: '"Truth without power is just noise." She signed it E.C. Nadine Stroud. She knows I know.'
               }
             ]
           },    board: {
@@ -1536,11 +1536,11 @@ Victoria offered Deputy Director. Sarah said no. She's a better detective than b
     },
     clueSummaries: {
       main:
-        'You found the ABSENCE. Now read the journal to see how Jack uses it.',
+        'You found the ABSENCE. Now read the journal to see how Ray uses it.',
       outliers: {
-        ABSENCE: 'Marks Sarah’s departure and the missing partnership.',
+        ABSENCE: 'Marks Helen’s departure and the missing partnership.',
         VOID: 'Highlights the emotional crater left after the appeal.',
-        VACANCY: 'Signals the empty chair opposite Jack’s desk.',
+        VACANCY: 'Signals the empty chair opposite Ray’s desk.',
         ECHO: 'Leaves only the Confessor’s messages resonating in the silence.'
       }
     }
@@ -1556,8 +1556,8 @@ Victoria offered Deputy Director. Sarah said no. She's a better detective than b
     outlierTheme: { name: 'PAYOFF', icon: '💵' },
     attempts: 4,
     dailyIntro:
-        `PREVIOUSLY: Eleanor freed with Victoria's evidence. Sarah packed boxes, building her project.
-The people Jack destroyed, rebuilding without him. Sarah ahead now. Jack alone, partnerless.
+        `PREVIOUSLY: Beatrice freed with Margot's evidence. Helen packed boxes, building her project.
+The people Ray destroyed, rebuilding without him. Helen ahead now. Ray alone, partnerless.
 Truth without power is just noise. Confessing doesn't equal redemption.`,
     briefing: {
         summary:
@@ -1581,15 +1581,15 @@ Truth without power is just noise. Confessing doesn't equal redemption.`,
               {
                 id: '008A-federal-holding',
                 imageKey: 'keeper',
-                title: 'NATHAN THORNHILL',
+                title: 'NATHAN HALVORSEN',
                 subtitle: 'CELLMATE',
-                detail: 'Marcus Thornhill\'s nephew. Nineteen. Serving twenty years. "You\'re that cop. You framed my uncle."'
+                detail: 'Walter Halvorsen\'s nephew. Nineteen. Serving twenty years. "You\'re that cop. You framed my uncle."'
               },
               {
                 id: '008A-victoria-note',
                 imageKey: 'default',
                 title: 'HANDWRITTEN NOTE',
-                subtitle: 'FROM VICTORIA',
+                subtitle: 'FROM MARGOT',
                 detail: '"Fight for it. They couldn\'t. You can." She gave me the resources to fight my own arrest. A lesson in privilege.'
               }
             ]
@@ -1612,12 +1612,12 @@ Truth without power is just noise. Confessing doesn't equal redemption.`,
     },
     clueSummaries: {
       main:
-        'You found the PAYOFF. Now read the journal to see how Jack uses it.',
+        'You found the PAYOFF. Now read the journal to see how Ray uses it.',
       outliers: {
-        PAYOFF: 'Points to how Victoria bankrolls the fight the innocent never could afford.',
-        BRIBED: 'Hints at the corrupted system that kept Marcus Thornhill caged.',
-        LEVERAGE: 'Shows Victoria weaponising resources to reshape outcomes.',
-        INFLUENCE: 'Underscores the power imbalance between Jack and those he once framed.'
+        PAYOFF: 'Points to how Margot bankrolls the fight the innocent never could afford.',
+        BRIBED: 'Hints at the corrupted system that kept Walter Halvorsen caged.',
+        LEVERAGE: 'Shows Margot weaponising resources to reshape outcomes.',
+        INFLUENCE: 'Underscores the power imbalance between Ray and those he once framed.'
       }
     }
         
@@ -1632,9 +1632,9 @@ Truth without power is just noise. Confessing doesn't equal redemption.`,
     mainTheme: { name: 'POWER', icon: '🔌' },
     outlierTheme: { name: 'CONTROL', icon: '🎛️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: FBI at Jack's door at 6 AM. Arrested for Tom's murder. Federal holding. Cellmate: Nathan Thornhill.
-Victoria left a note—tools the innocent never had. Jack filed motions for thirty-six hours.
-The system makes fighting so expensive most people can't. But Jack could. Because Victoria gave him resources.`,
+    dailyIntro: `PREVIOUSLY: FBI at Ray's door at 6 AM. Arrested for Tom's murder. Federal holding. Cellmate: Nathan Halvorsen.
+Margot left a note—tools the innocent never had. Ray filed motions for thirty-six hours.
+The system makes fighting so expensive most people can't. But Ray could. Because Margot gave him resources.`,
     briefing: {
         summary:
           'You were released early. Find the words that prove this wasn\'t luck, but a calculated move.',
@@ -1652,12 +1652,12 @@ The system makes fighting so expensive most people can't. But Jack could. Becaus
             imageKey: 'default',
             title: 'RELEASE ORDER',
             subtitle: '36 HOURS LATER',
-            detail: 'I walked out. Charges dropped. Evidence "misplaced." Not because I was innocent. Because Victoria decided the lesson was over.'
+            detail: 'I walked out. Charges dropped. Evidence "misplaced." Not because I was innocent. Because Margot decided the lesson was over.'
           },
           {
             id: '008B-emily-message',
             imageKey: 'silence',
-            title: 'EMILY CROSS',
+            title: 'NADINE STROUD',
             subtitle: 'THE LESSON',
             detail: 'She showed me the difference between victims who can\'t fight and victims who aren\'t allowed to fight.'
           },
@@ -1666,7 +1666,7 @@ The system makes fighting so expensive most people can't. But Jack could. Becaus
             imageKey: 'default',
             title: 'LOST TIME',
             subtitle: 'THE COST',
-            detail: 'Thirty-six hours. Nathan Thornhill has twenty years. I got a glimpse. He gets the life.'
+            detail: 'Thirty-six hours. Nathan Halvorsen has twenty years. I got a glimpse. He gets the life.'
           }
         ]
       },
@@ -1689,9 +1689,9 @@ The system makes fighting so expensive most people can't. But Jack could. Becaus
     },
     clueSummaries: {
       main:
-        'You found the CONTROL. Now read the journal to see how Jack uses it.',
+        'You found the CONTROL. Now read the journal to see how Ray uses it.',
       outliers: {
-        PUPPET: 'Shows Jack walking free only because Victoria allows it.',
+        PUPPET: 'Shows Ray walking free only because Margot allows it.',
         STRINGS: 'Calls out the invisible pull she maintains.',
         MASTER: 'Names the person really commanding the board.',
         PERMISSION: 'Reminds players the justice system moved only when she said so.'
@@ -1727,21 +1727,21 @@ The system makes fighting so expensive most people can't. But Jack could. Becaus
                 imageKey: 'default',
                 title: 'FORKED ROAD',
                 subtitle: 'TWO PATHS',
-                detail: 'Join Victoria and watch corrupt justice work. Or refuse and watch the innocent suffer in procedural purgatory.'
+                detail: 'Join Margot and watch corrupt justice work. Or refuse and watch the innocent suffer in procedural purgatory.'
               },
               {
                 id: '008C-pending-cases',
                 imageKey: 'default',
                 title: 'FIVE FILES',
                 subtitle: 'STILL WAITING',
-                detail: 'Eleanor. Marcus. Lisa. James. Teresa. Their lives hang in the balance of my indecision. Four days left.'
+                detail: 'Beatrice. Walter. Lisa. James. Teresa. Their lives hang in the balance of my indecision. Four days left.'
               },
               {
                 id: '008C-victoria-gallery',
                 imageKey: 'silence',
                 title: 'GALLERY INVITE',
                 subtitle: 'PERFECT EVIDENCE',
-                detail: 'Museum-quality paper. "A Retrospective Exhibition." Victoria wants me to see my career framed on a wall.'
+                detail: 'Museum-quality paper. "A Retrospective Exhibition." Margot wants me to see my career framed on a wall.'
               }
             ]
           },    board: {
@@ -1763,11 +1763,11 @@ The system makes fighting so expensive most people can't. But Jack could. Becaus
     },
     clueSummaries: {
       main:
-        'You found the TEMPTATION. Now read the journal to see how Jack uses it.',
+        'You found the TEMPTATION. Now read the journal to see how Ray uses it.',
       outliers: {
         TEMPT: 'Signals the allure of joining the Confessor’s empire.',
         BARGAIN: 'Marks the price attached to every potential partnership.',
-        SACRIFICE: 'Reminds Jack someone will pay no matter what he chooses.',
+        SACRIFICE: 'Reminds Ray someone will pay no matter what he chooses.',
         SUBMISSION: 'Warns that accepting power may mean surrendering himself.'
       }
     }
@@ -1783,9 +1783,9 @@ The system makes fighting so expensive most people can't. But Jack could. Becaus
     outlierTheme: { name: 'UNKNOWN', icon: '❓' },
     attempts: 4,
     dailyIntro:
-        `PREVIOUSLY: FBI took Jack for Tom's murder. Nathan Thornhill delivered Victoria's message—fight.
-Thirty-six hours filing motions, learning powerlessness. Victoria released him. Eleanor's appeal processed.
-Victoria could destroy Jack anytime. Making him live is worse.`,
+        `PREVIOUSLY: FBI took Ray for Tom's murder. Nathan Halvorsen delivered Margot's message—fight.
+Thirty-six hours filing motions, learning powerlessness. Margot released him. Beatrice's appeal processed.
+Margot could destroy Ray anytime. Making him live is worse.`,
     briefing: {
         summary:
           'The artist is hiding in plain sight. Find the words that describe the anonymity of the creator.',
@@ -1803,7 +1803,7 @@ Victoria could destroy Jack anytime. Making him live is worse.`,
                 imageKey: 'default',
                 title: 'THE GALLERY',
                 subtitle: 'EXHIBIT A',
-                detail: 'Eleanor\'s sapphire necklace. Displayed like a trophy. "How $200,000 bought eight years of innocence."'
+                detail: 'Beatrice\'s sapphire necklace. Displayed like a trophy. "How $200,000 bought eight years of innocence."'
               },
               {
                 id: '009A-forged-reports',
@@ -1839,11 +1839,11 @@ Victoria could destroy Jack anytime. Making him live is worse.`,
     },
     clueSummaries: {
       main:
-        'You found the UNKNOWN. Now read the journal to see how Jack uses it.',
+        'You found the UNKNOWN. Now read the journal to see how Ray uses it.',
       outliers: {
-        UNKNOWN: 'Points to the unanswered questions the exhibits force Jack to confront.',
-        MYSTERY: 'Signals the secrets still hidden in Victoria’s narrative.',
-        QUESTION: 'Challenges the certainty Jack once carried through each case.',
+        UNKNOWN: 'Points to the unanswered questions the exhibits force Ray to confront.',
+        MYSTERY: 'Signals the secrets still hidden in Margot’s narrative.',
+        QUESTION: 'Challenges the certainty Ray once carried through each case.',
         MASK: 'Shows how the portrait reveals and conceals identity at once.'
       }
     }
@@ -1855,16 +1855,16 @@ Victoria could destroy Jack anytime. Making him live is worse.`,
     caseNumber: '009B',
 
     day: 9,
-    title: "Sarah's Bombshell",
+    title: "Helen's Bombshell",
     mainTheme: { name: 'GOVERNMENT', icon: '🏛️' },
     outlierTheme: { name: 'CORRUPTION', icon: '💵' },
     attempts: 4,
     dailyIntro: `PREVIOUSLY: The Lamplight Gallery. Five exhibits—five cases. Lucia Martinez's badge. Mrs. Martinez standing there.
-Jack's portrait: ten feet tall, eyes empty. Victoria offered him Deputy Director. Join her empire.
-Sarah in the corner. Making her choice. City Hall on fire. The city burns.`,
+Ray's portrait: ten feet tall, eyes empty. Margot offered him Deputy Director. Join her empire.
+Helen in the corner. Making her choice. City Hall on fire. The city burns.`,
     briefing: {
         summary:
-          'Sarah exposed the network. Find the financial terms that greased the wheels of the city\'s corruption.',
+          'Helen exposed the network. Find the financial terms that greased the wheels of the city\'s corruption.',
         objectives: [
           'Follow the bribes.',
           'Identify payment methods.',
@@ -1884,9 +1884,9 @@ Sarah in the corner. Making her choice. City Hall on fire. The city burns.`,
               {
                 id: '009B-sarah-podium',
                 imageKey: 'voice',
-                title: 'SARAH REEVES',
+                title: 'HELEN NOVAK',
                 subtitle: 'THE PRESSER',
-                detail: 'She stood at the podium. "Systematic corruption spanning two decades." She stole Victoria\'s narrative and made it justice.'
+                detail: 'She stood at the podium. "Systematic corruption spanning two decades." She stole Margot\'s narrative and made it justice.'
               },
               {
                 id: '009B-helen-note',
@@ -1915,12 +1915,12 @@ Sarah in the corner. Making her choice. City Hall on fire. The city burns.`,
     },
     clueSummaries: {
       main:
-        'You found the CORRUPTION. Now read the journal to see how Jack uses it.',
+        'You found the CORRUPTION. Now read the journal to see how Ray uses it.',
       outliers: {
         BRIBE: 'Highlights the financial grease that kept the system running.',
         KICKBACK: 'Shows the favors traded through Price & Associates.',
         PAYOFF: 'Connects the corruption to quietly silenced cases.',
-        BLACKMAIL: 'Reminds players how Victoria once leveraged the same secrets.'
+        BLACKMAIL: 'Reminds players how Margot once leveraged the same secrets.'
       }
     }
         
@@ -1935,12 +1935,12 @@ Sarah in the corner. Making her choice. City Hall on fire. The city burns.`,
     mainTheme: { name: 'TRAUMA', icon: '🩸' },
     outlierTheme: { name: 'REVELATION', icon: '✨' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Sarah struck. FBI raids, twenty-three arrests. Helen Price dead—suicide. Marcus Webb testified finally.
-Sarah stole Victoria's narrative. Made it legitimate prosecution. Became the hero of her own story.
-Victoria called—furious, vulnerable. Sarah proved you don't need to become a monster to fight monsters.`,
+    dailyIntro: `PREVIOUSLY: Helen struck. FBI raids, twenty-three arrests. Helen Price dead—suicide. Walter Gorman testified finally.
+Helen stole Margot's narrative. Made it legitimate prosecution. Became the hero of her own story.
+Margot called—furious, vulnerable. Helen proved you don't need to become a monster to fight monsters.`,
     briefing: {
         summary:
-          'The package contains a recording. Find the sequence of sounds that proves Emily was alive when you closed the case.',
+          'The package contains a recording. Find the sequence of sounds that proves Nadine was alive when you closed the case.',
         objectives: [
           'Listen to the timeline.',
           'Sequence the scream and the click.',
@@ -1960,16 +1960,16 @@ Victoria called—furious, vulnerable. Sarah proved you don't need to become a m
               {
                 id: '009C-ec-scrawl',
                 imageKey: 'silence',
-                title: 'EMILY CROSS',
+                title: 'NADINE STROUD',
                 subtitle: 'THE TAPE',
                 detail: 'Forty-seven days in. She begged for help. Then Grange played my voice closing her case. Then she screamed.'
               },
               {
                 id: '009C-midnight-rain',
                 imageKey: 'voice',
-                title: 'SARAH REEVES',
+                title: 'HELEN NOVAK',
                 subtitle: 'THE WITNESS',
-                detail: 'We sat in the dark. Listened to Emily scream. "She\'s not trying to destroy you," Sarah said. "She\'s trying to save you."'
+                detail: 'We sat in the dark. Listened to Nadine scream. "She\'s not trying to destroy you," Helen said. "She\'s trying to save you."'
               }
             ]
           },    board: {
@@ -1991,8 +1991,8 @@ Victoria called—furious, vulnerable. Sarah proved you don't need to become a m
     },
     clueSummaries: {
       main:
-        'You found the REVELATION. Now read the journal to see how Jack uses it.',
-      outliers: { CAPTURE: 'The abduction event.', SCREAM: 'The sound on the tape.', PHONECALL: 'Jack\'s voice closing the case.', SILENCE: 'The end of the recording.' }
+        'You found the REVELATION. Now read the journal to see how Ray uses it.',
+      outliers: { CAPTURE: 'The abduction event.', SCREAM: 'The sound on the tape.', PHONECALL: 'Ray\'s voice closing the case.', SILENCE: 'The end of the recording.' }
     }
         
     },
@@ -2006,9 +2006,9 @@ Victoria called—furious, vulnerable. Sarah proved you don't need to become a m
     outlierTheme: { name: 'UNKNOWN', icon: '❓' },
     attempts: 4,
     dailyIntro:
-        `PREVIOUSLY: Victoria's gallery. Mrs. Martinez at her daughter's photo. Victoria offered Deputy Director.
-Sarah struck—FBI raids, Helen dead. The recording: Emily screaming, Jack's voice closing her case.
-Understanding doesn't resurrect the dead. Sarah stole Victoria's endgame clean.`,
+        `PREVIOUSLY: Margot's gallery. Mrs. Martinez at her daughter's photo. Margot offered Deputy Director.
+Helen struck—FBI raids, Helen dead. The recording: Nadine screaming, Ray's voice closing her case.
+Understanding doesn't resurrect the dead. Helen stole Margot's endgame clean.`,
     briefing: {
         summary:
           'The law says one thing, your conscience another. Find the words that define the gap between them.',
@@ -2026,21 +2026,21 @@ Understanding doesn't resurrect the dead. Sarah stole Victoria's endgame clean.`
                 imageKey: 'buyer',
                 title: 'AGENT MARTINEZ',
                 subtitle: 'THE CALL',
-                detail: '"We\'re moving on Victoria Ashford at dawn." The FBI was ready. The evidence was piled high.'
+                detail: '"We\'re moving on Margot Perrin at dawn." The FBI was ready. The evidence was piled high.'
               },
               {
                 id: '010A-wade-evidence',
                 imageKey: 'default',
                 title: 'TOM\'S MURDER',
                 subtitle: 'THE LEVERAGE',
-                detail: 'I had the DNA. The rope fibers. The proof Victoria killed Tom. I could end it right now.'
+                detail: 'I had the DNA. The rope fibers. The proof Margot killed Tom. I could end it right now.'
               },
               {
                 id: '010A-appeal-dockets',
                 imageKey: 'default',
                 title: 'FIVE DOCKETS',
                 subtitle: 'THE INNOCENTS',
-                detail: 'Eleanor. James. Lisa. Marcus. Teresa. Their freedom depended on Victoria\'s files remaining clean for 24 hours.'
+                detail: 'Beatrice. James. Lisa. Walter. Teresa. Their freedom depended on Margot\'s files remaining clean for 24 hours.'
               }
             ]
           },    board: {
@@ -2062,12 +2062,12 @@ Understanding doesn't resurrect the dead. Sarah stole Victoria's endgame clean.`
     },
     clueSummaries: {
       main:
-        'You found the UNKNOWN. Now read the journal to see how Jack uses it.',
+        'You found the UNKNOWN. Now read the journal to see how Ray uses it.',
       outliers: {
         UNKNOWN: 'Highlights how neither option guarantees a righteous outcome.',
         AMBIGUITY: 'Keeps the moral fog front and centre for players.',
         GREY: 'Reminds that legal black-and-white fails here.',
-        PARADOX: 'Names the conflicting truths Jack must hold at once.'
+        PARADOX: 'Names the conflicting truths Ray must hold at once.'
       }
     }
         
@@ -2082,12 +2082,12 @@ Understanding doesn't resurrect the dead. Sarah stole Victoria's endgame clean.`
     mainTheme: { name: 'MERCY', icon: '🕊️' },
     outlierTheme: { name: 'CHOICE', icon: '⚖️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Martinez called. FBI moving on Victoria at dawn. Eleanor's appeal tomorrow afternoon.
-Jack had the choice: arrest Victoria now, five innocents stay convicted. Or wait twenty-four hours.
+    dailyIntro: `PREVIOUSLY: Martinez called. FBI moving on Margot at dawn. Beatrice's appeal tomorrow afternoon.
+Ray had the choice: arrest Margot now, five innocents stay convicted. Or wait twenty-four hours.
 Justice or mercy. Punishment or salvation. No good answer. Four hours to decide.`,
     briefing: {
         summary:
-          'Jack is torn between two duties. Isolate the four reasons to choose Mercy over Law.',
+          'Ray is torn between two duties. Isolate the four reasons to choose Mercy over Law.',
         objectives: [
           'Weigh the moral options.',
           'Identify concepts of forgiveness.',
@@ -2108,8 +2108,8 @@ Justice or mercy. Punishment or salvation. No good answer. Four hours to decide.
                 id: '010B-twentyfour-deal',
                 imageKey: 'silence',
                 title: 'THE CALL',
-                subtitle: 'TO VICTORIA',
-                detail: '"Give me twenty-four hours of Emily, not Victoria." I warned her. Trusted her not to run.'
+                subtitle: 'TO MARGOT',
+                detail: '"Give me twenty-four hours of Nadine, not Margot." I warned her. Trusted her not to run.'
               },
               {
                 id: '010B-five-case-files',
@@ -2138,8 +2138,8 @@ Justice or mercy. Punishment or salvation. No good answer. Four hours to decide.
     },
     clueSummaries: {
       main:
-        'You found the CHOICE. Now read the journal to see how Jack uses it.',
-      outliers: { INNOCENT: 'The five lives at stake.', SAVE: 'The goal of the delay.', PROMISE: 'The vow to free them.', TRUST: 'The gamble on Victoria.' }
+        'You found the CHOICE. Now read the journal to see how Ray uses it.',
+      outliers: { INNOCENT: 'The five lives at stake.', SAVE: 'The goal of the delay.', PROMISE: 'The vow to free them.', TRUST: 'The gamble on Margot.' }
     }
         
   },
@@ -2153,9 +2153,9 @@ Justice or mercy. Punishment or salvation. No good answer. Four hours to decide.
     mainTheme: { name: 'CONSEQUENCE', icon: '📜' },
     outlierTheme: { name: 'SACRIFICE', icon: '🩸' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Ten PM. Jack chose mercy. Called Martinez: wait twenty-four hours. Let appeals process first.
-Called Victoria: warned her FBI was coming. Twenty-four hours of Emily, not Victoria. Don't make me regret this.
-Victoria kept her promise. Didn't run. Jack chose five innocents over doing his job.`,
+    dailyIntro: `PREVIOUSLY: Ten PM. Ray chose mercy. Called Martinez: wait twenty-four hours. Let appeals process first.
+Called Margot: warned her FBI was coming. Twenty-four hours of Nadine, not Margot. Don't make me regret this.
+Margot kept her promise. Didn't run. Ray chose five innocents over doing his job.`,
     briefing: {
         summary:
           'Every action has a reaction. Find the words that describe the price you must pay for doing the right thing.',
@@ -2171,23 +2171,23 @@ Victoria kept her promise. Didn't run. Jack chose five innocents over doing his 
               {
                 id: '010C-exoneration-orders',
                 imageKey: 'sparkle',
-                title: 'ELEANOR FREED',
+                title: 'BEATRICE FREED',
                 subtitle: '2 PM APPEAL',
-                detail: 'It worked. The evidence held. Eleanor walked out. James walked out. Lisa walked out.'
+                detail: 'It worked. The evidence held. Beatrice walked out. James walked out. Lisa walked out.'
               },
               {
                 id: '010C-fbi-testimony',
                 imageKey: 'buyer',
                 title: 'AGENT MARTINEZ',
                 subtitle: 'THE CALL',
-                detail: '"She didn\'t run." Martinez sounded shocked. Victoria stayed put. My gamble paid off.'
+                detail: '"She didn\'t run." Martinez sounded shocked. Margot stayed put. My gamble paid off.'
               },
               {
                 id: '010C-emily-promise',
                 imageKey: 'silence',
-                title: 'EMILY CROSS',
+                title: 'NADINE STROUD',
                 subtitle: 'PROMISE KEPT',
-                detail: '"I\'m ready for arrest. Thank you for the impossible choice." She kept her word. She was Emily at the end.'
+                detail: '"I\'m ready for arrest. Thank you for the impossible choice." She kept her word. She was Nadine at the end.'
               }
             ]
           },    board: {
@@ -2209,9 +2209,9 @@ Victoria kept her promise. Didn't run. Jack chose five innocents over doing his 
     },
     clueSummaries: {
       main:
-        'You found the SACRIFICE. Now read the journal to see how Jack uses it.',
+        'You found the SACRIFICE. Now read the journal to see how Ray uses it.',
       outliers: {
-        SACRIFICE: 'Marks Jack giving up his freedom to free others.',
+        SACRIFICE: 'Marks Ray giving up his freedom to free others.',
         PENANCE: 'Signals the personal cost he accepts.',
         RECKONING: 'Shows the justice system turning back on him.',
         REDEMPTION: 'Hints that consequence might finally heal what certainty broke.'
@@ -2229,8 +2229,8 @@ Victoria kept her promise. Didn't run. Jack chose five innocents over doing his 
     outlierTheme: { name: 'MYSTERY', icon: '🕵️' },
     attempts: 4,
     dailyIntro:
-      `PREVIOUSLY: The impossible choice. Jack told Martinez: wait twenty-four hours. Five innocents or one guilty.
-By 5 PM: all five freed. Jack gave FBI everything, accepted obstruction charges. Victoria kept her promise.
+      `PREVIOUSLY: The impossible choice. Ray told Martinez: wait twenty-four hours. Five innocents or one guilty.
+By 5 PM: all five freed. Ray gave FBI everything, accepted obstruction charges. Margot kept her promise.
 Some choices are between legal and right. Sometimes those are mutually exclusive.`,
     briefing: {
         summary:
@@ -2256,12 +2256,12 @@ Some choices are between legal and right. Sometimes those are mutually exclusive
                 imageKey: 'default',
                 title: 'WADE FILE',
                 subtitle: 'EVIDENCE LOG',
-                detail: 'DNA. Rope fibers. Victoria\'s confession tape. The case against her was airtight. I handed it over.'
+                detail: 'DNA. Rope fibers. Margot\'s confession tape. The case against her was airtight. I handed it over.'
               },
               {
                 id: '011A-ec-exchange',
                 imageKey: 'silence',
-                title: 'EMILY TEXT',
+                title: 'NADINE TEXT',
                 subtitle: 'ONE LAST REQUEST',
                 detail: '"Come say goodbye." She wanted one last meeting. Before prison. Before the end.'
               }
@@ -2285,10 +2285,10 @@ Some choices are between legal and right. Sometimes those are mutually exclusive
     },
     clueSummaries: {
       main:
-        'You found the MYSTERY. Now read the journal to see how Jack uses it.',
+        'You found the MYSTERY. Now read the journal to see how Ray uses it.',
       outliers: {
-        MYSTERY: 'Reminds players Victoria still holds secrets even as charges fall.',
-        UNKNOWN: 'Signals the uncertain verdict awaiting Jack.',
+        MYSTERY: 'Reminds players Margot still holds secrets even as charges fall.',
+        UNKNOWN: 'Signals the uncertain verdict awaiting Ray.',
         UNWRITTEN: 'Points to the story Day Twelve will finish.',
         UNFINISHED: 'Shows justice is still in progress despite resolutions.'
       }
@@ -2305,9 +2305,9 @@ Some choices are between legal and right. Sometimes those are mutually exclusive
     mainTheme: { name: 'TRUST', icon: '🤝' },
     outlierTheme: { name: 'REDEMPTION', icon: '🕯️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Jack at FBI headquarters. Gave them everything. Tom's murder evidence. Victoria's operation. The twenty-four hour delay.
-Martinez charged him with obstruction. But all five innocents freed by 5 PM. Eleanor, James, Lisa, Marcus, Teresa.
-Jack chose five innocents over one guilty. Even if it destroyed him. Especially if it destroyed him.`,
+    dailyIntro: `PREVIOUSLY: Ray at FBI headquarters. Gave them everything. Tom's murder evidence. Margot's operation. The twenty-four hour delay.
+Martinez charged him with obstruction. But all five innocents freed by 5 PM. Beatrice, James, Lisa, Walter, Teresa.
+Ray chose five innocents over one guilty. Even if it destroyed him. Especially if it destroyed him.`,
     briefing: {
         summary:
           'The night is long. Find the words that offer a path to forgiveness in the dark.',
@@ -2330,14 +2330,14 @@ Jack chose five innocents over one guilty. Even if it destroyed him. Especially 
               {
                 id: '011B-integrity-plan',
                 imageKey: 'voice',
-                title: 'SARAH TEXT',
+                title: 'HELEN TEXT',
                 subtitle: 'LEGAL DEFENSE',
-                detail: 'Rebecca Moss will represent me. Necessity defense. "What you did was heroic." Sarah never gave up on me.'
+                detail: 'Rebecca Moss will represent me. Necessity defense. "What you did was heroic." Helen never gave up on me.'
               },
               {
                 id: '011B-emily-rain',
                 imageKey: 'silence',
-                title: 'EMILY CROSS',
+                title: 'NADINE STROUD',
                 subtitle: 'THE RAIN',
                 detail: '2 AM. Jeans and sweatshirt. No mask. "I needed you to see something." She was finally just herself.'
               }
@@ -2354,18 +2354,18 @@ Jack chose five innocents over one guilty. Even if it destroyed him. Especially 
         'TEXT',
         'VISIT',
         'DOORBELL',
-        'EMILY',
+        'NADINE',
         'GOODBYE'
       ],
       outlierWords: ['REDEMPTION', 'GRACE', 'HUMANITY', 'FORGIVENESS']
     },
     clueSummaries: {
       main:
-        'You found the REDEMPTION. Now read the journal to see how Jack uses it.',
+        'You found the REDEMPTION. Now read the journal to see how Ray uses it.',
       outliers: {
-        REDEMPTION: 'Marks how the night lets both Jack and Emily reach for better selves.',
-        GRACE: 'Signals the compassion extended by Margaret and Sarah.',
-        HUMANITY: 'Shows Victoria shedding the mask long enough to be Emily.',
+        REDEMPTION: 'Marks how the night lets both Ray and Nadine reach for better selves.',
+        GRACE: 'Signals the compassion extended by Margaret and Helen.',
+        HUMANITY: 'Shows Margot shedding the mask long enough to be Nadine.',
         FORGIVENESS: 'Hints that healing may follow consequence.'
       }
     }
@@ -2381,9 +2381,9 @@ Jack chose five innocents over one guilty. Even if it destroyed him. Especially 
     mainTheme: { name: 'ACCOUNTABILITY', icon: '⚖️' },
     outlierTheme: { name: 'SACRIFICE', icon: '🩸' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: That night Jack waited. Margaret called—proud and terrified. Sarah texted about Rebecca Moss.
-At 2 AM Victoria appeared—not the penthouse predator. Hair down, jeans, Emily for the first time.
-She needed him to see Emily once last time. At dawn FBI arrested her. She went peacefully.`,
+    dailyIntro: `PREVIOUSLY: That night Ray waited. Margaret called—proud and terrified. Helen texted about Rebecca Moss.
+At 2 AM Margot appeared—not the penthouse predator. Hair down, jeans, Nadine for the first time.
+She needed him to see Nadine once last time. At dawn FBI arrested her. She went peacefully.`,
     briefing: {
         summary:
           'The sun rises on a new world. Find the words that demand a reckoning for the old one.',
@@ -2401,19 +2401,19 @@ She needed him to see Emily once last time. At dawn FBI arrested her. She went p
                 imageKey: 'default',
                 title: 'LEGAL STRATEGY',
                 subtitle: 'NECESSITY DEFENSE',
-                detail: 'Rebecca Moss: "You chose the lesser harm." Eleanor, James, and Lisa prepared to testify for me.'
+                detail: 'Rebecca Moss: "You chose the lesser harm." Beatrice, James, and Lisa prepared to testify for me.'
               },
               {
                 id: '011C-sarah-support',
                 imageKey: 'voice',
-                title: 'SARAH REEVES',
+                title: 'HELEN NOVAK',
                 subtitle: 'THE RIDE',
                 detail: 'She drove me to the courthouse. 8:30 AM. "When you get out, you work with us." A future, waiting.'
               },
               {
                 id: '011C-emily-dawn-message',
                 imageKey: 'silence',
-                title: 'EMILY TEXT',
+                title: 'NADINE TEXT',
                 subtitle: 'THE FAREWELL',
                 detail: '"See you in twelve years." She was ready. Arrested at dawn. Peaceful. Human.'
               }
@@ -2437,9 +2437,9 @@ She needed him to see Emily once last time. At dawn FBI arrested her. She went p
     },
     clueSummaries: {
       main:
-        'You found the SACRIFICE. Now read the journal to see how Jack uses it.',
+        'You found the SACRIFICE. Now read the journal to see how Ray uses it.',
       outliers: {
-        SACRIFICE: 'Marks Jack and Emily accepting the cost of their choices.',
+        SACRIFICE: 'Marks Ray and Nadine accepting the cost of their choices.',
         PENANCE: 'Signals the years they expect to serve.',
         RECKONING: 'Shows the justice system finally turning on its architects.',
         FUTURE: 'Hints that change is still possible after consequences.'
@@ -2457,12 +2457,12 @@ She needed him to see Emily once last time. At dawn FBI arrested her. She went p
     outlierTheme: { name: 'UNANSWERED', icon: '❓' },
     attempts: 4,
     dailyIntro:
-      `PREVIOUSLY: Jack confessed obstruction at FBI. Sarah offered defense. At 2 AM, Victoria appeared—Emily now, not the predator.
-They stood inches apart. Two damaged people in wreckage. Emily left to face arrest. Kept her promise.
+      `PREVIOUSLY: Ray confessed obstruction at FBI. Helen offered defense. At 2 AM, Margot appeared—Nadine now, not the predator.
+They stood inches apart. Two damaged people in wreckage. Nadine left to face arrest. Kept her promise.
 Some endings are just acknowledgments that being seen matters.`,
     briefing: {
         summary:
-          'The warehouse is full of ghosts. Find the four objects that will determine if Victoria lives or dies.',
+          'The warehouse is full of ghosts. Find the four objects that will determine if Margot lives or dies.',
         objectives: [
           'Survey the scene.',
           'Locate the weapon.',
@@ -2477,7 +2477,7 @@ Some endings are just acknowledgments that being seen matters.`,
                 imageKey: 'default',
                 title: 'THE WAREHOUSE',
                 subtitle: 'FINAL SCENE',
-                detail: 'Rain on the roof. Concrete floor. The place where Tom died. Where Victoria was born. Where Emily returned.'
+                detail: 'Rain on the roof. Concrete floor. The place where Tom died. Where Margot was born. Where Nadine returned.'
               },
               {
                 id: '012A-unloaded-revolver',
@@ -2489,9 +2489,9 @@ Some endings are just acknowledgments that being seen matters.`,
               {
                 id: '012A-burned-contract',
                 imageKey: 'silence',
-                title: 'EMILY CROSS',
+                title: 'NADINE STROUD',
                 subtitle: 'THE TEARS',
-                detail: 'She pulled the trigger. Click. Then she cried. Laughed. And finally let Victoria go.'
+                detail: 'She pulled the trigger. Click. Then she cried. Laughed. And finally let Margot go.'
               }
             ]
           },    board: {
@@ -2506,14 +2506,14 @@ Some endings are just acknowledgments that being seen matters.`,
         'TRUST',
         'EMPIRE',
         'MONSTER',
-        'EMILY',
+        'NADINE',
         'MOVE'
       ],
       outlierWords: ['GUN', 'BULLET', 'TRIGGER', 'EMPTY']
     },
     clueSummaries: {
       main:
-        'You found the UNANSWERED. Now read the journal to see how Jack uses it.',
+        'You found the UNANSWERED. Now read the journal to see how Ray uses it.',
       outliers: { GUN: 'The weapon of choice.', BULLET: 'What was missing.', TRIGGER: 'The final decision.', EMPTY: 'The truth revealed.' }
     }
         
@@ -2528,9 +2528,9 @@ Some endings are just acknowledgments that being seen matters.`,
     mainTheme: { name: 'LEGACY', icon: '🏛️' },
     outlierTheme: { name: 'FREEDOM', icon: '🕊️' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: The warehouse. Jack placed a gun between them. Gave Victoria the choice—monster or person.
+    dailyIntro: `PREVIOUSLY: The warehouse. Ray placed a gun between them. Gave Margot the choice—monster or person.
 She picked it up. Aimed. Pulled the trigger. Empty. He'd stacked the deck to protect her.
-Victoria laughed and cried. Jack called Sarah. Ready to confess, turn himself in, face consequences.`,
+Margot laughed and cried. Ray called Helen. Ready to confess, turn himself in, face consequences.`,
     briefing: {
         summary:
           'The end of the road. Find the words that describe life after the case.',
@@ -2553,14 +2553,14 @@ Victoria laughed and cried. Jack called Sarah. Ready to confess, turn himself in
               {
                 id: '012B-dismissed-ledger',
                 imageKey: 'lex',
-                title: 'LISA CHEN',
+                title: 'LISA KOVACH',
                 subtitle: 'THE PAPER',
-                detail: '"The Halloway Effect." She published a paper on my corruption. It\'s brilliant. And accurate.'
+                detail: '"The Coyle Effect." She published a paper on my corruption. It\'s brilliant. And accurate.'
               },
               {
                 id: '012B-prison-letters',
                 imageKey: 'voice',
-                title: 'SARAH LETTER',
+                title: 'HELEN LETTER',
                 subtitle: 'YEAR THREE',
                 detail: '"You taught me how to be a bad detective. I\'m using that to be a good one." She fixed everything I broke.'
               }
@@ -2584,7 +2584,7 @@ Victoria laughed and cried. Jack called Sarah. Ready to confess, turn himself in
     },
     clueSummaries: {
       main:
-        'You found the FREEDOM. Now read the journal to see how Jack uses it.',
+        'You found the FREEDOM. Now read the journal to see how Ray uses it.',
       outliers: {
         FREEDOM: 'Marks the lives reclaimed even as the pain lingers.',
         SPITE: 'Captures James Sullivan channeling anger into change.',
@@ -2604,9 +2604,9 @@ Victoria laughed and cried. Jack called Sarah. Ready to confess, turn himself in
     mainTheme: { name: 'SECOND CHANCE', icon: '♻️' },
     outlierTheme: { name: 'UNCERTAINTY', icon: '❔' },
     attempts: 4,
-    dailyIntro: `PREVIOUSLY: Seven years inside. Forty-eight to fifty-five. Eleanor remarried, never forgave. Marcus Webb in Paris.
+    dailyIntro: `PREVIOUSLY: Seven years inside. Forty-eight to fifty-five. Beatrice remarried, never forgave. Walter Gorman in Paris.
 Mrs. Martinez sent cards—days Lucia would still be alive. Lisa wrote papers. James started Second Look.
-Sarah freed forty-three innocents. Victoria vanished—warehouse burned, crossed to Canada. Gone or rebuilt.`,
+Helen freed forty-three innocents. Margot vanished—warehouse burned, crossed to Canada. Gone or rebuilt.`,
     briefing: {
         summary:
           'The future is unwritten. Find the words that express doubt and possibility.',
@@ -2623,21 +2623,21 @@ Sarah freed forty-three innocents. Victoria vanished—warehouse burned, crossed
           id: '012C-integrity-vote',
           imageKey: 'harborPrecinct',
           title: 'Integrity Commission Vote',
-          subtitle: 'Four to three in Jack\'s favor',
+          subtitle: 'Four to three in Ray\'s favor',
           detail: ''
         },
         {
           id: '012C-fallen-king',
           imageKey: 'blackEnvelope',
           title: 'Fallen White King',
-          subtitle: 'Chess piece waiting on Jack\'s desk',
+          subtitle: 'Chess piece waiting on Ray\'s desk',
           detail: ''
         },
         {
           id: '012C-coffee-napkin',
           imageKey: 'blackEnvelope',
           title: 'Coffee Shop Napkin',
-          subtitle: 'Emma Reeves? scribbled invitation',
+          subtitle: 'Emma Novak? scribbled invitation',
           detail: ''
         }
       ]
@@ -2661,10 +2661,10 @@ Sarah freed forty-three innocents. Victoria vanished—warehouse burned, crossed
     },
     clueSummaries: {
       main:
-        'You found the UNCERTAINTY. Now read the journal to see how Jack uses it.',
+        'You found the UNCERTAINTY. Now read the journal to see how Ray uses it.',
       outliers: {
         UNCERTAINTY: 'Says tomorrow is unwritten even after redemption efforts.',
-        SECONDCHANCE: 'Marks the fragile opportunity Sarah and the others grant him.',
+        SECONDCHANCE: 'Marks the fragile opportunity Helen and the others grant him.',
         TRUCE: 'Hints at the uneasy alliances inside the project.',
         ECHO: 'Leaves room for Emma’s quiet presence in the world.'
       }

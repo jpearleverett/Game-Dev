@@ -8,23 +8,33 @@ the pre-redesign game (the whodunit/alibi version) have been removed.
 
 ## 1. What this is (current state)
 
-**Dead Letters** is an Expo / React Native (SDK 57, RN 0.86, React 19.2) mobile game. The
-player is **Jack Halloway**, a former-detective PI in rain-soaked **Ashport** who
-is pulled into a hidden, mystical layer of reality called **the Under-Map**. It
-is **science-fiction mystery, NOT a detective whodunit** — there are no suspects,
+**Dead Letters** is an Expo / React Native (SDK 57, RN 0.86, React 19.2) mobile
+graphic-novel mystery game. The player is **Ray Coyle**, a former city records clerk
+turned reluctant PI in rain-soaked **Marden** who is pulled into a hidden, mystical
+layer of reality called **the Under-Map** by information broker **Margot Perrin**. It
+is **science-fiction noir mystery, NOT a detective whodunit** — there are no suspects,
 alibis, or culprits. The fantasy is *mapping a reality that doesn't want to be
-seen*, and slowly revealing its secrets.
+seen*, illustrated end-to-end in a consistent **Pulp Noir Ink + Under-Map Bleed**
+detective comic style. All character and place names are audited against
+`BANNED_AI_NAMES` in `src/data/storyBible.js` to avoid overused AI clichés.
 
-Story content is **generated on-device by Google Gemini** (`gemini-3.8-flash`)
-through a Vercel proxy, with branching narrative and infinite path divergence.
-The model contract lives in **one place**: `src/constants/gemini.js`
-(`GEMINI_MODEL`, `GEMINI_API_VERSION` = `v1beta`, `GEMINI_MAX_OUTPUT_TOKENS` =
-65,536, `THINKING_LEVELS`, `normalizeThinkingLevel`, `clampMaxOutputTokens`,
-`isGemini3Model`). No caller passes a model id; `proxy/api/gemini.js` mirrors the
-same constants (it deploys separately, so `geminiModelContract.test.js` asserts
-the two stay in step). 3.x rejects `thinkingLevel: 'minimal'` and ignores
-`temperature`/`topP`/`topK`/`candidateCount`/`thinkingBudget`, so the client
-normalizes the first and never sends the rest.
+Story prose, branching decisions, and comic art direction (`visualBeat`) are
+**generated on-device by Google Gemini 4 Helium** (`gemini-helium`) through a
+Vercel proxy, while live chosen-path graphic-novel panels are generated on demand by
+**Gemini Nano Banana 3** (`gemini-nano-banana-3`) anchored to 4 bundled master
+reference sheets (`assets/comic/refs/`). The model contract lives in **one place**:
+`src/constants/gemini.js` (`GEMINI_MODEL`, `GEMINI_IMAGE_MODEL`, `GEMINI_API_VERSION`
+= `v1beta`, `GEMINI_MAX_OUTPUT_TOKENS` = 65,536, `THINKING_LEVELS` =
+`['minimal', 'low', 'medium', 'high', 'xhigh']`, `TASK_THINKING_LEVELS`,
+`normalizeThinkingLevel`, `normalizeImageThinkingLevel`, `clampMaxOutputTokens`,
+`isGemini4Model`, `isThinkingModel`, `supportsExplicitCaching`). No caller passes a
+model id; `proxy/api/gemini.js` mirrors the same constants (verified by
+`geminiModelContract.test.js` and `proxyHandler.test.js`). Gemini 4 Helium defaults
+to `high` thinking when omitted (so every task passes an explicit `thinkingLevel`),
+natively accepts `'minimal'`, uses **automatic durable implicit prefix caching**
+(95% read discount at >= 4,096 tokens — explicit `cachedContents` is skipped), and
+rejects legacy sampling parameters (`temperature`/`topP`/`topK`/`candidateCount`/
+`thinkingBudget`).
 
 > **History note:** the game was refactored from an older "noir detective +
 > word-puzzle + alibi deduction" design into the Under-Map design. The whodunit
@@ -92,23 +102,15 @@ Key helpers: `makeFragment`, `addFragments` (dedups by id; **re-collecting deepe
 
 ---
 
-## 4. Story generation pipeline (Gemini)
+## 4. Story generation pipeline (Gemini 4 Helium + Nano Banana 3)
 
-- **Service:** `src/services/storyGeneration/` — `generation.js` (orchestration), `promptAssembly.js` (prompt building), `prompts.js` (static prompt text), `schemas.js` (structured-output schemas), `validation.js` (parse + normalize + quality), `lazyBranching.js`, `personality.js`, `threads.js`, `storyArc.js`.
+- **Service:** `src/services/storyGeneration/` — `generation.js` (orchestration), `promptAssembly.js` (prefix-stable XML prompt builder `buildHeliumPrompt`), `prompts.js` (static master prompt + 4 curated Marden voice exemplars + `BANNED_AI_NAMES` guard), `schemas.js` (strict JSON schemas with per-segment `visualBeat`), `validation.js` (parse + normalize + quality), `lazyBranching.js`, `personality.js`, `threads.js`, `storyArc.js`.
+- **Visual pipeline:** `src/data/visualBible.js` (pure Pulp Noir Ink art bible, cast/location sheets, prompt compiler), `src/assets/comicAssets.js` (static `require(...)` registry for 36 bundled artworks in `assets/comic/`), `src/services/ComicPanelService.js` (just-in-time Nano Banana 3 panel generation with Expo SDK 57 `File`/`Directory` LRU disk cache — max 120 files / 25 MB, zero base64 in AsyncStorage — and instant location fallback).
 - **Hook:** `src/hooks/useStoryGeneration.js` → `src/context/StoryContext.js` (`ensureStoryContent`) → `src/hooks/useStoryEngine.js`.
-- **Proxy:** `proxy/` (Vercel Edge function at `https://game-dev-tan.vercel.app/api/gemini`), SSE streaming with heartbeats. Configured via `GEMINI_PROXY_URL` (see `.env.example`).
-- **Caching:** Gemini context caching (chapter-start prefix cache, ~24-28k cached tokens) + an in-memory `generatedCache` in `src/data/storyContent.js` + persisted `src/storage/generatedStoryStorage.js` (with pruning).
-- **Many-shot: RETIRED and deleted.** `src/data/manyShot/` injected ~4,700 words per
-  request of verbatim excerpts from a published crime novel, introduced to the model as
-  the scenes to absorb patterns from. Wrong register (1990s Boston working-class crime
-  drama, not science-fiction mystery), a recitation risk, and third-party text on the
-  wire. `buildManyShotExamples()` now returns `''` and keeps the rationale in a comment;
-  the directory, the build scripts and `MANY_SHOT_WORKFLOW.md` are gone. **The prose
-  corpus is now the game's own:** 14 native Ashport exemplars at the segment target
-  (`EXAMPLE_PASSAGES` ×10, `EXTENDED_STYLE_GROUNDING` ×4), guarded by
-  `promptCorpus.test.js` (register, length, paragraph structure, the em dash ban, and
-  that the negative examples quote their own text).
-- **Thinking level:** narrative uses `medium`; path-decisions / personality use `low`. No temperature/topP. Latency is dominated by thinking (TTFT).
+- **Proxy:** `proxy/api/gemini.js` (Vercel Edge function at `https://game-dev-tan.vercel.app/api/gemini`), supporting SSE text streaming on `gemini-helium`, `operation: 'generateImage'` on `gemini-nano-banana-3`, and legacy cache lifecycle ops. Configured via `GEMINI_PROXY_URL` (see `.env.example`).
+- **Caching:** Gemini 4 Helium **automatic durable implicit prefix caching** (prefix-stable prompt layout: `<world_canon>` + `<style_exemplars>` + `<story_so_far>` chapters `1..N-1` stay byte-identical across subchapters `A→B→C→Layer-2`, earning the 95% read discount without explicit `cachedContents` RPCs) + in-memory `generatedCache` in `src/data/storyContent.js` + persisted `src/storage/generatedStoryStorage.js` (with fallback-overwrite + pruning).
+- **Prose corpus:** 14 native Marden exemplars in `src/data/storyBible.js` (`EXAMPLE_PASSAGES` ×10, `EXTENDED_STYLE_GROUNDING` ×4), with 4 curated Marden exemplars (`CURATED_STYLE_EXEMPLARS`) sent per request, guarded by `promptCorpus.test.js`. `buildManyShotExamples()` stays retired (`''`).
+- **Tiered thinking levels (`TASK_THINKING_LEVELS`):** `narrative: 'medium'`, `pathDecisions: 'medium'`, `layer2: 'low'`, `repair: 'low'`, `validation: 'low'`, `personality: 'minimal'`, `imageGen: 'minimal'`. No legacy sampling params are ever sent.
 
 ### Under-Map steers generation (`<under_map_state>`)
 `promptAssembly.js` `_buildPlayerTheorySection(underMap, currentChapter)` builds a
@@ -197,12 +199,18 @@ src/
     EvidenceBoardScreen.js       DAILY word-puzzle (non-story). Still live.
     DeskScreen.js, StoryCampaignScreen.js, CaseSolvedScreen.js, ... (menus/meta)
   components/
-    BranchingNarrativeReader.js  branching reader + inline tappable EXAMINE phrases
-  constants/gemini.js            THE model contract (id, api version, token ceiling, thinking levels)
+    BranchingNarrativeReader.js  graphic-novel branching reader + inline EXAMINE + comic panels
+    ComicPanelCard.js            bordered noir comic panel card + caption box + Under-Map glow
+    ComicPanelLightbox.js        full-screen pinch/tap lightbox modal for comic artwork
+  assets/
+    comicAssets.js               static require() registries for 36 bundled comic artworks
+  constants/gemini.js            THE model contract (gemini-helium, gemini-nano-banana-3, thinking levels)
   data/
     underMap.js                  Under-Map pure model (the spine)
+    visualBible.js               pure Pulp Noir Ink style bible, cast/location sheets, panel prompt builder
+    storyBible.js                Ray Coyle / Margot Perrin / Marden canon + BANNED_AI_NAMES + exemplars
     storyContent.js              getStoryEntry, generatedCache, path keys, parseCaseNumber, computeBranchPathKey
-    storyNarrative.json          STATIC chapter-1A content (full 13-node branch tree, written in the Under-Map register; seeded fragments/relations). Only 001A.ROOT is authored; other keys are generated/cached.
+    storyNarrative.json          STATIC chapter-1A content (full 13-node branch tree + visualBeats + panelKeys). Only 001A.ROOT is authored; other keys are generated/cached.
     cases.js                     SEASON_ONE_CASES placeholders
     caseBoard.js                 LEGACY (retired alibi board) — kept only for save back-compat + EvidenceBoard constants
   utils/
@@ -210,9 +218,13 @@ src/
     storyDecision.js             resolveStoryDecision / decisionOptionsFrom (shared by CaseFile + Theory)
     puzzleMode.js                getPuzzleMode/getPuzzleRouteName (CONNECT/THEORY/EVIDENCE)
     gameLogic.js                 normalizeStoryCampaignShape, formatCaseNumber
-  services/storyGeneration/      LLM pipeline (see §4)
+  services/
+    ComicPanelService.js         just-in-time Nano Banana 3 panel resolver + Expo FS LRU disk cache
+    storyGeneration/             Gemini 4 Helium LLM pipeline (see §4)
   storage/                       AsyncStorage progress + generated-story persistence
-proxy/                           Vercel Gemini proxy (Edge function)
+assets/comic/                    36 bundled Pulp Noir Ink artworks (refs, screens, endings, locations, ch001a)
+scripts/                         generate-comic-art.mjs (asset regen), smoke-test-gemini.mjs (live CLI smoke test)
+proxy/                           Vercel Gemini proxy (Edge function: Helium text + Nano Banana 3 images)
 docs/gemini_*.md                 Gemini API reference (caching/structured-output/thinking/etc.) — keep
 ```
 
@@ -769,5 +781,27 @@ session on any 401/403 instead of leaving a bare "Unauthorized" in the log.
   touches the generation hot path for no player-visible gain, so it was left marked
   rather than deleted.
 - **Legacy cleanup (optional):** `caseBoard.js` and the `GameContext` case-board actions are retired but kept for save back-compat; `EvidenceBoardScreen`/daily mode is independent. Remove only with intent.
+
+**GEMINI 4 HELIUM + GRAPHIC-NOVEL OVERHAUL (2026-12-26).** End-to-end rebuild across all 12 chapters and every screen:
+- **Anti-AI-Cliché Name Overhaul:** All player-facing canon names replaced to remove overused AI clichés (`Jack Halloway` → **Ray Coyle**, `Victoria Blackwell` → **Margot Perrin**, `Ashport` → **Marden**, `Murphy's Bar` → **Tully's Bar**, `Harmon Exchange` / `Acheron` → **Fulton Exchange**, `Brineglass` → **Cantwell Viaduct**, `Sentinel Library` → **Marden Records Annex**, `Marco` → **Benny**, `Nadia Prine` → **Mona Prine**, `Renata Voss` → **Renata Novak**, `Kessel Row` → **Tanner Row**). `BANNED_AI_NAMES` in `src/data/storyBible.js` is injected into the master system prompt so Gemini never names generated NPCs or locations with clichés (`Vance`, `Voss`, `Thorne`, `Elara`, `Ashport`, `Oakhaven`, etc.).
+- **Gemini 4 Helium (`gemini-helium`) + Nano Banana 3 (`gemini-nano-banana-3`):**
+  - Migrated `src/constants/gemini.js`, `src/services/LLMService.js`, and `proxy/api/gemini.js` to `gemini-helium` (text/narrative/art direction) and `gemini-nano-banana-3` (`operation: 'generateImage'` with multi-reference inline images, `responseModalities: ['IMAGE']`, `imageConfig`).
+  - Replaced explicit `cachedContents` RPCs on Gemini 4 Helium with prefix-stable prompt layout (`buildHeliumPrompt` in `promptAssembly.js`) to hit Helium's 95%-discounted automatic durable implicit prefix cache.
+  - Added tiered `TASK_THINKING_LEVELS` (`narrative: 'medium'`, `pathDecisions: 'medium'`, `layer2: 'low'`, `repair: 'low'`, `validation: 'low'`, `personality: 'minimal'`, `imageGen: 'minimal'`).
+  - Added `visualBeat` to every branching prose node in `schemas.js`, `lazyBranching.js`, `validation.js`, and `storyNarrative.json` (all 13 nodes of `001A`).
+- **Pulp Noir Ink Graphic-Novel Visual System:**
+  - Generated and bundled 36 zero-text Pulp Noir Ink + Under-Map Bleed illustrations under `assets/comic/` (4 master reference sheets, 8 key screen covers/headers/verdicts, 4 endings, 7 Marden location establishing panels, 13 full Chapter 001A panels), registered statically in `src/assets/comicAssets.js`.
+  - Built `src/data/visualBible.js`, `src/services/ComicPanelService.js` (Expo SDK 57 `File`/`Directory` LRU disk cache, 120 files / 25 MB cap, in-flight promise dedup, instant bundled 001A + location fallback), `src/components/ComicPanelCard.js`, and `src/components/ComicPanelLightbox.js`.
+  - Upgraded `BranchingNarrativeReader.js` (dedicated `PAGE_TYPES.PANEL` opening each segment, corner panel toggle on prose pages, read-back history thumbnails, `PAGE_TYPES.LOADING` with retry UI for Layer-2) and all 14+ game screens (`Splash`, `Prologue`, `Desk`, `Sealed`, `CaseFile`, `UnderMap`, `Theory`, `Ending`, `EndingGallery`, `Codex`, `ChapterSelect`, `Archive`, `StoryCampaign`, `Stats`, `Settings`, `Tutorial`, `Menu`, `StoryGenerationOverlay`, `ErrorBoundary`).
+- **12-Chapter Gameplay & State Fixes:**
+  - Removed forced chapter lock timers by default (`settings.dailyPacingEnabled: false`, opt-in toggle in Settings); unlocked continuous 12-chapter playthroughs while keeping `fullUnlock` bypass intact.
+  - Fixed `removeTheory` / `retractUnderMapTheory` for lossless Theory Reconsider (zero stale foil/theory mutation), 0-fragment Theory sealing, and `matchingActiveCase` guard.
+  - Fixed freeform Desk Under-Map probe deadlock via `descentStateFor(map, FREEFORM_DESCENT_KEY, { dayKey, chapter })` auto-refresh on new day or chapter.
+  - Fixed `StatsScreen` scroll clipping + excluded `foilClaimed` nodes from confirmed revelations, fixed `StoryGenerationOverlay` undefined fonts/styles, fixed `ErrorBoundary` `COLORS.textPrimary`, fixed Settings Reset Alert confirmation & `__DEV__` gating, wired `checkNightReaderAchievement`, and fixed non-fallback chapters overwriting stale fallback entries regardless of clock skew.
+  - Fixed `proxy/api/gemini.js` + `LLMService.js` `generateImage` response payload (`base64` + `data`), exported `confirmedNodes`/`latentRelations`/`motifFragments` from `src/data/underMap.js`, and included `.slice(-12)` ongoing choice effects in `<chapter_plan>`.
+- **Asset Cleanup & Verification:**
+  - Removed ~24.6 MB of unreferenced legacy assets, replaced 4 empty Lottie stubs with native RN animations, compressed Daily portraits (9 MB → 270 KB); total `assets/` reduced **37.55 MB → 12.98 MB**.
+  - Added `scripts/generate-comic-art.mjs` and `scripts/smoke-test-gemini.mjs`.
+  - **Verified:** `npx jest` **42/42 suites (416/416 tests)** green across `logic` and `ui`; `npx expo export --platform android` bundles clean (**5.4 MB** Hermes bundle, **25 MB** total export with all 36 comic assets, zero warnings).
 
 **Diagnostics:** the `[ADV]`/`[FRAG]`/`[EXAMINE]` console logs used to debug the reset and fragment flow have been removed.

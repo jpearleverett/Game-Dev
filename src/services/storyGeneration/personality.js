@@ -85,10 +85,10 @@ Based on these choices, classify the player's approach. Consider:
 
 Respond with a JSON object containing:
 - "dominantStyle": one of "AGGRESSIVE", "METHODICAL", or "BALANCED"
-- "narrativeStyle": a sentence describing how Jack (the protagonist) acts based on this play style
-- "dialogueTone": how Jack's dialogue should sound (e.g., "direct and confrontational", "measured and analytical", "adaptable")
+- "narrativeStyle": a sentence describing how Ray (the protagonist) acts based on this play style
+- "dialogueTone": how Ray's dialogue should sound (e.g., "direct and confrontational", "measured and analytical", "adaptable")
 - "riskTolerance": "high", "moderate", or "low"
-- "characterInsight": a brief observation about this player's detective persona (1 sentence)`;
+- "characterInsight": a brief observation about this player's investigator persona (1 sentence)`;
 
     const response = await llmService.complete(
       [{ role: 'user', content: classificationPrompt }],
@@ -107,7 +107,7 @@ Respond with a JSON object containing:
           required: ['dominantStyle', 'narrativeStyle', 'dialogueTone', 'riskTolerance'],
         },
         traceId: `personality-${Date.now()}`,
-        thinkingLevel: 'low', // Quick classification, don't need deep reasoning
+        thinkingLevel: 'minimal',
       }
     );
 

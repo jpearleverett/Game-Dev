@@ -1,17 +1,16 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
 import Stagger from '../components/motion/Stagger';
 import { EASE_OUT, DURATION } from '../utils/motion';
 import { COLORS } from '../constants/colors';
-import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
+import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import { normalizeStoryCampaignShape } from '../utils/gameLogic';
 import {
   fragmentCount,
-  truthsDrawn,
   motifCount,
   keystoneCount,
   bestFlawlessStreak,
@@ -56,14 +55,11 @@ export default function StatsScreen({ progress, onBack }) {
   const accuracy = attemptedCount ? Math.round((solvedCount / attemptedCount) * 100) : 0;
   const reducedMotion = !!progress?.settings?.reducedMotion;
 
-  // The campaign record. This screen showed only daily word-puzzle counters,
-  // which the story path never writes, so a player who only plays the campaign
-  // (the entire designed loop; the word board is reachable only from the
-  // Archive) saw a permanent wall of zeroes while their real record went
-  // unmentioned.
   const campaign = normalizeStoryCampaignShape(progress.storyCampaign);
   const map = campaign.underMap;
   const cl = clarity(map);
+  const surfacedTruthsCount = (Array.isArray(map?.nodes) ? map.nodes : [])
+    .filter((n) => n && !n.unresolvedReading && !n.foilClaimed).length;
   const chaptersRead = Array.isArray(campaign.completedCaseNumbers)
     ? new Set(campaign.completedCaseNumbers.map((c) => String(c).slice(0, 3))).size
     : 0;
@@ -72,7 +68,7 @@ export default function StatsScreen({ progress, onBack }) {
 
   return (
     <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <SecondaryButton label="Back" arrow onPress={onBack} />
         <Stagger reducedMotion={reducedMotion} distance={14}>
         <View style={styles.titleBlock}>
@@ -93,7 +89,7 @@ export default function StatsScreen({ progress, onBack }) {
             </View>
             <View style={styles.metricRow}>
               <Text style={styles.metricLabel}>Truths drawn</Text>
-              <Text style={styles.metricValue}>{truthsDrawn(map)}</Text>
+              <Text style={styles.metricValue}>{surfacedTruthsCount}</Text>
             </View>
             <View style={styles.metricRow}>
               <Text style={styles.metricLabel}>Motifs / keystones</Text>
@@ -162,7 +158,7 @@ export default function StatsScreen({ progress, onBack }) {
           </View>
         ) : null}
         </Stagger>
-      </View>
+      </ScrollView>
     </ScreenSurface>
   );
 }
@@ -172,7 +168,7 @@ const styles = StyleSheet.create({
       paddingHorizontal: SPACING.sm,
     },
     container: {
-      flex: 1,
+      flexGrow: 1,
       paddingHorizontal: SPACING.sm,
       paddingVertical: SPACING.xl,
       gap: SPACING.lg,

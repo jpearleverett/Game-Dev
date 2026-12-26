@@ -154,6 +154,27 @@ export function formatCaseNumber(chapter, subchapter) {
 
 // Cache for generated content loaded in memory (moved up for sync access)
 let generatedCache = {};
+let generatedCacheVersion = 0;
+const cacheListeners = new Set();
+
+function notifyGeneratedCacheChanged() {
+  generatedCacheVersion += 1;
+  cacheListeners.forEach((listener) => {
+    try { listener(); } catch (_e) { /* ignore subscriber error */ }
+  });
+}
+
+export function subscribeGeneratedCache(listener) {
+  if (typeof listener !== 'function') return () => {};
+  cacheListeners.add(listener);
+  return () => {
+    cacheListeners.delete(listener);
+  };
+}
+
+export function getGeneratedCacheVersion() {
+  return generatedCacheVersion;
+}
 
 /**
  * Get story entry from cache or static content.
@@ -173,7 +194,6 @@ export function getStoryEntry(caseNumber, pathKey, previousBranchingPath = null)
 
   // For dynamic chapters, check generated cache first
   if (isDynamicChapter(caseNumber)) {
-    // TRUE INFINITE BRANCHING: First try speculative cache key if branchingPath provided
     if (previousBranchingPath) {
       const speculativeCacheKey = `${caseNumber}_${normalizedKey}_${previousBranchingPath}`;
       const speculativeCached = generatedCache[speculativeCacheKey];
@@ -183,11 +203,9 @@ export function getStoryEntry(caseNumber, pathKey, previousBranchingPath = null)
       }
     }
 
-    // Standard cache key (no branching path)
     const cacheKey = `${caseNumber}_${normalizedKey}`;
     const cached = generatedCache[cacheKey];
     if (cached) return cached;
-    // If not in cache for dynamic chapter, return null (needs async generation)
     return null;
   }
 
@@ -219,12 +237,6 @@ export function getStoryNarrative(caseNumber, pathKey) {
   return Array.isArray(entry.narrative) ? entry.narrative : [entry.narrative];
 }
 
-/**
- * Get story metadata for a case.
- *
- * TRUE INFINITE BRANCHING: When previousBranchingPath is provided, checks for
- * speculatively cached content generated for that specific branching path.
- */
 export function getStoryMeta(caseNumber, pathKey, previousBranchingPath = null) {
   const entry = getStoryEntry(caseNumber, pathKey, previousBranchingPath);
   if (!entry) return null;
@@ -234,9 +246,7 @@ export function getStoryMeta(caseNumber, pathKey, previousBranchingPath = null) 
     title: entry.title,
     bridgeText: entry.bridgeText,
     decision: entry.decision || null,
-    // Include branchingNarrative if present (new interactive format)
     branchingNarrative: entry.branchingNarrative || null,
-    // Legacy narrative for backwards compatibility
     narrative: entry.narrative || null,
   };
 }
@@ -245,16 +255,7 @@ export function getStoryMeta(caseNumber, pathKey, previousBranchingPath = null) 
 // ASYNC FUNCTIONS FOR DYNAMIC STORY GENERATION
 // ============================================================================
 
-// Note: generatedCache is declared above getStoryEntry for sync access
-
-/**
- * Load generated story entry into cache
- *
- * TRUE INFINITE BRANCHING: When previousBranchingPath is provided, first checks
- * for speculatively cached content before loading from storage.
- */
 async function loadToCache(caseNumber, pathKey, previousBranchingPath = null) {
-  // TRUE INFINITE BRANCHING: First check for speculative cache entry
   if (previousBranchingPath) {
     const speculativeKey = `${caseNumber}_${pathKey}_${previousBranchingPath}`;
     if (generatedCache[speculativeKey]) {
@@ -262,71 +263,47 @@ async function loadToCache(caseNumber, pathKey, previousBranchingPath = null) {
     }
   }
 
-  // Standard cache loading
   const key = `${caseNumber}_${pathKey}`;
   if (!generatedCache[key]) {
     const entry = await loadGeneratedEntry(caseNumber, pathKey);
     if (entry) {
       generatedCache[key] = entry;
+      notifyGeneratedCacheChanged();
     }
   }
   return generatedCache[key] || null;
 }
 
-/**
- * Clear the generated content cache
- */
 export function clearGeneratedCache() {
   generatedCache = {};
+  notifyGeneratedCacheChanged();
 }
 
-/**
- * Async version of getStoryEntry that handles dynamic content
- * For Chapter 1: Returns static content
- * For Chapters 2-12: Returns generated content if available, null if needs generation
- *
- * TRUE INFINITE BRANCHING: When previousBranchingPath is provided, first checks
- * for speculatively cached content that was generated for a specific branching path.
- *
- * @param {string} caseNumber - The case to retrieve
- * @param {string} pathKey - The chapter-level path key
- * @param {string} previousBranchingPath - Optional: Previous subchapter's branching path (e.g., "1B-2C")
- */
 export async function getStoryEntryAsync(caseNumber, pathKey, previousBranchingPath = null) {
   if (!caseNumber) return null;
 
-  // For Chapter 1 (static), use existing function
   if (!isDynamicChapter(caseNumber)) {
     return getStoryEntry(caseNumber, pathKey, previousBranchingPath);
   }
 
-  // For dynamic chapters, try to load from generated storage (with speculative check)
   const normalizedKey = normalizeStoryPathKey(pathKey);
   const generated = await loadToCache(caseNumber, normalizedKey, previousBranchingPath);
 
   return generated || null;
 }
 
-/**
- * Check if story content exists (either static or generated)
- */
 export async function hasStoryContent(caseNumber, pathKey) {
   if (!caseNumber) return false;
 
-  // Chapter 1 always has static content
   if (!isDynamicChapter(caseNumber)) {
     return getStoryEntry(caseNumber, pathKey) !== null;
   }
 
-  // Dynamic chapters need to check generated storage
   const normalizedKey = normalizeStoryPathKey(pathKey);
   const generated = await loadToCache(caseNumber, normalizedKey);
   return generated !== null;
 }
 
-/**
- * Async version of getStoryNarrative
- */
 export async function getStoryNarrativeAsync(caseNumber, pathKey) {
   const entry = await getStoryEntryAsync(caseNumber, pathKey);
   if (!entry?.narrative) {
@@ -335,26 +312,16 @@ export async function getStoryNarrativeAsync(caseNumber, pathKey) {
   return Array.isArray(entry.narrative) ? entry.narrative : [entry.narrative];
 }
 
-/**
- * Async version of getStoryDecision
- */
 export async function getStoryDecisionAsync(caseNumber, pathKey) {
   const entry = await getStoryEntryAsync(caseNumber, pathKey);
   return entry?.decision || null;
 }
 
-/**
- * Async version of getStoryBridgeText
- */
 export async function getStoryBridgeTextAsync(caseNumber, pathKey) {
   const entry = await getStoryEntryAsync(caseNumber, pathKey);
   return entry?.bridgeText || null;
 }
 
-/**
- * Async version of getStoryMeta
- * TRUE INFINITE BRANCHING: Supports speculative cache lookup via previousBranchingPath.
- */
 export async function getStoryMetaAsync(caseNumber, pathKey, previousBranchingPath = null) {
   const entry = await getStoryEntryAsync(caseNumber, pathKey, previousBranchingPath);
   if (!entry) return null;
@@ -364,70 +331,43 @@ export async function getStoryMetaAsync(caseNumber, pathKey, previousBranchingPa
     title: entry.title,
     bridgeText: entry.bridgeText,
     decision: entry.decision || null,
-    // Include branchingNarrative if present (new interactive format)
     branchingNarrative: entry.branchingNarrative || null,
-    // Legacy narrative for backwards compatibility
     narrative: entry.narrative || null,
   };
 }
 
-/**
- * Get branching narrative specifically
- */
 export function getStoryBranchingNarrative(caseNumber, pathKey) {
   const entry = getStoryEntry(caseNumber, pathKey);
   return entry?.branchingNarrative || null;
 }
 
-/**
- * Async version of getStoryBranchingNarrative
- */
 export async function getStoryBranchingNarrativeAsync(caseNumber, pathKey) {
   const entry = await getStoryEntryAsync(caseNumber, pathKey);
   return entry?.branchingNarrative || null;
 }
 
-/**
- * Update cache with newly generated content
- *
- * TRUE INFINITE BRANCHING: When speculativeBranchingPath is provided, the cache
- * key includes the branching path for speculative content lookup.
- *
- * @param {string} caseNumber - The case number (e.g., "002B")
- * @param {string} pathKey - The chapter-level path key (e.g., "ROOT")
- * @param {Object} entry - The story entry to cache
- * @param {string} speculativeBranchingPath - Optional: For speculative caching (e.g., "1B-2C")
- */
 export function updateGeneratedCache(caseNumber, pathKey, entry, speculativeBranchingPath = null) {
   const normalizedKey = normalizeStoryPathKey(pathKey);
   const key = speculativeBranchingPath
     ? `${caseNumber}_${normalizedKey}_${speculativeBranchingPath}`
     : `${caseNumber}_${normalizedKey}`;
   generatedCache[key] = entry;
+  notifyGeneratedCacheChanged();
   if (speculativeBranchingPath) {
     console.log(`[storyContent] Speculatively cached ${caseNumber} for branching path ${speculativeBranchingPath}`);
   }
 }
 
-/**
- * Invalidate (delete) a specific cache entry, forcing regeneration on next access.
- * Used when we need to regenerate content with updated context (e.g., after branching choices are made).
- * Deletes from both in-memory cache and persistent storage.
- *
- * @param {string} caseNumber - The case number (e.g., "002B")
- * @param {string} pathKey - The chapter-level path key (e.g., "ROOT")
- * @returns {Promise<boolean>} True if an entry was deleted, false if no entry existed
- */
 export async function invalidateCacheEntry(caseNumber, pathKey) {
   const normalizedKey = normalizeStoryPathKey(pathKey);
   const key = `${caseNumber}_${normalizedKey}`;
 
   let deleted = false;
 
-  // Delete from in-memory cache
   if (generatedCache[key]) {
     delete generatedCache[key];
     deleted = true;
+    notifyGeneratedCacheChanged();
     console.log(`[storyContent] Invalidated in-memory cache for ${caseNumber} (path: ${normalizedKey})`);
   }
 

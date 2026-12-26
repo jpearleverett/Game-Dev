@@ -4,26 +4,33 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
-import PrimaryButton from '../components/PrimaryButton';
+import ComicPanelCard from '../components/ComicPanelCard';
+import { COMIC_LOCATIONS } from '../assets/comicAssets';
 import Reveal from '../components/motion/Reveal';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 
-export default function ArchiveScreen({ cases, progress, onSelectCase, onBack, onUnlockPremium }) {
+export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBack }) {
+  const completedCaseNumbers = progress?.storyCampaign?.completedCaseNumbers || [];
+  const activeCaseNumber = progress?.storyCampaign?.activeCaseNumber || '001A';
   const enrichedCases = useMemo(
     () =>
-      cases.map((caseData) => ({
-        ...caseData,
-        unlocked: progress.unlockedCaseIds.includes(caseData.id),
-        solved: progress.solvedCaseIds.includes(caseData.id),
-        failed: progress.failedCaseIds.includes(caseData.id),
-      })),
-    [cases, progress],
+      cases
+        .map((caseData) => {
+          const unlocked = progress.unlockedCaseIds.includes(caseData.id)
+            || completedCaseNumbers.includes(caseData.caseNumber)
+            || caseData.caseNumber === activeCaseNumber;
+          const solved = progress.solvedCaseIds.includes(caseData.id)
+            || completedCaseNumbers.includes(caseData.caseNumber);
+          const failed = progress.failedCaseIds.includes(caseData.id);
+          return { ...caseData, unlocked, solved, failed };
+        })
+        .filter((c) => c.unlocked || c.solved || c.caseNumber === '001A'),
+    [cases, progress, completedCaseNumbers, activeCaseNumber],
   );
 
-  const premiumUnlocked = progress.premiumUnlocked;
   const reducedMotion = !!progress?.settings?.reducedMotion;
 
   return (
@@ -31,10 +38,19 @@ export default function ArchiveScreen({ cases, progress, onSelectCase, onBack, o
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <SecondaryButton label="Back" arrow onPress={onBack} />
         <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>EVIDENCE ROOM</Text>
+          <Text style={styles.eyebrow}>MARDEN RECORDS ANNEX</Text>
           <Text style={styles.title}>CASE ARCHIVE</Text>
-          <Text style={styles.subtitle}>Season 1 · The Vanishing</Text>
+          <Text style={styles.subtitle}>Season 1 · The Under-Map of Marden</Text>
         </View>
+
+        <ComicPanelCard
+          source={COMIC_LOCATIONS.civic_archive}
+          issueTag="RECORDS ANNEX · OPEN DOSSIERS"
+          anomalyLevel="subtle"
+          aspectRatio={16 / 9}
+          compact
+          reducedMotion={reducedMotion}
+        />
 
         <View style={styles.caseStack}>
           {enrichedCases.map((item, idx) => (
@@ -49,54 +65,42 @@ export default function ArchiveScreen({ cases, progress, onSelectCase, onBack, o
                 ]}
                 >
                   <Text style={styles.caseStatusText}>
-                    {item.solved ? 'Solved' : item.failed ? 'Failed' : item.unlocked ? 'Unlocked' : 'Locked'}
+                    {item.solved ? 'Closed' : item.failed ? 'Failed' : item.unlocked ? 'Open' : 'Locked'}
                   </Text>
                 </View>
               </View>
               <Text style={styles.caseTitle}>{item.title}</Text>
+              {item.mainTheme?.name ? (
                 <Text style={styles.caseThemes}>
-                  {item.mainTheme.icon} {item.mainTheme.name} • {formatCaseOutlierThemes(item) || 'Unknown Theme'}
+                  {item.mainTheme.icon} {item.mainTheme.name} • {formatCaseOutlierThemes(item) || 'Under-Map File'}
                 </Text>
+              ) : null}
               {item.unlocked ? (
                 <SecondaryButton
                   label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
-                  icon={item.solved 
-                    ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} /> 
-                    : item.failed 
-                      ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} /> 
+                  icon={item.solved
+                    ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} />
+                    : item.failed
+                      ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
                       : <MaterialCommunityIcons name="magnify" size={18} color={COLORS.textSecondary} />
                   }
                   onPress={() => onSelectCase?.(item.id)}
                 />
               ) : (
-                <Text style={styles.lockedCopy}>Unlocks after the previous case is solved.</Text>
+                <Text style={styles.lockedCopy}>Unlocks as the investigation progresses.</Text>
               )}
             </Reveal>
           ))}
         </View>
 
         <View style={styles.futureBlock}>
-          <Text style={styles.futureTitle}>
-            Season 2: The Setup {premiumUnlocked ? '' : <MaterialCommunityIcons name="lock" size={16} color={COLORS.textSecondary} />}
+          <Text style={styles.futureTitle}>12-Chapter Living Chronicle</Text>
+          <Text style={styles.futureMeta}>
+            {completedCaseNumbers.length} of 36 subchapters filed in this playthrough
           </Text>
-          <Text style={styles.futureMeta}>14 cases · Premium archive</Text>
-          {premiumUnlocked ? (
-            <Text style={styles.futureCopy}>Season 2 cases unlock on launch day. Enjoy early access as a premium detective.</Text>
-          ) : (
-            <PrimaryButton label="Unlock Archive Key" onPress={onUnlockPremium} />
-          )}
-        </View>
-
-        <View style={styles.futureBlock}>
-          <Text style={styles.futureTitle}>
-            Season 3: The Fall {premiumUnlocked ? '' : <MaterialCommunityIcons name="lock" size={16} color={COLORS.textSecondary} />}
+          <Text style={styles.futureCopy}>
+            Each new chapter takes shape from the anomalies Ray Coyle pins and the beliefs you seal at every threshold.
           </Text>
-          <Text style={styles.futureMeta}>14 cases · Premium archive</Text>
-          {premiumUnlocked ? (
-            <Text style={styles.futureCopy}>Season 3 will release after the investigation concludes. Your key keeps it ready.</Text>
-          ) : (
-            <PrimaryButton label="Unlock Archive Key" onPress={onUnlockPremium} />
-          )}
         </View>
       </ScrollView>
     </ScreenSurface>

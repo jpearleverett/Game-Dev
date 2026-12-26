@@ -7,7 +7,7 @@ import { FONTS } from '../constants/typography';
  * + a mono sub), no border box. Approximates the multi-layer CSS text-shadow
  * with a coral glow + a soft halo bloom behind, and a subtle tube flicker.
  */
-export default function NeonWordmark({ reducedMotion = false, size = 40, sub = 'An Ashport Mystery' }) {
+export default function NeonWordmark({ reducedMotion = false, size = 40, sub = 'A Marden Mystery' }) {
   const flicker = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {

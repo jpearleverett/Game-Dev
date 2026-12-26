@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Animated, Easing } from 'react-native';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Ellipse, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
 import { selectionHaptic, impactHaptic, notificationHaptic, Haptics } from '../utils/haptics';
@@ -91,13 +94,10 @@ function Twinkle({ left, top, size, dur, delay, reducedMotion }) {
   );
 }
 
-// Diegetic hold for the rare cold-cache wait at "Continue the descent" — the
-// fast-reader case where the prefetch hasn't finished. Dressed as the descent
-// itself, never a spinner.
 const DESCENT_LINES = [
   'The next layer is still drawing itself.',
   'The threads you pulled are rearranging the dark.',
-  'Hold. The city is deciding what to show you.',
+  'Hold. Marden is deciding what to show you.',
   'Something below is finishing its sentence.',
 ];
 function DescentHold({ active, reducedMotion }) {
@@ -109,9 +109,6 @@ function DescentHold({ active, reducedMotion }) {
     return () => clearInterval(t);
   }, [active, reducedMotion]);
   if (!active) return null;
-  // Blocks input on purpose: this covers the live footer during a wait that can
-  // run tens of seconds, and pointerEvents="none" let taps land on the buttons
-  // underneath it (Reconsider, in particular, mid-cross).
   return (
     <View style={styles.descentOverlay}>
       <Text style={styles.descentKicker}>DESCENDING</Text>
@@ -125,10 +122,9 @@ export default function UnderMapScreen({ navigation, route }) {
   const audio = useAudio();
   const {
     progress, senseUnderMap, resolveUnderMapReading, recordUnderMapDescent, updateUnderMapDescent, touchUnderMap,
-    drawUnderMapDailyStir, prefetchAfterUnderMapReveal, claimUnderMapByFoil, markLessonSeen,
+    drawUnderMapDailyStir, prefetchAfterUnderMapReveal, claimUnderMapByFoil, markLessonSeen, checkNightReaderAchievement,
   } = game;
 
-  // FIELD NOTES: one-time teaching cards at first contact with a system.
   const [fieldNote, setFieldNote] = useState(null);
   const seenLessonsRef = useRef(progress?.seenLessons || {});
   seenLessonsRef.current = progress?.seenLessons || {};
@@ -147,9 +143,6 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const map = useMemo(() => normalizeUnderMap(progress?.storyCampaign?.underMap), [progress?.storyCampaign?.underMap]);
 
-  // Spread fragments across the field like the design's star-field — a stable
-  // golden-angle (sunflower) distribution so stars fill the space evenly and
-  // never bunch up. Stable: keyed by sorted id, independent of collection order.
   const placed = useMemo(() => {
     const frags = [...map.fragments].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const N = Math.max(1, frags.length);
@@ -166,39 +159,30 @@ export default function UnderMapScreen({ navigation, route }) {
     return byId;
   }, [map.fragments]);
 
-  useEffect(() => { touchUnderMap?.(); drawUnderMapDailyStir?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    touchUnderMap?.();
+    drawUnderMapDailyStir?.();
+    checkNightReaderAchievement?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Warm the NEXT subchapter the instant the descent opens, so the whole
-  // connection-drawing puzzle becomes cover for generation rather than only the
-  // window after the first reveal. Deduped (skips if already cached/in-flight) and
-  // only for the gated A/B descent — `handleContinue` then hits this cache instantly.
   useEffect(() => {
     if (!asPuzzle || !gateCaseNumber) return;
     prefetchAfterUnderMapReveal?.(gateCaseNumber, map);
   }, [asPuzzle, gateCaseNumber, prefetchAfterUnderMapReveal]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // FOIL INCURSION: when the gated descent opens at presence >= 2, The Other
-  // Reader may have gotten here first — one thread arrives already drawn in
-  // their ink (once per chapter; reclaim it by reading the pair TRUE).
   useEffect(() => {
     if (!asPuzzle || !gateCaseNumber || typeof claimUnderMapByFoil !== 'function') return;
     const { chapter } = parseCaseNumber(gateCaseNumber);
     const claimed = claimUnderMapByFoil(chapter);
     if (claimed) {
       impactHaptic(Haptics.ImpactFeedbackStyle.Rigid);
-      // First incursion gets the full field note; later ones a toast.
       if (!maybeNote('incursion')) {
         showToast('The Other Reader got here first — one thread is drawn in their ink.');
       }
     }
   }, [asPuzzle, gateCaseNumber]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // First-contact lessons on entering the board (one per visit, priority order):
-  // a dangling thread is the rarer/stranger sight, then the earned sense tier.
   useEffect(() => {
-    // The daily thread's card had no trigger anywhere in the app: it was written,
-    // listed in the Codex glossary, and never shown at first contact. This is the
-    // moment it explains — the freeform board, opened with today's stir waiting.
     const stir = map?.dailyStir;
     if (!asPuzzle && stir && !stir.resolved && maybeNote('dailyThread')) return;
     if (latentCount > 0 && maybeNote('latent')) return;
@@ -207,36 +191,20 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const [field, setField] = useState({ w: 0, h: 0 });
   const [selected, setSelected] = useState([]);
-  // Mirrors `selected` for the tap handler, which decides from the current
-  // selection before setting it. Reading the render-time value instead would
-  // lose the first of two taps that land inside one render.
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const [node, setNode] = useState(null); // { aId, bId, mode:'choose'|'revealed'|'blurred', options, revelation }
-  const [inspect, setInspect] = useState(null); // a fragment the player is reading (the full clue)
-  // Probe economy (§3.1): a per-descent budget of attempts. A wrong pair costs a
-  // probe; correct pairs are free. Running out never blocks "Continue" — unfound
-  // links stay sensed for a later visit. Budget is fixed at descent start (and
-  // includes any bonus the daily thread banked — surfaced so the daily loop is
-  // FELT paying into the campaign).
-  // Seeded from the persisted per-descent state. All of this used to live only
-  // in component state, so the game's own advice ("Re-read the scene, then
-  // return") refunded every probe, cleared the misstep flag, re-armed DEEPSIGHT
-  // forgiveness and unlocked the pairs the player had just blurred.
-  // The board the Desk opens meters too, under its own key. It used to be
-  // completely unmetered ("review at leisure"), but it draws real connections
-  // into the same map, so a player could brute-force every pair from the Desk
-  // and arrive at the chapter's gated descent with the puzzle already solved.
+  const [node, setNode] = useState(null);
+  const [inspect, setInspect] = useState(null);
+
   const descentKey = asPuzzle ? gateCaseNumber : FREEFORM_DESCENT_KEY;
+  const currentDayKey = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const currentChapter = progress?.storyCampaign?.chapter || 1;
   const persistedDescent = useMemo(
-    () => umDescentStateFor(map, descentKey),
-    // Intentionally seeded once per gate, not per map write.
+    () => umDescentStateFor(map, descentKey, { dayKey: currentDayKey, chapter: currentChapter }),
+    // Intentionally seeded once per gate/day/chapter, not per map write.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [descentKey],
+    [descentKey, currentDayKey, currentChapter],
   );
-  // Frozen into the descent, not recomputed per mount: the budget shrinks as
-  // threads are drawn, so re-entering after a re-read used to hand the player a
-  // smaller budget than the one they had already spent against.
   const [probeBudget] = useState(() => (
     persistedDescent.probeBudget || (asPuzzle ? probeBudgetFor(map) : FREEFORM_PROBE_BASE)
   ));
@@ -248,8 +216,6 @@ export default function UnderMapScreen({ navigation, route }) {
   const [continuing, setContinuing] = useState(false);
   const [genError, setGenError] = useState(null);
   const hadMisstepRef = useRef(persistedDescent.hadMisstep);
-  // Continue awaits a generation that can fail; the retry must not record the
-  // descent a second time (which would re-advance the flawless streak).
   const descentRecordedRef = useRef(false);
   const lockRef = useRef(false);
   // Both deferred steps of a probe (the 300ms hold before evaluating, the 480ms
@@ -452,6 +418,8 @@ export default function UnderMapScreen({ navigation, route }) {
         hadMisstep: true,
         firstMissForgiven: firstMissForgivenRef.current,
         blockedPairs: Array.from(blockedPairsRef.current),
+        dayKey: currentDayKey,
+        chapter: currentChapter,
       });
       const left = Math.max(0, probeBudget - (probesUsed + (spend ? 1 : 0)));
       const grace = motifShield
@@ -466,23 +434,15 @@ export default function UnderMapScreen({ navigation, route }) {
           ? `${whisper} ${left} probe${left === 1 ? '' : 's'} left.`
           : `${whisper} ${asPuzzle ? 'The dark falls silent — continue the descent.' : 'The dark falls silent. Come back tomorrow, or descend from the case file.'}`);
     }
-    // First miss ever: teach what the whisper is buying them.
     maybeNote('whisper');
     setSelected([]); lockRef.current = false;
-  }, [senseUnderMap, resolveUnderMapReading, showToast, doShake, triggerBloom, audio, asPuzzle, probeBudget, probesUsed, tier, whisperFor, fragById, maybeNote]);
+  }, [senseUnderMap, resolveUnderMapReading, showToast, doShake, triggerBloom, audio, asPuzzle, probeBudget, probesUsed, tier, whisperFor, fragById, maybeNote, descentKey, updateUnderMapDescent, currentDayKey, currentChapter]);
 
   const handleTapStar = useCallback((id) => {
     if (node || lockRef.current) return;
-    // Decide from the current selection and then set it. This used to toast,
-    // fire haptics, take a lock and schedule the probe from INSIDE the state
-    // updater, which React is free to call twice (and does under StrictMode):
-    // a single tap could double-fire the haptic and schedule two evaluations of
-    // the same pair, spending two probes for one guess.
     const sel = selectedRef.current;
     if (sel.includes(id)) { setSelected(sel.filter((s) => s !== id)); return; }
     if (sel.length >= 2) return;
-    // Forming a pair (the probe) requires an unspent probe. Out of probes never
-    // blocks the descent — it just stops further guessing this visit.
     if (sel.length === 1 && probesLeft <= 0) {
       showToast(asPuzzle
         ? 'Out of probes. The rest stays sensed — continue the descent.'
@@ -497,11 +457,10 @@ export default function UnderMapScreen({ navigation, route }) {
     } else {
       selectionHaptic();
     }
-  }, [node, evaluate, probesLeft, showToast]);
+  }, [node, evaluate, probesLeft, showToast, asPuzzle]);
 
   const chooseReading = useCallback((opt) => {
     if (!node) return;
-    // Freeform only: drawing a true reading is what settles the Desk's daily stir.
     const res = resolveUnderMapReading?.(node.aId, node.bId, opt, { settlesDailyStir: !asPuzzle });
     if (res?.correctReading) {
       triggerBloom(node.aId, node.bId);
@@ -514,28 +473,23 @@ export default function UnderMapScreen({ navigation, route }) {
     } else {
       hadMisstepRef.current = true;
       impactHaptic(Haptics.ImpactFeedbackStyle.Soft || Haptics.ImpactFeedbackStyle.Light);
-      // The pair stays connected but its meaning is locked behind a re-read.
       blockedPairsRef.current.add(pairKeyOf(node.aId, node.bId));
       updateUnderMapDescent?.(descentKey, {
         probeBudget,
         hadMisstep: true,
         blockedPairs: Array.from(blockedPairsRef.current),
+        dayKey: currentDayKey,
+        chapter: currentChapter,
       });
       setNode((nd) => ({ ...nd, mode: 'blurred' }));
     }
-  }, [node, resolveUnderMapReading, triggerBloom, audio, asPuzzle, descentKey, probeBudget, updateUnderMapDescent]);
+  }, [node, resolveUnderMapReading, triggerBloom, audio, asPuzzle, descentKey, probeBudget, updateUnderMapDescent, currentDayKey, currentChapter]);
 
   const closeNode = useCallback(() => { setNode(null); setSelected([]); }, []);
 
   const handleContinue = useCallback(async () => {
     if (continuing || !asPuzzle || !gateCaseNumber) return;
     setContinuing(true); setGenError(null);
-    // Always record the END of the descent: skipping it entirely left the
-    // per-descent state (probes spent, blurred pairs) behind for the next visit
-    // to this gate, and never consumed the daily-stir probe the budget had
-    // already handed out. `used` tells the model whether anything happened, so a
-    // board the player only glanced at neither advances the flawless streak nor
-    // burns the bank.
     if (!descentRecordedRef.current) {
       descentRecordedRef.current = true;
       recordUnderMapDescent?.({
@@ -558,16 +512,6 @@ export default function UnderMapScreen({ navigation, route }) {
     let ensured;
     try {
       if (nextCase) {
-        // requireFreshUnderMap is the whole point of the beat. Passing the map
-        // alone was not enough: ensureStoryContent serves any cached scene unless
-        // the caller also ASKS for freshness, so a descent could reveal two new
-        // truths and then be handed a scene generated before they existed — the
-        // next chapter simply would not know what the player had just uncovered.
-        // The C-beat cross already asked for this; the A and B gates did not.
-        // The mount-time prefetch re-fires on every reveal and records its
-        // signature, so this is normally a cache hit; when it is not, it dedupes
-        // onto the in-flight prefetch rather than starting a second generation,
-        // and the DescentHold covers the wait.
         ensured = await game.ensureStoryContent?.(nextCase, nextPathKey, null, null, {
           underMap: map,
           requireFreshUnderMap: true,
@@ -578,18 +522,15 @@ export default function UnderMapScreen({ navigation, route }) {
       setGenError('The descent stalled before the next scene took shape. Tap to try again.');
       return;
     }
-    // Resolves { ok: false } rather than throwing, so the catch alone let the
-    // player advance into a subchapter that had failed to generate.
     if (ensured && ensured.ok === false) {
       setContinuing(false);
       setGenError('The descent stalled before the next scene took shape. Tap to try again.');
       return;
     }
-    // How long the player ACTUALLY waited at this gateway (cache hit ≈ 0).
     analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
     game.completeLogicPuzzle?.({ caseId: gateCaseId || game.activeCase?.id, caseNumber: gateCaseNumber, mistakes: 0 });
     navigation.replace('CaseFile', nextCase ? { caseNumber: nextCase } : undefined);
-  }, [continuing, asPuzzle, gateCaseNumber, gateCaseId, revealsThisVisit, probesUsed, remaining, recordUnderMapDescent, progress?.storyCampaign?.currentPathKey, game, navigation, map]);
+  }, [continuing, asPuzzle, gateCaseNumber, gateCaseId, revealsThisVisit, probesUsed, remaining, recordUnderMapDescent, descentKey, progress?.storyCampaign?.currentPathKey, game, navigation, map]);
 
   const connectionList = map.connections;
   const selArc = selected.length === 2 && field.w ? arcPath(selected[0], selected[1]) : null;
@@ -597,9 +538,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const bloomScale = bloom.interpolate({ inputRange: [0, 1], outputRange: [0.2, 26] });
   const bloomOpacity = bloom.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 0] });
   const depthPct = Math.round(depth.ratio * 100);
-  // Forgiving rule (§3.1): out of probes still advances the story.
   const canContinue = revealsThisVisit > 0 || remaining === 0 || probesLeft <= 0;
-  // Nothing left to find here, whichever visit found it.
   const mappedClean = remaining === 0 && depth.total > 0 && blurredCount === 0;
   const probeMeter = probeBudget <= 7
     ? '◆'.repeat(probesLeft) + '◇'.repeat(Math.max(0, probeBudget - probesLeft))
@@ -609,8 +548,19 @@ export default function UnderMapScreen({ navigation, route }) {
     <ScreenSurface variant="default" glow="violet" frameless contentStyle={styles.surface}>
       <Starfield reducedMotion={reducedMotion} />
 
-      {/* Header */}
-      <View style={styles.header}>
+      {/* Graphic-novel nocturnal Under-Map header */}
+      <View style={[styles.header, { overflow: 'hidden' }]}>
+        <Image
+          source={COMIC_SCREENS.undermap_header}
+          style={[StyleSheet.absoluteFill, { opacity: 0.38 }]}
+          contentFit="cover"
+          pointerEvents="none"
+        />
+        <LinearGradient
+          colors={['rgba(10,8,20,0.45)', 'rgba(10,8,20,0.88)', 'rgba(7,6,15,0.98)']}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
         <View style={styles.headRow}>
           <Text style={styles.kickerCyan}>◇ DESCENDED · THE LAYER BENEATH</Text>
           <Text style={styles.kicker}>{(gateCaseNumber || '001A').slice(0, 3)} · {beat}</Text>
@@ -884,7 +834,7 @@ export default function UnderMapScreen({ navigation, route }) {
             {inspect.detail ? (
               <Text style={styles.inspectDetail}>{inspect.detail}</Text>
             ) : (
-              <Text style={[styles.inspectDetail, { color: COLORS.textMuted }]}>An anomaly Jack collected. Its meaning surfaces when you pair it with another fragment.</Text>
+              <Text style={[styles.inspectDetail, { color: COLORS.textMuted }]}>An anomaly Ray collected. Its meaning surfaces when you pair it with another fragment.</Text>
             )}
             {inspect.phrase ? (
               <Text style={styles.inspectPhrase}>Spotted in the scene: “{inspect.phrase}”</Text>

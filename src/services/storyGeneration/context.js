@@ -123,20 +123,15 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
         let narrativeText = entry.narrative; // Default to canonical
 
         if (branchingChoice && entry.branchingNarrative) {
-          // Build the ACTUAL narrative the player experienced
           narrativeText = buildRealizedNarrative(
             entry.branchingNarrative,
             branchingChoice.firstChoice,
             branchingChoice.secondChoice
           );
-        } else if (!narrativeText && entry.branchingNarrative) {
-          // No recorded branch and no canonical text (a rejected/malformed branch
-          // key, or a save restored without branchingChoices). Falling through
-          // here used to drop the whole subchapter from the story context with no
-          // warning, leaving a hole the later prompt still treats as canon.
-          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
-          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using the default path for context.`);
           log.debug('StoryGenerationService', `Using realized narrative for ${caseNum}: path ${formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice)}`);
+        } else if (!narrativeText && entry.branchingNarrative) {
+          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
+          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using default path 1A-2A for context.`);
         }
 
         if (!narrativeText) {
@@ -150,17 +145,11 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             title: entry.title || `Chapter 1.${sub}`,
             narrative: narrativeText,
             decision: entry.decision || null,
-            pathDecisions: entry.pathDecisions || null, // Store path-specific decisions for proper lookup
+            pathDecisions: entry.pathDecisions || null,
             chapterSummary: entry.chapterSummary || null,
-            // The model's OWN thread ledger. `narrativeThreads` is required by the
-            // output schema and persisted on every entry, but this whitelist
-            // dropped it — so _extractNarrativeThreads's structured branch (its
-            // stated first priority) never saw a single thread in production and
-            // every promise, appointment and threat at chapter 12 came from a
-            // regex over prose instead of from what the model wrote down.
             narrativeThreads: Array.isArray(entry.narrativeThreads) ? entry.narrativeThreads : [],
             branchingPath: branchingChoice ? formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice) : null,
-            isRecent: true, // Mark as recent to include full text
+            isRecent: true,
           });
         }
       } else {
@@ -169,35 +158,25 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
     }
   }
 
-  // Add ALL generated chapters 2 onwards - FULL TEXT, NO TRUNCATION
-  // Use async method to ensure we load from storage if not in memory
-  // IMPORTANT: Use realized narrative (player's actual path) when branching choices exist
   for (let ch = 2; ch < targetChapter; ch++) {
     const chapterPathKey = this._getPathKeyForChapter(ch, choiceHistory);
     for (let sub = 1; sub <= SUBCHAPTERS_PER_CHAPTER; sub++) {
       const caseNum = formatCaseNumber(ch, sub);
-      // Use async method to ensure entries are loaded from storage
       const entry = await this.getGeneratedEntryAsync(caseNum, chapterPathKey);
       if (entry) {
-        // Check if we have branching choices for this case - use REALIZED narrative
         const branchingChoice = branchingChoices.find(bc => bc.caseNumber === caseNum);
-        let narrativeText = entry.narrative; // Default to canonical
+        let narrativeText = entry.narrative;
 
         if (branchingChoice && entry.branchingNarrative) {
-          // Build the ACTUAL narrative the player experienced
           narrativeText = buildRealizedNarrative(
             entry.branchingNarrative,
             branchingChoice.firstChoice,
             branchingChoice.secondChoice
           );
-        } else if (!narrativeText && entry.branchingNarrative) {
-          // No recorded branch and no canonical text (a rejected/malformed branch
-          // key, or a save restored without branchingChoices). Falling through
-          // here used to drop the whole subchapter from the story context with no
-          // warning, leaving a hole the later prompt still treats as canon.
-          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
-          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using the default path for context.`);
           log.debug('StoryGenerationService', `Using realized narrative for ${caseNum}: path ${formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice)}`);
+        } else if (!narrativeText && entry.branchingNarrative) {
+          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
+          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using default path 1A-2A for context.`);
         }
 
         if (!narrativeText) {
@@ -209,19 +188,13 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             subchapter: sub,
             pathKey: chapterPathKey,
             title: entry.title || `Chapter ${ch}.${sub}`,
-            narrative: narrativeText, // REALIZED narrative from player's actual path
+            narrative: narrativeText,
             chapterSummary: entry.chapterSummary || null,
-            // The model's OWN thread ledger. `narrativeThreads` is required by the
-            // output schema and persisted on every entry, but this whitelist
-            // dropped it — so _extractNarrativeThreads's structured branch (its
-            // stated first priority) never saw a single thread in production and
-            // every promise, appointment and threat at chapter 12 came from a
-            // regex over prose instead of from what the model wrote down.
             narrativeThreads: Array.isArray(entry.narrativeThreads) ? entry.narrativeThreads : [],
             decision: entry.decision || null,
-            pathDecisions: entry.pathDecisions || null, // Store path-specific decisions for proper lookup
+            pathDecisions: entry.pathDecisions || null,
             branchingPath: branchingChoice ? formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice) : null,
-            isRecent: true, // Mark all as recent to include full text
+            isRecent: true,
           });
         }
       } else {
@@ -230,39 +203,29 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
     }
   }
 
-  // Add current chapter's previous subchapters - FULL TEXT
-  // IMPORTANT: Use realized narrative for player's actual experience
-  // Note: For Chapter 1, 1A is static (use getStoryEntry), 1B onwards are generated
   if (targetSubchapter > 1) {
     for (let sub = 1; sub < targetSubchapter; sub++) {
       const caseNum = formatCaseNumber(targetChapter, sub);
 
-      // For Chapter 1A, use static content (already included above).
       if (targetChapter === 1 && sub === 1) {
         continue;
       }
       const entry = await this.getGeneratedEntryAsync(caseNum, pathKey);
 
       if (entry) {
-        // Check if we have branching choices for this case - use REALIZED narrative
         const branchingChoice = branchingChoices.find(bc => bc.caseNumber === caseNum);
-        let narrativeText = entry.narrative; // Default to canonical
+        let narrativeText = entry.narrative;
 
         if (branchingChoice && entry.branchingNarrative) {
-          // Build the ACTUAL narrative the player experienced
           narrativeText = buildRealizedNarrative(
             entry.branchingNarrative,
             branchingChoice.firstChoice,
             branchingChoice.secondChoice
           );
-        } else if (!narrativeText && entry.branchingNarrative) {
-          // No recorded branch and no canonical text (a rejected/malformed branch
-          // key, or a save restored without branchingChoices). Falling through
-          // here used to drop the whole subchapter from the story context with no
-          // warning, leaving a hole the later prompt still treats as canon.
-          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
-          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using the default path for context.`);
           log.debug('StoryGenerationService', `Using realized narrative for ${caseNum}: path ${formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice)}`);
+        } else if (!narrativeText && entry.branchingNarrative) {
+          narrativeText = buildRealizedNarrative(entry.branchingNarrative, '1A', '1A-2A');
+          console.warn(`[StoryGenerationService] No recorded branch for ${caseNum}; using default path 1A-2A for context.`);
         }
 
         if (!narrativeText) {
@@ -274,19 +237,13 @@ async function buildStoryContext(targetChapter, targetSubchapter, pathKey, choic
             subchapter: sub,
             pathKey,
             title: entry.title || `Chapter ${targetChapter}.${sub}`,
-            narrative: narrativeText, // REALIZED narrative from player's actual path
+            narrative: narrativeText,
             chapterSummary: entry.chapterSummary || null,
-            // The model's OWN thread ledger. `narrativeThreads` is required by the
-            // output schema and persisted on every entry, but this whitelist
-            // dropped it — so _extractNarrativeThreads's structured branch (its
-            // stated first priority) never saw a single thread in production and
-            // every promise, appointment and threat at chapter 12 came from a
-            // regex over prose instead of from what the model wrote down.
             narrativeThreads: Array.isArray(entry.narrativeThreads) ? entry.narrativeThreads : [],
             decision: entry.decision || null,
-            pathDecisions: entry.pathDecisions || null, // Store path-specific decisions for proper lookup
+            pathDecisions: entry.pathDecisions || null,
             branchingPath: branchingChoice ? formatBranchingPath(branchingChoice.firstChoice, branchingChoice.secondChoice) : null,
-            isRecent: true, // Current chapter always recent
+            isRecent: true,
           });
         }
       } else {
@@ -445,24 +402,22 @@ function _extractSceneState(previousChapters, currentChapter, currentSubchapter)
   // Try to infer current location from narrative
   // Fix: Collect ALL matches from ALL patterns, then take the one that appears LAST in the narrative
   const locationPatterns = [
-    // Primary pattern: preposition/verb phrases before location
-    /(?:at|in|inside|outside|near|entered|stepped into|arrived at|back to|returned to|reached|walked into|drove to|pulled up to|stood (?:in|outside|at)|was (?:in|at)|found himself (?:in|at)|doors of|through the doors of)\s+(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:'s)?(?:\s+(?:Bar|Office|Diner|House|Building|Station|Prison|Warehouse|Wharf|Docks|Penthouse|Estate|Alley|Street|Exchange|Cafe|Club|Hotel|Motel|Shop|Store|Market|Tavern|Pub|Restaurant|Garage|Lot|Plaza|Tower|Complex|Facility))?)/g,
-    // Fallback: Any capitalized name followed by a location-type word
-    /(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:'s)?)\s+(?:Bar|Office|Diner|Warehouse|Wharf|Penthouse|Estate|Cafe|Club|Tavern|Pub|Restaurant)/gi,
-    // Known locations
-    /Murphy's Bar/gi,
-    /Ashport Archive/gi,
-    /Sentinel Library/gi,
-    /Brineglass Viaduct/gi,
-    /Victoria's building/gi,
-    /Harmon Exchange/gi,
+    /(?:at|in|inside|outside|near|entered|stepped into|arrived at|back to|returned to|reached|walked into|drove to|pulled up to|stood (?:in|outside|at)|was (?:in|at)|found himself (?:in|at)|doors of|through the doors of)\s+(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:'s)?(?:\s+(?:Bar|Office|Diner|House|Building|Station|Prison|Warehouse|Wharf|Docks|Penthouse|Estate|Alley|Street|Exchange|Cafe|Club|Hotel|Motel|Shop|Store|Market|Tavern|Pub|Restaurant|Garage|Lot|Plaza|Tower|Complex|Facility|Archive|Annex|Viaduct))?)/g,
+    /(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:'s)?)\s+(?:Bar|Office|Diner|Warehouse|Wharf|Penthouse|Estate|Cafe|Club|Tavern|Pub|Restaurant|Archive|Exchange)/gi,
+    /Tully's Bar/gi,
+    /Marden Civic Archive/gi,
+    /Civic Archive/gi,
+    /Marden Records Annex/gi,
+    /Cantwell Viaduct/gi,
+    /Underbridge Market/gi,
+    /Perrin's Penthouse/gi,
+    /Fulton Exchange/gi,
     /(?:the\s+)?(?:old\s+)?warehouse/gi,
   ];
 
   let currentLocation = 'Unknown location';
   let latestPosition = -1;
 
-  // Collect matches from ALL patterns and find the one that appears LAST in the narrative
   for (const pattern of locationPatterns) {
     const matches = [...narrative.matchAll(pattern)];
     for (const match of matches) {
@@ -473,37 +428,30 @@ function _extractSceneState(previousChapters, currentChapter, currentSubchapter)
     }
   }
 
-  // Try to infer time of day
+  // Find the LAST time-of-day mention in the scene so closing time wins over opening time.
   const timePatterns = {
-    morning: /\b(morning|dawn|sunrise|breakfast|early light)\b/i,
-    afternoon: /\b(afternoon|midday|noon|lunch)\b/i,
-    evening: /\b(evening|dusk|sunset|dinner)\b/i,
-    night: /\b(night|midnight|dark|neon|streetlights|late)\b/i,
+    morning: /\b(morning|dawn|sunrise|breakfast|early light)\b/gi,
+    afternoon: /\b(afternoon|midday|noon|lunch)\b/gi,
+    evening: /\b(evening|dusk|sunset|dinner)\b/gi,
+    night: /\b(night|midnight|dark|neon|streetlights|late)\b/gi,
   };
 
-  // The scene's time of day is where it ENDS, so take the last mention rather
-  // than the last pattern in the object. Iterating and overwriting meant 'night'
-  // (declared last, and matching "dark" and "neon") won over an explicit
-  // "morning" in the closing paragraph on nearly every scene this game writes,
-  // and the next chapter was told to continue from a night it had left hours ago.
-  let timeOfDay = 'night'; // Default thriller atmosphere
+  let timeOfDay = 'night';
   let latestTimeAt = -1;
   for (const [time, pattern] of Object.entries(timePatterns)) {
-    const at = narrative.search(pattern);
-    if (at >= 0 && at > latestTimeAt) {
-      latestTimeAt = at;
-      timeOfDay = time;
+    for (const m of narrative.matchAll(pattern)) {
+      if (m.index > latestTimeAt) {
+        latestTimeAt = m.index;
+        timeOfDay = time;
+      }
     }
   }
 
-  // Extract characters present in the final scene
-  // Only canonical characters are listed - LLM-generated characters detected dynamically
-  const canonicalCharacters = ['Jack', 'Victoria', 'Blackwell'];
+  const canonicalCharacters = ['Ray', 'Coyle', 'Margot', 'Perrin'];
   const presentCharacters = canonicalCharacters.filter(name =>
     new RegExp(`\\b${name}\\b`, 'i').test(lastParagraphs)
   );
 
-  // Infer Jack's emotional/physical state
   const emotionPatterns = {
     angry: /\b(anger|furious|rage|fist|clenched|seething)\b/i,
     tired: /\b(tired|exhausted|weary|drained|heavy)\b/i,
@@ -513,19 +461,19 @@ function _extractSceneState(previousChapters, currentChapter, currentSubchapter)
     shocked: /\b(shocked|stunned|reeling|disbelief)\b/i,
   };
 
-  const jackState = [];
+  const protagonistState = [];
   for (const [emotion, pattern] of Object.entries(emotionPatterns)) {
     if (pattern.test(lastParagraphs)) {
-      jackState.push(emotion);
+      protagonistState.push(emotion);
     }
   }
 
   return {
     location: currentLocation,
     timeOfDay,
-    storyDay: prevChapter, // Story day = chapter number
+    storyDay: prevChapter,
     presentCharacters,
-    jackEmotionalState: jackState.length > 0 ? jackState : ['focused'],
+    jackEmotionalState: protagonistState.length > 0 ? protagonistState : ['focused'],
     lastParagraphs,
     lastSentence,
     previousTitle: prevEntry.title,
@@ -533,40 +481,47 @@ function _extractSceneState(previousChapters, currentChapter, currentSubchapter)
 }
 
 /**
- * Track what each character knows - prevents information leaks
- * NOTE: Only Jack and Victoria are canonical - other characters are LLM-generated
+ * Track what each character knows — prevents premature information leaks in Chapter 1
+ * without falsely claiming Ray is ignorant of the Under-Map in Chapters 2-12.
  */
-function _buildCharacterKnowledgeTracker(previousChapters) {
+function _buildCharacterKnowledgeTracker(previousChapters, currentChapter = null) {
   const revealChapter = REVEAL_TIMING?.underMap?.firstUndeniable?.chapter || 1;
   const revealSubchapter = REVEAL_TIMING?.underMap?.firstUndeniable?.subchapter || DECISION_SUBCHAPTER;
   const revealLabel = REVEAL_TIMING?.underMap?.firstUndeniable?.label || `${revealChapter}${formatSubchapterLabel(revealSubchapter)}`;
+  const effectiveChapter = Number.isFinite(currentChapter)
+    ? currentChapter
+    : Math.max(1, ...(previousChapters || []).map((c) => Number(c?.chapter) || 1));
+
+  const doesNotKnow = [
+    "Margot Perrin's full agenda and constraints",
+  ];
+  if (effectiveChapter <= revealChapter) {
+    doesNotKnow.unshift(`That the Under-Map is undeniably real (first undeniable reveal at end of ${revealLabel})`);
+  }
+
   const knowledge = {
-    jack: {
+    protagonist: {
       knows: [],
       suspects: [],
-      doesNotKnow: [
-        `What the Under-Map truly is (first undeniable reveal at end of ${revealLabel})`,
-        'Victoria Blackwell\'s full agenda and constraints',
-      ],
+      doesNotKnow,
     },
-    victoria: { knows: ['Far more about the Under-Map than Jack', 'Jack\'s likely routes and choices'], suspects: [] },
+    antagonist: {
+      knows: ['Far more about the Under-Map than Ray', "Ray's likely routes and choices"],
+      suspects: [],
+    },
   };
 
-  // Scan narratives for revelation patterns
   const revelationPatterns = [
-    { pattern: /Jack (?:learned|discovered|realized|found out|understood) (?:that )?(.+?)[.!]/gi, target: 'jack', type: 'knows' },
-    { pattern: /Jack (?:suspected|wondered if|began to think|considered) (?:that )?(.+?)[.!]/gi, target: 'jack', type: 'suspects' },
-    { pattern: /Victoria (?:revealed|showed|told|exposed) (?:that )?(.+?)[.!]/gi, target: 'jack', type: 'knows' },
-    // Generic pattern for any character revealing something to Jack
-    { pattern: /(?:told Jack|revealed to Jack|confessed to Jack|admitted to Jack) (?:that )?(.+?)[.!]/gi, target: 'jack', type: 'knows' },
+    { pattern: /(?:Ray|Coyle) (?:learned|discovered|realized|found out|understood) (?:that )?(.+?)[.!]/gi, target: 'protagonist', type: 'knows' },
+    { pattern: /(?:Ray|Coyle) (?:suspected|wondered if|began to think|considered) (?:that )?(.+?)[.!]/gi, target: 'protagonist', type: 'suspects' },
+    { pattern: /(?:Margot|Perrin) (?:revealed|showed|told|exposed) (?:that )?(.+?)[.!]/gi, target: 'protagonist', type: 'knows' },
+    { pattern: /(?:told|revealed to|confessed to|admitted to) (?:Ray|Coyle) (?:that )?(.+?)[.!]/gi, target: 'protagonist', type: 'knows' },
   ];
 
-  for (const ch of previousChapters) {
+  for (const ch of previousChapters || []) {
     if (!ch.narrative) continue;
-
     for (const { pattern, target, type } of revelationPatterns) {
-      const matches = [...ch.narrative.matchAll(pattern)];
-      for (const match of matches) {
+      for (const match of ch.narrative.matchAll(pattern)) {
         if (match[1] && match[1].length < 200) {
           knowledge[target][type].push(`Ch${ch.chapter}.${ch.subchapter}: ${match[1].trim()}`);
         }
@@ -574,34 +529,35 @@ function _buildCharacterKnowledgeTracker(previousChapters) {
     }
   }
 
-  // Deduplicate and limit
   for (const char of Object.keys(knowledge)) {
     knowledge[char].knows = [...new Set(knowledge[char].knows)].slice(-20);
     knowledge[char].suspects = [...new Set(knowledge[char].suspects)].slice(-10);
   }
 
+  // Legacy alias for any test or caller checking knowledge.jack
+  knowledge.jack = knowledge.protagonist;
+  knowledge.victoria = knowledge.antagonist;
   return knowledge;
 }
 
 /**
- * Track evidence and items Jack has collected
+ * Track evidence and items Ray has collected
  */
 function _extractEvidenceInventory(previousChapters) {
   const evidence = [];
   const evidencePatterns = [
-    /Jack (?:took|grabbed|pocketed|kept|collected|received|found) (?:the |a )?(.+?(?:dead\s+letter|letter|envelope|photo|document|file|key|card|note|paper|folder|token|map|printout))/gi,
-    /(?:handed|gave|passed) Jack (?:the |a )?(.+?(?:dead\s+letter|letter|envelope|photo|document|file|key|card|note|paper|folder|token|map|printout))/gi,
-    /dead letter/gi,
-    /river-?glass/gi,
+    /(?:Ray|Coyle) (?:took|grabbed|pocketed|kept|collected|received|found) (?:the |a )?(.+?(?:dead\s+letter|letter|envelope|photo|document|file|key|card|note|paper|folder|token|map|printout|plat|clipping))/gi,
+    /(?:handed|gave|passed) (?:Ray|Coyle) (?:the |a )?(.+?(?:dead\s+letter|letter|envelope|photo|document|file|key|card|note|paper|folder|token|map|printout|plat|clipping))/gi,
+    /black envelope/gi,
+    /wax seal/gi,
+    /silver ink/gi,
     /\bglyph\b/gi,
   ];
 
-  for (const ch of previousChapters) {
+  for (const ch of previousChapters || []) {
     if (!ch.narrative) continue;
-
     for (const pattern of evidencePatterns) {
-      const matches = [...ch.narrative.matchAll(pattern)];
-      for (const match of matches) {
+      for (const match of ch.narrative.matchAll(pattern)) {
         const item = match[1] || match[0];
         if (item && item.length < 100) {
           evidence.push({
@@ -613,7 +569,6 @@ function _extractEvidenceInventory(previousChapters) {
     }
   }
 
-  // Deduplicate by item name
   const seen = new Set();
   return evidence.filter(e => {
     const key = e.item.toLowerCase();
@@ -624,47 +579,27 @@ function _extractEvidenceInventory(previousChapters) {
 }
 
 /**
- * Extract character dialogue history for voice consistency across chapters.
- * Per Gemini 3 best practices: track recent dialogue patterns per character
- * to maintain consistent voice across the 12-chapter arc.
- * NOTE: Only Victoria Blackwell is tracked - she's the only canonical character besides Jack.
- * Other characters are LLM-generated and don't need consistent voice tracking.
- * @param {Array} previousChapters - Previous chapter entries
- * @returns {Object} - Dialogue history per character
+ * Extract character dialogue history for Margot Perrin voice consistency.
  */
 function _extractCharacterDialogueHistory(previousChapters) {
   const characterDialogue = {
-    'Victoria Blackwell': { lines: [], patterns: [], count: 0 },
+    'Margot Perrin': { lines: [], patterns: [], count: 0 },
   };
 
-  // Patterns to identify Victoria speaking
   const speakerPatterns = [
-    // No /g: these are boolean tests, and a module-level global regex carries
-    // lastIndex between calls, so .test() alternated true/false down the list of
-    // lines and attributed roughly half of Victoria's dialogue to nobody.
-    { name: 'Victoria Blackwell', patterns: [/(?:Victoria|Blackwell)\s+said/i, /"[^"]+"\s+Victoria/i, /"[^"]+"\s+Blackwell/i] },
+    { name: 'Margot Perrin', patterns: [/(?:Margot|Perrin)\s+said/i, /"[^"]+"\s+Margot/i, /"[^"]+"\s+Perrin/i] },
   ];
 
-  // Extract dialogue from each chapter
-  for (const ch of previousChapters) {
+  for (const ch of previousChapters || []) {
     if (!ch.narrative) continue;
-
-    // Extract all dialogue (text in quotes)
-    const dialogueMatches = ch.narrative.matchAll(/"([^"]+)"/g);
-
-    for (const match of dialogueMatches) {
+    for (const match of ch.narrative.matchAll(/"([^"]+)"/g)) {
       const line = match[0];
       const lineContent = match[1];
       const lineIndex = match.index;
-
-      // Determine speaker by looking at context around the quote
-      const contextStart = Math.max(0, lineIndex - 100);
-      const contextEnd = Math.min(ch.narrative.length, lineIndex + line.length + 100);
-      const context = ch.narrative.slice(contextStart, contextEnd);
+      const context = ch.narrative.slice(Math.max(0, lineIndex - 100), Math.min(ch.narrative.length, lineIndex + line.length + 100));
 
       for (const { name, patterns } of speakerPatterns) {
-        const isThisSpeaker = patterns.some(p => p.test(context));
-        if (isThisSpeaker && lineContent.length > 10 && lineContent.length < 200) {
+        if (patterns.some(p => p.test(context)) && lineContent.length > 10 && lineContent.length < 200) {
           characterDialogue[name].lines.push({
             line: lineContent,
             chapter: ch.chapter,
@@ -677,63 +612,38 @@ function _extractCharacterDialogueHistory(previousChapters) {
     }
   }
 
-  // Extract speech patterns for Victoria
-  const victoriaData = characterDialogue['Victoria Blackwell'];
-  if (victoriaData.lines.length >= 3) {
-    const allLines = victoriaData.lines.map(l => l.line).join(' ');
-
-    // Victoria patterns: cryptic, rule-bound
-    if (/rule|must|cannot|boundary/i.test(allLines)) {
-      victoriaData.patterns.push('References rules and boundaries');
+  const margotData = characterDialogue['Margot Perrin'];
+  if (margotData.lines.length >= 3) {
+    const allLines = margotData.lines.map(l => l.line).join(' ');
+    if (/rule|must|cannot|boundary|promise/i.test(allLines)) {
+      margotData.patterns.push('References rules and boundaries');
     }
-    if (/pattern|map|route|path/i.test(allLines)) {
-      victoriaData.patterns.push('Uses mapping/pattern metaphors');
+    if (/pattern|map|route|path|line/i.test(allLines)) {
+      margotData.patterns.push('Uses mapping/pattern metaphors');
     }
-
-    // Keep only last 5 lines (most recent)
-    victoriaData.lines = victoriaData.lines.slice(-5);
+    margotData.lines = margotData.lines.slice(-5);
   }
 
   return characterDialogue;
 }
 
-/**
- * Build character dialogue history section for the prompt
- * @param {Object} dialogueHistory - Result from _extractCharacterDialogueHistory
- * @returns {string} - Formatted section for prompt
- */
 function _buildDialogueHistorySection(dialogueHistory) {
   if (!dialogueHistory) return '';
 
   let section = `\n## CHARACTER VOICE HISTORY\n`;
-  section += `**Maintain consistent dialogue patterns for each character:**\n\n`;
-
+  let hasAny = false;
   for (const [name, data] of Object.entries(dialogueHistory)) {
-    if (data.lines.length === 0) continue;
-
+    if (!data?.lines?.length) continue;
+    hasAny = true;
     section += `### ${name}\n`;
-
-    // Speech patterns
-    if (data.patterns.length > 0) {
-      section += `**Patterns:** ${data.patterns.join('; ')}\n`;
-    }
-
-    // Recent lines
-    section += `**Recent dialogue:**\n`;
+    if (data.patterns.length > 0) section += `Patterns: ${data.patterns.join('; ')}\n`;
     data.lines.forEach(l => {
       section += `- Ch${l.chapter}: "${l.line.slice(0, 100)}${l.line.length > 100 ? '...' : ''}"\n`;
     });
-    section += `\n`;
   }
-
-  section += `>>> Maintain each character's established voice patterns <<<\n`;
-
-  return section;
+  return hasAny ? section : '';
 }
 
-/**
- * Build scene state section for the prompt
- */
 function _buildSceneStateSection(context, chapter, subchapter) {
   const sceneState = this._extractSceneState(
     context.previousChapters,
@@ -745,118 +655,85 @@ function _buildSceneStateSection(context, chapter, subchapter) {
     return '';
   }
 
-  let section = `## CURRENT SCENE STATE (Your starting point)\n\n`;
-  section += `**STORY DAY:** Day ${sceneState.storyDay} of 12\n`;
-  section += `**TIME:** ${sceneState.timeOfDay}\n`;
-  section += `**LOCATION:** ${sceneState.location}\n`;
-  section += `**JACK'S STATE:** ${sceneState.jackEmotionalState.join(', ')}\n`;
+  let section = `STORY DAY: Day ${sceneState.storyDay} of 12\n`;
+  section += `TIME: ${sceneState.timeOfDay}\n`;
+  section += `LOCATION: ${sceneState.location}\n`;
+  section += `RAY'S STATE: ${sceneState.jackEmotionalState.join(', ')}\n`;
 
   if (sceneState.presentCharacters.length > 0) {
-    section += `**CHARACTERS PRESENT:** ${sceneState.presentCharacters.join(', ')}\n`;
+    section += `CHARACTERS PRESENT: ${sceneState.presentCharacters.join(', ')}\n`;
   }
 
-  section += `\n### THE SCENE YOU ARE CONTINUING FROM:\n`;
-  section += `Previous subchapter: "${sceneState.previousTitle}"\n\n`;
-  section += `**LAST PARAGRAPHS:**\n${sceneState.lastParagraphs}\n\n`;
-  section += `**EXACT LAST SENTENCE:**\n"${sceneState.lastSentence}"\n\n`;
-  section += `Pick up immediately after this sentence. Do not repeat or rephrase the ending; continue from it.\n`;
+  section += `\nCONTINUING FROM "${sceneState.previousTitle}":\n`;
+  section += `${sceneState.lastParagraphs}\n\n`;
+  section += `EXACT LAST SENTENCE: "${sceneState.lastSentence}"\n`;
+  section += `Pick up immediately after this sentence without recapping or repeating it.\n`;
 
   return section;
 }
 
-// NOTE: Cross-subchapter thought-signature replay was intentionally NOT wired up.
-// Per the Gemini 3.x Flash thought-signatures contract, signatures are optional
-// for non-function-call JSON generation (omitting them does not error, only "may
-// degrade"), and carrying one forward requires replaying the prior model turn's
-// FULL unmodified content with the signature attached to that exact part. In this
-// pipeline each subchapter is a separate cached request (not turns of one
-// conversation), the persisted entry is the parsed/normalized story (not the raw
-// model part), and echoing the prior ~4k-token narrative re-triggers the
-// RECITATION safety filter. Continuity is instead carried by explicit levers:
-// the full story text, the ESTABLISHED FACTS ledger, the Under-Map state, and the
-// end-of-prompt <continuity_anchors> block. (The generic priorMessages plumbing in
-// LLMService remains available if a true multi-turn flow is ever added.)
-
-/**
- * Build character knowledge section
- */
-function _buildKnowledgeSection(context) {
-  const knowledge = this._buildCharacterKnowledgeTracker(context.previousChapters);
+function _buildKnowledgeSection(context, currentChapter = null) {
+  const chNum = Number.isFinite(currentChapter)
+    ? currentChapter
+    : context?.currentPosition?.chapter || null;
+  const knowledge = this._buildCharacterKnowledgeTracker(context.previousChapters, chNum);
   const evidence = this._extractEvidenceInventory(context.previousChapters);
 
-  let section = `## CHARACTER KNOWLEDGE STATE\n\n`;
-
-  section += `### WHAT JACK KNOWS:\n`;
-  if (knowledge.jack.knows.length > 0) {
-    knowledge.jack.knows.slice(-15).forEach(k => {
+  let section = `WHAT RAY KNOWS:\n`;
+  if (knowledge.protagonist.knows.length > 0) {
+    knowledge.protagonist.knows.slice(-12).forEach(k => {
       section += `- ${k}\n`;
     });
   } else {
-    section += `- Just beginning investigation\n`;
+    section += `- Investigating the black envelope and Marden's missing records\n`;
   }
 
-  section += `\n### WHAT JACK SUSPECTS (but hasn't confirmed):\n`;
-  if (knowledge.jack.suspects.length > 0) {
-    knowledge.jack.suspects.slice(-10).forEach(k => {
+  if (knowledge.protagonist.suspects.length > 0) {
+    section += `\nWHAT RAY SUSPECTS:\n`;
+    knowledge.protagonist.suspects.slice(-8).forEach(k => {
       section += `- ${k}\n`;
     });
-  } else {
-    section += `- None yet\n`;
   }
 
-  section += `\n### WHAT JACK DOES NOT YET KNOW (do not reveal prematurely):\n`;
-  knowledge.jack.doesNotKnow.forEach(k => {
-    section += `- ${k}\n`;
-  });
+  if (knowledge.protagonist.doesNotKnow.length > 0) {
+    section += `\nWHAT RAY DOES NOT YET KNOW (do not reveal prematurely):\n`;
+    knowledge.protagonist.doesNotKnow.forEach(k => {
+      section += `- ${k}\n`;
+    });
+  }
 
   if (evidence.length > 0) {
-    section += `\n### EVIDENCE IN JACK'S POSSESSION:\n`;
+    section += `\nEVIDENCE IN RAY'S POSSESSION:\n`;
     evidence.forEach(e => {
-      section += `- ${e.item} (found in ${e.foundIn})\n`;
+      section += `- ${e.item} (${e.foundIn})\n`;
     });
   }
 
   return section;
 }
 
-// ==========================================================================
-// SMART FACT INDEXING - Indexes facts by relevance for efficient context building
-// ==========================================================================
-
-/**
- * Build indexed facts from generated content for efficient retrieval
- */
 function _buildIndexedFacts(chapters) {
   const index = {
-    byCharacter: new Map(),      // Facts mentioning specific characters
-    byChapter: new Map(),        // Facts from specific chapters
-    byType: new Map(),           // Facts by type (timeline, setting, relationship, etc.)
-    critical: [],                // Always-include critical facts
-    recent: [],                  // Most recent facts (high priority)
+    byCharacter: new Map(),
+    byChapter: new Map(),
+    byType: new Map(),
+    critical: [],
+    recent: [],
   };
 
-  // Add base consistency rules as critical
   index.critical.push(...CONSISTENCY_RULES.slice(0, 15));
 
-  // Index facts from chapters
-  chapters.forEach(ch => {
+  (chapters || []).forEach(ch => {
     if (!ch.consistencyFacts) return;
 
     ch.consistencyFacts.forEach(fact => {
-      // Index by chapter
-      if (!index.byChapter.has(ch.chapter)) {
-        index.byChapter.set(ch.chapter, []);
-      }
+      if (!index.byChapter.has(ch.chapter)) index.byChapter.set(ch.chapter, []);
       index.byChapter.get(ch.chapter).push(fact);
 
-      // Index by character mentioned - only canonical characters have static entries
-      // Other character names are dynamically discovered from generated content
-      const canonicalCharacters = ['Jack', 'Victoria', 'Blackwell'];
+      const canonicalCharacters = ['Ray', 'Coyle', 'Margot', 'Perrin'];
       canonicalCharacters.forEach(char => {
         if (fact.toLowerCase().includes(char.toLowerCase())) {
-          if (!index.byCharacter.has(char)) {
-            index.byCharacter.set(char, []);
-          }
+          if (!index.byCharacter.has(char)) index.byCharacter.set(char, []);
           index.byCharacter.get(char).push(fact);
         }
       });

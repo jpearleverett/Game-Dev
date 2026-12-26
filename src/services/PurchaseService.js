@@ -123,26 +123,52 @@ const loadPurchases = () => {
   return purchasesModule;
 };
 
+const FULL_UNLOCK_PRODUCT_ID = 'com.deadletters.full_unlock';
+const BRIBE_PRODUCT_ID = 'com.deadletters.bribe_clerk';
+
+export function hasFullUnlockEntitlement(customerInfo) {
+  const active = customerInfo?.entitlements?.active || {};
+  return Boolean(
+    active.full_unlock?.isActive
+    || active[FULL_UNLOCK_PRODUCT_ID]?.isActive
+    || active.premium?.isActive
+  );
+}
+
+export function isBribePurchaseVerified(result) {
+  if (!result || result.userCancelled || result.unavailable) return false;
+  if (result.productIdentifier === BRIBE_PRODUCT_ID) return true;
+  const active = result.customerInfo?.entitlements?.active || {};
+  return Boolean(active.bribe_clerk?.isActive || active[BRIBE_PRODUCT_ID]?.isActive);
+}
+
 class PurchaseService {
   constructor() {
     this.initialized = false;
-    // Mock in dev, and anywhere the store key is missing — better a loud mock
-    // than a live configure with a key the store will reject.
+    this.unavailable = false;
     this.backend = __DEV__ ? new MockPurchaseService() : null;
   }
 
   async init() {
     if (this.initialized) return;
 
+    if (Platform.OS === 'web' && !__DEV__) {
+      this.unavailable = true;
+      this.initialized = true;
+      return;
+    }
+
     if (!this.backend?.isMock) {
       const key = configuredKeyFor(Platform.OS);
       if (!key) {
         console.warn(
           `[Purchase] No RevenueCat key configured for ${Platform.OS}. `
-          + 'Falling back to the mock backend; purchases will not be real. '
+          + 'Store purchases are unavailable in this build. '
           + 'Set revenueCatAppleKey / revenueCatGoogleKey in EAS secrets.'
         );
-        this.backend = new MockPurchaseService();
+        this.unavailable = true;
+        this.initialized = true;
+        return;
       }
     }
 
@@ -152,13 +178,20 @@ class PurchaseService {
       return;
     }
 
-    loadPurchases().configure({ apiKey: configuredKeyFor(Platform.OS) });
+    const Purchases = loadPurchases();
+    if (!Purchases?.configure) {
+      this.unavailable = true;
+      this.initialized = true;
+      return;
+    }
+    Purchases.configure({ apiKey: configuredKeyFor(Platform.OS) });
     this.initialized = true;
   }
 
   async getOfferings() {
     if (!this.initialized) await this.init();
-    
+    if (this.unavailable) return null;
+
     try {
       if (this.backend) return await this.backend.getOfferings();
       const offerings = await loadPurchases().getOfferings();
@@ -171,13 +204,14 @@ class PurchaseService {
 
   async purchasePackage(packageItem) {
     if (!this.initialized) await this.init();
+    if (this.unavailable) return { unavailable: true, userCancelled: false };
 
     try {
       if (this.backend) return await this.backend.purchasePackage(packageItem);
       const { customerInfo, productIdentifier } = await loadPurchases().purchasePackage(packageItem);
       return { customerInfo, productIdentifier };
     } catch (e) {
-      if (!e.userCancelled) {
+      if (!e?.userCancelled) {
         console.error('Purchase error', e);
         throw e;
       }
@@ -187,7 +221,8 @@ class PurchaseService {
 
   async restorePurchases() {
     if (!this.initialized) await this.init();
-    
+    if (this.unavailable) return { entitlements: { active: {} } };
+
     try {
       if (this.backend) return await this.backend.restorePurchases();
       const customerInfo = await loadPurchases().restorePurchases();

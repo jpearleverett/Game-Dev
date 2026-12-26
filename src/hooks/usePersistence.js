@@ -244,14 +244,21 @@ export function usePersistence() {
   }, []);
 
   const clearProgress = useCallback(async () => {
+    // Cancel any pending debounced save so stale progress cannot overwrite the reset 500ms later.
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     const blank = createBlankProgress();
+    progressRef.current = blank;
     await saveStoredProgress(blank);
-    // Also drop every generated chapter so the player gets fresh content (this is
-    // what makes story-bible and prompt changes take effect). It has to go
-    // through the service: removing the AsyncStorage keys alone left the
-    // chapters in the in-memory caches that are read first, so a wipe inside a
-    // running session silently replayed the old run.
     await storyGenerationService.resetGeneratedContent();
+    try {
+      // Lazy-require so Node-only tests without expo-file-system stay cleanly isolated.
+      // eslint-disable-next-line global-require
+      const { clearComicPanelCache } = require('../services/ComicPanelService');
+      await clearComicPanelCache?.();
+    } catch (_e) { /* ComicPanelService optional during pure tests */ }
     setProgress(blank);
     return blank;
   }, []);

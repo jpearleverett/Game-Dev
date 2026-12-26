@@ -71,7 +71,7 @@ describe('consequences come from the run, not from a template', () => {
     const bare = [{ caseNumber: '001C', optionKey: 'A' }];
     svc._ensureDecisionConsequencesFast(bare);
     const built = svc._buildDecisionConsequences(bare);
-    expect(built.immediate[0]).toContain('methodical, evidence-focused approach');
+    expect(built.immediate[0]).toContain('methodical, evidence-first reading');
   });
 });
 
@@ -85,7 +85,7 @@ describe('the ongoing-effects window keeps the recent, not the ancient', () => {
     // on chapters 1 and 2 for the rest of the run, so by chapter 12 every
     // mid-campaign choice's ongoing effect was invisible.
     const src = fs.readFileSync(path.join(__dirname, '../storyGeneration/promptAssembly.js'), 'utf8');
-    const block = src.slice(src.indexOf('### ONGOING EFFECTS FROM CHOICES'), src.indexOf('### Most recent player decision'));
+    const block = src.slice(src.indexOf('const ongoingEffects ='), src.indexOf("lines.push('</chapter_plan>')"));
     expect(block).toContain('.slice(-12)');
     expect(block).not.toMatch(/\.slice\(0,\s*5\)/);
     expect(typeof pa._buildTaskSection).toBe('function');

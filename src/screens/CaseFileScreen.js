@@ -26,6 +26,8 @@ import SecondaryButton from "../components/SecondaryButton";
 import PrimaryButton from "../components/PrimaryButton";
 import NarrativePager from "../components/NarrativePager";
 import BranchingNarrativeReader from "../components/BranchingNarrativeReader";
+import ComicPanelCard from "../components/ComicPanelCard";
+import { COMIC_SCREENS } from "../assets/comicAssets";
 import CaseHero from "../components/case-file/CaseHero";
 import CaseSummary from "../components/case-file/CaseSummary";
 import DecisionPanel from "../components/case-file/DecisionPanel";
@@ -327,15 +329,29 @@ export default function CaseFileScreen({
   // the merged narrative locally so the reader sees the filled-in responses.
   const [lazyBranchingNarrative, setLazyBranchingNarrative] = useState(null);
   const [lazyLoadingFor, setLazyLoadingFor] = useState(null); // firstChoice key currently generating
+  const [lazyError, setLazyError] = useState(null);
+  const [lazyFragments, setLazyFragments] = useState(null);
   const branchingNarrative = lazyBranchingNarrative || sourceBranchingNarrative;
 
   const hasBranchingNarrative = Boolean(branchingNarrative?.opening?.text);
 
   // UNDER-MAP / EXAMINE: this scene's collectable fragments + their relations.
-  const sceneFragments = useMemo(
-    () => (Array.isArray(storyMeta?.fragments) ? storyMeta.fragments : []),
-    [storyMeta?.fragments],
-  );
+  // Re-reads from storyContent cache when Layer-2 merges so new ending fragments are tappable immediately.
+  const sceneFragments = useMemo(() => {
+    const base = Array.isArray(storyMeta?.fragments) ? storyMeta.fragments : [];
+    const extra = Array.isArray(lazyFragments) ? lazyFragments : [];
+    if (!extra.length) return base;
+    const seen = new Set(base.map((f) => String(f?.phrase || f?.label || '').toLowerCase()).filter(Boolean));
+    const merged = [...base];
+    for (const f of extra) {
+      const k = String(f?.phrase || f?.label || '').toLowerCase();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        merged.push(f);
+      }
+    }
+    return merged;
+  }, [storyMeta?.fragments, lazyFragments]);
   const sceneRelations = useMemo(
     () => (Array.isArray(storyMeta?.relations) ? storyMeta.relations : []),
     [storyMeta?.relations],
@@ -551,6 +567,8 @@ export default function CaseFileScreen({
     setLocalPreDecisionKey(null); // Reset local pre-decision tracking when case changes
     setLazyBranchingNarrative(null); // LAZY BRANCHING: drop merged narrative on case change
     setLazyLoadingFor(null);
+    setLazyError(null);
+    setLazyFragments(null);
   }, [caseNumber]);
 
   // The path key under which this case's content is stored (mirrors storyMeta resolution).
@@ -624,7 +642,16 @@ export default function CaseFileScreen({
             ? buildRealizedNarrative(entry.branchingNarrative, bc.firstChoice, bc.secondChoice)
             : (entry.narrative || '');
           if (text && text.trim()) {
-            out.push({ caseNumber: cn, chapter: ch, letter: ['A', 'B', 'C'][sub - 1], title: entry.title || null, text: text.trim() });
+            out.push({
+              caseNumber: cn,
+              chapter: ch,
+              letter: ['A', 'B', 'C'][sub - 1],
+              pathKey,
+              title: entry.title || null,
+              panelKey: entry.branchingNarrative?.opening?.panelKey || null,
+              visualBeat: entry.branchingNarrative?.opening?.visualBeat || null,
+              text: text.trim(),
+            });
           }
         }
       }
@@ -738,13 +765,36 @@ export default function CaseFileScreen({
     setCollectedEvidence(prev => [...prev, evidence]);
   }, []);
 
-  // NARRATIVE-FIRST FLOW: First choice is now just for tracking, no speculative prefetch
-  // With narrative-first, we wait until branching is COMPLETE to generate next content
-  // This means we only generate 1 version (the exact path player took), not 3 speculative versions
+  const runEnsureSecondChoice = useCallback((firstChoiceKey) => {
+    if (
+      typeof onEnsureSecondChoiceResponses !== 'function' ||
+      !caseNumber ||
+      !branchingNarrative ||
+      !firstChoiceKey
+    ) {
+      return;
+    }
+    setLazyError(null);
+    setLazyLoadingFor(firstChoiceKey);
+    Promise.resolve(
+      onEnsureSecondChoiceResponses(caseNumber, branchingPathKey, firstChoiceKey, branchingNarrative),
+    )
+      .then((mergedBN) => {
+        if (mergedBN) {
+          setLazyBranchingNarrative(mergedBN);
+          const refreshed = getStoryEntry(caseNumber, branchingPathKey);
+          if (Array.isArray(refreshed?.fragments) && refreshed.fragments.length > 0) {
+            setLazyFragments(refreshed.fragments);
+          }
+        }
+      })
+      .catch((err) => {
+        setLazyError(err?.message || 'Could not reach the story engine. Check your connection and retry.');
+      })
+      .finally(() => setLazyLoadingFor(null));
+  }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, branchingPathKey]);
+
   const handleFirstChoice = useCallback((firstChoiceKey) => {
-    // LAZY BRANCHING: if the narrative is a Layer-1 partial, generate the chosen
-    // first choice's 3 second-choice responses now (masked while the player reads
-    // the first-choice response). No-op for full-tree content (flag off).
     if (
       typeof onEnsureSecondChoiceResponses === 'function' &&
       caseNumber &&
@@ -752,17 +802,14 @@ export default function CaseFileScreen({
       isLayer1Partial(branchingNarrative) &&
       secondChoiceResponsesNeeded(branchingNarrative, firstChoiceKey)
     ) {
-      setLazyLoadingFor(firstChoiceKey);
-      Promise.resolve(
-        onEnsureSecondChoiceResponses(caseNumber, branchingPathKey, firstChoiceKey, branchingNarrative),
-      )
-        .then((mergedBN) => {
-          if (mergedBN) setLazyBranchingNarrative(mergedBN);
-        })
-        .catch(() => {})
-        .finally(() => setLazyLoadingFor(null));
+      runEnsureSecondChoice(firstChoiceKey);
     }
-  }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, branchingPathKey]);
+  }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, runEnsureSecondChoice]);
+
+  const handleRetrySecondChoice = useCallback((firstChoiceKey) => {
+    if (!firstChoiceKey) return;
+    runEnsureSecondChoice(firstChoiceKey);
+  }, [runEnsureSecondChoice]);
 
   // Legacy linear narrative (for Chapter 1 or fallback)
   const narrative = useMemo(() => {
@@ -854,7 +901,16 @@ export default function CaseFileScreen({
     resolvedBranchingPath,
   ]);
   const awaitingDecision = Boolean(storyDecision && storyCampaign?.awaitingDecision && storyCampaign?.pendingDecisionCase === caseNumber);
-  const storyLocked = Boolean(!awaitingDecision && storyUnlockAt);
+  const dailyPacingEnabled = Boolean(gameProgress?.settings?.dailyPacingEnabled);
+  const fullUnlockOwned = Boolean(gameProgress?.fullUnlock);
+  const unlockMs = storyUnlockAt ? new Date(storyUnlockAt).getTime() : 0;
+  const storyLocked = Boolean(
+    !awaitingDecision &&
+    dailyPacingEnabled &&
+    !fullUnlockOwned &&
+    Number.isFinite(unlockMs) &&
+    unlockMs > Date.now(),
+  );
   const storyActiveCaseNumber = storyCampaign?.activeCaseNumber;
   const completedCaseNumbers = storyCampaign?.completedCaseNumbers || [];
   const isCaseSolved = completedCaseNumbers.includes(activeCase?.caseNumber) || solvedCaseIds.includes(activeCase?.id);
@@ -1331,6 +1387,14 @@ export default function CaseFileScreen({
                       },
                     ]}
                   >
+                    <ComicPanelCard
+                      source={beliefVerdict.correct ? COMIC_SCREENS.verdict_held : COMIC_SCREENS.verdict_subverted}
+                      anomalyLevel={beliefVerdict.correct ? "bleed" : "fracture"}
+                      aspectRatio={16 / 9}
+                      compact
+                      reducedMotion={reducedMotion}
+                      style={{ marginBottom: 6 }}
+                    />
                     <Text
                       style={[
                         styles.verdictKicker,
@@ -1378,10 +1442,16 @@ export default function CaseFileScreen({
                     <BranchingNarrativeReader
                       key={caseNumber || 'branching-narrative'}
                       branchingNarrative={examinableBranchingNarrative}
+                      caseNumber={caseNumber || '001A'}
+                      pathKey={branchingPathKey}
+                      chapter={chapter}
+                      foilPresence={storyCampaign?.underMap?.foil?.presence || 0}
                       palette={palette}
                       onComplete={handleBranchingComplete}
                       onFirstChoice={handleFirstChoice}
                       secondChoiceLoading={!!lazyLoadingFor}
+                      secondChoiceError={lazyError}
+                      onRetrySecondChoice={handleRetrySecondChoice}
                       onSecondChoice={handleSecondChoice}
                       onEvidenceCollected={handleEvidenceCollected}
                       onExamineFragment={handleExamineFragment}

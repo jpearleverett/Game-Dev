@@ -10,6 +10,21 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 
+jest.mock('expo-image', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    Image: (props) => ReactLib.createElement(View, props),
+  };
+});
+
+jest.mock('../../services/ComicPanelService', () => ({
+  comicPanelService: {
+    getInstantPanel: jest.fn(() => ({ source: 1, caption: 'Mock panel', isBundled: true, isLive: true, isFallback: false })),
+    getOrGeneratePanel: jest.fn(async () => ({ source: 1, caption: 'Mock panel', isBundled: true, isLive: true, isFallback: false })),
+  },
+}));
+
 import BranchingNarrativeReader from '../BranchingNarrativeReader';
 
 // The reader reads only `progress.settings` off the game context; a provider
@@ -36,7 +51,7 @@ const narrative = (endingResponse) => ({
     ],
   },
   firstChoice: {
-    prompt: 'How does Jack move?',
+    prompt: 'How does Ray move?',
     options: [
       { key: '1A', label: 'Follow it down', response: para('down') },
       { key: '1B', label: 'Mark the wall', response: para('mark') },

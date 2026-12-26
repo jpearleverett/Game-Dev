@@ -119,9 +119,9 @@ export function StoryProvider({ children, progress, updateProgress }) {
       : normalizeStoryPathKey(pathKey);
 
     // Check if content exists (either generated or cached) under the canonical key.
-    const hasContent = await hasStoryContent(caseNumber, canonicalPathKey);
     const requiresFreshUnderMap = !!generationOptions?.requireFreshUnderMap
       && !!(generationOptions?.underMap || generationOptions?.requiredUnderMapSignature);
+    const hasContent = await hasStoryContent(caseNumber, canonicalPathKey);
     if (hasContent && !requiresFreshUnderMap) {
       llmTrace('StoryContext', traceId, 'ensureStoryContent.cache.hit', {
         caseNumber,
@@ -129,6 +129,26 @@ export function StoryProvider({ children, progress, updateProgress }) {
         canonicalPathKey,
       }, 'debug');
       return { ok: true, generated: false };
+    }
+    if (hasContent && requiresFreshUnderMap) {
+      try {
+        const { getStoryEntryAsync } = await import('../data/storyContent');
+        const { underMapGenerationSignature, UNDER_MAP_EMPTY_SIGNATURE } = await import('../utils/underMapGeneration');
+        const requiredSig = generationOptions.underMap
+          ? underMapGenerationSignature(generationOptions.underMap)
+          : generationOptions.requiredUnderMapSignature;
+        if (!requiredSig || requiredSig === UNDER_MAP_EMPTY_SIGNATURE) {
+          return { ok: true, generated: false };
+        }
+        const existingEntry = await getStoryEntryAsync(caseNumber, canonicalPathKey);
+        if (existingEntry?.underMapSignature && existingEntry.underMapSignature === requiredSig) {
+          llmTrace('StoryContext', traceId, 'ensureStoryContent.cache.hit.freshUnderMap', {
+            caseNumber,
+            canonicalPathKey,
+          }, 'debug');
+          return { ok: true, generated: false };
+        }
+      } catch (_sigErr) { /* fall through to generateForCase */ }
     }
 
     // Check if LLM is configured
@@ -577,15 +597,9 @@ export function StoryProvider({ children, progress, updateProgress }) {
     if (isLLMConfigured && nextChapter <= TOTAL_CHAPTERS) {
       log.debug('StoryContext', `Pre-puzzle decision made for ${caseNumber}: Option ${optionKey}, triggering ${nextCaseNumber}`);
 
-      // Generate in background - don't await.
-      //
-      // requireFreshUnderMap matters even though nothing here waits on the
-      // result: it is what puts the Under-Map signature into the generation key.
-      // Without it this ran under a bare key while the C-beat's belief prefetch
-      // was still in flight under a signature-keyed one, so instead of deduping
-      // onto it this opened a THIRD generation — taking one of only two slots,
-      // from the very request the player is about to wait on.
+      // Generate in background - don't await, and don't hijack the global immediate overlay.
       generateForCase(nextCaseNumber, nextPathKey, nextChoiceHistory, branchingChoices, {
+        background: true,
         underMap: generationOptions.underMap || null,
         requireFreshUnderMap: !!generationOptions.underMap,
       })
@@ -596,7 +610,6 @@ export function StoryProvider({ children, progress, updateProgress }) {
         })
         .catch((err) => {
           console.warn(`[StoryContext] Pre-puzzle generation failed for ${nextCaseNumber}:`, err.message);
-          // Don't set error state - player can still solve puzzle and retry after
         });
     }
   }, [selectDecisionBeforePuzzle, progress.storyCampaign, isLLMConfigured, generateForCase]);

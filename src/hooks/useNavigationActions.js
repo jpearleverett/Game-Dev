@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { getPuzzleMode, getPuzzleRouteName } from '../utils/puzzleMode';
 import { Share } from 'react-native';
-import { purchaseService } from '../services/PurchaseService';
+import { purchaseService, hasFullUnlockEntitlement } from '../services/PurchaseService';
+import { isDynamicChapter, resolveStoryPathKey } from '../data/storyContent';
 
 // The Under-Map (CONNECT beat) gates advancing to the next scene, so it must be
 // entered with puzzle params. Other puzzle routes take no params.
@@ -33,6 +34,7 @@ export function useNavigationActions(navigation, game, audio) {
     openStoryCase,
     exitStoryCampaign,
     ensureDailyStoryCase,
+    ensureStoryContent,
     selectStoryDecision,
     startFromChapter,
     purchaseFullUnlock,
@@ -41,43 +43,28 @@ export function useNavigationActions(navigation, game, audio) {
   const isStoryMode = game.mode === 'story';
   const storyCampaign = progress.storyCampaign || {};
 
-  // NARRATIVE-FIRST FLOW: Check if we need to show narrative before puzzle
-  // For ALL subchapters (ALL chapters), the flow is: Narrative -> Puzzle -> Continue
-  // This gives the LLM time to generate next content while player solves puzzle
-  // Benefits:
-  // - No speculative prefetch needed (we know player's exact path)
-  // - Generate only 1 version of next subchapter instead of 3
-  // - Puzzle time masks ALL generation
+  // NARRATIVE-FIRST FLOW: Check if we need to show narrative before puzzle.
+  // Requires `bc.isComplete !== false` so closing mid-ending returns to finish reading.
   const needsNarrativeFirst = useCallback((caseNumber) => {
     if (!caseNumber) return false;
 
-    // Parse chapter number
     const chapterStr = caseNumber.slice(0, 3);
     const chapter = parseInt(chapterStr, 10);
     if (isNaN(chapter)) return false;
 
-    // Check if this case has been completed (puzzle solved)
     const completedCaseNumbers = storyCampaign?.completedCaseNumbers || [];
-    const isCaseCompleted = completedCaseNumbers.includes(caseNumber);
+    if (completedCaseNumbers.includes(caseNumber)) return false;
 
-    // If puzzle already solved, no need to show narrative first
-    if (isCaseCompleted) return false;
-
-    // For Chapter 1A (static): Show narrative first if not completed
-    const subchapterLetter = caseNumber.slice(3, 4).toUpperCase();
-    if (chapter === 1 && subchapterLetter === 'A') return true;
-
-    // For dynamic chapters (1B, 1C, and chapters 2+): Check if branching narrative has been read
     const branchingChoices = storyCampaign?.branchingChoices || [];
-    const hasCompletedBranching = branchingChoices.some(bc => bc.caseNumber === caseNumber);
+    const hasCompletedBranching = branchingChoices.some(
+      (bc) => bc.caseNumber === caseNumber && bc.isComplete !== false,
+    );
 
-    // If no branching choice saved, player hasn't read the narrative yet
     return !hasCompletedBranching;
   }, [storyCampaign?.branchingChoices, storyCampaign?.completedCaseNumbers]);
   const activeCaseNumber = activeCase?.caseNumber;
   const storyActiveCaseNumber = storyCampaign?.activeCaseNumber;
   
-  // Logic to determine if we need to advance the daily story
   const pendingDailyStoryAdvance =
     !isStoryMode &&
     Boolean(
@@ -89,7 +76,6 @@ export function useNavigationActions(navigation, game, audio) {
 
   const handlePrologueComplete = useCallback(() => {
     markPrologueSeen();
-    // First-time players get the how-to-play tutorial before the desk.
     navigation.replace(progress.tutorialCompleted ? 'Desk' : 'Tutorial');
   }, [markPrologueSeen, navigation, progress.tutorialCompleted]);
 
@@ -111,7 +97,6 @@ export function useNavigationActions(navigation, game, audio) {
   const handleStartCase = useCallback(async () => {
     const bypassCompletedGuard = pendingDailyStoryAdvance;
 
-    // If the game is finished (solved/failed) and we aren't forced to move to next daily story case
     if (!bypassCompletedGuard) {
       if (status === 'solved') {
         navigation.navigate('CaseFile');
@@ -123,8 +108,6 @@ export function useNavigationActions(navigation, game, audio) {
       }
     }
 
-    // Check if there's story campaign progress - if so, use narrative-first flow
-    // This handles the case where user clicks from desk and has story progress
     const hasStoryProgress = storyCampaign?.chapter != null && storyCampaign?.activeCaseNumber;
     const effectivelyStoryMode = isStoryMode || hasStoryProgress;
 
@@ -138,22 +121,30 @@ export function useNavigationActions(navigation, game, audio) {
       if (targetCaseId) {
         resetBoardForCase(targetCaseId);
       }
-      // Daily mode always goes to Board
       navigation.navigate('Board');
     } else {
-      // NARRATIVE-FIRST FLOW: In story mode, check if we need to show narrative first
       const targetCaseNumber = storyCampaign?.activeCaseNumber || activeCase?.caseNumber;
+      const targetCaseObj = cases?.find((c) => c.caseNumber === targetCaseNumber) || activeCase;
+
+      // CRITICAL: Hydrate dynamic chapters (001B..012C) from AsyncStorage/LLM BEFORE opening CaseFile
+      // so cold-resuming on a dynamic chapter never shows a blank screen.
+      if (targetCaseNumber && isDynamicChapter(targetCaseNumber) && ensureStoryContent) {
+        const pathKey = resolveStoryPathKey(targetCaseNumber, storyCampaign);
+        const ensured = await ensureStoryContent(targetCaseNumber, pathKey);
+        if (ensured && !ensured.ok) {
+          return;
+        }
+      }
+
       if (needsNarrativeFirst(targetCaseNumber)) {
-        console.log('[Navigation] Story mode narrative-first - showing CaseFile before puzzle');
-        navigation.navigate('CaseFile');
+        navigation.navigate('CaseFile', targetCaseNumber ? { caseNumber: targetCaseNumber } : undefined);
       } else {
-        // Narrative already read, go to puzzle
         const puzzleMode = getPuzzleMode(targetCaseNumber, effectivelyStoryMode);
         const routeName = getPuzzleRouteName(puzzleMode);
-        if (routeName === 'Board' && activeCase?.id) {
-          resetBoardForCase(activeCase.id);
+        if (routeName === 'Board' && targetCaseObj?.id) {
+          resetBoardForCase(targetCaseObj.id);
         }
-        navigation.navigate(routeName, puzzleNavParams(routeName, targetCaseNumber, activeCase?.id));
+        navigation.navigate(routeName, puzzleNavParams(routeName, targetCaseNumber, targetCaseObj?.id));
       }
     }
   }, [
@@ -161,7 +152,9 @@ export function useNavigationActions(navigation, game, audio) {
     status,
     isStoryMode,
     storyCampaign,
+    cases,
     ensureDailyStoryCase,
+    ensureStoryContent,
     activeCase,
     resetBoardForCase,
     navigation,
@@ -173,7 +166,7 @@ export function useNavigationActions(navigation, game, audio) {
     navigation.navigate('Board');
   }, [advanceToCase, navigation]);
 
-  const handleChapterSelect = useCallback((chapter) => {
+  const handleChapterSelect = useCallback(async (chapter) => {
     const checkpoints = progress.chapterCheckpoints?.checkpoints || [];
     const chapterNumber = typeof chapter === 'number' ? chapter : chapter?.chapter;
     const checkpoint = checkpoints
@@ -182,10 +175,15 @@ export function useNavigationActions(navigation, game, audio) {
     if (!checkpoint) return false;
     const ok = startFromChapter?.(checkpoint);
     if (ok) {
-      navigation.navigate('CaseFile', { caseNumber: checkpoint.storyCampaignSnapshot?.activeCaseNumber });
+      const targetCase = checkpoint.storyCampaignSnapshot?.activeCaseNumber;
+      if (targetCase && isDynamicChapter(targetCase) && ensureStoryContent) {
+        const pathKey = resolveStoryPathKey(targetCase, checkpoint.storyCampaignSnapshot);
+        await ensureStoryContent(targetCase, pathKey);
+      }
+      navigation.navigate('CaseFile', { caseNumber: targetCase });
     }
     return !!ok;
-  }, [navigation, progress.chapterCheckpoints?.checkpoints, startFromChapter]);
+  }, [navigation, progress.chapterCheckpoints?.checkpoints, startFromChapter, ensureStoryContent]);
 
   const handleToggleWord = useCallback((word) => {
     audio?.playSelect();
@@ -216,10 +214,6 @@ export function useNavigationActions(navigation, game, audio) {
     });
   }, [clearProgress, navigation]);
 
-  // These used to be `setPremiumUnlocked(true)` with no purchase involved, so
-  // "Purchase Archive Key ($6.99)" and "Restore Purchase" both granted the
-  // premium unlock for free and persisted it: every paid gate opened without a
-  // payment sheet ever appearing.
   const handlePurchasePremium = useCallback(async () => {
     try {
       return await purchaseFullUnlock?.();
@@ -232,7 +226,7 @@ export function useNavigationActions(navigation, game, audio) {
   const handleRestorePremium = useCallback(async () => {
     try {
       const customerInfo = await purchaseService.restorePurchases();
-      const active = !!customerInfo?.entitlements?.active?.['com.deadletters.full_unlock']?.isActive;
+      const active = hasFullUnlockEntitlement(customerInfo);
       if (active) setPremiumUnlocked(true);
       return active;
     } catch (e) {
@@ -251,28 +245,22 @@ export function useNavigationActions(navigation, game, audio) {
 
   const handleStoryStart = useCallback(async (reset = false) => {
     if (reset) {
-      // Reset doesn't need async - just resets and returns true
       enterStoryCampaign({ reset: true });
+      navigation.replace('CaseFile', { caseNumber: '001A' });
       return;
     }
-    // Starting story activates case which may trigger generation
     const result = await enterStoryCampaign({});
     if (result?.ok) {
-      // NARRATIVE-FIRST FLOW: For ALL chapters, go to narrative first, then puzzle
-      // This gives LLM time to generate next content while player solves puzzle
-      // Use result.caseNumber to avoid stale closure issues
       const targetCaseNumber = result.caseNumber || storyCampaign?.activeCaseNumber;
       if (needsNarrativeFirst(targetCaseNumber)) {
-        console.log('[Navigation] Narrative-first flow - showing narrative before puzzle');
-        navigation.navigate('CaseFile');
+        navigation.navigate('CaseFile', targetCaseNumber ? { caseNumber: targetCaseNumber } : undefined);
       } else {
         const puzzleMode = getPuzzleMode(targetCaseNumber, true);
         const routeName = getPuzzleRouteName(puzzleMode);
         navigation.navigate(routeName, puzzleNavParams(routeName, targetCaseNumber, activeCase?.id));
       }
     }
-    // If not ok, the overlay will show the error/not-configured state
-  }, [enterStoryCampaign, navigation, storyCampaign?.activeCaseNumber, needsNarrativeFirst]);
+  }, [enterStoryCampaign, navigation, storyCampaign?.activeCaseNumber, needsNarrativeFirst, activeCase?.id]);
 
   const handleStoryRestart = useCallback(() => {
     handleStoryStart(true);

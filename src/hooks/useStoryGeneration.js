@@ -169,12 +169,28 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
     setShouldAutoRetry(false);
   }, []);
 
+  // Track mounted state and background depth BEFORE any callback references them (avoids TDZ crash)
+  const isMountedRef = useRef(true);
+  const backgroundDepthRef = useRef(0);
+  const userFacingActiveRef = useRef(false);
+  const pendingTimeoutsRef = useRef(new Set());
+
+  const beginBackgroundGeneration = useCallback(() => {
+    backgroundDepthRef.current += 1;
+    if (userFacingActiveRef.current || !isMountedRef.current) return;
+    setStatus(GENERATION_STATUS.GENERATING);
+    setGenerationType(GENERATION_TYPE.PRELOAD);
+  }, []);
+
+  const endBackgroundGeneration = useCallback(() => {
+    backgroundDepthRef.current = Math.max(0, backgroundDepthRef.current - 1);
+    if (backgroundDepthRef.current > 0 || userFacingActiveRef.current || !isMountedRef.current) return;
+    setStatus(GENERATION_STATUS.IDLE);
+  }, []);
+
   /**
    * Prefetch next chapter (Subchapter A) for BOTH possible decision branches.
    * Triggered as soon as Subchapter C is generated so the eventual player choice is seamless.
-   *
-   * TRUE INFINITE BRANCHING: Now accepts branchingChoices to pass the player's actual
-   * path through previous subchapters' branching narratives for proper context.
    */
   const prefetchNextChapterBranchesAfterC = useCallback(async (currentChapter, choiceHistory = [], source = 'unknown', branchingChoices = [], options = {}) => {
     if (!isConfigured) return;
@@ -182,7 +198,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
 
     const decisionCaseNumber = formatCaseNumber(currentChapter, 3);
     const nextChapter = currentChapter + 1;
-    const nextCaseNumber = formatCaseNumber(nextChapter, 1); // Next chapter, subchapter A
+    const nextCaseNumber = formatCaseNumber(nextChapter, 1);
 
     const traceId = createTraceId(`prefetch_${decisionCaseNumber}`);
     llmTrace('useStoryGeneration', traceId, 'prefetch.branches.requested', {
@@ -194,39 +210,28 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       choiceHistoryLength: choiceHistory?.length || 0,
     }, 'info');
 
-    // Best-effort: pull the decision's option titles/focus so the LLM sees WHAT "A"/"B" means
-    // when we generate the next chapter. This is especially important for prefetch generation,
-    // because the optimistic choice history otherwise contains only abstract keys.
-    //
-    // This should usually be available because this runs when entering/finishing subchapter C.
     const decisionPathKey = computeBranchPathKey(choiceHistory, currentChapter) || 'ROOT';
     let decisionEntry = null;
     try {
       decisionEntry = await getStoryEntryAsync(decisionCaseNumber, decisionPathKey);
     } catch (e) {
-      // Best-effort only.
       decisionEntry = null;
     }
 
     const getOptionDetails = (optionKey) => {
-      // PATH-SPECIFIC DECISIONS: Look up the player's branching path to get their specific decision
       let d = null;
       if (decisionEntry?.pathDecisions) {
-        // Find player's branching choice for this case
         const branchingChoice = branchingChoices?.find(
           bc => bc.caseNumber === decisionCaseNumber
         );
-        // Use their path (e.g., "1B-2C") or fall back to canonical path
         const pathKey = branchingChoice?.secondChoice || '1A-2A';
         d = decisionEntry.pathDecisions[pathKey] || decisionEntry.pathDecisions['1A-2A'];
       } else {
-        // Legacy single-decision format
         d = decisionEntry?.decision;
       }
 
       if (!d) return { optionTitle: null, optionFocus: null };
 
-      // Current schema: decision.optionA / decision.optionB
       if (optionKey === 'A' && d.optionA) {
         return { optionTitle: d.optionA.title || null, optionFocus: d.optionA.focus || null };
       }
@@ -234,7 +239,6 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         return { optionTitle: d.optionB.title || null, optionFocus: d.optionB.focus || null };
       }
 
-      // Back-compat: decision.options[]
       if (Array.isArray(d.options)) {
         const opt = d.options.find((o) => o?.key === optionKey);
         return { optionTitle: opt?.title || null, optionFocus: opt?.focus || null };
@@ -256,7 +260,6 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         },
       ];
 
-      // IMPORTANT: dynamic generation is keyed by the cumulative branch key, not raw "A"/"B".
       const nextPathKey = computeBranchPathKey(optimisticHistory, nextChapter);
       const key = `${nextCaseNumber}_${nextPathKey}`;
       if (branchPrefetchInFlightRef.current.has(key)) {
@@ -264,8 +267,10 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         return;
       }
 
-      const already = await hasStoryContent(nextCaseNumber, nextPathKey);
-      if (already) {
+      const underMapForOption = options?.underMapByOption?.[optionKey] || underMapRef.current;
+      const underMapSignature = underMapForOption ? underMapGenerationSignature(underMapForOption) : null;
+      const existingEntry = await getStoryEntryAsync(nextCaseNumber, nextPathKey);
+      if (existingEntry && (!underMapSignature || existingEntry.underMapSignature === underMapSignature)) {
         llmTrace('useStoryGeneration', traceId, 'prefetch.branches.skip.cached', { key }, 'debug');
         return;
       }
@@ -280,10 +285,8 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         optimisticHistoryLength: optimisticHistory.length,
       }, 'info');
 
+      beginBackgroundGeneration();
       try {
-        // TRUE INFINITE BRANCHING: Pass branchingChoices so context includes realized narratives
-        const underMapForOption = options?.underMapByOption?.[optionKey] || underMapRef.current;
-        const underMapSignature = underMapForOption ? underMapGenerationSignature(underMapForOption) : null;
         const entry = await storyGenerationService.generateSubchapter(
           nextChapter,
           1,
@@ -292,18 +295,13 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
           withQualitySettings({
             traceId: createTraceId(`sg_${nextCaseNumber}_${nextPathKey}`),
             reason: `prefetch-next-chapter-branches:${source}`,
-            branchingChoices, // Player's actual path through previous subchapters
-            underMap: underMapForOption, // UNDER-MAP: steer next scene by collected fragments + sealed theory
-            // Key this prefetch by the belief's Under-Map signature so that when the
-            // player SEALS this belief, crossThreshold's generation (same signature →
-            // same refreshKey → same generationKey) DEDUPES onto this in-flight prefetch
-            // instead of starting a wasteful duplicate that would queue behind it.
+            branchingChoices,
+            underMap: underMapForOption,
             refreshKey: underMapSignature ? compactUnderMapSignature(underMapSignature) : null,
           })
         );
 
         if (entry && isMountedRef.current) {
-          // Cache under the actual returned pathKey (should equal nextPathKey, but treat as source of truth)
           updateGeneratedCache(nextCaseNumber, entry.pathKey || nextPathKey, entry);
           if (underMapSignature) {
             generatedUnderMapSignaturesRef.current.set(`${nextCaseNumber}_${entry.pathKey || nextPathKey}`, underMapSignature);
@@ -320,49 +318,18 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
           key,
           error: err?.message,
         }, 'warn');
-        throw err; // Re-throw so the caller can handle it
+        throw err;
       } finally {
         branchPrefetchInFlightRef.current.delete(key);
+        endBackgroundGeneration();
       }
     };
 
-    // Fire both belief branches CONCURRENTLY. maxConcurrentGenerations is 2, so both
-    // prewarm in parallel during the player's deliberation rather than one-after-another
-    // (sequential never finished the second branch in time). Whichever belief is sealed,
-    // crossThreshold dedupes onto its in-flight prefetch (signature-keyed refreshKey),
-    // so there's no duplicate and no queuing. Independent failures are isolated.
     await Promise.allSettled([
       startOne('A').catch((e) => llmTrace('useStoryGeneration', traceId, 'prefetch.branch.A.failed', { error: e?.message }, 'warn')),
       startOne('B').catch((e) => llmTrace('useStoryGeneration', traceId, 'prefetch.branch.B.failed', { error: e?.message }, 'warn')),
     ]);
   }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
-
-  // Track mounted state to prevent state updates on unmounted component
-  const isMountedRef = useRef(true);
-
-  // Background prefetches used to set status GENERATING and never clear it, so a
-  // successful prefetch left the hook reporting "generating" forever. Screens key
-  // their primary CTA off that ("Continue Investigation" disabled, spinner shown),
-  // and the next content request hits the cache and returns without touching
-  // status, so the player was stranded on a page whose only button never re-armed.
-  // Depth-counted because several prefetches overlap.
-  const backgroundDepthRef = useRef(0);
-  const userFacingActiveRef = useRef(false);
-
-  const beginBackgroundGeneration = useCallback(() => {
-    backgroundDepthRef.current += 1;
-    if (userFacingActiveRef.current || !isMountedRef.current) return;
-    setStatus(GENERATION_STATUS.GENERATING);
-    setGenerationType(GENERATION_TYPE.PRELOAD);
-  }, []);
-
-  const endBackgroundGeneration = useCallback(() => {
-    backgroundDepthRef.current = Math.max(0, backgroundDepthRef.current - 1);
-    if (backgroundDepthRef.current > 0 || userFacingActiveRef.current || !isMountedRef.current) return;
-    setStatus(GENERATION_STATUS.IDLE);
-  }, []);
-  // Track pending timeouts for cleanup
-  const pendingTimeoutsRef = useRef(new Set());
 
   // Cleanup on unmount
   useEffect(() => {
@@ -370,14 +337,12 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
 
     return () => {
       isMountedRef.current = false;
-      // Clear all pending timeouts
       pendingTimeoutsRef.current.forEach(timeoutId => clearTimeout(timeoutId));
       pendingTimeoutsRef.current.clear();
       underMapPrefetchJobsRef.current.forEach((job) => {
         if (job?.timeoutId) clearTimeout(job.timeoutId);
       });
       underMapPrefetchJobsRef.current.clear();
-      // Reset refs
       generationRef.current = null;
       lastPredictionRef.current = null;
     };
@@ -404,8 +369,6 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
    */
   const configureLLM = useCallback(async (apiKey, _provider = 'gemini', model = null) => {
     llmService.setApiKey(apiKey);
-    // Always Gemini in this app.
-    // If a caller passes non-gemini values, force-correct to prevent hard failures in LLMService.
     const safeModel = typeof model === 'string' && model.toLowerCase().includes('gemini')
       ? model
       : GEMINI_MODEL;
@@ -427,29 +390,27 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
 
   /**
    * Generate content for a specific case
-   * Tracks whether this is a "cache miss" (player chose unexpected path)
-   *
-   * IMPORTANT: This function should NEVER return null for dynamic chapters.
-   * The StoryGenerationService always returns fallback content on failure,
-   * so we should always have something to return.
    */
-  // TRUE INFINITE BRANCHING: Added branchingChoices for realized narrative context
   const generateForCase = useCallback(async (caseNumber, pathKey, choiceHistory = [], branchingChoices = null, generationOptions = {}) => {
     const genId = `gen_${Date.now().toString(36)}`;
     const startTime = Date.now();
+    const isBackground = !!generationOptions?.background;
 
-    log.debug('useStoryGeneration', `[${genId}] generateForCase called: case=${caseNumber}, path=${pathKey}`);
+    log.debug('useStoryGeneration', `[${genId}] generateForCase called: case=${caseNumber}, path=${pathKey}${isBackground ? ' (background)' : ''}`);
     const traceId = createTraceId(`case_${caseNumber}_${pathKey}`);
     llmTrace('useStoryGeneration', traceId, 'generateForCase.called', {
       caseNumber,
       pathKey,
       choiceHistoryLength: choiceHistory?.length || 0,
+      isBackground,
     }, 'info');
 
     if (!isConfigured) {
       console.warn(`[useStoryGeneration] [${genId}] LLM not configured`);
-      setStatus(GENERATION_STATUS.NOT_CONFIGURED);
-      setError('LLM not configured. Please set an API key in settings.');
+      if (!isBackground) {
+        setStatus(GENERATION_STATUS.NOT_CONFIGURED);
+        setError('LLM not configured. Please set an API key in settings.');
+      }
       return null;
     }
 
@@ -461,46 +422,38 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       : generationOptions.requireFreshUnderMap
         ? generationOptions.requiredUnderMapSignature || null
         : null;
-    // A map with nothing in it constrains nothing, so demanding a match against
-    // the empty sentinel only guarantees a miss — which is every gate in
-    // chapters 1-2, the ones that decide whether a player keeps playing.
     const requiredUnderMapSignature = rawRequiredSignature && rawRequiredSignature !== UNDER_MAP_EMPTY_SIGNATURE
       ? rawRequiredSignature
       : null;
 
-    // Skip if not dynamic
     if (!isDynamicChapter(caseNumber)) {
       log.debug('useStoryGeneration', `[${genId}] Skipping - not a dynamic chapter`);
       return null;
     }
 
-    // Check if already generated
-    const hasContent = await hasStoryContent(caseNumber, canonicalPathKey);
-    const cachedUnderMapSignature = generatedUnderMapSignaturesRef.current.get(contentKey);
+    // Check if already generated (consulting BOTH in-memory signature map AND persisted entry.underMapSignature)
+    const existingEntry = await getStoryEntryAsync(caseNumber, canonicalPathKey);
+    const cachedUnderMapSignature = generatedUnderMapSignaturesRef.current.get(contentKey)
+      || existingEntry?.underMapSignature
+      || null;
     const cacheSatisfiesUnderMap = !requiredUnderMapSignature || cachedUnderMapSignature === requiredUnderMapSignature;
-    if (hasContent && cacheSatisfiesUnderMap) {
+    if (existingEntry && cacheSatisfiesUnderMap) {
       log.debug('useStoryGeneration', `[${genId}] Content already exists in cache`);
-      setIsCacheMiss(false);
+      if (cachedUnderMapSignature) {
+        generatedUnderMapSignaturesRef.current.set(contentKey, cachedUnderMapSignature);
+      }
+      if (!isBackground) setIsCacheMiss(false);
       llmTrace('useStoryGeneration', traceId, 'generateForCase.cache.hit', {
         caseNumber,
         pathKey,
         canonicalPathKey,
       }, 'debug');
-      // NOTE: We do NOT prefetch remaining subchapters here anymore.
-      // Generation of B/C only happens when the player completes their branching choices
-      // in the current subchapter (via triggerPrefetchAfterBranchingComplete).
-      // This avoids wasteful generation without proper branching context.
-
-      // IMPORTANT: Return the cached entry so callers (ensureStoryContent) don't treat this as a failure.
-      // hasStoryContent() loads the entry into the storyContent cache; retrieve it explicitly.
-      return await getStoryEntryAsync(caseNumber, canonicalPathKey);
+      return existingEntry;
     }
-    if (hasContent && requiredUnderMapSignature) {
+    if (existingEntry && requiredUnderMapSignature) {
       log.debug('useStoryGeneration', `[${genId}] Cached content is older than required Under-Map snapshot; refreshing`);
     }
 
-    // Determine if this is a cache miss (player chose unexpected path)
-    // lastPredictionRef predicts the DECISION optionKey ("A"/"B"), not the cumulative pathKey.
     const priorDecision = Array.isArray(choiceHistory)
       ? [...choiceHistory].reverse().find((c) => parseCaseNumber(c?.caseNumber).chapter === chapter - 1)
       : null;
@@ -512,30 +465,28 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       lastPredictionRef.current.confidence >= 0.70
     );
 
-    if (wasCacheMiss) {
+    if (wasCacheMiss && !isBackground) {
       log.debug('useStoryGeneration', `[${genId}] CACHE MISS: predicted=${lastPredictionRef.current.primary}, actual=${pathKey}`);
     }
 
-    userFacingActiveRef.current = true;
-    setStatus(GENERATION_STATUS.GENERATING);
-    setGenerationType(GENERATION_TYPE.IMMEDIATE);
-    setIsCacheMiss(wasCacheMiss);
-    setError(null);
-    setProgress({ current: 0, total: 1 });
-    generationStartTimeRef.current = Date.now(); // Track for background resilience
+    if (isBackground) {
+      beginBackgroundGeneration();
+    } else {
+      userFacingActiveRef.current = true;
+      setStatus(GENERATION_STATUS.GENERATING);
+      setGenerationType(GENERATION_TYPE.IMMEDIATE);
+      setIsCacheMiss(wasCacheMiss);
+      setError(null);
+      setProgress({ current: 0, total: 1 });
+      generationStartTimeRef.current = Date.now();
+      pendingGenerationRef.current = { caseNumber, chapter, subchapter, pathKey: canonicalPathKey, choiceHistory, branchingChoices };
+    }
 
-    // Store params for auto-retry if app is backgrounded and connection is killed
-    pendingGenerationRef.current = { chapter, subchapter, pathKey, choiceHistory, branchingChoices };
-
-    log.debug('useStoryGeneration', `[${genId}] Starting generation for Chapter ${chapter}.${subchapter} (path ${pathKey})...`);
+    log.debug('useStoryGeneration', `[${genId}] Starting generation for Chapter ${chapter}.${subchapter} (path ${canonicalPathKey})...`);
 
     try {
-      generationRef.current = true;
+      if (!isBackground) generationRef.current = true;
 
-      // CRITICAL: This is user-facing generation (player actively waiting)
-      // We pass isUserFacing=true to ensure NO fallback is shown
-      // If generation fails, an error will be thrown and caught below
-      // TRUE INFINITE BRANCHING: Use provided branchingChoices or fall back to ref
       const effectiveBranchingChoices = branchingChoices || branchingChoicesRef.current;
       const entry = await storyGenerationService.generateSubchapter(
         chapter,
@@ -544,90 +495,78 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         choiceHistory,
         withQualitySettings({
           traceId,
-          reason: 'immediate-generateForCase',
-          // Never show a fallback to the player — and, since the slot queue now
-          // honours this, drain ahead of any speculative prefetch already queued.
-          isUserFacing: true,
-          branchingChoices: effectiveBranchingChoices, // TRUE INFINITE BRANCHING
-          underMap: generationOptions.underMap || underMapRef.current, // UNDER-MAP: steer next scene by collected fragments + sealed theory
+          reason: isBackground ? 'background-generateForCase' : 'immediate-generateForCase',
+          isUserFacing: !isBackground,
+          branchingChoices: effectiveBranchingChoices,
+          underMap: generationOptions.underMap || underMapRef.current,
           forceRegenerate: !!requiredUnderMapSignature,
           refreshKey: requiredUnderMapSignature ? compactUnderMapSignature(requiredUnderMapSignature) : null,
-          // Let the service accept an entry that already satisfies this instead
-          // of forcing a duplicate generation of a scene that just landed.
           requiredUnderMapSignature,
         })
       );
 
       const duration = Date.now() - startTime;
 
-      if (!generationRef.current) {
-        // Generation was cancelled - but we still have the entry
+      if (!isBackground && !generationRef.current) {
         log.debug('useStoryGeneration', `[${genId}] Generation cancelled after ${duration}ms, but caching entry`);
         if (entry) {
-          // Same key as the success path. This wrote under the RAW pathKey while
-          // every read (and the success write) uses the canonical one, so a
-          // finished-but-cancelled generation was cached where nothing would look
-          // for it, and the next request regenerated it from scratch.
           updateGeneratedCache(caseNumber, entry?.pathKey || canonicalPathKey, entry);
-          if (requiredUnderMapSignature) {
-            generatedUnderMapSignaturesRef.current.set(`${caseNumber}_${entry?.pathKey || canonicalPathKey}`, requiredUnderMapSignature);
+          if (requiredUnderMapSignature || entry?.underMapSignature) {
+            generatedUnderMapSignaturesRef.current.set(
+              `${caseNumber}_${entry?.pathKey || canonicalPathKey}`,
+              requiredUnderMapSignature || entry.underMapSignature,
+            );
           }
         }
         return entry;
       }
 
-      // Update cache
       updateGeneratedCache(caseNumber, entry?.pathKey || canonicalPathKey, entry);
-      if (requiredUnderMapSignature) {
-        generatedUnderMapSignaturesRef.current.set(`${caseNumber}_${entry?.pathKey || canonicalPathKey}`, requiredUnderMapSignature);
+      if (requiredUnderMapSignature || entry?.underMapSignature) {
+        generatedUnderMapSignaturesRef.current.set(
+          `${caseNumber}_${entry?.pathKey || canonicalPathKey}`,
+          requiredUnderMapSignature || entry.underMapSignature,
+        );
       }
       llmTrace('useStoryGeneration', traceId, 'generateForCase.cache.write', {
         caseNumber,
-        pathKey: entry?.pathKey || pathKey,
+        pathKey: entry?.pathKey || canonicalPathKey,
         ok: !!entry,
         isFallback: !!(entry?.isFallback || entry?.isEmergencyFallback),
         wordCount: entry?.wordCount,
       }, 'debug');
-      setProgress({ current: 1, total: 1 });
 
-      // Log result details
-      pendingGenerationRef.current = null; // Clear pending on success
-      if (entry?.isFallback || entry?.isEmergencyFallback) {
-        console.warn(`[useStoryGeneration] [${genId}] Completed with FALLBACK in ${duration}ms: ${entry.fallbackReason || 'unknown reason'}`);
-        setStatus(GENERATION_STATUS.COMPLETE);
-        setError(entry.fallbackReason || 'Using backup story content');
-      } else {
-        console.log(`[useStoryGeneration] [${genId}] SUCCESS with AI content in ${duration}ms. Title: "${entry?.title}", wordCount: ${entry?.wordCount || 'unknown'}`);
-        setStatus(GENERATION_STATUS.COMPLETE);
+      if (!isBackground) {
+        setProgress({ current: 1, total: 1 });
+        pendingGenerationRef.current = null;
+        if (entry?.isFallback || entry?.isEmergencyFallback) {
+          console.warn(`[useStoryGeneration] [${genId}] Completed with FALLBACK in ${duration}ms: ${entry.fallbackReason || 'unknown reason'}`);
+          setStatus(GENERATION_STATUS.COMPLETE);
+          setError(entry.fallbackReason || 'Using backup story content');
+        } else {
+          console.log(`[useStoryGeneration] [${genId}] SUCCESS with AI content in ${duration}ms. Title: "${entry?.title}", wordCount: ${entry?.wordCount || 'unknown'}`);
+          setStatus(GENERATION_STATUS.COMPLETE);
+        }
       }
-
-      // NOTE: We do NOT prefetch remaining subchapters here anymore.
-      // Generation of B/C only happens when the player completes their branching choices
-      // in the current subchapter (via triggerPrefetchAfterBranchingComplete).
-      // This avoids wasteful generation without proper branching context.
 
       return entry;
     } catch (err) {
       const duration = Date.now() - startTime;
       console.error(`[useStoryGeneration] [${genId}] ERROR after ${duration}ms: ${err.message}`);
-      setStatus(GENERATION_STATUS.ERROR);
-      setError(err.message);
-
-      // CRITICAL: For user-facing generation, we do NOT use fallback
-      // The error state will trigger UI to show retry button
-      // This ensures player NEVER sees generic fallback content
-      // (Player must retry or check network connection)
-
-      return null; // UI will check for null and show error/retry screen
+      if (!isBackground) {
+        setStatus(GENERATION_STATUS.ERROR);
+        setError(err.message);
+      }
+      return null;
     } finally {
-      generationRef.current = false;
-      userFacingActiveRef.current = false;
-      // NOTE: We do NOT prefetch next chapter when C completes.
-      // With sequential generation, we wait for the player to make their decision,
-      // then generate ONLY the chosen path (via selectStoryDecision in StoryContext).
-      // This ensures proper context: 002C must exist before 003A can be generated.
+      if (isBackground) {
+        endBackgroundGeneration();
+      } else {
+        generationRef.current = false;
+        userFacingActiveRef.current = false;
+      }
     }
-  }, [isConfigured, prefetchNextChapterBranchesAfterC, withQualitySettings]);
+  }, [isConfigured, withQualitySettings, beginBackgroundGeneration, endBackgroundGeneration]);
 
   /**
    * Generate all subchapters for a chapter
@@ -1448,7 +1387,7 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
       bn = entry?.branchingNarrative || null;
     }
     if (!bn) return null;
-    if (!secondChoiceResponsesNeeded(bn, afterChoice)) return bn; // already complete
+    if (!secondChoiceResponsesNeeded(bn, afterChoice)) return bn;
     try {
       const payload = await storyGenerationService.generateSecondChoiceResponses(
         afterChoice,
@@ -1456,28 +1395,47 @@ export function useStoryGeneration(storyCampaign, settings = {}) {
         { requestContext: { caseNumber, pathKey } },
       );
       const mergedBN = mergeSecondChoiceResponses(bn, afterChoice, payload);
-      // Best-effort persist (the live screen uses the returned value regardless).
       try {
         const baseEntry = entry || (await getStoryEntryAsync(caseNumber, pathKey)) || { branchingNarrative: bn };
-        // The ending segments arrive after the entry was written, so any anomaly
-        // the model tagged in them is not yet in the entry's fragment list —
-        // which is what the Under-Map ingests. Union the newly-derived fragments
-        // in, or the last third of every path contributes nothing to the board.
+        const effectivePathKey = baseEntry.pathKey || pathKey;
         let mergedFragments = Array.isArray(baseEntry.fragments) ? baseEntry.fragments : [];
         try {
           const derived = storyGenerationService._deriveFragmentsFromBranching?.(mergedBN) || [];
           if (derived.length) {
             mergedFragments = storyGenerationService._normalizeFragments?.([...mergedFragments, ...derived]) || mergedFragments;
           }
-        } catch (_deriveErr) { /* the merged prose is still usable without new fragments */ }
-        const updatedEntry = { ...baseEntry, branchingNarrative: mergedBN, fragments: mergedFragments };
-        updateGeneratedCache(caseNumber, pathKey, updatedEntry);
-        saveGeneratedChapter(caseNumber, pathKey, updatedEntry).catch(() => {});
-      } catch (_persistErr) { /* persistence is best-effort */ }
+        } catch (_deriveErr) { /* merged prose is still usable without new fragments */ }
+
+        // Keep canonical narrative populated with the newly materialized ending if missing
+        let nextNarrative = baseEntry.narrative || '';
+        if (!nextNarrative && mergedBN.opening?.text) {
+          const firstOpt = (mergedBN.firstChoice?.options || []).find((o) => String(o?.key || '').toUpperCase() === String(afterChoice).toUpperCase())
+            || mergedBN.firstChoice?.options?.[0];
+          const secGroup = (mergedBN.secondChoices || []).find((sc) => String(sc?.afterChoice || '').toUpperCase() === String(afterChoice).toUpperCase());
+          const secOpt = secGroup?.options?.find((o) => o?.response) || secGroup?.options?.[0];
+          nextNarrative = [mergedBN.opening?.text, firstOpt?.response, secOpt?.response].filter(Boolean).join('\n\n');
+        }
+
+        // CRITICAL: Bump generatedAt so saveGeneratedChapter's existingDate >= newDate guard
+        // persists Layer-2 responses instead of silently dropping them!
+        const updatedEntry = {
+          ...baseEntry,
+          branchingNarrative: mergedBN,
+          fragments: mergedFragments,
+          narrative: nextNarrative || baseEntry.narrative,
+          generatedAt: new Date().toISOString(),
+        };
+        updateGeneratedCache(caseNumber, effectivePathKey, updatedEntry);
+        if (!storyGenerationService.generatedStory) {
+          storyGenerationService.generatedStory = { chapters: {} };
+        }
+        storyGenerationService.generatedStory.chapters[`${caseNumber}_${effectivePathKey}`] = updatedEntry;
+        await saveGeneratedChapter(caseNumber, effectivePathKey, updatedEntry);
+      } catch (_persistErr) { /* live screen still receives mergedBN */ }
       return mergedBN;
     } catch (e) {
       log.debug('useStoryGeneration', `Layer-2 generation failed for ${caseNumber} ${afterChoice}: ${e.message}`);
-      return bn; // hand back the partial; the reader shows a loading/retry state
+      throw e;
     }
   }, []);
 

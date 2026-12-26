@@ -165,6 +165,9 @@ export const createBlankProgress = () => ({
     // first hydrated launch, before the player had seen the game; a denial there
     // is permanent on iOS.
     notificationsEnabled: false,
+    // Opt-IN optional daily cadence timers (6h/12h between chapters 3-12).
+    // Off by default so all 12 chapters play seamlessly end-to-end.
+    dailyPacingEnabled: false,
     colorBlindMode: false,
     highContrast: false,
     hintsEnabled: false,
@@ -172,7 +175,7 @@ export const createBlankProgress = () => ({
     logFullPrompts: false,
     enableProseQualityValidation: true,
     enableSentenceVarietyValidation: true,
-    enableLLMValidation: true,
+    enableLLMValidation: false,
   },
   shareHistory: [],
   storyCampaign: createBlankStoryCampaign(),

@@ -45,7 +45,7 @@ const STEPS = [
     icon: 'map-search-outline',
     title: 'Welcome to the Under-Map',
     body:
-      'You are Jack Halloway, a private investigator in rain-soaked Ashport. The real case is not who did it — it is what hidden reality is trying to show you.',
+      'You are Ray Coyle, a private investigator in rain-soaked Marden. The real case is not who did it — it is what hidden reality is trying to show you.',
   },
   {
     key: 'examine',
@@ -67,14 +67,14 @@ const STEPS = [
     icon: 'radar',
     title: 'Your Sense Sharpens',
     body:
-      'The more truths you draw, the better Jack reads the dark — held fragments glimmer toward their hidden partners, and the map learns to forgive. Mapping the daily thread banks an extra probe for your next descent.',
+      'The more truths you draw, the better Ray reads the dark — held fragments glimmer toward their hidden partners, and the map learns to forgive. Mapping the daily thread banks an extra probe for your next descent.',
   },
   {
     key: 'ready',
     icon: 'eye-circle-outline',
     title: 'Seal What You Believe',
     body:
-      'Each chapter ends by committing a belief about the hidden world. Weigh which reading your own surfaced truths support — the next chapter bears it out, or proves how badly Ashport can lie. And somewhere out there, someone is reading the same signs the other way.',
+      'Each chapter ends by committing a belief about the hidden world. Weigh which reading your own surfaced truths support — the next chapter bears it out, or proves how badly Marden can lie. And somewhere out there, someone is reading the same signs the other way.',
   },
 ];
 
@@ -116,7 +116,7 @@ function DemoUnderMap({ onSolved, solved }) {
     <View style={styles.demoWrap}>
       <View style={styles.readerDemo}>
         <Text style={styles.readerLine}>
-          Jack crossed the platform. The <Text style={styles.demoAnomaly}>wrong rain</Text> fell upward through the lamps.
+          Ray crossed the platform. The <Text style={styles.demoAnomaly}>wrong rain</Text> fell upward through the lamps.
         </Text>
         <Text style={styles.readerHint}>Tap colored anomalies in real scenes to pin them here.</Text>
       </View>

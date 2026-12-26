@@ -1,12 +1,9 @@
 /**
  * Lazy branching helpers (pure).
  *
- * Supports the two-layer generation: Layer 1 produces the branching narrative
- * with second-choice labels/summaries but no response bodies; Layer 2 fills in
- * the three response bodies for one firstChoice. These helpers detect what's
- * missing and merge Layer-2 responses into a branching narrative immutably.
- *
- * No React, no I/O — safe to import and unit-test anywhere.
+ * Layer 1 produces opening + firstChoice + secondChoice labels/summaries.
+ * Layer 2 fills in the 3 response bodies, tappable details, and `visualBeat`
+ * art direction for whichever firstChoice the player picks.
  */
 
 const norm = (v) => String(v || '').trim().toUpperCase();
@@ -33,12 +30,7 @@ export const secondChoiceResponsesComplete = (branchingNarrative, afterChoice) =
   !secondChoiceResponsesNeeded(branchingNarrative, afterChoice);
 
 /**
- * Merge Layer-2 response bodies into a branching narrative (immutably).
- *
- * @param {object} branchingNarrative
- * @param {string} afterChoice  e.g. "1A"
- * @param {object} payload      { afterChoice, responses: [{ key, response, details? }] }
- * @returns {object} a new branching narrative with the matching responses filled in
+ * Merge Layer-2 response bodies, details, and visualBeat into a branching narrative (immutably).
  */
 export const mergeSecondChoiceResponses = (branchingNarrative, afterChoice, payload) => {
   if (!branchingNarrative || !Array.isArray(branchingNarrative.secondChoices)) return branchingNarrative;
@@ -46,7 +38,6 @@ export const mergeSecondChoiceResponses = (branchingNarrative, afterChoice, payl
   const responses = Array.isArray(payload?.responses) ? payload.responses : [];
   if (responses.length === 0) return branchingNarrative;
 
-  // Index incoming responses by normalized key for robust matching.
   const byKey = new Map();
   responses.forEach((r) => {
     if (r && r.key && typeof r.response === 'string') byKey.set(norm(r.key), r);
@@ -55,13 +46,13 @@ export const mergeSecondChoiceResponses = (branchingNarrative, afterChoice, payl
   const secondChoices = branchingNarrative.secondChoices.map((group) => {
     if (norm(group?.afterChoice) !== target) return group;
     const options = (group.options || []).map((opt, idx) => {
-      // Match by key; fall back to positional order if keys are absent/odd.
       const match = byKey.get(norm(opt?.key)) || responses[idx];
       if (!match || typeof match.response !== 'string') return opt;
       return {
         ...opt,
         response: match.response,
         ...(Array.isArray(match.details) ? { details: match.details } : {}),
+        ...(match.visualBeat && typeof match.visualBeat === 'object' ? { visualBeat: match.visualBeat } : {}),
       };
     });
     return { ...group, options };

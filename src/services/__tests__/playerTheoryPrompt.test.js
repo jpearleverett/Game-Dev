@@ -120,9 +120,9 @@ describe('_buildContinuityAnchorSection', () => {
   test('anchors immutable canon + timeline for the end-of-prompt position', () => {
     const out = buildAnchor({}, 4);
     // Core canon must be restated so long-context dilution does not drift names/roles.
-    expect(out).toContain('Jack Halloway');
-    expect(out).toContain('Victoria Blackwell');
-    expect(out).toContain('Ashport');
+    expect(out).toContain('Ray Coyle');
+    expect(out).toContain('Margot Perrin');
+    expect(out).toContain('Marden');
     // Timeline anchor (Chapter N = Day N) keeps dates consistent across the campaign.
     expect(out).toContain('Day 4 of');
     // It must instruct the model not to contradict the established record.
@@ -133,7 +133,7 @@ describe('_buildContinuityAnchorSection', () => {
 
   test('omits the timeline line when chapter is not finite', () => {
     const out = buildAnchor({}, NaN);
-    expect(out).toContain('Jack Halloway');
+    expect(out).toContain('Ray Coyle');
     expect(out).not.toContain('Day NaN');
   });
 });

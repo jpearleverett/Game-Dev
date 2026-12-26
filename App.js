@@ -120,9 +120,20 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
     navigationRef.current?.navigate('Story');
   }, [clearGenerationError, exitStoryCampaign]);
 
-  const handleRetry = useCallback(() => {
+  const handleRetry = useCallback(async () => {
+    const pending = storyGeneration?.getPendingGeneration?.();
     clearGenerationError?.();
-  }, [clearGenerationError]);
+    if (pending?.caseNumber && game.generateForCase) {
+      await game.generateForCase(
+        pending.caseNumber,
+        pending.pathKey || 'ROOT',
+        pending.choiceHistory || [],
+        pending.branchingChoices || null,
+      );
+    } else if (game.continueStoryCampaign) {
+      await game.continueStoryCampaign();
+    }
+  }, [clearGenerationError, storyGeneration, game]);
 
   const handleCancelGeneration = useCallback(() => {
     cancelGeneration?.();
@@ -130,9 +141,6 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
     navigationRef.current?.navigate('Story');
   }, [cancelGeneration, exitStoryCampaign]);
 
-  // Above the early return: a hook after it makes this component's hook count
-  // depend on whether the fonts have loaded, so the render that follows font
-  // load runs a different number of hooks than the one before it.
   const handleCloseVerboseOverlay = useCallback(() => {
     updateSettings?.({ verboseMode: false });
   }, [updateSettings]);
@@ -141,8 +149,9 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
     return <View style={{ flex: 1, backgroundColor: COLORS.background }} />;
   }
 
+  const isImmediateGenerating = storyGeneration?.isGenerating && !storyGeneration?.isPreloading;
   const showGenerationOverlay =
-    storyGeneration?.awaitingGeneration ||
+    isImmediateGenerating ||
     storyGeneration?.status === 'error' ||
     storyGeneration?.status === 'not_configured';
 

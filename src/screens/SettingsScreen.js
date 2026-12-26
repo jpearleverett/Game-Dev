@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
@@ -17,20 +17,34 @@ export default function SettingsScreen({
   onPurchasePremium,
   onRestorePremium,
   onBack,
-  // LLM Configuration props (auto-configured via environment)
   llmConfigured = false,
 }) {
-    const handleVolumeChange = (key) => (rawValue) => {
-      const normalized = formatVolumeValue(rawValue);
-      const currentValue = typeof settings?.[key] === 'number' ? settings[key] : 0;
-      if (Math.abs(normalized - currentValue) < 0.001) {
-        return;
-      }
-      onUpdateSettings?.({ [key]: normalized });
-    };
+  const handleVolumeChange = (key) => (rawValue) => {
+    const normalized = formatVolumeValue(rawValue);
+    const currentValue = typeof settings?.[key] === 'number' ? settings[key] : 0;
+    if (Math.abs(normalized - currentValue) < 0.001) {
+      return;
+    }
+    onUpdateSettings?.({ [key]: normalized });
+  };
 
   const handleToggle = (key) => () => {
     onUpdateSettings?.({ [key]: !settings[key] });
+  };
+
+  const handleConfirmReset = () => {
+    Alert.alert(
+      'Reset All Progress',
+      'This erases your saved chapters, Under-Map threads, generated story cache, and comic panel cache. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset Everything',
+          style: 'destructive',
+          onPress: () => onResetProgress?.(),
+        },
+      ],
+    );
   };
 
   return (
@@ -67,6 +81,16 @@ export default function SettingsScreen({
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Gameplay</Text>
             <SettingToggle
+              label="Daily Noir Pacing (6h/12h)"
+              value={Boolean(settings.dailyPacingEnabled)}
+              onToggle={handleToggle('dailyPacingEnabled')}
+            />
+            <Text style={styles.metaText}>
+              {settings.dailyPacingEnabled
+                ? 'Chapters unlock on a suspenseful 6–12 hour cadence after each threshold.'
+                : 'Off by default — all 12 chapters play straight through without wait timers.'}
+            </Text>
+            <SettingToggle
               label="Hints Enabled"
               value={settings.hintsEnabled}
               onToggle={handleToggle('hintsEnabled')}
@@ -97,7 +121,7 @@ export default function SettingsScreen({
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Reminders</Text>
             <Text style={styles.metaText}>
-              A once-a-day nudge when a thread drifts back up, and one when the city
+              A once-a-day nudge when a thread drifts back up, and one when Marden
               answers a reading you sealed. Off until you ask for them.
             </Text>
             <SettingToggle
@@ -108,75 +132,66 @@ export default function SettingsScreen({
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Premium</Text>
+            <Text style={styles.sectionTitle}>Full Season Key</Text>
             <Text style={styles.metaText}>
               {premiumUnlocked
-                ? 'Archive Key active. Seasons 2 and 3 will unlock automatically when released.'
-                : 'Unlock the Archive Key to access past seasons and premium cases.'}
+                ? 'Full Season Access active. Pacing timers are bypassed and investigation hints are unlocked.'
+                : 'Unlock investigation hints and bypass optional daily noir pacing timers.'}
             </Text>
             {premiumUnlocked ? (
-              <PrimaryButton label="Premium Active" disabled arrow={false} />
+              <PrimaryButton label="Full Season Active" disabled arrow={false} />
             ) : (
-              <PrimaryButton label="Purchase Archive Key ($6.99)" onPress={onPurchasePremium} />
+              <PrimaryButton label="Unlock Full Season ($6.99)" onPress={onPurchasePremium} />
             )}
             <SecondaryButton label="Restore Purchase" onPress={onRestorePremium} />
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>AI Story Generation</Text>
+            <Text style={styles.sectionTitle}>Gemini 4 Story & Art Engine</Text>
             <Text style={styles.metaText}>
               {llmConfigured
-                ? 'AI story generation is configured and ready to generate dynamic story content for chapters 2-12.'
-                : 'AI story generation is not configured. Please check your build configuration.'}
+                ? 'Gemini 4 Helium & Nano Banana 3 are connected to generate chapters 1B–12C and live graphic-novel panels.'
+                : 'Story engine is not configured. Chapter 1A plays offline with bundled graphic-novel panels.'}
             </Text>
             <View style={[styles.llmStatus, !llmConfigured && styles.llmStatusError]}>
               <Text style={[styles.llmStatusText, !llmConfigured && styles.llmStatusTextError]}>
-                {llmConfigured ? 'AI Ready' : 'Not Configured'}
+                {llmConfigured ? 'Engine Ready' : 'Offline Mode'}
               </Text>
             </View>
-            <SettingToggle
-              label="Verbose Mode"
-              value={settings.verboseMode}
-              onToggle={handleToggle('verboseMode')}
-            />
-            <Text style={styles.metaText}>
-              {settings.verboseMode
-                ? 'Debug overlay active. Shows real-time LLM generation status.'
-                : 'Enable to see detailed LLM generation logs.'}
-            </Text>
-            <SettingToggle
-              label="Log Full LLM Prompts"
-              value={settings.logFullPrompts ?? false}
-              onToggle={handleToggle('logFullPrompts')}
-            />
-            <Text style={styles.metaText}>
-              {settings.logFullPrompts
-                ? 'Full prompts are printed to the console for subchapter generation.'
-                : 'Keep off unless you need to inspect the exact prompt sent to the LLM.'}
-            </Text>
-            <SettingToggle
-              label="Prose Quality Checks"
-              value={settings.enableProseQualityValidation ?? true}
-              onToggle={handleToggle('enableProseQualityValidation')}
-            />
-            <SettingToggle
-              label="Sentence Variety Checks"
-              value={settings.enableSentenceVarietyValidation ?? true}
-              onToggle={handleToggle('enableSentenceVarietyValidation')}
-            />
-            <SettingToggle
-              label="LLM Semantic Validation"
-              value={settings.enableLLMValidation ?? true}
-              onToggle={handleToggle('enableLLMValidation')}
-            />
-            <Text style={styles.metaText}>
-              Disable checks to reduce latency and LLM cost during story generation.
-            </Text>
+            {__DEV__ ? (
+              <>
+                <SettingToggle
+                  label="Verbose Mode"
+                  value={settings.verboseMode}
+                  onToggle={handleToggle('verboseMode')}
+                />
+                <SettingToggle
+                  label="Log Full LLM Prompts"
+                  value={settings.logFullPrompts ?? false}
+                  onToggle={handleToggle('logFullPrompts')}
+                />
+                <SettingToggle
+                  label="Prose Quality Checks"
+                  value={settings.enableProseQualityValidation ?? true}
+                  onToggle={handleToggle('enableProseQualityValidation')}
+                />
+                <SettingToggle
+                  label="Sentence Variety Checks"
+                  value={settings.enableSentenceVarietyValidation ?? true}
+                  onToggle={handleToggle('enableSentenceVarietyValidation')}
+                />
+                <SettingToggle
+                  label="LLM Semantic Validation"
+                  value={settings.enableLLMValidation ?? false}
+                  onToggle={handleToggle('enableLLMValidation')}
+                />
+              </>
+            ) : null}
           </View>
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Data</Text>
-            <PrimaryButton label="Reset Progress" onPress={onResetProgress} icon="🗑️" />
+            <PrimaryButton label="Reset Progress" onPress={handleConfirmReset} icon="🗑️" />
           </View>
 
           <View style={styles.section}>
@@ -225,14 +240,12 @@ function SettingStepper({ label, value, onValueChange }) {
   }, [value]);
 
   const applyDelta = (delta) => {
-    setInternalValue((previous) => {
-      const next = formatVolumeValue(previous + delta);
-      if (Math.abs(next - previous) < 0.0005) {
-        return previous;
-      }
-      onValueChange?.(next);
-      return next;
-    });
+    const next = formatVolumeValue(internalValue + delta);
+    if (Math.abs(next - internalValue) < 0.0005) {
+      return;
+    }
+    setInternalValue(next);
+    onValueChange?.(next);
   };
 
   const handleDecrease = () => applyDelta(-VOLUME_STEP);

@@ -60,21 +60,16 @@ export default function StoryCampaignScreen({
     [storyCampaign],
   );
 
+  const dailyPacingEnabled = Boolean(game?.progress?.settings?.dailyPacingEnabled);
+  const fullUnlockOwned = Boolean(premiumUnlocked || game?.progress?.fullUnlock);
   const awaitingDecision = Boolean(campaign.awaitingDecision);
-  const countdown = useUnlockCountdown(campaign.nextStoryUnlockAt);
+  const rawCountdown = useUnlockCountdown(campaign.nextStoryUnlockAt);
+  const countdown = dailyPacingEnabled && !fullUnlockOwned ? rawCountdown : null;
   const hasHistory = Array.isArray(campaign.choiceHistory) && campaign.choiceHistory.length > 0;
   const hasStarted = Boolean(campaign.startedAt || hasHistory);
-  // `completed` was never read here, so after the finale this hub still offered
-  // "Continue Story" and re-entered 012C: the player could walk the last chapter
-  // again, and sealing there re-opened a belief on a map the ending was already
-  // computed from.
   const completed = Boolean(campaign.completed);
-  // Keyed on the expiry-aware countdown rather than the raw timestamp. The hero
-  // line already used `countdown`, so after a gate elapsed the screen said
-  // "Ready for Chapter N" while the button popped the $0.99 bribe modal for a
-  // chapter the player had already waited out, with no other way to continue.
   const resumeAvailable = hasStarted && !awaitingDecision && !countdown && !completed;
-  const currentPathLabel = campaign.currentPathKey || 'ROOT';
+  const subLetter = ['A', 'B', 'C'][Math.max(0, (campaign.subchapter || 1) - 1)] || 'A';
   const historyEntries = hasHistory ? [...campaign.choiceHistory].reverse() : [];
 
   const heroStatusLine = completed
@@ -84,7 +79,7 @@ export default function StoryCampaignScreen({
     : countdown
       ? `Next chapter unlocks in ${countdown}.`
       : hasStarted
-        ? `Ready for Chapter ${campaign.chapter}, Subchapter ${campaign.subchapter} · Path ${currentPathLabel}`
+        ? `Ready for Chapter ${campaign.chapter}, Part ${subLetter}`
         : 'Begin the branching investigation with Chapter 1.';
 
   const handleRestart = () => {
@@ -130,7 +125,7 @@ export default function StoryCampaignScreen({
             { fontSize: moderateScale(FONT_SIZES.md), letterSpacing: compact ? 1.2 : 2 },
           ]}
         >
-          Twelve chapters. Branching letters, impossible fragments, and beliefs the city answers.
+          Twelve chapters. Branching letters, impossible fragments, and beliefs Marden answers.
         </Text>
           <Text
             style={[
@@ -174,7 +169,7 @@ export default function StoryCampaignScreen({
               onPress={hasHistory ? handleRestart : onStartStory}
               style={compact ? { alignSelf: 'stretch' } : null}
             />
-            {!premiumUnlocked && (
+            {!fullUnlockOwned && dailyPacingEnabled && (
                  <SecondaryButton
                     label="Unlock All ($6.99)"
                     icon={<MaterialCommunityIcons name="lock-open-variant" size={20} color={COLORS.textSecondary} />}
@@ -200,17 +195,16 @@ export default function StoryCampaignScreen({
               { fontSize: moderateScale(FONT_SIZES.lg), letterSpacing: compact ? 2.2 : 3 },
             ]}
           >
-            Branch History
+            Sealed Readings
           </Text>
           {historyEntries.length ? (
             historyEntries.map((entry, index) => {
-              // A history row written before nextChapter existed, or one whose
-              // caseNumber was lost, threw inside the list and blanked the screen.
               if (!entry?.nextChapter && !entry?.caseNumber) return null;
-              const chapter = entry.nextChapter || parseInt(String(entry.caseNumber || '').slice(0, 3), 10) || null;
+              const sealedChapter = parseInt(String(entry.caseNumber || '').slice(0, 3), 10) || Math.max(1, (entry.nextChapter || 2) - 1);
               const timestamp = entry.selectedAt
                 ? new Date(entry.selectedAt).toLocaleString()
                 : 'Recently';
+              const beliefLine = entry.optionTitle || entry.optionFocus || `Choice ${entry.optionKey}`;
               return (
                 <Reveal
                   key={`${entry.caseNumber}-${entry.optionKey}-${index}`}
@@ -226,9 +220,9 @@ export default function StoryCampaignScreen({
                     },
                   ]}
                 >
-                  <Text style={styles.historyChapter}>{`Chapter ${chapter}`}</Text>
+                  <Text style={styles.historyChapter}>{`Chapter ${sealedChapter} Threshold`}</Text>
                   <Text style={styles.historyOption}>
-                    {`Option ${entry.optionKey} → Path ${entry.nextPathKey || '—'}`}
+                    {`“${beliefLine}”`}
                   </Text>
                   <Text style={styles.historyTimestamp}>{timestamp}</Text>
                 </Reveal>
@@ -236,7 +230,7 @@ export default function StoryCampaignScreen({
             })
           ) : (
             <Text style={styles.historyEmpty}>
-              No branching choices recorded yet. Solve Chapter 1 to begin the tree.
+              No threshold readings sealed yet. Finish Chapter 1 to begin the chronicle.
             </Text>
           )}
         </ScrollView>

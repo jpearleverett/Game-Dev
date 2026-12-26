@@ -3,6 +3,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
+import ComicPanelCard from '../components/ComicPanelCard';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING } from '../constants/layout';
@@ -49,7 +51,6 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
       const target = MESSAGE[paragraphIndex];
 
       if (charIndex < target.length) {
-        // Still typing current paragraph
         const nextSlice = target.slice(0, charIndex + 1);
         setDisplayedParagraphs((prev) =>
           prev.map((p, idx) => (idx === paragraphIndex ? nextSlice : p))
@@ -57,7 +58,6 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
         charIndex += 1;
         schedule(typeNext, TYPE_DELAY);
       } else {
-        // Finished current paragraph, move to next
         paragraphIndex += 1;
         charIndex = 0;
         if (paragraphIndex < MESSAGE.length) {
@@ -86,6 +86,15 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
         <Text style={styles.meta}>Subject: Remember?</Text>
       </View>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <ComicPanelCard
+          source={COMIC_SCREENS.prologue_letter}
+          issueTag="PROLOGUE · MARDEN"
+          caption="The heavy black envelope sat on the blotter before the rain even started."
+          anomalyLevel="subtle"
+          aspectRatio={4 / 3}
+          reducedMotion={reducedMotion}
+          style={{ marginBottom: SPACING.lg }}
+        />
         {displayedParagraphs.map((paragraph, index) =>
           paragraph ? (
             <Text key={index} style={styles.paragraph}>

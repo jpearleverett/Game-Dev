@@ -1,6 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadGeneratedStory, getStoryContext, clearGeneratedStory } from '../../storage/generatedStoryStorage';
 import { formatCaseNumber, clearGeneratedCache } from '../../data/storyContent';
-import { DECISION_CONSEQUENCES } from './constants';
+import { DECISION_CONSEQUENCES, resetDecisionConsequencesRegistry } from './constants';
 
 /**
  * Initialize the service and load any previously generated content
@@ -187,24 +188,24 @@ async function resetGeneratedContent() {
   this.pathPersonality = null;
   this.dynamicPersonalityCache = new Map();
   this._currentDynamicClusters = null;
-  // The chapter-start prefix caches are keyed by the prior story text, which no
-  // longer exists; keeping them would prime a fresh run with the old one.
-  // Guarded: a reset must never throw. It is the recovery path.
+  resetDecisionConsequencesRegistry();
+  this._initializeSetupPayoffRegistry?.();
   this.chapterStartCacheKeys?.clear?.();
   this.chapterStartCacheContent?.clear?.();
   this.staticCacheKeysBySignature?.clear?.();
 
-  // And the caches THEMSELVES, on the model's side. Clearing the local key maps
-  // was not enough: the cache key is deterministic (model tag, chapter, path,
-  // prior-choices hash, prior-branch hash, versions), and llmService keeps its
-  // own persisted registry of live Gemini caches under exactly those keys with a
-  // 16-hour TTL. So a restart inside that window that repeated the same
-  // decisions and the same in-scene branches recomputed the same key, found run
-  // one's cache still alive, and generated the new run's chapter on top of the
-  // OLD run's prose — the player reading callbacks to scenes that never
-  // happened to them. Fire and forget: a cache we cannot reach expires on its
-  // own, and no reset should hang on the network.
   clearStoryPrefixCaches();
+
+  // Clear persisted story_arc_* keys so New Game+ / reset never replays an old arc outline.
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const arcKeys = (allKeys || []).filter((k) => typeof k === 'string' && k.startsWith('story_arc_'));
+    if (arcKeys.length > 0) {
+      await AsyncStorage.multiRemove(arcKeys);
+    }
+  } catch (_e) {
+    // Best-effort cleanup; never fail a reset.
+  }
 
   return clearGeneratedStory();
 }
@@ -215,9 +216,6 @@ async function resetGeneratedContent() {
  */
 function clearStoryPrefixCaches() {
   try {
-    // Required lazily: a static import would pull the whole network layer
-    // (expo-constants, NetInfo, react-native-sse) into every module that
-    // imports this one, several of which are pure and tested without it.
     // eslint-disable-next-line global-require
     const { llmService } = require('../LLMService');
     const keys = Array.from(llmService.caches?.keys?.() || []);
@@ -238,7 +236,6 @@ function clearStoryPrefixCaches() {
 function destroy() {
   console.log('[StoryGenerationService] Destroying service and cleaning up resources...');
 
-  // Clear all Maps
   this.pendingGenerations.clear();
   this.decisionConsequences.clear();
   this.characterStates.clear();
@@ -248,7 +245,6 @@ function destroy() {
   this.generatedConsequences.clear();
   this.generationAttempts.clear();
 
-  // Clear other state
   this.generatedStory = null;
   this.storyContext = null;
   this.storyArc = null;
@@ -260,33 +256,29 @@ function destroy() {
   this.tokenUsage = { totalPromptTokens: 0, totalCachedTokens: 0, totalCompletionTokens: 0, totalTokens: 0, callCount: 0, sessionStart: Date.now() };
   this.isGenerating = false;
 
-  // Clear dynamic clusters
   this._currentDynamicClusters = null;
 
-  // The prompt-prefix caches, which are the largest thing this service holds.
   this.chapterStartCacheKeys.clear();
   this.chapterStartCacheContent.clear();
   this.staticCacheKeysBySignature.clear();
 
-  // Clear generation concurrency state
-  // Reject any waiting generations to prevent hanging promises
   this.generationWaitQueue.forEach(({ reject, key }) => {
     reject(new Error(`Generation ${key} cancelled: service destroyed`));
   });
   this.generationWaitQueue = [];
   this.activeGenerationCount = 0;
 
-  // Clear thread archive
   this.archivedThreads = [];
 
   console.log('[StoryGenerationService] Cleanup complete');
 }
 
 /**
- * Check if a specific chapter/subchapter needs generation
+ * Check if a specific chapter/subchapter needs generation.
+ * Only Chapter 1A (chapter 1, subchapter 1) is static; 1B, 1C, and 2A-12C are dynamic.
  */
 function needsGeneration(chapter, subchapter, pathKey) {
-  if (chapter <= 1) return false;
+  if (chapter < 1 || (chapter === 1 && subchapter <= 1)) return false;
   const caseNumber = formatCaseNumber(chapter, subchapter);
   const key = `${caseNumber}_${pathKey}`;
   return !this.generatedStory?.chapters?.[key];

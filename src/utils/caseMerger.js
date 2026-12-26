@@ -95,46 +95,40 @@ export function mergeCaseWithStory(baseCase, storyCampaign, getStoryEntryFn) {
         },
     };
 
-    // 6. Merge Story Metadata (Narrative, Polaroids, Briefing)
+    // 6. Merge Story Metadata (Narrative, Polaroids, Briefing, Title)
     if (storyMeta) {
         merged.storyMeta = storyMeta;
 
+        if (storyMeta.title && storyMeta.title !== 'Untitled') {
+            merged.title = storyMeta.title;
+        }
+
         // PATH-SPECIFIC DECISIONS: For C subchapters, look up decision based on player's branching path
         if (storyMeta.pathDecisions) {
-            // Find the player's branching choice for this case
             const branchingChoice = storyCampaign?.branchingChoices?.find(
                 bc => bc.caseNumber === caseNumber
             );
-
-            // Use the player's ending path key (e.g., "1B-2C") to get their specific decision
-            // Fall back to "1A-2A" if no branching choice recorded yet (decision won't show until choices made)
             const pathKey = branchingChoice?.secondChoice || '1A-2A';
 
-            // Support both array format (new) and object format (legacy)
             if (Array.isArray(storyMeta.pathDecisions)) {
-                // New array format: find by pathKey property
                 merged.storyDecision = storyMeta.pathDecisions.find(d => d.pathKey === pathKey)
                     || storyMeta.pathDecisions.find(d => d.pathKey === '1A-2A')
                     || storyMeta.pathDecisions[0]
                     || null;
             } else {
-                // Legacy object format: lookup by key
                 merged.storyDecision = storyMeta.pathDecisions[pathKey] || storyMeta.pathDecisions['1A-2A'] || null;
             }
         } else {
-            // Fallback for legacy single-decision format
             merged.storyDecision = storyMeta.decision || null;
         }
 
         merged.narrative = storyMeta.narrative ? [storyMeta.narrative] : merged.narrative;
         merged.bridgeText = storyMeta.bridgeText ? [storyMeta.bridgeText] : merged.bridgeText;
 
-        // Merge generated 'previously' text for recap sections
         if (storyMeta.previously) {
             merged.previously = storyMeta.previously;
         }
 
-        // Merge generated briefing for mission objectives
         if (storyMeta.briefing) {
             merged.briefing = {
                 ...(merged.briefing || {}),
@@ -142,7 +136,6 @@ export function mergeCaseWithStory(baseCase, storyCampaign, getStoryEntryFn) {
             };
         }
 
-        // IMPORTANT: Narrative evidenceBoard (Polaroids) overrides the static one
         if (storyMeta.evidenceBoard) {
             merged.evidenceBoard = storyMeta.evidenceBoard;
         }
@@ -160,35 +153,27 @@ export async function mergeCaseWithStoryAsync(baseCase, storyCampaign, getStoryE
 
     const caseNumber = baseCase.caseNumber || getCaseNumberById(baseCase.id);
 
-    // 1. Resolve Path Key
     const pathKey = storyCampaign
         ? resolveStoryPathKey(caseNumber, storyCampaign)
         : ROOT_PATH_KEY;
 
-    // 2. Fetch Narrative Metadata - use async for dynamic chapters
     let storyMeta = null;
     if (caseNumber) {
         if (isDynamicChapter(caseNumber)) {
-            // For dynamic chapters (2-12), use async fetch
             storyMeta = await getStoryEntryAsync(caseNumber, pathKey);
         } else if (getStoryEntryFn) {
-            // For Chapter 1, use provided sync function
             storyMeta = getStoryEntryFn(caseNumber, pathKey);
         }
     }
 
-    // 3. Handle Branching Outlier Sets - use async for dynamic chapters
     let branchingBoardOverrides = {};
     let branchingSet = null;
 
     if (isDynamicChapter(caseNumber)) {
-        // For dynamic chapters, get branching data from generated content
         branchingSet = await getBranchingOutlierSetsAsync(caseNumber, pathKey);
     } else {
-        // For Chapter 1, use static branching sets
         branchingSet = BRANCHING_OUTLIER_SETS[caseNumber];
 
-        // If the branching set structure has path keys, resolve the specific set
         if (branchingSet && !branchingSet.sets) {
             if (branchingSet[pathKey]) {
                 branchingSet = branchingSet[pathKey];
@@ -199,10 +184,7 @@ export async function mergeCaseWithStoryAsync(baseCase, storyCampaign, getStoryE
     }
 
     if (branchingSet && branchingSet.sets) {
-        // CASE TYPE: DECISION POINT
         const allSets = branchingSet.sets;
-
-        // Flatten all words from all sets
         const allOutlierWords = allSets.reduce((acc, set) => {
             return [...acc, ...(set.words || [])];
         }, []);
@@ -219,16 +201,13 @@ export async function mergeCaseWithStoryAsync(baseCase, storyCampaign, getStoryE
             }
         };
     } else if (storyMeta && storyMeta.board) {
-        // CASE TYPE: NARRATIVE VARIANT
         branchingBoardOverrides = {
             ...storyMeta.board
         };
     }
 
-    // 4. Merge Board Profile
     const boardProfile = getBoardProfile(caseNumber);
 
-    // 5. Construct the Final Object
     const merged = {
         ...baseCase,
         ...branchingBoardOverrides,
@@ -239,46 +218,38 @@ export async function mergeCaseWithStoryAsync(baseCase, storyCampaign, getStoryE
         },
     };
 
-    // 6. Merge Story Metadata (Narrative, Polaroids, Briefing)
     if (storyMeta) {
         merged.storyMeta = storyMeta;
 
-        // PATH-SPECIFIC DECISIONS: For C subchapters, look up decision based on player's branching path
+        if (storyMeta.title && storyMeta.title !== 'Untitled') {
+            merged.title = storyMeta.title;
+        }
+
         if (storyMeta.pathDecisions) {
-            // Find the player's branching choice for this case
             const branchingChoice = storyCampaign?.branchingChoices?.find(
                 bc => bc.caseNumber === caseNumber
             );
-
-            // Use the player's ending path key (e.g., "1B-2C") to get their specific decision
-            // Fall back to "1A-2A" if no branching choice recorded yet (decision won't show until choices made)
             const pathKey = branchingChoice?.secondChoice || '1A-2A';
 
-            // Support both array format (new) and object format (legacy)
             if (Array.isArray(storyMeta.pathDecisions)) {
-                // New array format: find by pathKey property
                 merged.storyDecision = storyMeta.pathDecisions.find(d => d.pathKey === pathKey)
                     || storyMeta.pathDecisions.find(d => d.pathKey === '1A-2A')
                     || storyMeta.pathDecisions[0]
                     || null;
             } else {
-                // Legacy object format: lookup by key
                 merged.storyDecision = storyMeta.pathDecisions[pathKey] || storyMeta.pathDecisions['1A-2A'] || null;
             }
         } else {
-            // Fallback for legacy single-decision format
             merged.storyDecision = storyMeta.decision || null;
         }
 
         merged.narrative = storyMeta.narrative ? [storyMeta.narrative] : merged.narrative;
         merged.bridgeText = storyMeta.bridgeText ? [storyMeta.bridgeText] : merged.bridgeText;
 
-        // Merge generated 'previously' text for recap sections
         if (storyMeta.previously) {
             merged.previously = storyMeta.previously;
         }
 
-        // Merge generated briefing for mission objectives
         if (storyMeta.briefing) {
             merged.briefing = {
                 ...(merged.briefing || {}),

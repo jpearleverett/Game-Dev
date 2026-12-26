@@ -127,9 +127,38 @@ describe('the Gemini proxy', () => {
       });
     });
 
-    test("folds 'minimal', which 3.8 Flash rejects, to a level it accepts", async () => {
+    test("preserves 'minimal', which Gemini 4 Helium supports natively", async () => {
       await send({ thinkingLevel: 'minimal' });
-      expect(upstream().body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+      expect(upstream().body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+    });
+
+    test('routes generateImage to Nano Banana 3 with reference images and aspect ratio', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } }],
+            },
+            finishReason: 'STOP',
+          }],
+        }),
+        text: async () => '',
+      }));
+      const res = await handler(post({
+        operation: 'generateImage',
+        prompt: 'Ray Coyle in rain-slicked Marden',
+        aspectRatio: '16:9',
+        referenceImages: [{ mimeType: 'image/jpeg', data: 'UkVG' }],
+      }));
+      const json = await res.json();
+      expect(res.status).toBe(200);
+      expect(json.success).toBe(true);
+      expect(json.base64).toBe('QUJD');
+      expect(upstream().url).toContain('/v1beta/models/gemini-nano-banana-3:generateContent');
+      expect(upstream().body.generationConfig.responseModalities).toEqual(['IMAGE']);
+      expect(upstream().body.generationConfig.imageConfig.aspectRatio).toBe('16:9');
     });
 
     test('clamps maxOutputTokens to the model ceiling, and omits it when unset', async () => {

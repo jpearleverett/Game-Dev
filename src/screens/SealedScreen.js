@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, Easing, Image as RNImage } from 'react-native';
+import { View, Text, StyleSheet, Animated, Easing, Image as RNImage, ScrollView } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
+import ComicPanelCard from '../components/ComicPanelCard';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { normalizeUnderMap } from '../data/underMap';
 import { parseCaseNumber } from '../data/storyContent';
@@ -17,7 +19,12 @@ function Ember({ left, delay, dur, drift, reducedMotion }) {
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reducedMotion) return undefined;
-    const loop = Animated.loop(Animated.timing(t, { toValue: 1, duration: dur, delay, easing: Easing.out(Easing.quad), useNativeDriver: true }));
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(Math.max(0, delay)),
+        Animated.timing(t, { toValue: 1, duration: dur, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
     loop.start();
     return () => loop.stop();
   }, [t, dur, delay, reducedMotion]);
@@ -39,12 +46,12 @@ export default function SealedScreen({ navigation, route }) {
   const sealedChapter = route?.params?.chapter ?? storyCampaign.chapter ?? 1;
   const nextCaseNumber = route?.params?.nextCaseNumber || null;
   const nextChapter = nextCaseNumber ? parseCaseNumber(nextCaseNumber).chapter : sealedChapter + 1;
-  const beliefTitle = route?.params?.beliefTitle
+  const rawBeliefTitle = route?.params?.beliefTitle
     || (map.theories[0] && map.theories[0].interpretation)
     || 'A reading of the hidden world';
-  const surfacedTruths = map.nodes.filter((n) => n && !n.unresolvedReading).length;
+  const beliefTitle = String(rawBeliefTitle).trim().replace(/[.?!]+$/, '');
+  const surfacedTruths = map.nodes.filter((n) => n && !n.unresolvedReading && !n.foilClaimed).length;
 
-  // Stamp + seal entrance.
   const stamp = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   useEffect(() => {
     if (reducedMotion) { stamp.setValue(1); return undefined; }
@@ -65,7 +72,7 @@ export default function SealedScreen({ navigation, route }) {
 
   const embers = useMemo(() => Array.from({ length: 12 }).map((_, i) => {
     const r = ((i * 2654435761) % 1000) / 1000;
-    return { key: i, left: `${(22 + r * 56).toFixed(0)}%`, dur: 3000 + r * 3000, delay: -(r * 4000), drift: r * 30 - 15 };
+    return { key: i, left: `${(22 + r * 56).toFixed(0)}%`, dur: 3000 + r * 3000, delay: Math.round(r * 1600), drift: r * 30 - 15 };
   }), []);
 
   const sealScale = stamp.interpolate({ inputRange: [0, 1], outputRange: [2.0, 1] });
@@ -73,14 +80,11 @@ export default function SealedScreen({ navigation, route }) {
   const auraScale = aura.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
   const auraOpacity = aura.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] });
 
-  // The gate the campaign just set. Crossing here used to walk straight through
-  // it: the primary amber CTA jumped into the next chapter with no wait, so the
-  // 6h/12h cadence never fired once for a player who tapped the obvious button,
-  // and nextStoryUnlockAt stayed set behind them so every other screen reported
-  // a lock they had already passed.
+  const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
+  const fullUnlockOwned = Boolean(progress?.fullUnlock);
   const unlockAt = progress?.storyCampaign?.nextStoryUnlockAt;
   const unlockMs = unlockAt ? new Date(unlockAt).getTime() : 0;
-  const gateHolds = Number.isFinite(unlockMs) && unlockMs > Date.now();
+  const gateHolds = Boolean(dailyPacingEnabled && !fullUnlockOwned && Number.isFinite(unlockMs) && unlockMs > Date.now());
 
   const goNext = () => {
     if (nextCaseNumber && !gateHolds) navigation.replace('CaseFile', { caseNumber: nextCaseNumber });
@@ -90,7 +94,17 @@ export default function SealedScreen({ navigation, route }) {
 
   return (
     <ScreenSurface variant="desk" glow="amber" contentStyle={styles.surface}>
-      <View style={styles.body}>
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <ComicPanelCard
+          source={COMIC_SCREENS.sealed_dossier}
+          issueTag={`CHAPTER ${String(sealedChapter).padStart(2, '0')} · SEALED`}
+          anomalyLevel="subtle"
+          aspectRatio={4 / 3}
+          compact
+          reducedMotion={reducedMotion}
+          style={styles.panelBanner}
+        />
+
         <View style={styles.sealStage}>
           {embers.map(({ key, ...rest }) => <Ember key={key} {...rest} reducedMotion={reducedMotion} />)}
           <Animated.View pointerEvents="none" style={[styles.sealAura, { opacity: auraOpacity, transform: [{ scale: auraScale }] }]} />
@@ -130,7 +144,7 @@ export default function SealedScreen({ navigation, route }) {
         <View style={styles.actions}>
           {gateHolds ? (
             <Text style={styles.gateLine}>
-              The city is still working through your reading. Come back to the desk when it answers.
+              Marden is still working through your reading. Come back to the desk when it answers.
             </Text>
           ) : null}
           <PrimaryButton
@@ -143,7 +157,7 @@ export default function SealedScreen({ navigation, route }) {
             <SecondaryButton label="Return to the desk" onPress={goDesk} style={{ marginTop: 10 }} />
           ) : null}
         </View>
-      </View>
+      </ScrollView>
     </ScreenSurface>
   );
 }
@@ -151,21 +165,22 @@ export default function SealedScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   gateLine: { color: COLORS.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: 14, paddingHorizontal: 8 },
   surface: { paddingHorizontal: 0 },
-  body: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26, paddingVertical: 30 },
+  body: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 24 },
+  panelBanner: { width: '100%', maxWidth: 320, marginBottom: 18 },
 
-  sealStage: { width: 190, height: 190, alignItems: 'center', justifyContent: 'center' },
-  sealAura: { position: 'absolute', width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(224,90,60,0.28)' },
+  sealStage: { width: 168, height: 168, alignItems: 'center', justifyContent: 'center' },
+  sealAura: { position: 'absolute', width: 178, height: 178, borderRadius: 89, backgroundColor: 'rgba(224,90,60,0.28)' },
   sealWax: {
-    width: 150, height: 150, overflow: 'hidden',
-    borderTopLeftRadius: 74, borderTopRightRadius: 78, borderBottomRightRadius: 72, borderBottomLeftRadius: 76,
+    width: 134, height: 134, overflow: 'hidden',
+    borderTopLeftRadius: 66, borderTopRightRadius: 70, borderBottomRightRadius: 64, borderBottomLeftRadius: 68,
     shadowColor: '#c44a32', shadowOpacity: 0.5, shadowRadius: 30, shadowOffset: { width: 0, height: 12 }, elevation: 14,
     alignItems: 'center', justifyContent: 'center',
   },
   waxTex: { ...StyleSheet.absoluteFill, opacity: 0.18 },
-  waxHighlight: { position: 'absolute', top: 14, left: 22, width: 54, height: 38, borderRadius: 30, backgroundColor: 'rgba(255,190,160,0.35)' },
+  waxHighlight: { position: 'absolute', top: 12, left: 18, width: 48, height: 34, borderRadius: 26, backgroundColor: 'rgba(255,190,160,0.35)' },
   emboss: { alignItems: 'center', justifyContent: 'center' },
   sealCh: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 3.4, color: '#f7cab8', opacity: 0.85 },
-  sealNum: { fontFamily: FONTS.secondaryBold, fontSize: 44, lineHeight: 46, color: '#fbdccf' },
+  sealNum: { fontFamily: FONTS.secondaryBold, fontSize: 40, lineHeight: 42, color: '#fbdccf' },
   sealStamp: {
     position: 'absolute', bottom: 4, right: -6, transform: [{ rotate: '-9deg' }],
     backgroundColor: 'rgba(120,30,20,0.5)', borderWidth: 1, borderColor: 'rgba(255,180,160,0.6)', borderRadius: 4,
@@ -175,11 +190,11 @@ const styles = StyleSheet.create({
 
   ember: { position: 'absolute', bottom: 40, width: 3, height: 3, borderRadius: 2, backgroundColor: '#ffb27a', shadowColor: '#ff9a55', shadowOpacity: 0.8, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
 
-  kicker: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 3, color: COLORS.coral, marginTop: 34 },
-  quote: { fontFamily: FONTS.secondaryBold, fontSize: 25, lineHeight: 30, color: COLORS.textPrimary, textAlign: 'center', marginTop: 12, maxWidth: 300 },
-  sub: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textMuted, textAlign: 'center', marginTop: 16, lineHeight: 18, maxWidth: 280 },
+  kicker: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 3, color: COLORS.coral, marginTop: 22 },
+  quote: { fontFamily: FONTS.secondaryBold, fontSize: 23, lineHeight: 28, color: COLORS.textPrimary, textAlign: 'center', marginTop: 10, maxWidth: 300 },
+  sub: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textMuted, textAlign: 'center', marginTop: 14, lineHeight: 18, maxWidth: 280 },
 
-  statRow: { flexDirection: 'row', gap: 22, marginVertical: 30 },
+  statRow: { flexDirection: 'row', gap: 22, marginVertical: 24 },
   stat: { alignItems: 'center' },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 22, color: COLORS.amberLight },
   statLabel: { fontFamily: FONTS.mono, fontSize: 9, letterSpacing: 1.2, color: COLORS.textSubtle, marginTop: 3 },

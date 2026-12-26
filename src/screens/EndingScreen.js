@@ -4,6 +4,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
+import ComicPanelCard from '../components/ComicPanelCard';
+import ComicPanelLightbox from '../components/ComicPanelLightbox';
+import { getEndingArtAsset } from '../assets/comicAssets';
 import DustLayer from '../components/DustLayer';
 import Celebration from '../components/Celebration';
 import Stagger from '../components/motion/Stagger';
@@ -16,11 +19,13 @@ import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 
-/**
- * The campaign finale (Move 3, §5). The Under-Map's clarity spectrum decides
- * which terminal scene the player reaches. Params may carry a pre-selected
- * ending (from TheoryScreen) or we derive it from the live map.
- */
+const ENDING_ANOMALY = {
+  clear: 'bleed',
+  half: 'subtle',
+  deceived: 'fracture',
+  unproven: 'none',
+};
+
 export default function EndingScreen({ navigation, route }) {
   const game = useGame();
   const { progress } = game;
@@ -28,9 +33,6 @@ export default function EndingScreen({ navigation, route }) {
 
   const ending = useMemo(() => {
     if (route?.params?.ending) return route.params.ending;
-    // Prefer the ending the run RECORDED. Recomputing from the map alone shows a
-    // different ending than the player finished on whenever the computation has
-    // changed since.
     return selectEndingById(
       normalizeUnderMap(progress?.storyCampaign?.underMap),
       progress?.storyCampaign?.endingId || null,
@@ -39,12 +41,14 @@ export default function EndingScreen({ navigation, route }) {
 
   const cl = ending?.clarity || { resolved: 0, correct: 0, ratio: 0 };
   const map = useMemo(() => normalizeUnderMap(progress?.storyCampaign?.underMap), [progress?.storyCampaign?.underMap]);
-  // The CLOSING REPORT: the player's own run, line by line — the artifact.
   const report = useMemo(() => closingReport(map, ending), [map, ending]);
   const [sharing, setSharing] = useState(false);
+  const [inspectArt, setInspectArt] = useState(false);
+
+  const endingArt = useMemo(() => getEndingArtAsset(ending?.id || ending?.variant), [ending?.id, ending?.variant]);
+  const anomalyLevel = ENDING_ANOMALY[ending?.variant] || 'subtle';
 
   const goHome = () => {
-    // Back to the Desk (the campaign hub).
     navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
   };
 
@@ -62,6 +66,18 @@ export default function EndingScreen({ navigation, route }) {
           </View>
           <Text style={styles.title}>{ending?.title || 'The Threshold'}</Text>
         </Reveal>
+
+        <ComicPanelCard
+          source={endingArt}
+          issueTag={`FINALE · ${(ending?.kicker || 'THE THRESHOLD').toUpperCase()}`}
+          caption={ending?.flavorLine || ending?.title || ''}
+          anomalyLevel={anomalyLevel}
+          aspectRatio={4 / 3}
+          showInspectHint
+          reducedMotion={reducedMotion}
+          onPress={() => setInspectArt(true)}
+          style={{ marginTop: SPACING.lg }}
+        />
 
         {cl.resolved > 0 ? (
           <Reveal reducedMotion={reducedMotion} index={1} distance={12}>
@@ -84,7 +100,6 @@ export default function EndingScreen({ navigation, route }) {
           </Stagger>
         </View>
 
-        {/* The case file's last page — composed from the player's actual run. */}
         {report.lines.length ? (
           <View style={styles.report}>
             <Text style={styles.reportTitle}>{report.title}</Text>
@@ -95,7 +110,6 @@ export default function EndingScreen({ navigation, route }) {
         ) : null}
       </ScrollView>
 
-      {/* The Clear-Eyed ("true") ending earns a restrained ink-fleck burst. */}
       <Celebration active={ending?.variant === 'clear'} reducedMotion={reducedMotion} count={70} />
 
       <View style={styles.footer}>
@@ -118,6 +132,16 @@ export default function EndingScreen({ navigation, route }) {
         ending={ending}
         chapter={progress?.storyCampaign?.chapter || null}
         onClose={() => setSharing(false)}
+      />
+
+      <ComicPanelLightbox
+        visible={inspectArt}
+        source={endingArt}
+        issueTag={`FINALE · ${(ending?.title || 'THE THRESHOLD').toUpperCase()}`}
+        caption={ending?.flavorLine || ''}
+        locationLabel="MARDEN · CLOSING PANEL"
+        reducedMotion={reducedMotion}
+        onClose={() => setInspectArt(false)}
       />
     </ScreenSurface>
   );

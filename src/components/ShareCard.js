@@ -39,7 +39,7 @@ export default function ShareCard({ visible, map: rawMap, chapter = null, ending
       analytics.logEvent('share_card', { chapter, hasEnding: !!ending, clarityPct });
       await Sharing.shareAsync(uri.startsWith('file://') ? uri : `file://${uri}`, {
         mimeType: 'image/png',
-        dialogTitle: 'Share your reading of Ashport',
+        dialogTitle: 'Share your reading of Marden',
       });
     } catch (_e) {
       setNote('Couldn’t open the share sheet on this device.');

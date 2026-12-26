@@ -29,14 +29,15 @@ function _extractNarrativeThreads(chapters) {
         const status = thread?.status;
         if (!type || !desc) return;
 
-        const key = `${type}:${desc}`.toLowerCase();
+        const normalizedId = this._normalizeThreadId(thread);
+        const key = normalizedId || `${type}:${desc}`.toLowerCase();
 
-        // Track resolved/failed threads to prevent regex resurrection
+        // Track resolved/failed threads to prevent resurrection
         if (status === 'resolved' || status === 'failed') {
-          const normalizedId = this._normalizeThreadId(thread);
           if (normalizedId) {
             resolvedThreadIds.add(normalizedId);
           }
+          resolvedThreadIds.add(`${type}:${desc}`.toLowerCase());
         }
 
         const candidate = {
@@ -56,7 +57,7 @@ function _extractNarrativeThreads(chapters) {
         const existing = latestByKey.get(key);
         const isNewer = !existing ||
           (candidate.chapter > existing.chapter) ||
-          (candidate.chapter === existing.chapter && candidate.subchapter > existing.subchapter);
+          (candidate.chapter === existing.chapter && candidate.subchapter >= existing.subchapter);
         if (isNewer) {
           latestByKey.set(key, { ...candidate, chapter: candidate.chapter, subchapter: candidate.subchapter });
         }
@@ -64,10 +65,11 @@ function _extractNarrativeThreads(chapters) {
     }
   });
 
-  // Materialize only active structured threads (latest status wins).
-  // If a thread was resolved/failed later, it won't show up here.
+  // Materialize only active structured threads (latest status wins; never resurrect resolved IDs).
   for (const [, t] of latestByKey.entries()) {
-    if (t.status === 'active') {
+    const nid = this._normalizeThreadId(t);
+    const exactKey = `${t.type}:${t.description}`.toLowerCase();
+    if (t.status === 'active' && !resolvedThreadIds.has(exactKey) && (!nid || !resolvedThreadIds.has(nid))) {
       threads.push(t);
     }
   }
@@ -271,20 +273,16 @@ function _normalizeThreadId(thread) {
   const type = thread.type || 'unknown';
   const description = thread.description.toLowerCase();
 
-  // Extract canonical character names mentioned in the thread
-  // Only Jack and Victoria are canonical - other character names are LLM-generated
-  const canonicalCharacters = ['jack', 'victoria', 'blackwell'];
+  const canonicalCharacters = ['ray', 'coyle', 'margot', 'perrin'];
 
   const mentionedCharacters = canonicalCharacters
     .filter(name => description.includes(name))
     .sort();
 
-  // Extract and canonicalize action verbs
-  const actionPattern = /\b(meet|see|visit|visit|come|arrive|show|promise|agree|commit|vow|swear|pledge|investigate|search|look|examine|check|confront|face|challenge|accuse|question|interrogate|follow|track|tail|shadow|pursue|watch|observe|call|phone|contact|reach|message|find|discover|uncover|reveal|learn|threaten|warn|intimidate|meeting|seeing|visiting|coming|arriving|promising|agreeing|investigating|searching|confronting|following|tracking|calling|finding|discovering|threatening)[a-z]*/gi;
+  const actionPattern = /\b(meet|see|visit|come|arrive|show|promise|agree|commit|vow|swear|pledge|investigate|search|look|examine|check|confront|face|challenge|accuse|question|interrogate|follow|track|tail|shadow|pursue|watch|observe|call|phone|contact|reach|message|find|discover|uncover|reveal|learn|threaten|warn|intimidate|meeting|seeing|visiting|coming|arriving|promising|agreeing|investigating|searching|confronting|following|tracking|calling|finding|discovering|threatening)[a-z]*/gi;
   const foundActions = description.match(actionPattern) || [];
   const canonicalActions = [...new Set(foundActions.map(a => this._getCanonicalVerb(a)))].sort();
 
-  // Extract time references and bucket them
   const timeBuckets = {
     morning: /\b(morning|dawn|sunrise|am|breakfast|early)\b/i,
     noon: /\b(noon|midday|lunch|afternoon)\b/i,
@@ -301,31 +299,26 @@ function _normalizeThreadId(thread) {
     }
   }
 
-  // Extract and canonicalize location references
   const locations = [
-    'docks', 'pier', 'wharf', 'warehouse', 'office', 'precinct', 'greystone', 'prison',
-    'bar', 'murphy', 'apartment', 'morgue', 'courthouse', 'alley', 'waterfront',
-    'harbor', 'building', 'factory', 'home', 'place', 'penthouse'
+    'docks', 'pier', 'wharf', 'warehouse', 'office', 'archive', 'annex',
+    'bar', 'tully', 'fulton', 'exchange', 'market', 'underbridge', 'viaduct',
+    'apartment', 'courthouse', 'alley', 'waterfront', 'harbor', 'building',
+    'canneries', 'penthouse'
   ];
   const foundLocations = locations.filter(loc => description.includes(loc));
   const canonicalLocation = foundLocations.length > 0
     ? this._getCanonicalLocation(foundLocations[0])
     : null;
 
-  // Build normalized ID with canonical forms
   const parts = [type];
   if (mentionedCharacters.length > 0) parts.push(mentionedCharacters.join(','));
-  if (canonicalActions.length > 0) parts.push(canonicalActions[0]); // Primary canonical action
+  if (canonicalActions.length > 0) parts.push(canonicalActions[0]);
   if (canonicalLocation) parts.push(canonicalLocation);
   if (timeBucket) parts.push(timeBucket);
 
   return parts.join(':');
 }
 
-/**
- * Calculate semantic similarity score between two threads (0-1)
- * Used for fuzzy matching when normalized IDs don't match exactly
- */
 function _calculateThreadSimilarity(thread1, thread2) {
   if (!thread1?.description || !thread2?.description) return 0;
 
@@ -335,27 +328,22 @@ function _calculateThreadSimilarity(thread1, thread2) {
   let score = 0;
   let factors = 0;
 
-  // Same type is a strong signal
   if (thread1.type === thread2.type) {
     score += 0.3;
   }
   factors += 0.3;
 
-  // Extract and compare canonical characters
-  // Only Jack and Victoria are canonical - other character names are LLM-generated
-  const canonicalCharacters = ['jack', 'victoria', 'blackwell'];
-
+  const canonicalCharacters = ['ray', 'coyle', 'margot', 'perrin'];
   const chars1 = new Set(canonicalCharacters.filter(c => desc1.includes(c)));
   const chars2 = new Set(canonicalCharacters.filter(c => desc2.includes(c)));
   const charIntersection = [...chars1].filter(c => chars2.has(c)).length;
   const charUnion = new Set([...chars1, ...chars2]).size;
 
   if (charUnion > 0) {
-    score += 0.35 * (charIntersection / charUnion); // Jaccard similarity for characters
+    score += 0.35 * (charIntersection / charUnion);
   }
   factors += 0.35;
 
-  // Compare canonical actions
   const actionPattern = /\b(meet|see|visit|promise|agree|investigate|search|confront|follow|track|call|find|discover|threaten|watch|observe)[a-z]*/gi;
   const actions1 = [...new Set((desc1.match(actionPattern) || []).map(a => this._getCanonicalVerb(a)))];
   const actions2 = [...new Set((desc2.match(actionPattern) || []).map(a => this._getCanonicalVerb(a)))];
@@ -368,10 +356,9 @@ function _calculateThreadSimilarity(thread1, thread2) {
   }
   factors += 0.25;
 
-  // Compare locations
   const locations = [
-    'docks', 'pier', 'warehouse', 'office', 'precinct', 'greystone', 'prison',
-    'bar', 'apartment', 'morgue', 'courthouse', 'alley', 'waterfront'
+    'docks', 'pier', 'warehouse', 'office', 'archive', 'tully', 'fulton',
+    'bar', 'apartment', 'courthouse', 'alley', 'waterfront', 'market', 'penthouse'
   ];
   const locs1 = locations.filter(l => desc1.includes(l)).map(l => this._getCanonicalLocation(l));
   const locs2 = locations.filter(l => desc2.includes(l)).map(l => this._getCanonicalLocation(l));
@@ -382,13 +369,9 @@ function _calculateThreadSimilarity(thread1, thread2) {
   }
   factors += 0.1;
 
-  return score / factors; // Normalize to 0-1
+  return score / factors;
 }
 
-/**
- * Deduplicate threads using normalized IDs AND semantic similarity
- * Two-pass approach: exact match first, then fuzzy match for remaining
- */
 function _deduplicateThreads(threads) {
   if (!threads || threads.length === 0) return [];
 
@@ -396,7 +379,6 @@ function _deduplicateThreads(threads) {
   const deduplicated = [];
   const urgencyRank = { critical: 3, normal: 2, background: 1 };
 
-  // PASS 1: Exact normalized ID matching
   for (const thread of threads) {
     const normalizedId = this._normalizeThreadId(thread);
 
@@ -410,9 +392,7 @@ function _deduplicateThreads(threads) {
       thread._normalizedId = normalizedId;
       deduplicated.push(thread);
     } else {
-      // Merge: keep the more urgent version, or the more recent if equal urgency
       const existing = seen.get(normalizedId);
-
       const urgencyA = (urgencyRank[thread.urgency] || 0);
       const urgencyB = (urgencyRank[existing.urgency] || 0);
       const isNewer = (thread.chapter > existing.chapter) ||
@@ -431,40 +411,26 @@ function _deduplicateThreads(threads) {
     }
   }
 
-  // PASS 2: Semantic similarity matching for remaining duplicates
-  // Only run if we have enough threads to warrant the cost
   if (deduplicated.length > 3) {
-    const SIMILARITY_THRESHOLD = 0.75; // Threads with >75% similarity are considered duplicates
+    const SIMILARITY_THRESHOLD = 0.75;
     const toRemove = new Set();
 
     for (let i = 0; i < deduplicated.length; i++) {
       if (toRemove.has(i)) continue;
-
       for (let j = i + 1; j < deduplicated.length; j++) {
         if (toRemove.has(j)) continue;
-
-        // Skip if already matched by normalized ID
         if (deduplicated[i]._normalizedId === deduplicated[j]._normalizedId) continue;
 
         const similarity = this._calculateThreadSimilarity(deduplicated[i], deduplicated[j]);
-
         if (similarity >= SIMILARITY_THRESHOLD) {
-          // Keep the more urgent one, or the first one if equal urgency
           const urgencyI = urgencyRank[deduplicated[i].urgency] || 0;
           const urgencyJ = urgencyRank[deduplicated[j].urgency] || 0;
-
-          if (urgencyJ > urgencyI) {
-            toRemove.add(i);
-            console.log(`[StoryGenerationService] Deduplicated thread (semantic ${(similarity * 100).toFixed(0)}%): "${deduplicated[i].description?.slice(0, 40)}..." ~= "${deduplicated[j].description?.slice(0, 40)}..."`);
-          } else {
-            toRemove.add(j);
-            console.log(`[StoryGenerationService] Deduplicated thread (semantic ${(similarity * 100).toFixed(0)}%): "${deduplicated[j].description?.slice(0, 40)}..." ~= "${deduplicated[i].description?.slice(0, 40)}..."`);
-          }
+          if (urgencyJ > urgencyI) toRemove.add(i);
+          else toRemove.add(j);
         }
       }
     }
 
-    // Remove duplicates found in pass 2
     if (toRemove.size > 0) {
       return deduplicated.filter((_, idx) => !toRemove.has(idx));
     }
@@ -474,32 +440,27 @@ function _deduplicateThreads(threads) {
 }
 
 /**
- * Cap active threads to prevent state explosion
- * Keeps critical threads, most recent, and auto-resolves old background threads
+ * Cap active threads to prevent state explosion.
+ * Guards against negative slice counts when critical threads exceed maxThreads.
  */
 function _capActiveThreads(threads, maxThreads = 20) {
   if (!threads || threads.length <= maxThreads) return threads;
 
-  // Separate by urgency
   const critical = threads.filter(t => t.urgency === 'critical' && t.status === 'active');
   const normal = threads.filter(t => t.urgency === 'normal' && t.status === 'active');
   const background = threads.filter(t => t.urgency === 'background' && t.status === 'active');
   const resolved = threads.filter(t => t.status !== 'active');
 
-  // Always keep all critical threads
   const kept = [...critical];
 
-  // Add normal threads up to limit
-  const remainingSlots = maxThreads - kept.length;
+  const remainingSlots = Math.max(0, maxThreads - kept.length);
   const normalToKeep = normal.slice(0, Math.min(normal.length, Math.ceil(remainingSlots * 0.6)));
   kept.push(...normalToKeep);
 
-  // Add background threads with remaining slots
-  const backgroundSlots = maxThreads - kept.length;
+  const backgroundSlots = Math.max(0, maxThreads - kept.length);
   const backgroundToKeep = background.slice(0, backgroundSlots);
   kept.push(...backgroundToKeep);
 
-  // Auto-resolve old background threads that didn't make the cut
   const autoResolved = background.slice(backgroundSlots).map(t => ({
     ...t,
     status: 'resolved',

@@ -58,6 +58,10 @@ export class ErrorBoundary extends React.Component {
             } catch (e) {
               console.warn('[ErrorBoundary] Failed to clear generated story:', e?.message || e);
             }
+            try {
+              const { clearComicPanelCache } = require('../services/ComicPanelService');
+              await clearComicPanelCache?.();
+            } catch (_e) { /* optional */ }
             this.handleRestart();
           },
         },
@@ -120,7 +124,7 @@ const styles = StyleSheet.create({
   message: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.md,
-    color: COLORS.text,
+    color: COLORS.textPrimary,
     textAlign: 'center',
     marginBottom: 32,
     lineHeight: 24,

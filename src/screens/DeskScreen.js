@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, Image as RNImage } from 'react-native';
+import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,6 +10,7 @@ import ScreenSurface from '../components/ScreenSurface';
 import NeonSign from '../components/NeonSign';
 import PressableScale from '../components/PressableScale';
 import Stagger from '../components/motion/Stagger';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
@@ -42,10 +44,6 @@ export default function DeskScreen({
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const underMap = storyCampaign?.underMap || {};
   const fragments = underMap?.fragments?.length || 0;
-  // A blurred reading and a thread The Other Reader claimed are both nodes and
-  // neither is a truth the player holds. The Codex already filters this list;
-  // the Desk counted them, so the aperture and the TRUTHS tag both overstated
-  // the map, and the count could exceed the relations that exist.
   const truths = (underMap?.nodes || [])
     .filter((n) => n && !n.unresolvedReading && !n.foilClaimed).length;
   const totalRelations = underMap?.relations?.length || 0;
@@ -55,6 +53,8 @@ export default function DeskScreen({
   const stir = underMap?.dailyStir || null;
   const stirFragment = dailyStirFragment(underMap);
   const mappingStreak = dailyStreak(underMap);
+  const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
+  const fullUnlockOwned = Boolean(progress?.fullUnlock);
   const nextStoryUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const [countdown, setCountdown] = useState(formatCountdown(nextStoryUnlockAt));
 
@@ -63,24 +63,33 @@ export default function DeskScreen({
   }, [onDrawDailyStir]);
 
   useEffect(() => {
-    if (!nextStoryUnlockAt) { setCountdown(null); return undefined; }
+    if (!nextStoryUnlockAt || !dailyPacingEnabled || fullUnlockOwned) {
+      setCountdown(null);
+      return undefined;
+    }
     const update = () => setCountdown(formatCountdown(nextStoryUnlockAt));
     update();
-    // The countdown renders seconds; at 5s it visibly skipped four of them.
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, [nextStoryUnlockAt]);
+  }, [nextStoryUnlockAt, dailyPacingEnabled, fullUnlockOwned]);
 
   const caseNumber = activeCase?.caseNumber || '001A';
   const chapterStr = caseNumber.slice(0, 3);
   const letter = caseNumber.slice(3, 4) || 'A';
   const storyChapter = storyCampaign.chapter || 1;
-  const completedSubchapters = Array.isArray(storyCampaign.completedCaseNumbers) ? storyCampaign.completedCaseNumbers.length : 0;
   const awaitingDecision = Boolean(storyCampaign.awaitingDecision && storyCampaign.pendingDecisionCase);
-  const storyLocked = Boolean(!awaitingDecision && nextStoryUnlockAt);
+  const unlockMs = nextStoryUnlockAt ? new Date(nextStoryUnlockAt).getTime() : 0;
+  const storyLocked = Boolean(
+    !awaitingDecision &&
+    dailyPacingEnabled &&
+    !fullUnlockOwned &&
+    Number.isFinite(unlockMs) &&
+    unlockMs > Date.now(),
+  );
   const completedCaseNumbers = Array.isArray(storyCampaign.completedCaseNumbers) ? storyCampaign.completedCaseNumbers : [];
   const branchingChoices = Array.isArray(storyCampaign.branchingChoices) ? storyCampaign.branchingChoices : [];
-  const caseRead = branchingChoices.some((bc) => bc?.caseNumber === caseNumber) || completedCaseNumbers.includes(caseNumber);
+  const caseRead = branchingChoices.some((bc) => bc?.caseNumber === caseNumber && bc?.isComplete !== false)
+    || completedCaseNumbers.includes(caseNumber);
   const caseCompleted = completedCaseNumbers.includes(caseNumber);
   const activeBeatIndex = caseCompleted
     ? 0
@@ -96,11 +105,10 @@ export default function DeskScreen({
   }));
 
   const solved = activeCase?.id ? progress.solvedCaseIds.includes(activeCase.id) : false;
-  // POST-GAME: the campaign froze after the final belief was sealed (chapter 12).
   const campaignDone = Boolean(storyCampaign.completed);
   const latestTheory = Array.isArray(underMap?.theories) && underMap.theories.length ? underMap.theories[0] : null;
   const teaser = campaignDone
-    ? 'Twelve chapters mapped. The file is closed — but the city keeps what you read into it, and the map remembers you.'
+    ? 'Twelve chapters mapped. The file is closed — but Marden keeps what you read into it, and the map remembers you.'
     : storyLocked && latestTheory?.interpretation
       ? `Your reading is sealed: "${latestTheory.interpretation}". When the lock lifts, the city answers it.`
       : !caseRead
@@ -123,11 +131,6 @@ export default function DeskScreen({
 
   const tap = (cb) => () => { Haptics.selectionAsync().catch(() => {}); cb?.(); };
 
-  // The primary CTA awaits a full generation, which on a cold cache runs about a
-  // minute. It had no pending state at all: after a gate elapsed the player
-  // tapped "Pick up the trail" and the Desk simply did nothing, so the natural
-  // response was to tap again and re-enter the same async handler. This is the
-  // one gateway with no diegetic cover.
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const runPrimary = useCallback(async (cb) => {
@@ -144,13 +147,9 @@ export default function DeskScreen({
   const onPrimary = campaignDone && onViewEnding
     ? onViewEnding
     : storyLocked && onPickUpTrail ? onPickUpTrail : onStartCase;
-  // The stir card only OPENS the map. It used to bank the +1 probe and advance
-  // the days-mapped streak on tap, before any thread was drawn, which made the
-  // reward unearnable: the real gates (drawing a true reading, or solving the
-  // daily word puzzle) then found the stir already resolved and no-op'd.
   const onDailyStirPress = tap(() => { onOpenCaseBoard?.(); });
 
-  const { moderateScale } = useResponsiveLayout();
+  useResponsiveLayout();
   const palette = useMemo(() => createCasePalette(activeCase), [activeCase]);
 
   return (
@@ -159,16 +158,22 @@ export default function DeskScreen({
       <View pointerEvents="none" style={styles.lampPool} />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
 
-        {/* rain-glass window with neon */}
+        {/* rain-glass graphic-novel window with neon */}
         <View style={styles.window}>
-          <LinearGradient
-            colors={['#0b0a12', '#161425', '#0c0a14']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
+          <Image
+            source={COMIC_SCREENS.desk_window}
             style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            pointerEvents="none"
           />
-          <View style={styles.windowTint} pointerEvents="none" />
-          <Text style={styles.windowIdLeft} pointerEvents="none">ASHPORT · 2:14 AM</Text>
+          <LinearGradient
+            colors={['rgba(10,8,12,0.58)', 'rgba(12,10,16,0.34)', 'rgba(10,8,10,0.72)']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <Text style={styles.windowIdLeft} pointerEvents="none">MARDEN · 2:14 AM</Text>
           <View style={styles.windowNeon} pointerEvents="none">
             <NeonSign logoSource={DEAD_LETTERS_LOGO} style={styles.neon} reducedMotion={reducedMotion} />
           </View>
@@ -183,7 +188,7 @@ export default function DeskScreen({
           <View style={styles.windowSill} pointerEvents="none" />
         </View>
 
-        <Text style={styles.idStrip}>JACK HALLOWAY · PRIVATE INVESTIGATOR</Text>
+        <Text style={styles.idStrip}>RAY COYLE · PRIVATE INVESTIGATOR</Text>
 
         <Stagger reducedMotion={reducedMotion} distance={16}>
           {/* the case dossier — aged paper folder */}
@@ -224,7 +229,7 @@ export default function DeskScreen({
                   {latestTheory?.interpretation ? `The city answers in ${countdown}` : `Next chapter unlocks in ${countdown}`}
                 </Text>
               ) : null}
-              {storyLocked && onBribe ? (
+              {storyLocked && !fullUnlockOwned && onBribe ? (
                 <Pressable onPress={tap(onBribe)}><Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text></Pressable>
               ) : null}
               {depth.total > 0 ? (

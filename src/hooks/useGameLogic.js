@@ -1,13 +1,23 @@
-import { useReducer, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useReducer, useCallback, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { dedupeWords, generateBoardGrid, STATUS, getCaseNumberById } from '../utils/gameLogic';
 import { getBoardProfile } from '../utils/caseNumbers';
-import { getStoryEntry, resolveStoryPathKey } from '../data/storyContent';
+import {
+  getStoryEntry,
+  resolveStoryPathKey,
+  subscribeGeneratedCache,
+  getGeneratedCacheVersion,
+} from '../data/storyContent';
 import { createBlankStoryCampaign } from '../storage/progressStorage';
 import { gameReducer, initialState } from '../context/gameReducer';
 import { mergeCaseWithStory } from '../utils/caseMerger';
 
 export function useGameLogic(cases, progress, updateProgress) {
   const [state, dispatch] = useReducer(gameReducer, initialState);
+  const storyCacheVersion = useSyncExternalStore(
+    subscribeGeneratedCache,
+    getGeneratedCacheVersion,
+    getGeneratedCacheVersion,
+  );
 
   // Hydrate reducer when persistence is ready
   useEffect(() => {
@@ -15,7 +25,6 @@ export function useGameLogic(cases, progress, updateProgress) {
   }, []);
 
   // Memoize story campaign to prevent unnecessary re-calcs if only timestamp changed
-  // We serialize specific fields that matter for the evidence board content
   const storyCampaign = progress.storyCampaign || createBlankStoryCampaign();
   const storyCampaignRef = useRef(storyCampaign);
   
@@ -23,9 +32,6 @@ export function useGameLogic(cases, progress, updateProgress) {
     const current = storyCampaign;
     const prev = storyCampaignRef.current;
 
-    // Check meaningful changes for board generation
-    // IMPORTANT: choiceHistory is critical for path key resolution in dynamic chapters
-    // IMPORTANT: branchingChoices is critical for path-specific decision lookup in C subchapters
     if (
         current.chapter !== prev.chapter ||
         current.subchapter !== prev.subchapter ||
@@ -41,13 +47,8 @@ export function useGameLogic(cases, progress, updateProgress) {
     return prev;
   }, [storyCampaign.chapter, storyCampaign.subchapter, storyCampaign.activeCaseNumber, storyCampaign.currentPathKey, (storyCampaign.completedCaseNumbers || []).length, (storyCampaign.choiceHistory || []).length, (storyCampaign.branchingChoices || []).length]);
 
-  // Derived Active Case
+  // Derived Active Case (re-evaluates whenever generatedStoryCache changes!)
   const activeCase = useMemo(() => {
-    // Primary: resolve by the reducer's active case id.
-    // Fallback: if that id is stale/unresolved, resolve by the story campaign's
-    // current activeCaseNumber BEFORE defaulting to cases[0]. Without this, a
-    // desynced activeCaseId silently snapped the player back to cases[0] (001A)
-    // after advancing past a final subchapter (the "1C -> 1A" bug).
     const baseCase =
       cases.find((c) => c.id === state.activeCaseId) ||
       (stableStoryCampaign?.activeCaseNumber
@@ -57,10 +58,9 @@ export function useGameLogic(cases, progress, updateProgress) {
       null;
     if (!baseCase) return null;
 
-    // Merge dynamic story data (outliers, narrative, themes)
+    // Merge dynamic story data (outliers, narrative, themes, generated title)
     const mergedCase = mergeCaseWithStory(baseCase, stableStoryCampaign, getStoryEntry);
 
-    // Resolve Board Grid
     const layout = state.boardLayouts[baseCase.id];
     const fallbackGrid = Array.isArray(mergedCase.board?.grid) ? mergedCase.board.grid : [];
     const resolvedGrid = Array.isArray(layout) && layout.length ? layout : fallbackGrid;
@@ -72,7 +72,7 @@ export function useGameLogic(cases, progress, updateProgress) {
         grid: resolvedGrid,
       },
     };
-  }, [state.activeCaseId, cases, state.boardLayouts, stableStoryCampaign]);
+  }, [state.activeCaseId, cases, state.boardLayouts, stableStoryCampaign, storyCacheVersion]);
 
   const assignBoardLayout = useCallback(
     (caseData, { force = false, skipDispatch = false } = {}) => {

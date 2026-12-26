@@ -13,7 +13,7 @@ import { SPACING, RADIUS } from '../constants/layout';
 
 const SHARE_MESSAGE = [
   'Dead Letters',
-  'Map a hidden reality beneath Ashport.',
+  'Map a hidden reality beneath Marden.',
   'Read the letters, sense anomalies, and seal what you believe.',
   'https://deadletters.app/game',
 ].join('\n');
@@ -47,7 +47,6 @@ export default function MenuScreen({
           <Text style={styles.title}>MENU</Text>
         </View>
 
-        {/* Replayability Features Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
             <MaterialCommunityIcons name="trophy" size={18} color={COLORS.amberLight} /> Under-Map Records
@@ -90,7 +89,7 @@ export default function MenuScreen({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>About Dead Letters</Text>
           <Text style={styles.body}>
-            Dead Letters is a branching sci-fi mystery about mapping a hidden layer of Ashport. Read the letters, collect impossible fragments, connect them on the Under-Map, and commit beliefs the story can bear out or subvert.
+            Dead Letters is a branching graphic-novel mystery about mapping a hidden layer of Marden. Read the letters, collect impossible fragments, connect them on the Under-Map, and commit beliefs the story can bear out or subvert.
           </Text>
           <Text style={styles.body}>Version 1.0.0 - Season 1: The Under-Map</Text>
         </View>
@@ -98,7 +97,7 @@ export default function MenuScreen({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Need a refresher?</Text>
           <Text style={styles.body}>
-            Read carefully. Tap colored anomalies to pin fragments, connect related fragments to surface truths, then seal the belief Ashport will test.
+            Read carefully. Tap colored anomalies to pin fragments, connect related fragments to surface truths, then seal the belief Marden will test.
           </Text>
           <PrimaryButton label="Replay Tutorial" onPress={onReplayTutorial} />
         </View>
@@ -106,7 +105,7 @@ export default function MenuScreen({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Share Dead Letters</Text>
           <Text style={styles.body}>
-            Invite another reader. Every map of Ashport tells a different truth.
+            Invite another reader. Every map of Marden tells a different truth.
           </Text>
           <PrimaryButton label="Share the Game" onPress={handleShare} />
         </View>

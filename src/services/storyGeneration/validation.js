@@ -6,6 +6,8 @@ import {
   REVEAL_TIMING,
   SETUP_PAYOFF_REGISTRY,
 } from '../../data/storyBible';
+import { normalizeVisualBeat } from '../../data/visualBible';
+import { TASK_THINKING_LEVELS } from '../../constants/gemini';
 import { saveStoryContext } from '../../storage/generatedStoryStorage';
 import {
   DECISION_CONTENT_LAYER1_SCHEMA,
@@ -53,6 +55,7 @@ class ValidationMethods {
     // Track character relationship states based on path personality
     if (this.pathPersonality) {
       checkpoint.characterStates = {
+        protagonistPersonality: this.pathPersonality.narrativeStyle,
         jackPersonality: this.pathPersonality.narrativeStyle,
         riskTolerance: this.pathPersonality.riskTolerance,
         scores: this.pathPersonality.scores,
@@ -82,11 +85,11 @@ class ValidationMethods {
     // ABSOLUTE_FACTS + CONSISTENCY_RULES in the prompt and by downstream validators.
 
     // Character state contradictions
-    if (checkpoint.characterStates.jackPersonality) {
+    if (checkpoint.characterStates.protagonistPersonality || checkpoint.characterStates.jackPersonality) {
       const isMethodical = checkpoint.characterStates.riskTolerance === 'low';
-      const hasRecklessAction = /jack\s+(charged|rushed|stormed)/i.test(factText);
+      const hasRecklessAction = /\b(?:ray|coyle)\s+(?:charged|rushed|stormed)\b/i.test(factText);
       if (isMethodical && hasRecklessAction) {
-        issues.push('Character behavior contradiction: Methodical Jack acting recklessly');
+        issues.push('Character behavior contradiction: Methodical Ray acting recklessly');
       }
     }
 
@@ -271,31 +274,46 @@ class ValidationMethods {
     const cleanDetails = (details) => (Array.isArray(details)
       ? details.map((d) => (d && typeof d.phrase === 'string' ? { ...d, phrase: clean(d.phrase) } : d))
       : details);
+    const cleanBeat = (vb) => (vb && typeof vb === 'object' ? normalizeVisualBeat(vb) : undefined);
 
-    // Clean the shared opening prose (preserving paragraph structure).
+    // Clean the shared opening prose (preserving paragraph structure) and visualBeat.
+    const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat);
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
-      ? { ...branchingNarrative.opening, text: clean(branchingNarrative.opening.text), details: cleanDetails(branchingNarrative.opening.details) }
+      ? {
+        ...branchingNarrative.opening,
+        text: clean(branchingNarrative.opening.text),
+        details: cleanDetails(branchingNarrative.opening.details),
+        ...(openingBeat ? { visualBeat: openingBeat } : {}),
+      }
       : branchingNarrative.opening;
 
     const firstChoice = branchingNarrative.firstChoice || {};
     const firstOptions = Array.isArray(firstChoice.options) ? firstChoice.options : [];
-    const normalizedFirstOptions = firstOptions.map((opt, idx) => ({
-      ...opt,
-      key: normalizeFirstKey(opt?.key, idx),
-      ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
-      ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
-    }));
+    const normalizedFirstOptions = firstOptions.map((opt, idx) => {
+      const optBeat = cleanBeat(opt?.visualBeat);
+      return {
+        ...opt,
+        key: normalizeFirstKey(opt?.key, idx),
+        ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
+        ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
+        ...(optBeat ? { visualBeat: optBeat } : {}),
+      };
+    });
 
     const secondChoices = Array.isArray(branchingNarrative.secondChoices) ? branchingNarrative.secondChoices : [];
     const normalizedSecondChoices = secondChoices.map((sc, scIdx) => {
       const afterChoice = normalizeFirstKey(sc?.afterChoice, scIdx);
       const options = Array.isArray(sc?.options) ? sc.options : [];
-      const normalizedOptions = options.map((opt, optIdx) => ({
-        ...opt,
-        key: normalizeSecondKey(afterChoice, opt?.key, optIdx),
-        ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
-        ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
-      }));
+      const normalizedOptions = options.map((opt, optIdx) => {
+        const optBeat = cleanBeat(opt?.visualBeat);
+        return {
+          ...opt,
+          key: normalizeSecondKey(afterChoice, opt?.key, optIdx),
+          ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
+          ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
+          ...(optBeat ? { visualBeat: optBeat } : {}),
+        };
+      });
       return {
         ...sc,
         afterChoice,
@@ -401,7 +419,6 @@ class ValidationMethods {
       // condense it so the id stays stable and the board caption stays readable.
       const label = rawLabel.length > 40 ? this._shortFragmentLabel(rawLabel) : rawLabel;
       if (!label) continue;
-      if (!label) continue;
       const kind = KINDS.has(f.kind) ? f.kind : 'phenomenon';
       const key = `${kind}:${label.toLowerCase()}`;
       if (seen.has(key)) continue;
@@ -418,7 +435,7 @@ class ValidationMethods {
         phrase: f.phrase ? this._cleanBranchingProse(String(f.phrase)).trim() : '',
         anomalous: f.anomalous != null ? !!f.anomalous : true,
       });
-      if (out.length >= 6) break;
+      if (out.length >= 12) break;
     }
     return out;
   }
@@ -569,34 +586,34 @@ class ValidationMethods {
       case 'place|symbol': {
         const sym = byKind('symbol');
         const place = byKind('place');
-        revelation = `The ${sym} is cut into ${place} — the mark and the ground are the same claim.`;
+        revelation = `The ${sym} is cut into ${place}. The mark and the ground are the same claim.`;
         falseReadings = [`The ${sym} is just old graffiti on ${place}.`, `${place} and the ${sym} have nothing to do with each other.`];
         break;
       }
       case 'person|phenomenon': {
         const per = byKind('person');
         const phe = byKind('phenomenon');
-        revelation = `The ${phe} clings to ${per} — it follows wherever they go.`;
+        revelation = `The ${phe} clings to ${per}. It follows wherever they go.`;
         falseReadings = [`${per} only happened to be near the ${phe}.`, `The ${phe} is a trick of the light, nothing to do with ${per}.`];
         break;
       }
       case 'person|place': {
         const per = byKind('person');
         const place = byKind('place');
-        revelation = `${place} remembers ${per} — it still holds the shape of their passing.`;
+        revelation = `${place} remembers ${per}. It still holds the shape of their passing.`;
         falseReadings = [`${per} has never set foot in ${place}.`, `It is coincidence that ${per} and ${place} keep surfacing together.`];
         break;
       }
       case 'phenomenon|symbol': {
         const sym = byKind('symbol');
         const phe = byKind('phenomenon');
-        revelation = `The ${sym} is what sets the ${phe} loose — the mark is the trigger.`;
+        revelation = `The ${sym} is what sets the ${phe} loose. The mark is the trigger.`;
         falseReadings = [`The ${phe} would happen with or without the ${sym}.`, `The ${sym} is decorative; the ${phe} is unrelated.`];
         break;
       }
       default: {
-        revelation = `${fa.label} and ${fb.label} keep surfacing together — two faces of one hidden thing.`;
-        falseReadings = [`${fa.label} and ${fb.label} are unconnected; the city is full of echoes.`, `One explains the other in an ordinary way — nothing hidden here.`];
+        revelation = `${fa.label} and ${fb.label} keep surfacing together, two faces of one hidden thing.`;
+        falseReadings = [`${fa.label} and ${fb.label} are unconnected; the city is full of echoes.`, `One explains the other in an ordinary way, nothing hidden here.`];
       }
     }
     return { aLabel: fa.label, bLabel: fb.label, revelation, falseReadings, scope: 'chapter' };
@@ -994,6 +1011,7 @@ class ValidationMethods {
     const antagonistName = ABSOLUTE_FACTS?.antagonist?.trueName || '';
     const protagonistLast = protagonistName.trim().split(/\s+/).slice(-1)[0];
     const antagonistLast = antagonistName.trim().split(/\s+/).slice(-1)[0];
+    const cityName = String(ABSOLUTE_FACTS?.setting?.city || '').trim();
 
     const add = (correct, wrong) => {
       if (!correct || !Array.isArray(wrong) || wrong.length === 0) return;
@@ -1001,24 +1019,30 @@ class ValidationMethods {
     };
 
     // Only include known variants for canonical characters to avoid drift.
-    if (protagonistLast && /^halloway$/i.test(protagonistLast)) {
+    if (protagonistLast && /^coyle$/i.test(protagonistLast)) {
+      add(protagonistLast, ['coyel', 'coile', 'koyle']);
+    } else if (protagonistLast && /^halloway$/i.test(protagonistLast)) {
       add(protagonistLast, ['hallaway', 'holloway', 'haloway', 'hallo way']);
     }
-    if (antagonistLast && /^blackwell$/i.test(antagonistLast)) {
+    if (antagonistLast && /^perrin$/i.test(antagonistLast)) {
+      add(antagonistLast, ['perin', 'perren', 'perrinne']);
+    } else if (antagonistLast && /^blackwell$/i.test(antagonistLast)) {
       add(antagonistLast, ['blackwood', 'blackwel', 'black well']);
+    }
+    if (cityName && /^marden$/i.test(cityName)) {
+      add(cityName, ['mardin', 'mardden']);
     }
 
     return misspellings;
   }
 
   /**
-   * Fix common typos locally without calling the LLM
-   * This prevents expensive API calls for simple string replacements
+   * Fix common typos locally without calling the LLM.
+   * Applies across both canonical narrative AND every branchingNarrative segment.
    */
   _fixTyposLocally(content) {
-    if (!content?.narrative) return content;
+    if (!content || (!content.narrative && !content.branchingNarrative)) return content;
 
-    let narrative = content.narrative;
     let fixCount = 0;
 
     const typoFixes = [];
@@ -1038,18 +1062,66 @@ class ValidationMethods {
 
     const cityName = String(ABSOLUTE_FACTS?.setting?.city || '').trim();
     const cityLower = cityName.toLowerCase();
-    if (cityLower === 'ashport') {
+    if (cityLower === 'marden') {
+      typoFixes.push({ pattern: /\bmardin's\b/gi, replacement: `${cityName}'s` });
+      typoFixes.push({ pattern: /\bmardden's\b/gi, replacement: `${cityName}'s` });
+    } else if (cityLower === 'ashport') {
       const cityPossessive = cityName.endsWith('s') ? `${cityName}'` : `${cityName}'s`;
       typoFixes.push({ pattern: /\bashport's\b/gi, replacement: cityPossessive });
       typoFixes.push({ pattern: /\bash port\b/gi, replacement: cityName });
     }
 
-    for (const { pattern, replacement } of typoFixes) {
-      const before = narrative;
-      narrative = narrative.replace(pattern, replacement);
-      if (before !== narrative) {
-        fixCount++;
+    const applyFixes = (text) => {
+      if (typeof text !== 'string' || !text) return text;
+      let updated = text;
+      for (const { pattern, replacement } of typoFixes) {
+        const before = updated;
+        updated = updated.replace(pattern, replacement);
+        if (before !== updated) {
+          fixCount++;
+        }
       }
+      return updated;
+    };
+
+    const narrative = typeof content.narrative === 'string' ? applyFixes(content.narrative) : content.narrative;
+    let branchingNarrative = content.branchingNarrative;
+    if (branchingNarrative && typeof branchingNarrative === 'object') {
+      branchingNarrative = {
+        ...branchingNarrative,
+        ...(branchingNarrative.opening
+          ? {
+            opening: {
+              ...branchingNarrative.opening,
+              text: applyFixes(branchingNarrative.opening.text),
+            },
+          }
+          : {}),
+        ...(branchingNarrative.firstChoice
+          ? {
+            firstChoice: {
+              ...branchingNarrative.firstChoice,
+              options: (branchingNarrative.firstChoice.options || []).map((opt) => (
+                opt && typeof opt.response === 'string'
+                  ? { ...opt, response: applyFixes(opt.response) }
+                  : opt
+              )),
+            },
+          }
+          : {}),
+        ...(Array.isArray(branchingNarrative.secondChoices)
+          ? {
+            secondChoices: branchingNarrative.secondChoices.map((sc) => ({
+              ...sc,
+              options: (sc?.options || []).map((opt) => (
+                opt && typeof opt.response === 'string'
+                  ? { ...opt, response: applyFixes(opt.response) }
+                  : opt
+              )),
+            })),
+          }
+          : {}),
+      };
     }
 
     if (fixCount > 0) {
@@ -1059,19 +1131,22 @@ class ValidationMethods {
     return {
       ...content,
       narrative,
+      branchingNarrative,
     };
   }
 
   /**
    * Validate content against established facts - COMPREHENSIVE VERSION
    * Checks for: name spelling, timeline, setting, character behavior, relationship states,
-   * plot continuity, and path personality consistency
+   * plot continuity, and path personality consistency across ALL branching prose.
    */
   _validateConsistency(content, context) {
     const issues = [];
     const warnings = []; // Non-blocking issues
-    const narrative = content.narrative.toLowerCase();
-    const narrativeOriginal = content.narrative;
+    const canonicalNarrative = content.narrative || '';
+    const allBranchingText = this._collectBranchingText(content.branchingNarrative);
+    const narrativeOriginal = allBranchingText || canonicalNarrative;
+    const narrative = narrativeOriginal.toLowerCase();
 
     // =========================================================================
     // CATEGORY 1: NAME AND SPELLING CONSISTENCY
@@ -1081,12 +1156,8 @@ class ValidationMethods {
 
     nameChecks.forEach(({ wrong, correct }) => {
       wrong.forEach(misspelling => {
-        // Use word boundary regex instead of includes() to prevent false positives
-        // e.g., correct spelling "halloway" should NOT match misspelling "hallway"
-        // e.g., correct spelling "blackwell" should NOT match misspelling "blackwel"
         const trimmedMisspelling = misspelling.trim();
         const escapedMisspelling = trimmedMisspelling.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        // Handle multi-word misspellings like "black well" -> /\bblack\s+well\b/
         const patternStr = escapedMisspelling.replace(/\s+/g, '\\s+');
         const pattern = new RegExp(`\\b${patternStr}\\b`, 'i');
         if (pattern.test(narrative)) {
@@ -1099,9 +1170,7 @@ class ValidationMethods {
     // CATEGORY 2: STORY DAY CONSISTENCY
     // =========================================================================
     // NOTE: storyDay field was removed from schema - now handled via <scene_requirements> in the system prompt.
-    // The LLM determines storyDay internally (Chapter N = Day N) without outputting it.
-    // NOTE: Character-specific timeline validations removed - only Jack and Victoria are canonical.
-    // The LLM has creative freedom to generate supporting characters with their own timelines.
+    // Only Ray Coyle and Margot Perrin are canonical; supporting characters are generated freely.
 
     // Check for relative time references that could cause drift
     const relativeTimePatterns = [
@@ -1118,25 +1187,20 @@ class ValidationMethods {
     // =========================================================================
     // CATEGORY 2.75: CHOICE CAUSALITY (Respect the most recent player decision)
     // =========================================================================
-    // If this is the first subchapter of a new chapter, the narrative must quickly reflect
-    // the last decision's immediate consequence. This prevents "generic reset" feeling.
     if (
       context?.currentPosition?.subchapter === 1 &&
       context?.currentPosition?.chapter > 1 &&
       context?.lastDecision &&
       context?.lastDecision?.chapter === context.currentPosition.chapter - 1
     ) {
-      const prefix = narrativeOriginal
+      const prefix = (canonicalNarrative || narrativeOriginal)
         .split(/\s+/)
         .slice(0, 200)
         .join(' ')
         .toLowerCase();
 
-      // Stopwords used for choice-causality keyword extraction.
-      // Include common noir/setting tokens so we don't get false positives like "truth/rain/case".
-      // NOTE: Only includes canonical characters (Jack, Victoria/Blackwell) - others are LLM-generated.
       const stop = new Set([
-        'jack', 'halloway', 'ashport', 'victoria', 'blackwell',
+        'ray', 'coyle', 'marden', 'margot', 'perrin',
         'said', 'the', 'and', 'that', 'with', 'from', 'into', 'then', 'over', 'under',
         'were', 'was', 'had', 'have', 'this', 'there', 'their', 'they', 'them', 'what',
         'when', 'where', 'which', 'while', 'because', 'before', 'after', 'could', 'would',
@@ -1153,7 +1217,6 @@ class ValidationMethods {
           .filter(w => w.length >= 4 && !stop.has(w))
       )].slice(0, 10);
 
-      // Use word-based prefix matching to prevent false positives (e.g., "case" matching "showcase")
       const prefixWords = prefix.match(/\b\w+\b/g) || [];
       const hitCount = keywords.reduce((acc, k) => {
         const found = prefixWords.some(pw => {
@@ -1163,9 +1226,6 @@ class ValidationMethods {
         return acc + (found ? 1 : 0);
       }, 0);
       if (hitCount === 0 && keywords.length > 0) {
-        // Log as WARNING only - keyword matching is too simplistic for natural language.
-        // The LLM may use synonyms/paraphrases that are semantically correct but don't
-        // match our literal keywords. Trust the prompt instructions instead.
         warnings.push(
           `[Keyword check] No literal keyword matches in first 200 words for decision "${context.lastDecision.optionKey}". Keywords checked: [${keywords.slice(0, 5).join(', ')}]. This is usually fine - LLM likely used synonyms.`
         );
@@ -1188,42 +1248,31 @@ class ValidationMethods {
 
     // =========================================================================
     // CATEGORY 4: CHARACTER BEHAVIOR CONSISTENCY (Based on path personality)
-    // NOTE: jackActionStyle, jackRiskLevel, jackBehaviorDeclaration were removed from schema.
-    // Behavior consistency is now validated through narrative text analysis only.
-    // The LLM handles behavior planning internally via <scene_requirements> in the system prompt.
     // =========================================================================
     if (context.pathPersonality) {
       const personality = context.pathPersonality;
 
-      // Check for personality-inconsistent behavior in narrative text
-      // NOTE: These are now warnings only since we can't detect emotional state exceptions
-      // without the schema field. Trust the <scene_requirements> system prompt guidance.
       if (personality.riskTolerance === 'low') {
-        // Methodical Jack shouldn't suddenly be reckless
-        const recklessBehavior = /\b(?:i|jack)\s+(?:rushed|stormed|lunged|burst|barreled)\s+(?:in|into|through|forward)\b/i;
-        const chargedAction = /\b(?:i|jack)\s+charged\s+(?:in|into|through|forward|at)\b/i;
+        const recklessBehavior = /\b(?:i|ray|coyle)\s+(?:rushed|stormed|lunged|burst|barreled)\s+(?:in|into|through|forward)\b/i;
+        const chargedAction = /\b(?:i|ray|coyle)\s+charged\s+(?:in|into|through|forward|at)\b/i;
 
         if (recklessBehavior.test(narrativeOriginal) || chargedAction.test(narrativeOriginal)) {
-          warnings.push('Methodical Jack is acting recklessly (rushed/charged/stormed). Verify this fits the scene context.');
+          warnings.push('Methodical Ray is acting recklessly (rushed/charged/stormed). Verify this fits the scene context.');
         }
 
-        // Check for impulsive actions
-        const impulsiveActions = /\bwithout\s+(?:thinking|hesitation|a\s+second\s+thought)\b|\b(?:i|jack)\s+(?:grabbed|lunged|dove|leapt)\s+(?:at|for|toward)\b/i;
+        const impulsiveActions = /\bwithout\s+(?:thinking|hesitation|a\s+second\s+thought)\b|\b(?:i|ray|coyle)\s+(?:grabbed|lunged|dove|leapt)\s+(?:at|for|toward)\b/i;
         if (impulsiveActions.test(narrativeOriginal)) {
-          warnings.push('Methodical Jack is acting impulsively. Verify this fits the scene context.');
+          warnings.push('Methodical Ray is acting impulsively. Verify this fits the scene context.');
         }
       } else if (personality.riskTolerance === 'high') {
-        // Aggressive Jack shouldn't suddenly become overly cautious
-        // Note: For aggressive->cautious, we use warnings (not errors) since this is less narratively jarring
-        const overlyPrudent = /\b(?:i|jack)\s+(?:hesitated\s+for\s+(?:a\s+)?long|wavered|second-guessed|held\s+back|waited\s+patiently|decided\s+to\s+wait)\b/i;
+        const overlyPrudent = /\b(?:i|ray|coyle)\s+(?:hesitated\s+for\s+(?:a\s+)?long|wavered|second-guessed|held\s+back|waited\s+patiently|decided\s+to\s+wait)\b/i;
         if (overlyPrudent.test(narrativeOriginal)) {
-          warnings.push('Aggressive Jack is showing cautious behavior (hesitated/wavered). Consider if this fits the scene context.');
+          warnings.push('Aggressive Ray is showing cautious behavior (hesitated/wavered). Consider if this fits the scene context.');
         }
 
-        // Check for excessive deliberation
-        const excessiveDeliberation = /\b(?:i|jack)\s+(?:carefully\s+considered|weighed\s+(?:my|the)\s+options|took\s+(?:my|his)\s+time\s+(?:to|before))\b/i;
+        const excessiveDeliberation = /\b(?:i|ray|coyle)\s+(?:carefully\s+considered|weighed\s+(?:my|the|his)\s+options|took\s+(?:my|his)\s+time\s+(?:to|before))\b/i;
         if (excessiveDeliberation.test(narrativeOriginal)) {
-          warnings.push('Aggressive Jack is deliberating excessively. Consider if this fits the scene context.');
+          warnings.push('Aggressive Ray is deliberating excessively. Consider if this fits the scene context.');
         }
       }
     }
@@ -1335,7 +1384,7 @@ class ValidationMethods {
     // CATEGORY 8: WORD COUNT VALIDATION (WARNINGS ONLY)
     // Expansion was causing text corruption so short narratives are now accepted
     // =========================================================================
-    const wordCount = narrativeOriginal.split(/\s+/).filter(w => w.length > 0).length;
+    const wordCount = (canonicalNarrative || narrativeOriginal).split(/\s+/).filter(w => w.length > 0).length;
     const targetWords = GENERATION_CONFIG?.wordCount?.target || MIN_WORDS_PER_SUBCHAPTER;
     if (wordCount < MIN_WORDS_PER_SUBCHAPTER) {
       warnings.push(`Narrative shorter than minimum: ${wordCount} words (minimum ${MIN_WORDS_PER_SUBCHAPTER})`);
@@ -1659,7 +1708,7 @@ class ValidationMethods {
     const underMapExplicit = /\b(?:under-?map|threshold\s+(?:opened|gaped|unlatched)|the\s+city\s+rewrote\s+itself|map\s+that\s+wasn['']t\s+a\s+map)\b/i;
     // Before the reveal point, explicit Under-Map references are premature
     if (isBeforeReveal && underMapExplicit.test(narrativeOriginal)) {
-      issues.push(`PREMATURE REVEAL: The Under-Map must remain plausibly deniable before the end of Chapter ${revealLabel}.`);
+      issues.push(`PREMATURE REVELATION: The Under-Map must remain plausibly deniable before the end of Chapter ${revealLabel}.`);
     }
     // In the reveal subchapter itself, only the ending should have the undeniable reveal
     if (isRevealSubchapter && underMapExplicit.test(narrativeOriginal)) {
@@ -1692,78 +1741,27 @@ class ValidationMethods {
     const s = String(issue || '');
     if (!s) return false;
 
-    // =======================================================================
-    // HARD FAILURES - Story-breaking issues that must be fixed
-    //
-    // Philosophy: We want a "pretty great" 12-chapter experience while
-    // ensuring generation succeeds. Hard failures are reserved for:
-    // 1. Things that confuse the player about basic facts
-    // 2. Things that break player agency (their choices must matter)
-    // 3. Things that create logical impossibilities
-    // =======================================================================
-
-    // --- TIER 1: IDENTITY & WORLD FACTS ---
+    // --- TIER 1: IDENTITY, POV & WORLD FACTS ---
     // Critical name misspellings that would confuse the player
     if (s.startsWith('Name misspelled:')) return true;
-
-    // Avoid hardcoding noir-era “signature” constraints here; story bible enforces voice/tone.
+    // Third-person limited POV violation in narration breaks immersion across branches
+    if (s.startsWith('POV VIOLATION:')) return true;
 
     // --- TIER 2: PLAYER AGENCY (Critical for branching narrative) ---
-    // If the player made a choice, the story MUST reflect that choice
-    // This is the core promise of a branching narrative game
-    //
-    // NOTE: CHOICE RESPECT VIOLATION removed from critical issues (2024-12).
-    // The keyword-matching validation is too simplistic - it fails when the LLM
-    // uses synonyms/paraphrases (e.g., "confront" vs "face", "suspect" vs "man").
-    // Gemini 3 is smart enough to respect player choices without literal keyword checks.
-    // The prompt already contains strong instructions to reflect decisions.
-    // Keeping keyword check as WARNING only (not critical) to avoid expensive retries.
-    //
-    // if (s.startsWith('CHOICE RESPECT VIOLATION:')) return true;  // DISABLED - false positives
     if (s.includes('contradicts player choice')) return true;
     if (s.includes('ignores chosen path')) return true;
 
     // --- TIER 3: LOGICAL IMPOSSIBILITIES ---
-    // Dead characters cannot appear alive without explanation
     if (s.includes('character is dead') && s.includes('appears alive')) return true;
     if (s.includes('deceased character speaking')) return true;
-
-    // Major revelations cannot be "re-discovered" - breaks mystery pacing
     if (s.includes('already revealed') && s.includes('re-discovers')) return true;
 
-    // NOTE: Character-specific timeline blocking rules removed.
-    // Only Jack and Victoria are canonical - LLM has creative freedom for supporting characters.
-
-    // --- TIER 4: STORY DAY CONSISTENCY ---
-    // The story spans exactly 12 days, one per chapter. Wrong day = confusion.
+    // --- TIER 4: STORY DAY & PLAYABILITY CONSISTENCY ---
     if (s.startsWith('STORY DAY MISMATCH:')) return true;
     if (s.startsWith('UNDERMAP PLAYABILITY:')) return true;
 
     // --- TIER 6: PREMATURE REVELATIONS ---
-    // The mystery has a carefully designed revelation gradient.
-    // Revealing major twists too early ruins the entire experience.
     if (s.startsWith('PREMATURE REVELATION:')) return true;
-
-    // =======================================================================
-    // SOFT FAILURES - Convert to warnings, don't block generation
-    // These matter for quality but players are forgiving of minor issues
-    // =======================================================================
-
-    // Branching narrative word count - validation still runs, but as warning only
-    // Schema now instructs LLM to generate correct lengths, so retries are wasteful
-    // if (s.includes('response too short:')) return true;  // DISABLED - warning only
-    // if (s.includes('opening too short:')) return true;   // DISABLED - warning only
-    // if (s.includes('total too short:')) return true;     // DISABLED - warning only
-
-    // Thread continuity - important but not worth failing over
-    // if (s.startsWith('THREAD CONTINUITY VIOLATION:')) return true;  // DISABLED
-    // if (s.startsWith('OVERDUE THREAD ERROR:')) return true;  // DISABLED
-
-    // Timeline approximations (vague references) - close enough is fine
-    // if (s.includes('Timeline approximation')) return true;  // DISABLED
-
-    // Personality enforcement - Jack can have emotional moments
-    // if (s.startsWith('PERSONALITY VIOLATION:')) return true;  // DISABLED
 
     return false;
   }
@@ -1944,20 +1942,19 @@ class ValidationMethods {
 
   /**
    * Validate character voice consistency in dialogue
-   * Ensures Victoria sounds distinct and matches her established voice
-   * NOTE: Only Jack and Victoria are canonical characters - LLM has freedom for others
+   * Ensures Margot Perrin sounds distinct and matches her established voice
+   * NOTE: Only Ray Coyle and Margot Perrin are canonical characters - LLM has freedom for others
    */
   _validateCharacterVoices(narrative) {
     const issues = [];
     const warnings = [];
 
-    // Only Victoria has canonical voice constraints - other characters are LLM-generated
-    // Victoria should never sound casual or use slang
-    const victoriaDialogue = narrative.match(/(?:victoria|blackwell)\s+(?:said|spoke|replied|whispered)[^""\u201C\u201D]*[""\u201C]([^""\u201C\u201D]+)[""\u201D]/gi) || [];
-    for (const match of victoriaDialogue) {
+    // Margot Perrin should never sound casual or use slang
+    const antagonistDialogue = narrative.match(/(?:margot|perrin)\s+(?:said|spoke|replied|whispered)[^""\u201C\u201D]*[""\u201C]([^""\u201C\u201D]+)[""\u201D]/gi) || [];
+    for (const match of antagonistDialogue) {
       const text = match.match(/[""\u201C]([^""\u201C\u201D]+)[""\u201D]/)?.[1] || '';
       if (/\b(?:gonna|gotta|ain't|ya|hey|buddy|pal|like,?\s+you\s+know|whatever)\b/i.test(text)) {
-        issues.push('Victoria uses overly casual language - should be elegant and formal');
+        issues.push('Margot Perrin uses overly casual language - should be poised and precise');
       }
     }
 
@@ -2017,7 +2014,7 @@ Check if each critical thread above is addressed through dialogue or action (not
 
 ## ABSOLUTE FACTS (Cannot be contradicted):
 - ${protagonist.fullName}: ${protagonist.age} years old; ${protagonist.formerTitle.toLowerCase()}; ${protagonist.currentStatus.toLowerCase()}; initially does NOT know the Under-Map is real
-- ${antagonist.trueName}: sends dead letters with ${antagonist.communication.ink.toLowerCase()}; guides Jack via rules and routes
+- ${antagonist.trueName}: sends dead letters with ${antagonist.communication.ink.toLowerCase()}; guides Ray via rules and routes
 - Setting: modern ${setting.city}; hidden layer threaded through infrastructure; no Tolkien-style medieval fantasy
 - Reveal timing: first undeniable "the world is not what it seems" reveal occurs at the END of ${revealLabel}, not earlier
 - Other characters: The LLM has creative freedom to generate supporting characters as needed
@@ -2060,7 +2057,7 @@ If no issues found, return: { "hasIssues": false, "issues": [], "suggestions": [
             required: ['hasIssues', 'issues', 'suggestions', 'unaddressedThreads', 'confidence'],
           },
           traceId: `validation-${Date.now()}`,
-          thinkingLevel: 'low', // Fast validation, don't need deep reasoning
+          thinkingLevel: TASK_THINKING_LEVELS.validation || 'minimal',
         }
       );
 
@@ -2287,10 +2284,10 @@ If no issues found, return: { "hasIssues": false, "issues": [], "suggestions": [
       patterns.push(new RegExp(keywords.slice(0, 2).join('.*').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\.\\\*/g, '.{0,100}'), 'i'));
     }
 
-    // Only Victoria Blackwell is a canonical character with predefined patterns
+    // Only Margot Perrin is a canonical antagonist with predefined patterns
     // Other characters are LLM-generated and don't need specific detection patterns
-    if (/\bvictoria\b/i.test(setupLower)) {
-      patterns.push(/victoria.*(?:know|knew|knows|watch|watched|map|mapped|cartograph)/i, /blackwell.*(?:secret|rules?|map|cartograph|glyph)/i);
+    if (/\b(?:margot|perrin)\b/i.test(setupLower)) {
+      patterns.push(/margot.*(?:know|knew|knows|watch|watched|map|mapped|cartograph)/i, /perrin.*(?:secret|rules?|map|cartograph|glyph)/i);
     }
 
     return patterns;
@@ -2388,18 +2385,55 @@ If no issues found, return: { "hasIssues": false, "issues": [], "suggestions": [
       }
     }
 
-    // Check that Victoria confrontation happens
+    // Check that Margot Perrin confrontation happens
     if (chapter === 12) {
-      const victoriaThread = context.narrativeThreads?.find(t =>
-        t.description?.toLowerCase().includes('victoria') ||
-        t.description?.toLowerCase().includes('blackwell')
+      const antagonistThread = context.narrativeThreads?.find(t =>
+        t.description?.toLowerCase().includes('margot') ||
+        t.description?.toLowerCase().includes('perrin')
       );
-      if (!victoriaThread || victoriaThread.status !== 'resolved') {
-        warnings.push('Final chapter should include climactic confrontation involving Victoria Blackwell');
+      if (!antagonistThread || antagonistThread.status !== 'resolved') {
+        warnings.push('Final chapter should include climactic confrontation involving Margot Perrin');
       }
     }
 
     return { issues, warnings };
+  }
+
+  /**
+   * Preserve visualBeat metadata across a prose repair pass when the repair omits it.
+   */
+  _mergePreservedVisualBeats(repairedBn, originalBn) {
+    if (!repairedBn || !originalBn) return repairedBn;
+    const merged = { ...repairedBn };
+    if (merged.opening && !merged.opening.visualBeat && originalBn.opening?.visualBeat) {
+      merged.opening = { ...merged.opening, visualBeat: originalBn.opening.visualBeat };
+    }
+    if (Array.isArray(merged.firstChoice?.options) && Array.isArray(originalBn.firstChoice?.options)) {
+      const origFirst = new Map(originalBn.firstChoice.options.map((o) => [String(o?.key || '').toUpperCase(), o]));
+      merged.firstChoice = {
+        ...merged.firstChoice,
+        options: merged.firstChoice.options.map((o) => {
+          const prev = origFirst.get(String(o?.key || '').toUpperCase());
+          return !o?.visualBeat && prev?.visualBeat ? { ...o, visualBeat: prev.visualBeat } : o;
+        }),
+      };
+    }
+    if (Array.isArray(merged.secondChoices) && Array.isArray(originalBn.secondChoices)) {
+      const origSecond = new Map();
+      originalBn.secondChoices.forEach((sc) => {
+        (sc?.options || []).forEach((o) => {
+          if (o?.key && o?.visualBeat) origSecond.set(String(o.key).toUpperCase(), o.visualBeat);
+        });
+      });
+      merged.secondChoices = merged.secondChoices.map((sc) => ({
+        ...sc,
+        options: (sc?.options || []).map((o) => {
+          const prevBeat = origSecond.get(String(o?.key || '').toUpperCase());
+          return !o?.visualBeat && prevBeat ? { ...o, visualBeat: prevBeat } : o;
+        }),
+      }));
+    }
+    return merged;
   }
 
   /**
@@ -2422,23 +2456,17 @@ Your rewrite MUST address these prose quality issues:
 ${proseIssues.map(i => `- ${i}`).join('\n')}
 
 To fix these:
-1. **Metaphors**: Add modern urban-uncanny imagery (reflections misbehaving, signage “almost” shifting, paper/ink that feels alive)
+1. **Metaphors**: Add modern urban-uncanny imagery (reflections misbehaving, signage "almost" shifting, paper/ink that feels alive)
 2. **Sensory details**: Engage sight, sound, smell, touch, taste
 3. **Sentence variety**: Mix short punchy sentences (3-7 words) with longer flowing ones
-4. **Opener diversity**: Vary how sentences and paragraphs begin (not all "I" or "The")
+4. **Opener diversity**: Vary how sentences and paragraphs begin (not all "He" or "The")
 5. **Atmospheric grounding**: Open scenes with weather, lighting, physical setting
 6. **Dialogue**: Break up exchanges with action beats (what characters DO while talking)
 
 Example texture to emulate:
-"Ashport looked ordinary until you stared long enough. Reflections didn't match their sources. A street sign held a curve that belonged on paper, not metal. The city kept pretending nothing was happening."
+"Marden looked ordinary until you stared long enough. Reflections did not match their sources. A street sign held a curve that belonged on paper, not metal. The city kept pretending nothing was happening."
 ` : '';
 
-    // Posting the model's own ~4,000 words straight back at it is exactly the
-    // pattern the pathDecisions call documents as the RECITATION trigger — and a
-    // recitation block here returns empty content that would be stored over the
-    // original. Send the structure and the prose that has to be rewritten, not
-    // the whole object graph: the branching bodies are the bulk, and the repair
-    // only ever rewrites prose it is shown.
     const contentForPrompt = {
       title: content?.title,
       bridge: content?.bridgeText || content?.bridge,
@@ -2455,10 +2483,11 @@ ${proseGuidance}
 
 ## CRITICAL RULES:
 1. Maintain the exact plot and story events
-2. Keep all character names spelled correctly
-3. Use exact canonical numbers when they matter (do not “round” or invent durations)
-4. Stay in third-person limited past tense (close on Jack)
-5. Never use forbidden words: delve, unravel, tapestry, myriad, whilst, realm
+2. Keep all character names spelled correctly (Ray Coyle, Margot Perrin, Marden)
+3. Use exact canonical numbers when they matter (do not round or invent durations)
+4. Stay in third-person limited past tense (close on Ray Coyle)
+5. Never use em dashes or forbidden words: delve, unravel, tapestry, myriad, whilst, realm
+6. Preserve every visualBeat object on opening and branch options
 
 ## ORIGINAL CONTENT:
 ${JSON.stringify(contentForPrompt, null, 2)}
@@ -2478,6 +2507,7 @@ Rewrite the narrative to fix ALL issues while maintaining the story's thriller t
       {
         systemPrompt: 'You are an expert thriller editor. Fix all issues while enhancing atmosphere and clarity. Never change the plot, only improve the writing.',
         maxTokens: GENERATION_CONFIG.maxTokens.subchapter,
+        thinkingLevel: TASK_THINKING_LEVELS.repair || 'low',
         responseSchema,
       }
     );
@@ -2489,7 +2519,13 @@ Rewrite the narrative to fix ALL issues while maintaining the story's thriller t
       throw new Error(`Repair pass produced no usable content (${response?.finishReason || 'empty response'})`);
     }
 
-    return this._parseGeneratedContent(response.content, isDecisionPoint, context?.underMap || null);
+    let repaired = this._parseGeneratedContent(response.content, isDecisionPoint, context?.underMap || null);
+    if (repaired?.branchingNarrative && content?.branchingNarrative) {
+      repaired.branchingNarrative = this._mergePreservedVisualBeats(repaired.branchingNarrative, content.branchingNarrative);
+    }
+    repaired = this._fixTyposLocally(repaired);
+    this._validateUnderMapPlayability(repaired, context?.underMap || null);
+    return repaired;
   }
 
   // ==========================================================================

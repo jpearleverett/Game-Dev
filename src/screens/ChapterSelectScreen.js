@@ -21,55 +21,49 @@ import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
 
-// Chapter data with branching info
+// Twelve-chapter Under-Map season milestones
 const CHAPTERS = [
-  { chapter: 1, title: 'The Beginning', branches: ['ROOT'], isBranch: false },
-  { chapter: 2, title: 'First Steps', branches: ['A', 'B'], isBranch: true },
-  { chapter: 3, title: 'Crossroads', branches: ['AA', 'AB', 'BA', 'BB'], isBranch: true },
-  { chapter: 4, title: 'The Turn', branches: ['A', 'M'], isBranch: true, superPathSplit: true },
-  { chapter: 5, title: 'Commitment', branches: ['AF', 'AS', 'MA', 'ML'], isBranch: true },
-  { chapter: 6, title: 'Consequences', branches: ['AFL', 'AFV', 'ASL', 'ASR', 'MAC', 'MAV', 'MLE', 'MLI'], isBranch: true },
-  { chapter: 7, title: 'Point of No Return', branches: ['*'], isBranch: true, many: true },
-  { chapter: 8, title: 'The Reckoning', branches: ['*'], isBranch: true, many: true },
-  { chapter: 9, title: 'Convergence', branches: ['A', 'M'], isBranch: true },
-  { chapter: 10, title: 'The Choice', branches: ['AA', 'AP', 'MA', 'MP'], isBranch: true },
-  { chapter: 11, title: 'Aftermath', branches: ['AAE', 'APE', 'MAF', 'MPJ'], isBranch: true },
-  { chapter: 12, title: 'Endings', branches: ['*'], isBranch: true, many: true, isEnding: true },
+  { chapter: 1, title: 'The Visitor', subtitle: 'A matte-black envelope crosses Ray Coyle’s desk in Marden.' },
+  { chapter: 2, title: 'The Second Map', subtitle: 'Streets on old municipal plats refuse to stay buried.' },
+  { chapter: 3, title: 'Tully’s Ledger', subtitle: 'Neighbors remember corners that no longer stand.' },
+  { chapter: 4, title: 'The Fulton Threshold', subtitle: 'Rain runs backward across the old exchange archway.' },
+  { chapter: 5, title: 'The Other Reader', subtitle: 'Someone else is drawing the same city from the opposite side.' },
+  { chapter: 6, title: 'Margins in Silver', subtitle: 'Margot Perrin’s name surfaces decades before it should.' },
+  { chapter: 7, title: 'Underbridge Crossing', subtitle: 'The market beneath the freight viaduct opens at low tide.' },
+  { chapter: 8, title: 'The Fractured Glass', subtitle: 'Sealed beliefs begin to bend Marden’s skyline.' },
+  { chapter: 9, title: 'The Records Annex', subtitle: 'Erased civic deeds point to the heart of the Under-Map.' },
+  { chapter: 10, title: 'Perrin’s Vantage', subtitle: 'High above the harbor, the competing readings collide.' },
+  { chapter: 11, title: 'The Thinning Rain', subtitle: 'Two versions of Marden fight to occupy the same street.' },
+  { chapter: 12, title: 'The Closing File', subtitle: 'One final reading decides what Ray Coyle walks out with.', isEnding: true },
 ];
 
-/**
- * Timeline Node Component
- */
-function TimelineNode({ 
-  chapter, 
-  isCompleted, 
-  isCurrent, 
-  isLocked, 
-  pathKey,
+function TimelineNode({
+  chapter,
+  isCompleted,
+  isCurrent,
+  isLocked,
+  hasCheckpoint,
   onSelect,
   compact,
   nodeSize,
 }) {
-  const nodeColor = isCompleted 
-    ? COLORS.successGreen 
-    : isCurrent 
-      ? COLORS.amberLight 
+  const canJump = !isLocked && (isCompleted || isCurrent || hasCheckpoint);
+  const nodeColor = isCompleted
+    ? COLORS.successGreen
+    : isCurrent
+      ? COLORS.amberLight
       : COLORS.fogGray;
-
-  const pathColor = pathKey?.startsWith('A') || pathKey === 'ROOT'
-    ? COLORS.accentPrimary
-    : COLORS.rainBlue;
 
   return (
     <Pressable
       style={({ pressed }) => [
         styles.node,
         { width: nodeSize, height: nodeSize },
-        pressed && !isLocked && styles.nodePressed,
-        isLocked && styles.nodeLocked,
+        pressed && canJump && styles.nodePressed,
+        !canJump && styles.nodeLocked,
       ]}
-      onPress={() => !isLocked && onSelect?.(chapter)}
-      disabled={isLocked}
+      onPress={() => canJump && onSelect?.(chapter)}
+      disabled={!canJump}
     >
       <View
         style={[
@@ -79,94 +73,41 @@ function TimelineNode({
             height: nodeSize - 8,
             borderRadius: (nodeSize - 8) / 2,
             borderColor: nodeColor,
-            backgroundColor: isCompleted 
-              ? nodeColor + '30'
-              : isCurrent 
-                ? nodeColor + '20'
+            backgroundColor: isCompleted
+              ? `${nodeColor}30`
+              : isCurrent
+                ? `${nodeColor}20`
                 : 'transparent',
           },
         ]}
       >
-        {isCompleted && (
-          <MaterialCommunityIcons 
-            name="check" 
-            size={compact ? 14 : 18} 
-            color={nodeColor} 
-          />
-        )}
-        {isCurrent && !isCompleted && (
+        {isCompleted ? (
+          <MaterialCommunityIcons name="check" size={compact ? 14 : 18} color={nodeColor} />
+        ) : isCurrent ? (
           <View style={[styles.currentDot, { backgroundColor: nodeColor }]} />
-        )}
-        {isLocked && (
-          <MaterialCommunityIcons 
-            name="lock" 
-            size={compact ? 12 : 14} 
-            color={COLORS.textMuted} 
-          />
+        ) : (
+          <MaterialCommunityIcons name="lock" size={compact ? 12 : 14} color={COLORS.textMuted} />
         )}
       </View>
-      {chapter.isBranch && (
-        <View style={[styles.branchIndicator, { backgroundColor: pathColor + '40' }]}>
-          <MaterialCommunityIcons 
-            name="source-branch" 
-            size={10} 
-            color={pathColor} 
-          />
-        </View>
-      )}
     </Pressable>
   );
 }
 
-/**
- * Chapter Card Component
- */
 function ChapterCard({
   chapter,
   isCompleted,
   isCurrent,
   isLocked,
-  pathKey,
-  onSelect,
-  compact,
+  hasCheckpoint,
+  sealedBelief,
+  onConfirmSelect,
 }) {
-  const statusColor = isCompleted 
-    ? COLORS.successGreen 
-    : isCurrent 
-      ? COLORS.amberLight 
+  const canJump = !isLocked && (isCompleted || isCurrent || hasCheckpoint);
+  const statusColor = isCompleted
+    ? COLORS.successGreen
+    : isCurrent
+      ? COLORS.amberLight
       : COLORS.textMuted;
-
-  const handleSelect = () => {
-    if (isLocked) {
-      Alert.alert(
-        'Chapter Locked',
-        'Complete the story campaign at least once to unlock chapter select.',
-        [{ text: 'OK' }]
-      );
-      return;
-    }
-
-    if (!isCompleted && !isCurrent) {
-      Alert.alert(
-        'Not Yet Reached',
-        'You haven\'t reached this chapter in your current playthrough yet.',
-        [{ text: 'OK' }]
-      );
-      return;
-    }
-
-    Alert.alert(
-      `Start from Chapter ${chapter.chapter}?`,
-      'This will create a new playthrough branch from this point. Your current progress will be saved.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Start Here', 
-          onPress: () => onSelect?.(chapter),
-        },
-      ]
-    );
-  };
 
   return (
     <Pressable
@@ -174,10 +115,10 @@ function ChapterCard({
         styles.chapterCard,
         isCompleted && styles.chapterCardCompleted,
         isCurrent && styles.chapterCardCurrent,
-        isLocked && styles.chapterCardLocked,
+        !canJump && styles.chapterCardLocked,
         pressed && styles.chapterCardPressed,
       ]}
-      onPress={handleSelect}
+      onPress={() => onConfirmSelect(chapter, { isCompleted, isCurrent, isLocked, hasCheckpoint })}
     >
       <View style={styles.chapterHeader}>
         <View style={styles.chapterNumberContainer}>
@@ -188,54 +129,30 @@ function ChapterCard({
         <View style={styles.chapterInfo}>
           <Text style={styles.chapterTitle}>{chapter.title}</Text>
           <Text style={[styles.chapterStatus, { color: statusColor }]}>
-            {isLocked ? 'Locked' : isCompleted ? 'Completed' : isCurrent ? 'Current' : 'Available'}
+            {isLocked ? 'Locked' : isCompleted ? 'Completed' : isCurrent ? 'Current' : hasCheckpoint ? 'Checkpoint Saved' : 'Unreached'}
           </Text>
         </View>
-        {chapter.isBranch && !chapter.many && (
+        {hasCheckpoint && !chapter.isEnding ? (
           <View style={styles.branchBadge}>
-            <MaterialCommunityIcons 
-              name="source-branch" 
-              size={14} 
-              color={COLORS.rainBlue} 
-            />
-            <Text style={styles.branchCount}>{chapter.branches.length}</Text>
+            <MaterialCommunityIcons name="bookmark-check-outline" size={14} color={COLORS.underCyan} />
           </View>
-        )}
-        {chapter.isEnding && (
+        ) : null}
+        {chapter.isEnding ? (
           <View style={[styles.branchBadge, styles.endingBadge]}>
-            <MaterialCommunityIcons 
-              name="flag-checkered" 
-              size={14} 
-              color={COLORS.amberLight} 
-            />
+            <MaterialCommunityIcons name="flag-checkered" size={14} color={COLORS.amberLight} />
           </View>
-        )}
+        ) : null}
       </View>
 
-      {pathKey && isCompleted && (
-        <View style={styles.pathRow}>
-          <Text style={styles.pathLabel}>Path taken:</Text>
-          <View style={[
-            styles.pathTag,
-            { backgroundColor: pathKey.startsWith('A') ? COLORS.accentSoft : 'rgba(111, 170, 213, 0.2)' }
-          ]}>
-            <Text style={[
-              styles.pathTagText,
-              { color: pathKey.startsWith('A') ? COLORS.accentPrimary : COLORS.rainBlue }
-            ]}>
-              {pathKey}
-            </Text>
-          </View>
-        </View>
-      )}
+      <Text style={styles.pathLabel}>{chapter.subtitle}</Text>
 
-      {chapter.superPathSplit && (
+      {sealedBelief ? (
         <View style={styles.superPathInfo}>
-          <Text style={styles.superPathText}>
-            ⚡ Super-path split: Aggressive vs Methodical
+          <Text style={styles.superPathText} numberOfLines={2}>
+            ◆ Sealed reading: “{sealedBelief}”
           </Text>
         </View>
-      )}
+      ) : null}
     </Pressable>
   );
 }
@@ -247,32 +164,77 @@ export default function ChapterSelectScreen({
   onSelectChapter,
   onBack,
 }) {
-  const { sizeClass, moderateScale, scaleSpacing } = useResponsiveLayout();
+  const { sizeClass, moderateScale } = useResponsiveLayout();
   const compact = sizeClass === 'xsmall' || sizeClass === 'small';
   const game = useGame();
   const reducedMotion = !!game?.progress?.settings?.reducedMotion;
 
-  // Prepare chapter data with completion status
+  const checkpointByChapter = useMemo(() => {
+    const map = {};
+    (Array.isArray(checkpoints) ? checkpoints : []).forEach((cp) => {
+      if (cp?.chapter != null) map[cp.chapter] = cp;
+    });
+    return map;
+  }, [checkpoints]);
+
+  const theoryByChapter = useMemo(() => {
+    const map = {};
+    const theories = storyCampaign?.underMap?.theories || [];
+    theories.forEach((t) => {
+      if (t?.chapter != null && t?.interpretation) map[t.chapter] = t.interpretation;
+    });
+    return map;
+  }, [storyCampaign?.underMap?.theories]);
+
   const enrichedChapters = useMemo(() => {
     const currentChapter = storyCampaign?.chapter || 1;
     const pathHistory = storyCampaign?.pathHistory || {};
-    const completedCases = storyCampaign?.completedCaseNumbers || [];
 
     return CHAPTERS.map((chapter) => {
-      const isCompleted = chapter.chapter < currentChapter || 
-        (storyCampaign?.completed && chapter.chapter <= currentChapter);
+      const isCompleted = chapter.chapter < currentChapter ||
+        (Boolean(storyCampaign?.completed) && chapter.chapter <= currentChapter);
       const isCurrent = chapter.chapter === currentChapter;
-      const pathKey = pathHistory[chapter.chapter] || null;
+      const checkpoint = checkpointByChapter[chapter.chapter] || null;
+      const pathKey = checkpoint?.pathKey || pathHistory[chapter.chapter] || null;
 
       return {
         ...chapter,
         isCompleted,
         isCurrent,
         isLocked: !isUnlocked,
+        hasCheckpoint: Boolean(checkpoint),
+        sealedBelief: theoryByChapter[chapter.chapter] || null,
         pathKey,
       };
     });
-  }, [storyCampaign, isUnlocked]);
+  }, [storyCampaign, isUnlocked, checkpointByChapter, theoryByChapter]);
+
+  const confirmJump = (chapter, { isCompleted, isCurrent, isLocked, hasCheckpoint }) => {
+    if (isLocked) {
+      Alert.alert(
+        'Chapter Select Locked',
+        'Complete the 12-chapter story campaign once to unlock jumping back to any chapter.',
+        [{ text: 'OK' }],
+      );
+      return;
+    }
+    if (!isCompleted && !isCurrent && !hasCheckpoint) {
+      Alert.alert(
+        'Not Yet Reached',
+        "You haven't reached this chapter in your current playthrough yet.",
+        [{ text: 'OK' }],
+      );
+      return;
+    }
+    Alert.alert(
+      `Start from Chapter ${chapter.chapter}: ${chapter.title}?`,
+      'This reopens the investigation from this chapter checkpoint. Your unlocked endings remain preserved in the Ending Gallery.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Start Here', onPress: () => onSelectChapter?.(chapter) },
+      ],
+    );
+  };
 
   const nodeSize = compact ? 44 : 56;
 
@@ -286,12 +248,12 @@ export default function ChapterSelectScreen({
 
         <Stagger reducedMotion={reducedMotion} distance={14}>
         <View style={styles.header}>
-          <Text style={styles.eyebrow}>THE BRANCHING TREE</Text>
+          <Text style={styles.eyebrow}>MARDEN CHRONICLE</Text>
           <Text style={[styles.title, { fontSize: moderateScale(compact ? FONT_SIZES.title : FONT_SIZES.display) }]}>
             CHAPTER SELECT
           </Text>
           <Text style={[styles.subtitle, { fontSize: moderateScale(FONT_SIZES.sm) }]}>
-            Jump to key decision points
+            Revisit saved chapter checkpoints
           </Text>
         </View>
 
@@ -301,7 +263,7 @@ export default function ChapterSelectScreen({
             <View style={styles.lockedBannerText}>
               <Text style={styles.lockedTitle}>Chapter Select Locked</Text>
               <Text style={styles.lockedDescription}>
-                Complete the story campaign at least once to unlock the ability to replay from any chapter.
+                Complete the 12-chapter story campaign once to unlock replaying from any saved chapter checkpoint.
               </Text>
             </View>
           </View>
@@ -318,17 +280,17 @@ export default function ChapterSelectScreen({
                   isCompleted={chapter.isCompleted}
                   isCurrent={chapter.isCurrent}
                   isLocked={chapter.isLocked}
-                  pathKey={chapter.pathKey}
-                  onSelect={onSelectChapter}
+                  hasCheckpoint={chapter.hasCheckpoint}
+                  onSelect={(ch) => confirmJump(ch, chapter)}
                   compact={compact}
                   nodeSize={nodeSize}
                 />
                 {index < enrichedChapters.length - 1 && (
-                  <View 
+                  <View
                     style={[
                       styles.timelineConnector,
                       chapter.isCompleted && styles.timelineConnectorCompleted,
-                    ]} 
+                    ]}
                   />
                 )}
               </View>
@@ -345,9 +307,9 @@ export default function ChapterSelectScreen({
               isCompleted={chapter.isCompleted}
               isCurrent={chapter.isCurrent}
               isLocked={chapter.isLocked}
-              pathKey={chapter.pathKey}
-              onSelect={onSelectChapter}
-              compact={compact}
+              hasCheckpoint={chapter.hasCheckpoint}
+              sealedBelief={chapter.sealedBelief}
+              onConfirmSelect={confirmJump}
             />
           ))}
         </View>

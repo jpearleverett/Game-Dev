@@ -25,7 +25,7 @@ export const FIELD_NOTES = {
     icon: 'radar',
     title: 'Your Sense Sharpens',
     body:
-      'Every truth you draw teaches Jack to read the dark. ATTUNED: hold a fragment and its hidden partners glimmer. Map deeper and the board begins to forgive — misses on familiar things stop costing you.',
+      'Every truth you draw teaches Ray to read the dark. ATTUNED: hold a fragment and its hidden partners glimmer. Map deeper and the board begins to forgive; misses on familiar things stop costing you.',
   },
   latent: {
     key: 'latent',
