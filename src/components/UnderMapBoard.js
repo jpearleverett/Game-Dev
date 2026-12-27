@@ -33,7 +33,7 @@ import {
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const COL_LABELS = ['01', '02', '03', '04', '05', '06', '07'];
 const ROW_RAIL_W = 14;
 const DIR_ICON = {
   up: 'chevron-up',
@@ -59,6 +59,7 @@ export default function UnderMapBoard({
   colorBlindMode = false,
   reducedMotion = false,
   celebrateMastery = false,
+  previewTelegraph = null,
   onStartDrag,
   onDragEnter,
   onEndDrag,
@@ -207,11 +208,14 @@ export default function UnderMapBoard({
     return map;
   }, [pairs]);
 
-  // Telegraph steps across EVERY active uncontained breach (supports single & dual-breach boards)
+  const effectiveTelegraph = previewTelegraph?.active ? previewTelegraph : telegraph;
+  const isPreviewPivoted = Boolean(previewTelegraph?.active && previewTelegraph?.pivoted);
+
+  // Telegraph steps across EVERY active uncontained breach (live-pivoting while dragging!)
   const telegraphSteps = useMemo(() => {
-    if (Array.isArray(telegraph?.breachTelegraphs) && telegraph.breachTelegraphs.length > 0) {
+    if (Array.isArray(effectiveTelegraph?.breachTelegraphs) && effectiveTelegraph.breachTelegraphs.length > 0) {
       const combined = [];
-      telegraph.breachTelegraphs.forEach((bt) => {
+      effectiveTelegraph.breachTelegraphs.forEach((bt) => {
         if (!bt || bt.stunned || !Array.isArray(bt.steps)) return;
         bt.steps.forEach((s, idx) => {
           combined.push({
@@ -223,11 +227,11 @@ export default function UnderMapBoard({
       });
       return combined;
     }
-    if (Array.isArray(telegraph?.allSteps) && telegraph.allSteps.length > 0) {
-      return telegraph.allSteps.map((s, idx) => ({ ...s, order: s.order || idx + 1 }));
+    if (Array.isArray(effectiveTelegraph?.allSteps) && effectiveTelegraph.allSteps.length > 0) {
+      return effectiveTelegraph.allSteps.map((s, idx) => ({ ...s, order: s.order || idx + 1 }));
     }
-    return (telegraph?.steps || []).map((s, idx) => ({ ...s, order: s.order || idx + 1 }));
-  }, [telegraph]);
+    return (effectiveTelegraph?.steps || []).map((s, idx) => ({ ...s, order: s.order || idx + 1 }));
+  }, [effectiveTelegraph]);
 
   const telegraphStepByKey = useMemo(() => {
     const map = {};
@@ -252,15 +256,16 @@ export default function UnderMapBoard({
 
   const threatenedPairIds = useMemo(() => {
     const set = new Set();
-    if (telegraph?.threatenedPairId) set.add(telegraph.threatenedPairId);
-    (telegraph?.breachTelegraphs || []).forEach((bt) => {
+    if (effectiveTelegraph?.threatenedPairId) set.add(effectiveTelegraph.threatenedPairId);
+    if (effectiveTelegraph?.threatensPairId) set.add(effectiveTelegraph.threatensPairId);
+    (effectiveTelegraph?.breachTelegraphs || []).forEach((bt) => {
       if (bt && !bt.stunned && bt.targetPairId) set.add(bt.targetPairId);
     });
     telegraphSteps.forEach((s) => {
       if (s.willClaimPairId) set.add(s.willClaimPairId);
     });
     return set;
-  }, [telegraph, telegraphSteps]);
+  }, [effectiveTelegraph, telegraphSteps]);
 
   const stunnedBreachCells = useMemo(() => {
     const list = [];
@@ -399,6 +404,7 @@ export default function UnderMapBoard({
                       accessibilityRole="button"
                       accessibilityLabel={a11yLabel}
                       onPressIn={() => {
+                        draggingRef.current = false;
                         measureBoard();
                         touchOriginRef.current = { r, c };
                         if (anchorInfo) {
@@ -482,12 +488,13 @@ export default function UnderMapBoard({
                         <View style={styles.crimsonDot} pointerEvents="none" />
                       ) : null}
 
-                      {/* Into-the-Breach Telegraphed Threat Arrow */}
+                      {/* Into-the-Breach Telegraphed Threat Arrow (live-pivots with amber-crimson outline while dragging) */}
                       {teleStep && !isBreach ? (
                         <Animated.View
                           pointerEvents="none"
                           style={[
                             styles.telegraphOverlay,
+                            isPreviewPivoted && styles.telegraphPivoted,
                             teleStep.willClaimPairId && styles.telegraphDanger,
                             { opacity: threatPulseOpacity },
                           ]}
@@ -495,7 +502,7 @@ export default function UnderMapBoard({
                           <MaterialCommunityIcons
                             name={DIR_ICON[teleStep.dir] || 'chevron-right'}
                             size={Math.max(15, Math.round(cellSize * 0.34))}
-                            color={teleStep.willClaimPairId ? '#FFE4E8' : '#FF5A79'}
+                            color={teleStep.willClaimPairId ? '#FFE4E8' : isPreviewPivoted ? '#FBBF24' : '#FF5A79'}
                           />
                         </Animated.View>
                       ) : null}
@@ -511,7 +518,7 @@ export default function UnderMapBoard({
                         />
                       ) : null}
 
-                      {/* Anchor placeholder z-index metadata stored; rendered above SVG conduits below */}
+                      {/* Anchor placeholder z-index metadata stored; rendered above SVG lines below */}
                       {pairThreatened ? (
                         <Animated.View
                           pointerEvents="none"
@@ -525,7 +532,7 @@ export default function UnderMapBoard({
             ))}
           </View>
 
-          {/* Layer 2: Glowing Neon-Chalk SVG Conduits (locked routes + live draft) */}
+          {/* Layer 2: Glowing Neon-Chalk SVG Lines (locked routes + live draft) */}
           <View style={StyleSheet.absoluteFill} pointerEvents="none">
             <Svg
               width={boardSize}
@@ -553,10 +560,10 @@ export default function UnderMapBoard({
                   y1={(st.from.r + 0.5) * cellSize}
                   x2={(st.to.c + 0.5) * cellSize}
                   y2={(st.to.r + 0.5) * cellSize}
-                  stroke="#FF4D6D"
-                  strokeWidth="2"
+                  stroke={isPreviewPivoted && !st.willClaimPairId ? '#F59E0B' : '#FF4D6D'}
+                  strokeWidth={isPreviewPivoted ? '2.4' : '2'}
                   strokeDasharray="4 4"
-                  opacity={0.72}
+                  opacity={isPreviewPivoted ? 0.88 : 0.72}
                 />
               ))}
 
@@ -750,6 +757,7 @@ export default function UnderMapBoard({
                   testID={`telegraph-step-${st.order}`}
                   style={[
                     styles.telegraphStepTag,
+                    isPreviewPivoted && styles.telegraphStepTagPivoted,
                     st.willClaimPairId && styles.telegraphStepTagDanger,
                     { left: x, top: y },
                   ]}
@@ -953,6 +961,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  telegraphPivoted: {
+    borderWidth: 2,
+    borderColor: '#F59E0B',
+    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+  },
   telegraphDanger: {
     borderWidth: 2,
     borderColor: '#FF4D6D',
@@ -1054,6 +1067,10 @@ const styles = StyleSheet.create({
     borderColor: '#0A0B14',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  telegraphStepTagPivoted: {
+    backgroundColor: '#B45309',
+    borderColor: '#FDE68A',
   },
   telegraphStepTagDanger: {
     backgroundColor: '#FF3358',

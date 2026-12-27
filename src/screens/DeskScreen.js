@@ -35,6 +35,15 @@ function validTitle(value) {
   return typeof value === 'string' && value.trim() && value.trim() !== 'Untitled' ? value.trim() : null;
 }
 
+export function truncateAtWordBoundary(text, maxLen = 96) {
+  const clean = String(text || '').trim().replace(/\s+/g, ' ');
+  if (!clean || clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, Math.max(1, maxLen - 1));
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(maxLen * 0.45) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,.;:!?-]+$/, '')}…`;
+}
+
 function nextSequentialCaseNumber(caseNumber) {
   const { chapter, subchapter } = parseCaseNumber(caseNumber);
   if (subchapter < 3) return formatCaseNumber(chapter, subchapter + 1);
@@ -225,12 +234,14 @@ export default function DeskScreen({
 
   const returningRecap = useMemo(() => {
     if (latestConfirmedNode) {
-      const raw = String(latestConfirmedNode.revelation || latestConfirmedNode.label).trim().replace(/[.!?]+$/, '');
-      const clipped = raw.length > 96 ? `${raw.slice(0, 93).trimEnd()}...` : raw;
-      return `Mapped: “${clipped}.” Follow where the trail breaks next.`;
+      const raw = String(latestConfirmedNode.revelation || latestConfirmedNode.label).trim().replace(/[.!?…]+$/, '');
+      const clipped = truncateAtWordBoundary(raw, 96);
+      const endsEllipsis = clipped.endsWith('…');
+      return `Mapped: “${clipped}${endsEllipsis ? '' : '.'}” Follow where the trail breaks next.`;
     }
     if (latestChoiceEntry?.optionTitle) {
-      return `After “${latestChoiceEntry.optionTitle}”, Marden shifts around your next lead.`;
+      const clippedChoice = truncateAtWordBoundary(latestChoiceEntry.optionTitle, 72);
+      return `After “${clippedChoice}”, Marden shifts around your next lead.`;
     }
     if (latestFragmentLabel) {
       const extraCount = Math.max(0, fragments - 1);
@@ -241,10 +252,13 @@ export default function DeskScreen({
     return null;
   }, [latestConfirmedNode, latestChoiceEntry, latestFragmentLabel, fragments]);
 
+  const sealedTheoryClipped = latestTheory?.interpretation
+    ? truncateAtWordBoundary(String(latestTheory.interpretation).trim().replace(/[.!?…]+$/, ''), 96)
+    : null;
   const teaser = campaignDone
     ? 'Twelve chapters mapped. The file is closed, yet Marden keeps what you read into it.'
-    : storyLocked && latestTheory?.interpretation
-      ? `Sealed: “${latestTheory.interpretation}”. When the lock lifts, Marden answers.`
+    : storyLocked && sealedTheoryClipped
+      ? `Sealed: “${sealedTheoryClipped}${sealedTheoryClipped.endsWith('…') ? '' : '.'}” When the lock lifts, Marden answers.`
       : !caseRead
         ? ((fragments > 0 || truths > 0) && returningRecap
           ? returningRecap

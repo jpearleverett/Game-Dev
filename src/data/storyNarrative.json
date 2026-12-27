@@ -45,7 +45,7 @@
           {
             "label": "November 28th future date",
             "kind": "phenomenon",
-            "detail": "Fourteen days ahead of tonight's rain. Whether stamped onto a pocket-camera print or inked at the foot of an impossible letter, the clock is already counting down to that exact night.",
+            "detail": "Fourteen days ahead of tonight's rain. Whether stamped onto a timestamped photograph or inked at the foot of an impossible letter, the clock is already counting down to that exact night.",
             "phrase": "November 28th",
             "anomalous": true
           },
@@ -378,7 +378,7 @@
                     },
                     {
                       "phrase": "November 28th",
-                      "note": "Fourteen days. The impossible timestamp on his camera print sits right beside a lease signed in his own slant. If there's truth in any of it, the clock is already running.",
+                      "note": "Fourteen days. The impossible timestamp on his timestamped photograph sits right beside a lease signed in his own slant. If there's truth in any of it, the clock is already running.",
                       "evidenceCard": "November 28th Deadline"
                     },
                     {

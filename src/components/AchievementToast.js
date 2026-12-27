@@ -18,7 +18,7 @@ function useSafeInsetsOptional() {
 
 export default function AchievementToast({ toast, onDismiss, reducedMotion = false }) {
   const insets = useSafeInsetsOptional();
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 28)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -18)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -31,10 +31,10 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       translateY.setValue(0);
       opacity.setValue(1);
     } else {
-      translateY.setValue(28);
+      translateY.setValue(-18);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
-        Animated.timing(translateY, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: 0, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }),
       ]);
       enterAnim.start();
@@ -47,15 +47,15 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
         return;
       }
       exitAnim = Animated.parallel([
-        Animated.timing(translateY, { toValue: 20, duration: 180, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0, duration: 160, useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: -14, duration: 160, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0, duration: 150, useNativeDriver: true }),
       ]);
       exitAnim.start(({ finished }) => {
         if (!cancelled && finished) {
           onDismiss?.();
         }
       });
-    }, 2500);
+    }, 2200);
 
     return () => {
       cancelled = true;
@@ -69,7 +69,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
-  const bottomOffset = Math.max((insets?.bottom || 0) + 18, 28);
+  const topOffset = Math.max((insets?.top || 0) + 4, 8);
   const iconName = getAchievementIconName(achievement, false);
 
   return (
@@ -78,7 +78,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       accessibilityLiveRegion="polite"
       style={[
         styles.wrap,
-        { bottom: bottomOffset, opacity, transform: [{ translateY }] },
+        { top: topOffset, opacity, transform: [{ translateY }] },
       ]}
     >
       <View
@@ -86,10 +86,12 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
         accessibilityLabel={`Achievement unlocked: ${achievement.title}`}
       >
         <View style={styles.iconWrap}>
-          <MaterialCommunityIcons name={iconName} size={18} color={COLORS.amberLight} />
+          <MaterialCommunityIcons name={iconName} size={15} color={COLORS.amberLight} />
         </View>
         <View style={styles.copy}>
-          <Text style={styles.kicker}>ACHIEVEMENT UNLOCKED{count > 1 ? ` +${count - 1}` : ''}</Text>
+          <Text style={styles.kicker} numberOfLines={1}>
+            UNLOCKED{count > 1 ? ` +${count - 1}` : ''}
+          </Text>
           <Text style={styles.title} numberOfLines={1}>{achievement.title}</Text>
         </View>
       </View>
@@ -108,43 +110,43 @@ const styles = StyleSheet.create({
   },
   card: {
     width: '100%',
-    maxWidth: 348,
+    maxWidth: 260,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-    borderRadius: RADIUS.lg,
+    gap: SPACING.xs + 2,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(241,197,114,0.48)',
-    backgroundColor: '#13101A',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    borderColor: 'rgba(212, 168, 87, 0.52)',
+    backgroundColor: 'rgba(15, 13, 21, 0.94)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     shadowColor: '#000',
     shadowOpacity: 0.55,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
     elevation: 100,
   },
   iconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(241,197,114,0.3)',
-    backgroundColor: 'rgba(241,197,114,0.12)',
+    borderColor: 'rgba(212, 168, 87, 0.35)',
+    backgroundColor: 'rgba(212, 168, 87, 0.14)',
   },
   copy: { flex: 1, minWidth: 0 },
   kicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 1.6,
+    fontSize: 8.5,
+    letterSpacing: 1.4,
     color: COLORS.amberLight,
   },
   title: {
     fontFamily: FONTS.primarySemiBold,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs + 1,
     color: COLORS.textPrimary,
-    marginTop: 1,
+    marginTop: 0.5,
   },
 });

@@ -195,19 +195,19 @@ describe('SettingsScreen', () => {
     const reducedMotionSwitch = findSwitch(tree, 'Reduced Motion');
     expect(reducedMotionSwitch.props.accessibilityState).toEqual({ checked: true, disabled: false });
 
-    // Hints toggle is locked when !premiumUnlocked
-    expect(
-      tree.root.findAll(
-        (n) => n.props?.accessibilityRole === 'switch' && n.props?.accessibilityLabel === 'Hints Enabled',
-      ),
-    ).toHaveLength(0);
-    expect(getAllText(tree)).toContain('Locked');
+    // Hints toggle is free and immediately toggleable even when !premiumUnlocked
+    const hintsSwitch = findSwitch(tree, 'Hints Enabled');
+    expect(hintsSwitch.props.accessibilityRole).toBe('switch');
+    expect(hintsSwitch.props.accessibilityState).toEqual({ checked: false, disabled: false });
+    expect(getAllText(tree)).not.toContain('Locked');
 
-    // Tapping dailyPacingEnabled updates settings
+    // Tapping dailyPacingEnabled and hintsEnabled updates settings cleanly
     act(() => {
       pacingSwitch.props.onPress();
+      hintsSwitch.props.onPress();
     });
     expect(handlers.onUpdateSettings).toHaveBeenCalledWith({ dailyPacingEnabled: true });
+    expect(handlers.onUpdateSettings).toHaveBeenCalledWith({ hintsEnabled: true });
 
     act(() => tree.unmount());
   });

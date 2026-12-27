@@ -17,6 +17,7 @@ import ComicPanelCard, {
   resolveLocationFallbackArt,
 } from './ComicPanelCard';
 import ComicPanelLightbox from './ComicPanelLightbox';
+import SealMicroMap from './SealMicroMap';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import { COLORS } from '../constants/colors';
@@ -25,6 +26,17 @@ import { useAudioOptional } from '../context/AudioContext';
 import { LOCATION_ANCHORS, normalizeVisualBeat } from '../data/visualBible';
 import { comicPanelService } from '../services/ComicPanelService';
 import * as haptics from '../utils/haptics';
+
+// Module-level panel inking cache keyed by `${caseNumber}:${pathKey}:${nodeKey}`
+// so clue taps, scrolls, re-renders, or remounts NEVER reset INKING PANEL... once resolved or timed out.
+export const INKING_HARD_CAP_MS = INKING_TIMEOUT_MS; // 8000ms
+const resolvedInkingKeys = new Set();
+const inkingStartedAt = new Map();
+
+export function resetPanelInkingCacheForTests() {
+  resolvedInkingKeys.clear();
+  inkingStartedAt.clear();
+}
 
 function hapticLight() {
   (haptics.triggerLight || haptics.impactHaptic)?.();
@@ -46,16 +58,16 @@ const KIND_COLOR = {
   phenomenon: '#C2A6FF',
 };
 const KIND_TINT = {
-  symbol: 'rgba(244, 201, 122, 0.16)',
-  place: 'rgba(122, 217, 232, 0.16)',
-  person: 'rgba(240, 138, 124, 0.16)',
-  phenomenon: 'rgba(194, 166, 255, 0.16)',
+  symbol: 'rgba(244, 201, 122, 0.14)',
+  place: 'rgba(122, 217, 232, 0.14)',
+  person: 'rgba(240, 138, 124, 0.14)',
+  phenomenon: 'rgba(194, 166, 255, 0.14)',
 };
 const KIND_TINT_PINNED = {
-  symbol: 'rgba(244, 201, 122, 0.26)',
-  place: 'rgba(122, 217, 232, 0.26)',
-  person: 'rgba(240, 138, 124, 0.26)',
-  phenomenon: 'rgba(194, 166, 255, 0.26)',
+  symbol: 'rgba(244, 201, 122, 0.22)',
+  place: 'rgba(122, 217, 232, 0.22)',
+  person: 'rgba(240, 138, 124, 0.22)',
+  phenomenon: 'rgba(194, 166, 255, 0.22)',
 };
 const KIND_BADGE = {
   symbol: '◈',
@@ -67,33 +79,44 @@ const KIND_BADGE = {
 // Direct mapping from Under-Map fragment kind to the tactical Clue Tool it charges
 export const KIND_TOOL_BADGE = {
   symbol: {
+    toolId: 'bridge',
     tool: 'BRIDGE',
     badgeText: 'SYMBOL · +1 BRIDGE TOOL',
-    maxedBadgeText: 'SYMBOL · BRIDGE MAXED (2/2)',
+    maxedBadgeText: 'SYMBOL · BRIDGE MAXED',
     icon: 'bridge',
     color: '#F4C97A',
   },
   place: {
+    toolId: 'clear',
     tool: 'CLEAR',
     badgeText: 'PLACE · +1 CLEAR TOOL',
-    maxedBadgeText: 'PLACE · CLEAR MAXED (2/2)',
+    maxedBadgeText: 'PLACE · CLEAR MAXED',
     icon: 'pickaxe',
     color: '#7AD9E8',
   },
   person: {
+    toolId: 'freeze',
     tool: 'FREEZE',
     badgeText: 'PERSON · +1 FREEZE TOOL',
-    maxedBadgeText: 'PERSON · FREEZE MAXED (2/2)',
+    maxedBadgeText: 'PERSON · FREEZE MAXED',
     icon: 'snowflake',
     color: '#F08A7C',
   },
   phenomenon: {
+    toolId: 'purge',
     tool: 'PURGE',
     badgeText: 'PHENOMENON · +1 PURGE TOOL',
-    maxedBadgeText: 'PHENOMENON · PURGE MAXED (2/2)',
+    maxedBadgeText: 'PHENOMENON · PURGE MAXED',
     icon: 'fire',
     color: '#C2A6FF',
   },
+};
+
+const TOOL_ID_BADGE = {
+  bridge: KIND_TOOL_BADGE.symbol,
+  clear: KIND_TOOL_BADGE.place,
+  freeze: KIND_TOOL_BADGE.person,
+  purge: KIND_TOOL_BADGE.phenomenon,
 };
 
 function normalizeUriSource(val) {
@@ -565,13 +588,21 @@ export const ObservationToast = React.memo(function ObservationToast({
   if (!detail) return null;
 
   const isUnderMapClue = Boolean(detail.isFragment);
-  const toolMeta = isUnderMapClue
+  const baseToolMeta = isUnderMapClue
     ? (KIND_TOOL_BADGE[detail.kind] || KIND_TOOL_BADGE.phenomenon)
     : null;
-  const accent = isUnderMapClue ? toolMeta.color : '#CBD5E1';
-  const toolPillLabel = isUnderMapClue
-    ? (detail.toolMaxed ? toolMeta.maxedBadgeText : toolMeta.badgeText)
-    : 'DETECTIVE NOTE · OPTIONAL';
+  const overflowMeta = isUnderMapClue && detail.overflowTool
+    ? (TOOL_ID_BADGE[String(detail.overflowTool).toLowerCase()] || null)
+    : null;
+  const displayMeta = overflowMeta || baseToolMeta;
+  const accent = isUnderMapClue ? displayMeta.color : '#CBD5E1';
+  const toolPillLabel = !isUnderMapClue
+    ? 'DETECTIVE NOTE · OPTIONAL'
+    : overflowMeta
+      ? `OVERFLOW · +1 ${overflowMeta.tool} TOOL`
+      : detail.toolMaxed
+        ? baseToolMeta.maxedBadgeText
+        : baseToolMeta.badgeText;
 
   return (
     <Animated.View
@@ -608,7 +639,7 @@ export const ObservationToast = React.memo(function ObservationToast({
             ]}
           >
             <MaterialCommunityIcons
-              name={isUnderMapClue ? toolMeta.icon : 'note-text-outline'}
+              name={isUnderMapClue ? displayMeta.icon : 'note-text-outline'}
               size={13}
               color={accent}
             />
@@ -668,7 +699,9 @@ export default function BranchingNarrativeReader({
   initialChoice,
   initialPinnedLabels = [],
   clueKindCounts = null,
-  toolClueCap = 2,
+  toolClueCap = 1,
+  resolveClueToolFeedback = null,
+  hideInitialCueStrip = false,
   style,
   secondChoiceLoading = false,
   secondChoiceError = null,
@@ -692,6 +725,8 @@ export default function BranchingNarrativeReader({
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const localPinnedKindCountsRef = useRef({ symbol: 0, place: 0, person: 0, phenomenon: 0 });
+  const narrativeRef = useRef(branchingNarrative);
+  narrativeRef.current = branchingNarrative;
 
   // Live comic panels keyed by segment ('opening' | 'middle' | 'ending')
   const [segmentPanels, setSegmentPanels] = useState({});
@@ -788,13 +823,17 @@ export default function BranchingNarrativeReader({
   );
 
   // Just-in-time panel resolver (persisted cached art -> bundled/memory -> live Nano Banana 3)
+  // Module-level resolvedInkingKeys + inkingStartedAt ensure clue taps, scrolls, re-renders,
+  // or remounts NEVER reset INKING PANEL... once resolved or past the 8s hard cap.
   const resolveSegmentPanel = useCallback((segmentId, nodeKey, segmentObj) => {
     const visualBeat = normalizeVisualBeat(segmentObj?.visualBeat);
     const panelKey = segmentObj?.panelKey || null;
+    const panelTrackKey = `${caseNumber}:${pathKey}:${nodeKey}`;
 
     // 1. Check persisted completed chapter artwork first so reloads never re-trigger INKING PANEL...
-    const persistedSource = extractPersistedPanelSource(segmentObj, branchingNarrative, segmentId, nodeKey);
+    const persistedSource = extractPersistedPanelSource(segmentObj, narrativeRef.current, segmentId, nodeKey);
     if (persistedSource) {
+      resolvedInkingKeys.add(panelTrackKey);
       setSegmentPanels((prev) => ({
         ...prev,
         [segmentId]: {
@@ -819,23 +858,56 @@ export default function BranchingNarrativeReader({
 
     const isBundled = Boolean(instant.isBundled);
     const isLive = Boolean(instant.isLive);
-    const needsLive = !isBundled && !isLive;
-    setSegmentPanels((prev) => ({
-      ...prev,
-      [segmentId]: {
-        source: instant.source,
-        visualBeat,
-        isInking: needsLive,
-        isBundled,
-        isLive,
-        nodeKey,
-      },
-    }));
+    if (isBundled || isLive) {
+      resolvedInkingKeys.add(panelTrackKey);
+      setSegmentPanels((prev) => ({
+        ...prev,
+        [segmentId]: {
+          source: instant.source,
+          visualBeat,
+          isInking: false,
+          isBundled,
+          isLive,
+          nodeKey,
+        },
+      }));
+      return () => {};
+    }
 
-    if (!needsLive) return () => {};
+    const now = Date.now();
+    if (!inkingStartedAt.has(panelTrackKey)) {
+      inkingStartedAt.set(panelTrackKey, now);
+    }
+    const elapsed = Math.max(0, now - inkingStartedAt.get(panelTrackKey));
+    const remainingMs = Math.max(0, INKING_HARD_CAP_MS - elapsed);
+    const alreadyResolved = resolvedInkingKeys.has(panelTrackKey) || remainingMs === 0;
+    if (alreadyResolved) {
+      resolvedInkingKeys.add(panelTrackKey);
+    }
+
+    setSegmentPanels((prev) => {
+      const existing = prev[segmentId];
+      if (existing && existing.nodeKey === nodeKey && (existing.isLive || existing.isBundled)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [segmentId]: {
+          source: instant.source,
+          visualBeat,
+          isInking: !alreadyResolved,
+          isBundled: false,
+          isLive: false,
+          nodeKey,
+        },
+      };
+    });
+
+    if (alreadyResolved) return () => {};
 
     let cancelled = false;
     const inkingGuardTimer = setTimeout(() => {
+      resolvedInkingKeys.add(panelTrackKey);
       if (cancelled) return;
       setSegmentPanels((prev) => {
         const cur = prev[segmentId];
@@ -848,7 +920,7 @@ export default function BranchingNarrativeReader({
           },
         };
       });
-    }, INKING_TIMEOUT_MS);
+    }, remainingMs);
 
     comicPanelService
       .getOrGeneratePanel({
@@ -864,6 +936,7 @@ export default function BranchingNarrativeReader({
       })
       .then((res) => {
         clearTimeout(inkingGuardTimer);
+        resolvedInkingKeys.add(panelTrackKey);
         if (cancelled) return;
         setSegmentPanels((prev) => ({
           ...prev,
@@ -879,6 +952,7 @@ export default function BranchingNarrativeReader({
       })
       .catch(() => {
         clearTimeout(inkingGuardTimer);
+        resolvedInkingKeys.add(panelTrackKey);
         if (cancelled) return;
         setSegmentPanels((prev) => ({
           ...prev,
@@ -897,22 +971,49 @@ export default function BranchingNarrativeReader({
       cancelled = true;
       clearTimeout(inkingGuardTimer);
     };
-  }, [branchingNarrative, caseNumber, pathKey, chapter, foilPresence]);
+  }, [caseNumber, pathKey, chapter, foilPresence]);
+
+  const openingRef = useRef(branchingNarrative?.opening);
+  openingRef.current = branchingNarrative?.opening;
+  const middleSegRef = useRef(currentMiddleSegment);
+  middleSegRef.current = currentMiddleSegment;
+  const endingSegRef = useRef(currentEndingSegment);
+  endingSegRef.current = currentEndingSegment;
+
+  const hasOpening = Boolean(branchingNarrative?.opening);
+  const openingPersistedUri = extractPersistedPanelSource(
+    branchingNarrative?.opening,
+    branchingNarrative,
+    'opening',
+    'opening',
+  )?.uri || '';
+  const middlePersistedUri = extractPersistedPanelSource(
+    currentMiddleSegment,
+    branchingNarrative,
+    'middle',
+    firstChoiceMade || '',
+  )?.uri || '';
+  const endingPersistedUri = extractPersistedPanelSource(
+    currentEndingSegment,
+    branchingNarrative,
+    'ending',
+    secondChoiceMade || '',
+  )?.uri || '';
 
   useEffect(() => {
-    if (!branchingNarrative?.opening) return undefined;
-    return resolveSegmentPanel('opening', 'opening', branchingNarrative.opening);
-  }, [branchingNarrative?.opening, resolveSegmentPanel]);
+    if (!hasOpening || !openingRef.current) return undefined;
+    return resolveSegmentPanel('opening', 'opening', openingRef.current);
+  }, [hasOpening, openingPersistedUri, resolveSegmentPanel]);
 
   useEffect(() => {
-    if (!firstChoiceMade || !currentMiddleSegment) return undefined;
-    return resolveSegmentPanel('middle', firstChoiceMade, currentMiddleSegment);
-  }, [firstChoiceMade, currentMiddleSegment, resolveSegmentPanel]);
+    if (!firstChoiceMade || !middleSegRef.current) return undefined;
+    return resolveSegmentPanel('middle', firstChoiceMade, middleSegRef.current);
+  }, [firstChoiceMade, middlePersistedUri, resolveSegmentPanel]);
 
   useEffect(() => {
-    if (!secondChoiceMade || !currentEndingSegment || !hasRealEnding) return undefined;
-    return resolveSegmentPanel('ending', secondChoiceMade, currentEndingSegment);
-  }, [secondChoiceMade, currentEndingSegment, hasRealEnding, resolveSegmentPanel]);
+    if (!secondChoiceMade || !hasRealEnding || !endingSegRef.current) return undefined;
+    return resolveSegmentPanel('ending', secondChoiceMade, endingSegRef.current);
+  }, [secondChoiceMade, hasRealEnding, endingPersistedUri, resolveSegmentPanel]);
 
   // Hydrate disk-cached panels for read-back history entries without live generation
   useEffect(() => {
@@ -1130,12 +1231,23 @@ export default function BranchingNarrativeReader({
 
   const handleDetailTap = useCallback((detail) => {
     const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
-    const priorKindCount = clueKindCounts && typeof clueKindCounts[kindKey] === 'number'
-      ? clueKindCounts[kindKey]
-      : (localPinnedKindCountsRef.current[kindKey] || 0);
-    const toolMaxed = Boolean(detail.isFragment && priorKindCount >= toolClueCap);
+    let overflowTool = null;
+    let toolMaxed = false;
 
-    emitObservation({ ...detail, toolMaxed });
+    if (detail.isFragment) {
+      if (typeof resolveClueToolFeedback === 'function') {
+        const fb = resolveClueToolFeedback(detail) || {};
+        overflowTool = fb.overflowTool || null;
+        toolMaxed = Boolean(fb.toolMaxed);
+      } else {
+        const priorKindCount = clueKindCounts && typeof clueKindCounts[kindKey] === 'number'
+          ? clueKindCounts[kindKey]
+          : (localPinnedKindCountsRef.current[kindKey] || 0);
+        toolMaxed = priorKindCount >= toolClueCap;
+      }
+    }
+
+    emitObservation({ ...detail, overflowTool, toolMaxed });
     if (!detail.isRevealed) {
       setRevealedDetails((prev) => new Set(prev).add(detail.phrase));
       if (detail.isFragment) {
@@ -1157,7 +1269,7 @@ export default function BranchingNarrativeReader({
         onEvidenceCollected?.(newEvidence);
       }
     }
-  }, [clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
+  }, [resolveClueToolFeedback, clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
 
   const handleFirstChoice = useCallback((option) => {
     audio?.playPageFlip?.();
@@ -1204,6 +1316,11 @@ export default function BranchingNarrativeReader({
       </View>
     );
   }
+
+  const showCueStrip = anomalyProgress.total > 0 && !(hideInitialCueStrip && anomalyProgress.found === 0);
+  const showSealMicroMap =
+    String(caseNumber || '').toUpperCase() === '001A'
+    && !initialChoice?.secondChoice;
 
   return (
     <View style={[styles.container, style]}>
@@ -1302,15 +1419,15 @@ export default function BranchingNarrativeReader({
         accessibilityLabel={`Inspect ${chapterIssueTag} opening illustration`}
       />
 
-      {/* Diegetic one-line discovery cue (auto-quietens once player pins a clue) */}
-      {anomalyProgress.total > 0 ? (
+      {/* Diegetic one-line discovery cue (suppressed when CaseFile already shows starter whisper) */}
+      {showCueStrip ? (
         <View style={styles.cueStrip}>
           <Text style={[styles.cueText, anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone]}>
             {anomalyProgress.found === 0
-              ? '◆ Tap colored clues to charge Under-Map tools · silver highlights are optional notes'
+              ? '◆ Tap colored phrases in the story to pin clues.'
               : anomalyProgress.found >= anomalyProgress.total
-                ? `✦ All ${anomalyProgress.total} Under-Map clues pinned in this scene`
-                : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} Under-Map clues pinned`}
+                ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
+                : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
           </Text>
         </View>
       ) : null}
@@ -1337,9 +1454,12 @@ export default function BranchingNarrativeReader({
         />
       ) : null}
 
-      {/* BEAT 2: MIDDLE PANEL + PROSE */}
+      {/* BEAT 2: INLINE 3x3 CALIBRATION HOOK (001A) + MIDDLE PANEL + PROSE */}
       {currentMiddleSegment ? (
         <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
+          {showSealMicroMap ? (
+            <SealMicroMap reducedMotion={reducedMotion} />
+          ) : null}
           <ComicPanelCard
             source={middlePanel.source}
             caption={middleBeat.caption}
@@ -1560,14 +1680,14 @@ const styles = StyleSheet.create({
   },
   proseParagraph: {
     fontFamily: FONTS.primary,
-    fontSize: 16.5,
-    lineHeight: 26,
+    fontSize: 17,
+    lineHeight: 32,
     color: '#EFE6D8',
   },
   proseParagraphHighContrast: {
     color: '#FFFFFF',
-    fontSize: 17.5,
-    lineHeight: 28,
+    fontSize: 18,
+    lineHeight: 34,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
@@ -1577,17 +1697,19 @@ const styles = StyleSheet.create({
   },
   inlinePhrase: {
     fontWeight: '600',
-    borderRadius: 5,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    minHeight: 40,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 5,
     borderBottomWidth: 1.5,
     overflow: 'visible',
   },
   inlineNotePhrase: {
     fontWeight: '500',
-    borderRadius: 4,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    minHeight: 40,
+    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 5,
     borderBottomWidth: 1,
     overflow: 'visible',
   },

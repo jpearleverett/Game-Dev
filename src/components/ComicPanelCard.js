@@ -13,7 +13,9 @@ import { COMIC_LOCATIONS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 
-export const INKING_TIMEOUT_MS = 10000;
+export const INKING_TIMEOUT_MS = 8000;
+
+const NEGATED_LOCATION_RE = /\b(?:past|above|outside|without|skips?|skipped|left|leaving|away from|below)\s+[^.,;!?]{0,40}/gi;
 
 const LOCATION_ROTATION = [
   'civic_archive',
@@ -53,8 +55,8 @@ const LOCATION_KEYWORD_RULES = [
   },
   {
     key: 'threshold_rain',
-    strong: /\b(threshold|hinge|hinges|alley|alleys|door|doors|doorway|stairwell|seam)\b/gi,
-    soft: /\b(rain|raining|rain-slick|puddle|reflection|wet street|corridor|fog|storm|curb|sidewalk)\b/gi,
+    strong: /\b(threshold|hinge|hinges|alley|alleys|door|doors|doorway|stairwell|seam|curb|street)\b/gi,
+    soft: /\b(rain|raining|rain-slick|puddle|reflection|wet street|corridor|fog|storm|sidewalk)\b/gi,
   },
   {
     key: 'fulton_exchange',
@@ -70,6 +72,11 @@ function countPatternHits(text, regex) {
   return new Set(matches.map((m) => m.toLowerCase())).size;
 }
 
+function stripNegatedLocations(text) {
+  if (!text) return '';
+  return String(text).replace(NEGATED_LOCATION_RE, ' ');
+}
+
 function stableTextHash(input) {
   const str = String(input || '');
   let h = 2166136261;
@@ -81,8 +88,11 @@ function stableTextHash(input) {
 }
 
 /**
- * Pick the most atmospheric bundled Marden location key from heading/caption/prose
- * keywords while strictly avoiding repeating locations already shown in prior scenes.
+ * Pick the most atmospheric bundled Marden location key:
+ *  Priority 1: Explicit scene header/caption location match (stripping bypassed/above mentions).
+ *  Priority 2: Prose keyword match after stripping negated/bypassed location phrases
+ *              (so "past Tully's Bar without looking in" or "above Tully's Bar" never picks tullys_bar).
+ *  Priority 3: Deterministic varied rotation strictly excluding already-used prior scene keys.
  */
 export function pickLocationKeyFromContext({
   caption = '',
@@ -95,30 +105,46 @@ export function pickLocationKeyFromContext({
   const excluded = new Set(
     Array.isArray(excludeLocationKeys) ? excludeLocationKeys.filter(Boolean) : [],
   );
-  const headingText = `${issueTag || ''} ${caption || ''}`.trim();
-  const proseSlice = String(sceneText || '').slice(0, 1200);
+  const rawHeading = `${issueTag || ''} ${caption || ''}`.trim();
+  const isAboveTullyHeading = /\babove\s+tully/i.test(rawHeading);
+  const cleanedHeading = stripNegatedLocations(rawHeading);
+  const cleanedProse = stripNegatedLocations(String(sceneText || '').slice(0, 1200));
   const normalizedHint = String(locationHint || '').trim().toLowerCase();
 
   const eligibleRules = LOCATION_KEYWORD_RULES.filter((rule) => !excluded.has(rule.key));
   const candidateRules = eligibleRules.length > 0 ? eligibleRules : LOCATION_KEYWORD_RULES;
 
+  // Priority 1: Explicit scene location header/caption FIRST
+  let headingBestKey = null;
+  let headingBestScore = 0;
+  for (const rule of candidateRules) {
+    let score =
+      countPatternHits(cleanedHeading, rule.strong) * 4.5 +
+      countPatternHits(cleanedHeading, rule.soft) * 1.8;
+    if (isAboveTullyHeading && rule.key === 'office') {
+      score += 5;
+    }
+    if (score > headingBestScore) {
+      headingBestScore = score;
+      headingBestKey = rule.key;
+    }
+  }
+  if (headingBestKey && headingBestScore > 0) {
+    return headingBestKey;
+  }
+
+  // Priority 2: Prose text stripped of negated/bypassed mentions + locationHint
   let bestKey = null;
   let bestScore = -Infinity;
 
   for (const rule of candidateRules) {
-    // Keep fulton_exchange slightly lower-weighted on incidental mentions so specific
-    // rooms/streets inside Fulton-adjacent scenes earn distinct noir panels.
     const isGenericFulton = rule.key === 'fulton_exchange';
-    const strongHeading = countPatternHits(headingText, rule.strong);
-    const softHeading = countPatternHits(headingText, rule.soft);
-    const strongProse = countPatternHits(proseSlice, rule.strong);
-    const softProse = countPatternHits(proseSlice, rule.soft);
+    const strongProse = countPatternHits(cleanedProse, rule.strong);
+    const softProse = countPatternHits(cleanedProse, rule.soft);
 
     let score =
-      strongHeading * (isGenericFulton ? 2.4 : 4.2) +
-      softHeading * 1.6 +
-      strongProse * (isGenericFulton ? 1.1 : 2.3) +
-      softProse * 0.7;
+      strongProse * (isGenericFulton ? 1.2 : 2.4) +
+      softProse * 0.8;
 
     if (normalizedHint && normalizedHint === rule.key) {
       score += isGenericFulton ? 0.8 : 1.5;
@@ -130,10 +156,9 @@ export function pickLocationKeyFromContext({
     }
   }
 
-  // If no strong keyword differentiated among non-excluded locations, pick a varied
-  // unused location deterministically from the scene context + index.
+  // Priority 3: Deterministic varied unused location fallback
   if (!bestKey || bestScore <= 0) {
-    const seed = stableTextHash(`${headingText}|${proseSlice.slice(0, 120)}|${sceneIndex}`);
+    const seed = stableTextHash(`${rawHeading}|${cleanedProse.slice(0, 120)}|${sceneIndex}`);
     const available = LOCATION_ROTATION.filter((k) => !excluded.has(k));
     const pool = available.length > 0 ? available : LOCATION_ROTATION;
     bestKey = pool[(seed + Math.max(0, Number(sceneIndex) || 0)) % pool.length];
@@ -540,9 +565,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(12, 10, 8, 0.84)',
+    backgroundColor: 'rgba(10, 12, 18, 0.90)',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderWidth: 1,
     borderRadius: 999,
   },

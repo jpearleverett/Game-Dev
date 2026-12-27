@@ -524,7 +524,7 @@ describe('CaseFileScreen', () => {
     expect(mockCreateAudioPlayer).not.toHaveBeenCalled();
   });
 
-  test('hides tool jargon pills on fresh 001A until Clue 1, then renders 1:1 computeToolLoadout tappable pills without UNDER-MAP READY prefix, plus inline tooltips and Daily bonus parity', () => {
+  test('shows single jargon-free Screen 3 whisper before Clue 1, then renders per-case tools with ZERO phantom PURGE 1, >=40px pills, plain-English pre-map tooltips, smart overflow, and Daily bonus parity', () => {
     const { tree } = mountCaseFile({
       activeCase: makeCase({
         storyMeta: {
@@ -533,46 +533,73 @@ describe('CaseFileScreen', () => {
           subchapter: 1,
           branchingNarrative: SAMPLE_BRANCHING,
           fragments: [
-            { label: 'Cold wax seal', kind: 'symbol', phrase: 'black envelope' },
-            { label: 'Fulton Exchange', kind: 'place', phrase: 'Fulton Exchange' },
+            { label: 'Benny', kind: 'person', phrase: 'Benny' },
+            { label: 'Margot Perrin', kind: 'person', phrase: 'Margot Perrin' },
           ],
           relations: [],
         },
       }),
     });
 
-    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): shows atmospheric starter hint, NO dimmed jargon pills or UNDER-MAP READY text
+    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper, ZERO Under-Map jargon
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('Tap glowing clues in the prose to charge Under-Map tools');
-    expect(getAllText(tree)).not.toContain('UNDER-MAP READY');
-    expect(tree.root.findAllByProps({ testID: 'tool-pill-bridge' })).toHaveLength(0);
+    expect(getAllText(tree)).toContain('Tap colored phrases in the story to pin clues.');
+    expect(getAllText(tree).join(' ')).not.toContain('Under-Map tools');
+    expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    expect(reader.props.hideInitialCueStrip).toBe(true);
 
-    // Pin Clue 1 (symbol) -> reveals compass + 4 tappable pills matching computeToolLoadout 1:1
+    // Pin Clue #1 (person -> FREEZE): shows FREEZE 1 ONLY — ZERO phantom PURGE 1!
     act(() => {
       reader.props.onExamineFragment({
-        label: 'Cold wax seal',
-        kind: 'symbol',
-        phrase: 'black envelope',
+        label: 'Benny',
+        kind: 'person',
+        phrase: 'Benny',
       });
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-starter-hint' })).toHaveLength(0);
-    expect(getAllText(tree)).not.toContain('UNDER-MAP READY');
-    const bridgePill = tree.root.findByProps({ testID: 'tool-pill-bridge' });
-    expect(bridgePill.props.accessibilityLabel).toBe('BRIDGE tool charged (1)');
+    const freezePill = tree.root.findByProps({ testID: 'tool-pill-freeze' });
+    const purgePill = tree.root.findByProps({ testID: 'tool-pill-purge' });
+    expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1)');
+    expect(purgePill.props.accessibilityLabel).toBe('PURGE tool uncharged');
 
-    // Tapping a pill opens a crisp 1-line inline tooltip with Max 2 from clues
+    // CaseFile tool pills enforce >= 40px touch height
+    const pillStyle = StyleSheet.flatten(
+      typeof freezePill.props.style === 'function'
+        ? freezePill.props.style({ pressed: false })
+        : freezePill.props.style,
+    );
+    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(40);
+
+    // Tapping a pill before entering Under-Map shows plain-English pre-map copy with crisp #F4F0FF contrast
     act(() => {
-      tree.root.findByProps({ testID: 'tool-pill-purge' }).props.onPress();
+      purgePill.props.onPress();
     });
-    const tooltipText = getAllText(tree).find((t) => t.includes('PURGE:') && t.includes('Max 2 from clues'));
-    expect(tooltipText).toBeTruthy();
+    const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
+    expect(tooltipNode.props.children).toContain('PURGE · Cleanses rival ink or rescues a lost pair on the city grid.');
+    expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
 
-    // Tapping same pill closes tooltip; completing Scene 1 clues reveals Under-Map teaser
+    // Scrolling > 40px auto-dismisses the expanded tool tooltip cleanly
+    const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
     act(() => {
-      tree.root.findByProps({ testID: 'tool-pill-purge' }).props.onPress();
+      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 65 } } });
+    });
+    expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
+
+    // Smart overflow: a 2nd person clue overflows cleanly into the next uncharged tool (BRIDGE)
+    const overflowFb = reader.props.resolveClueToolFeedback({
+      isFragment: true,
+      isRevealed: false,
+      kind: 'person',
+      evidenceCard: 'Margot Perrin',
+      phrase: 'Margot Perrin',
+    });
+    expect(overflowFb).toEqual({ overflowTool: 'bridge', toolMaxed: false });
+
+    // Completing Scene 1 clues reveals the teaser
+    act(() => {
       reader.props.onAnomalyProgress({
         found: 2,
         total: 2,
@@ -582,7 +609,7 @@ describe('CaseFileScreen', () => {
       });
     });
     expect(
-      getAllText(tree).some((t) => t.includes('tactical tools unlock on the Under-Map grid')),
+      getAllText(tree).some((t) => t.includes('tactical tools unlock on the city grid')),
     ).toBe(true);
 
     act(() => tree.unmount());
@@ -592,8 +619,8 @@ describe('CaseFileScreen', () => {
       storyCampaign: makeStoryCampaign({
         underMap: {
           fragments: [
-            { id: 'f1', label: 'Seal', kind: 'symbol' },
-            { id: 'f2', label: 'Exchange', kind: 'place' },
+            { id: 'f1', label: 'Seal', kind: 'symbol', caseNumber: '001A' },
+            { id: 'f2', label: 'Exchange', kind: 'place', caseNumber: '001A' },
           ],
           nodes: [],
           theories: [],
@@ -695,18 +722,19 @@ describe('CaseFileScreen', () => {
     act(() => tree.unmount());
   });
 
-  test('docks non-blocking ObservationToast with tool-charge and MAXED (2/2) badges, distinguishes Detective Notes, and dismisses cleanly', () => {
+  test('docks non-blocking ObservationToast with primary, OVERFLOW, and Detective Note badges, and auto-dismisses on >40px scroll or outside tap', () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
     const { tree } = mountCaseFile();
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
 
     const kindExpectations = [
-      ['symbol', 'SYMBOL · +1 BRIDGE TOOL', 'SYMBOL · BRIDGE MAXED (2/2)'],
-      ['place', 'PLACE · +1 CLEAR TOOL', 'PLACE · CLEAR MAXED (2/2)'],
-      ['person', 'PERSON · +1 FREEZE TOOL', 'PERSON · FREEZE MAXED (2/2)'],
-      ['phenomenon', 'PHENOMENON · +1 PURGE TOOL', 'PHENOMENON · PURGE MAXED (2/2)'],
+      ['symbol', 'SYMBOL · +1 BRIDGE TOOL'],
+      ['place', 'PLACE · +1 CLEAR TOOL'],
+      ['person', 'PERSON · +1 FREEZE TOOL'],
+      ['phenomenon', 'PHENOMENON · +1 PURGE TOOL'],
     ];
 
-    for (const [kind, expectedBadge, expectedMaxedBadge] of kindExpectations) {
+    for (const [kind, expectedBadge] of kindExpectations) {
       act(() => {
         reader.props.onObservationChange({
           phrase: `phrase-${kind}`,
@@ -718,21 +746,29 @@ describe('CaseFileScreen', () => {
         });
       });
       expect(getAllText(tree)).toContain(expectedBadge);
-
-      act(() => {
-        reader.props.onObservationChange({
-          phrase: `phrase-${kind}-max`,
-          evidenceCard: `Clue ${kind} Max`,
-          note: `Capped detail for ${kind}.`,
-          kind,
-          isFragment: true,
-          toolMaxed: true,
-        });
-      });
-      expect(getAllText(tree)).toContain(expectedMaxedBadge);
     }
 
-    // Swapping to an optional Detective Note distinguishes it clearly from Under-Map clues
+    // Overflow pill displays OVERFLOW · +1 CLEAR TOOL cleanly
+    act(() => {
+      reader.props.onObservationChange({
+        phrase: 'overflow-phrase',
+        evidenceCard: 'Second Person Clue',
+        note: 'Overflows into an uncharged tool.',
+        kind: 'person',
+        isFragment: true,
+        overflowTool: 'clear',
+      });
+    });
+    expect(getAllText(tree)).toContain('OVERFLOW · +1 CLEAR TOOL');
+
+    // Auto-dismisses on scrolling > 40px
+    const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
+    act(() => {
+      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 55 } } });
+    });
+    expect(tree.root.findAllByProps({ testID: 'clue-observation-toast' })).toHaveLength(0);
+
+    // Re-open as Detective Note, then auto-dismiss via outside tap (> 80ms after clue tap)
     act(() => {
       reader.props.onObservationChange({
         phrase: 'black paper, heavy stock',
@@ -743,12 +779,13 @@ describe('CaseFileScreen', () => {
     });
     expect(getAllText(tree)).toContain('DETECTIVE NOTE · OPTIONAL');
 
-    // Dismiss button preserves accessibilityLabel="Close clue note"
+    nowSpy.mockReturnValue(1200);
     act(() => {
-      findButton(tree, 'Close clue note').props.onPress();
+      tree.root.findByProps({ testID: 'casefile-outside-tap-catcher' }).props.onPress();
     });
     expect(tree.root.findAllByProps({ testID: 'clue-observation-toast' })).toHaveLength(0);
 
+    nowSpy.mockRestore();
     act(() => tree.unmount());
   });
 
@@ -774,18 +811,28 @@ describe('CaseFileScreen', () => {
     expect(formatted.join(' ')).toContain('"Where did Benny go?" he asked aloud');
   });
 
-  test('ComicPanelCard caps INKING PANEL... at 10s, suppresses inking for live/completed generated URIs, and strictly varies fallback art across 3 scenes', () => {
+  test('ComicPanelCard caps INKING PANEL... at 8s, strips negated location mentions, prioritizes headers, and strictly varies fallback art across 3 scenes', () => {
     jest.useFakeTimers();
 
-    expect(INKING_TIMEOUT_MS).toBe(10000);
+    expect(INKING_TIMEOUT_MS).toBe(8000);
     expect(pickLocationKeyFromContext({ caption: 'CIVIC ARCHIVE LEDGER VAULT' })).toBe('civic_archive');
     expect(pickLocationKeyFromContext({ caption: 'WHISKEY AT TULLY\'S BAR' })).toBe('tullys_bar');
     expect(pickLocationKeyFromContext({ caption: 'MARGOT PERRIN PENTHOUSE' })).toBe('perrin_penthouse');
     expect(pickLocationKeyFromContext({ caption: 'RAY\'S DESK IN THE OFFICE' })).toBe('office');
     expect(pickLocationKeyFromContext({ caption: 'FULTON EXCHANGE EXTERIOR' })).toBe('fulton_exchange');
+    expect(pickLocationKeyFromContext({ caption: '4:47 PM · ABOVE TULLY\'S BAR' })).toBe('office');
     expect(
-      ['threshold_rain', 'underbridge_market'],
-    ).toContain(pickLocationKeyFromContext({ caption: 'RAIN-SLICK ALLEY DOOR AND DOCK HINGE' }));
+      pickLocationKeyFromContext({
+        caption: '5:44 PM · WET CURB IN THE RAIN',
+        sceneText: 'Ray ducked past the glowing door of Tully\'s Bar without looking in and reached his sedan.',
+      }),
+    ).toBe('threshold_rain');
+    expect(
+      pickLocationKeyFromContext({
+        caption: '5:44 PM · INDUSTRIAL BASIN',
+        sceneText: 'Ray ducked past the glowing door of Tully\'s Bar without looking in and stepped down toward the harbor docks.',
+      }),
+    ).not.toBe('tullys_bar');
 
     // Strictly non-repeating even when ALL 3 scenes heavily mention the Civic Archive
     const scene1 = pickLocationKeyFromContext({
@@ -807,7 +854,7 @@ describe('CaseFileScreen', () => {
     });
     expect(new Set([scene1, scene2, scene3]).size).toBe(3);
 
-    // 10s timeout clears INKING PANEL... cleanly
+    // 8s timeout clears INKING PANEL... cleanly
     let cardTree;
     act(() => {
       cardTree = renderer.create(
@@ -844,7 +891,7 @@ describe('CaseFileScreen', () => {
     jest.useRealTimers();
   });
 
-  test('AchievementToast docks at bottom with pointerEvents="none", highest zIndex, and zero interactive button role', () => {
+  test('AchievementToast renders as compact top-center floating pill with pointerEvents="none", maxWidth<=260, and zero interactive button role', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
@@ -859,10 +906,15 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
-    expect(wrapStyle.top).toBeUndefined();
-    expect(wrapStyle.bottom).toBeGreaterThanOrEqual(28);
+    expect(wrapStyle.bottom).toBeUndefined();
+    expect(wrapStyle.top).toBeGreaterThanOrEqual(8);
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(9000);
     expect(wrapStyle.elevation).toBeGreaterThanOrEqual(50);
+
+    const cardNode = rootJson.children[0];
+    const cardStyle = StyleSheet.flatten(cardNode.props.style);
+    expect(cardStyle.maxWidth).toBeLessThanOrEqual(260);
+
     // Must not inject a role="button" that shifts DOM button indices when auto-dismissing
     expect(
       toastTree.root.findAll((n) => n.props?.accessibilityRole === 'button'),

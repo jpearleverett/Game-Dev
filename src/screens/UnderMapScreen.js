@@ -54,8 +54,10 @@ import {
   buildUnderMapPuzzle,
   cancelDraft,
   cellKey,
+  computeDraftPreviewTelegraph,
   detectDeadlock,
   extendDraftTo,
+  finishScarredBoard,
   getBankedToolForDailyBonus,
   handleCellTap,
   restorePuzzleState,
@@ -70,6 +72,7 @@ import { FONTS } from '../constants/typography';
 
 const BRASS_BG = '#D4A857';
 const BRASS_INK = '#12101A';
+const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 
 const HOLD_STEPS = [
   'Cross-referencing mapped truths...',
@@ -100,7 +103,78 @@ const PRIMER_ROWS = [
     title: 'Clue Tools',
     body: 'Pinned story clues charge Bridge, Clear, Freeze, Purge.',
   },
+  {
+    id: 'relay',
+    icon: 'lightning-bolt',
+    color: COLORS.underCyan,
+    title: 'Signal Relay',
+    body: 'Route any line through ⚡ to recharge +1 Clue Tool.',
+  },
 ];
+
+function truncateWords(text, maxChars = 104) {
+  const str = String(text || '').trim().replace(/\s+/g, ' ');
+  if (str.length <= maxChars) return str;
+  const slice = str.slice(0, maxChars - 1);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(maxChars * 0.55) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[.,;:!?\-\s]+$/, '')}…`;
+}
+
+function cloneCanonicalPairs(pairs) {
+  if (!Array.isArray(pairs)) return [];
+  return pairs.map((p) => ({
+    ...p,
+    a: p.a ? { r: p.a.r, c: p.a.c } : p.a,
+    b: p.b ? { r: p.b.r, c: p.b.c } : p.b,
+    solutionRoute: Array.isArray(p.solutionRoute)
+      ? p.solutionRoute.map((pt) => ({ r: pt.r, c: pt.c }))
+      : p.solutionRoute,
+  }));
+}
+
+function cloneMapSnapshot(m) {
+  try {
+    return JSON.parse(JSON.stringify(m));
+  } catch (_e) {
+    return m;
+  }
+}
+
+function readHardMasterySync() {
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      const v = Number(globalThis.localStorage.getItem(HARD_MASTERY_STORAGE_KEY));
+      if (Number.isFinite(v) && v > 0) return Math.floor(v);
+    }
+  } catch (_e) {
+    // ignore
+  }
+  return 0;
+}
+
+async function readHardMasteryAsync() {
+  try {
+    const raw = await AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY);
+    const v = Number(raw);
+    if (Number.isFinite(v) && v > 0) return Math.floor(v);
+  } catch (_e) {
+    // ignore
+  }
+  return readHardMasterySync();
+}
+
+function writeHardMasteryCount(count) {
+  try {
+    const str = String(Math.max(0, Math.floor(count)));
+    AsyncStorage.setItem(HARD_MASTERY_STORAGE_KEY, str).catch(() => {});
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      globalThis.localStorage.setItem(HARD_MASTERY_STORAGE_KEY, str);
+    }
+  } catch (_e) {
+    // ignore
+  }
+}
 
 function readLocalBoardSync(key) {
   try {
@@ -300,20 +374,23 @@ export default function UnderMapScreen({ navigation, route }) {
   const [deskMode, setDeskMode] = useState(() => (hasUnresolvedDailyStir ? 'daily' : 'practice'));
   const [gridDifficulty, setGridDifficulty] = useState('standard');
   const [practiceSalt, setPracticeSalt] = useState(0);
+  const [hardMasteryCount, setHardMasteryCount] = useState(() => readHardMasterySync());
   const boardMode = asPuzzle ? 'story' : deskMode;
   const activeBoardStorageKey = `undermap_active_${boardMode}_${gateCaseNumber}`;
 
-  // Snapshot initial puzzle seed inputs so Retry Board cleanly resets the exact
-  // same layout even after Circuit 1 already recorded its story truth!
-  const initialMapRef = useRef(map);
+  // Deep-snapshot initial map & canonical pairs so RETRY preserves exact story pairs
+  // with zero reshuffling or duplication even after locking truths on attempt 1!
+  const initialMapRef = useRef(cloneMapSnapshot(map));
   const initialRestoredRef = useRef(null);
+  const initialPairsRef = useRef(null);
   const [puzzle, setPuzzle] = useState(() => {
     const syncSaved = readLocalBoardSync(`undermap_active_${asPuzzle ? 'story' : (hasUnresolvedDailyStir ? 'daily' : 'practice')}_${gateCaseNumber}`);
     if (syncSaved) {
       initialRestoredRef.current = syncSaved;
+      initialPairsRef.current = cloneCanonicalPairs(syncSaved.pairs);
       return syncSaved;
     }
-    return buildUnderMapPuzzle({
+    const built = buildUnderMapPuzzle({
       map: initialMapRef.current,
       chapter: currentChapter,
       caseNumber: boardMode === 'daily' ? todayKey : gateCaseNumber,
@@ -322,6 +399,8 @@ export default function UnderMapScreen({ navigation, route }) {
       seedSalt: 0,
       dailyBonus: asPuzzle ? dailyBonus : 0,
     });
+    initialPairsRef.current = cloneCanonicalPairs(built.pairs);
+    return built;
   });
 
   const [inspectedAnchor, setInspectedAnchor] = useState(null);
@@ -355,10 +434,12 @@ export default function UnderMapScreen({ navigation, route }) {
   puzzleRef.current = puzzle;
   const summaryTimerRef = useRef(null);
   const feedTimerRef = useRef(null);
+  const fieldNoteTimerRef = useRef(null);
 
   useEffect(() => () => {
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
+    if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
   }, []);
 
   // Reset residual window scroll on web mount so Under-Map sits flush in viewport
@@ -368,9 +449,16 @@ export default function UnderMapScreen({ navigation, route }) {
     }
   }, []);
 
-  // Mark Under-Map visit on mount
+  // Mark Under-Map visit on mount & hydrate 7x7 HARD mastery counter
   useEffect(() => {
     touchUnderMap?.();
+    let cancelled = false;
+    readHardMasteryAsync().then((cnt) => {
+      if (!cancelled && cnt > 0) setHardMasteryCount(cnt);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [touchUnderMap]);
 
   // Hydrate any persisted active mid-board state from AsyncStorage on mount
@@ -386,6 +474,9 @@ export default function UnderMapScreen({ navigation, route }) {
     readSavedBoardAsync(keyAtMount).then((restored) => {
       if (cancelled || userActedRef.current || !restored) return;
       puzzleRef.current = restored;
+      if (Array.isArray(restored.pairs) && restored.pairs.length > 0) {
+        initialPairsRef.current = cloneCanonicalPairs(restored.pairs);
+      }
       setPuzzle(restored);
       setRevealedTruths(deriveRevealedTruths(restored));
       Object.keys(restored.lockedPaths || {}).forEach((pid) => lockedRecordedRef.current.add(pid));
@@ -445,9 +536,15 @@ export default function UnderMapScreen({ navigation, route }) {
     const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
     const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
 
-    // Trigger "Their Ink on Your Map" Field Note immediately upon first rival claim
+    // Delay "Their Ink on Your Map" Field Note by 750ms (150ms reducedMotion) so player sees Crimson spread first
     if (nextRivalCount > prevRivalCount) {
-      maybeNote('incursion');
+      const note = FIELD_NOTES.incursion;
+      if (note && !(progress?.seenLessons || {})[note.key]) {
+        if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
+        fieldNoteTimerRef.current = setTimeout(() => {
+          maybeNote('incursion');
+        }, reducedMotion ? 150 : 750);
+      }
     }
 
     if (newlyLocked.length > 0) {
@@ -535,6 +632,13 @@ export default function UnderMapScreen({ navigation, route }) {
           tone: 'mastery',
           text: '✦ ALL THREADS LOCKED',
         });
+        if (!asPuzzle && (next.difficulty === 'hard' || next.size >= 7)) {
+          setHardMasteryCount((prevCount) => {
+            const nextCount = prevCount + 1;
+            writeHardMasteryCount(nextCount);
+            return nextCount;
+          });
+        }
       } else if (nextRivalCount > 0) {
         setFinishBanner({
           tone: 'danger',
@@ -578,6 +682,7 @@ export default function UnderMapScreen({ navigation, route }) {
     formatRivalMessage,
     hasUnresolvedDailyStir,
     maybeNote,
+    progress?.seenLessons,
     reducedMotion,
     resolveUnderMapReading,
     settleUnderMapDailyStir,
@@ -593,8 +698,8 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [applyTransition]);
 
   const handleEndDrag = useCallback(() => {
-    // Keep partial draft only if user tapped; on drag release without finishing, cancel cleanly so screen stays tidy
-    applyTransition((prev) => (prev.draft && prev.draft.path.length > 1 ? cancelDraft(prev) : prev));
+    // Cancel any unfinished drag cleanly (even 1-cell drags) so no stale white ring lingers before tap-to-route
+    applyTransition((prev) => (prev.draft ? cancelDraft(prev) : prev));
   }, [applyTransition]);
 
   const handleTapCell = useCallback((r, c) => {
@@ -635,6 +740,11 @@ export default function UnderMapScreen({ navigation, route }) {
     applyTransition((prev) => activateTool(prev, toolId));
   }, [applyTransition]);
 
+  const handleFinishScarred = useCallback(() => {
+    triggerSelection();
+    applyTransition((prev) => finishScarredBoard(prev));
+  }, [applyTransition]);
+
   const handleInspectAnchor = useCallback((anchorInfo) => {
     if (feedTimerRef.current) {
       clearTimeout(feedTimerRef.current);
@@ -670,6 +780,7 @@ export default function UnderMapScreen({ navigation, route }) {
     userActedRef.current = true;
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
+    if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
     setRetryConfirmVisible(false);
     setSummaryVisible(false);
@@ -686,6 +797,9 @@ export default function UnderMapScreen({ navigation, route }) {
       difficulty: asPuzzle ? 'standard' : gridDifficulty,
       seedSalt: practiceSalt,
       dailyBonus: asPuzzle ? dailyBonus : 0,
+      pinnedPairs: asPuzzle && Array.isArray(initialPairsRef.current) && initialPairsRef.current.length > 0
+        ? cloneCanonicalPairs(initialPairsRef.current)
+        : undefined,
     });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
@@ -707,6 +821,7 @@ export default function UnderMapScreen({ navigation, route }) {
     userActedRef.current = true;
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
+    if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
     removeSavedBoard(`undermap_active_practice_${gateCaseNumber}`);
     const nextSalt = practiceSalt + 1;
@@ -729,6 +844,7 @@ export default function UnderMapScreen({ navigation, route }) {
       seedSalt: nextSalt,
       dailyBonus: 0,
     });
+    initialPairsRef.current = cloneCanonicalPairs(fresh.pairs);
     puzzleRef.current = fresh;
     setPuzzle(fresh);
   }, [currentChapter, gateCaseNumber, gridDifficulty, map, practiceSalt]);
@@ -739,6 +855,7 @@ export default function UnderMapScreen({ navigation, route }) {
     userActedRef.current = true;
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
+    if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
     setGridDifficulty(nextDiff);
     setRetryConfirmVisible(false);
@@ -759,6 +876,7 @@ export default function UnderMapScreen({ navigation, route }) {
       seedSalt: targetMode === 'daily' ? 0 : practiceSalt,
       dailyBonus: 0,
     });
+    initialPairsRef.current = cloneCanonicalPairs(fresh.pairs);
     puzzleRef.current = fresh;
     setPuzzle(fresh);
   }, [asPuzzle, currentChapter, deskMode, gateCaseNumber, gridDifficulty, map, practiceSalt, todayKey]);
@@ -864,16 +982,31 @@ export default function UnderMapScreen({ navigation, route }) {
   const canUndo = Boolean(puzzle.canUndo) && puzzle.status === 'playing';
   const deadlock = useMemo(() => detectDeadlock(puzzle), [puzzle]);
   const isDeadlocked = Boolean(deadlock?.deadlocked) && puzzle.status === 'playing';
+  const awaitingRescue = Boolean(puzzle.awaitingRescueDecision) && puzzle.status === 'playing';
+  const previewTelegraph = useMemo(() => {
+    if (puzzle.status !== 'playing' || !puzzle.draft || (puzzle.draft.path?.length || 0) < 2) {
+      return null;
+    }
+    return computeDraftPreviewTelegraph(puzzle);
+  }, [puzzle]);
+  const previewThreatGlyph = useMemo(() => {
+    if (!previewTelegraph?.active) return null;
+    if (previewTelegraph.willClaimGlyph) return previewTelegraph.willClaimGlyph;
+    const claimId = previewTelegraph.willClaimPairId;
+    if (!claimId) return null;
+    const pair = puzzle.pairs.find((p) => p.pairId === claimId);
+    return pair?.glyph || null;
+  }, [previewTelegraph, puzzle.pairs]);
   const canContinueNow = asPuzzle && (lockedCount > 0 || puzzle.status !== 'playing' || remainingStoryRelations === 0);
 
-  // Size board cleanly within 100% viewport height with room for left/right coordinate rails & footer
+  // Size board cleanly within 100% viewport height with room for 44px controls, rails & footer
   const boardSize = Math.max(
-    228,
+    224,
     Math.min(
       Math.floor(width - 44),
-      Math.floor(height - 348),
-      Math.floor(height * 0.43),
-      364,
+      Math.floor(height - 360),
+      Math.floor(height * 0.42),
+      356,
     ),
   );
 
@@ -1092,6 +1225,11 @@ export default function UnderMapScreen({ navigation, route }) {
                 >
                   7×7 HARD
                 </Text>
+                {hardMasteryCount > 0 ? (
+                  <View testID="hard-mastery-badge" style={styles.hardMasteryPill}>
+                    <Text style={styles.hardMasteryText}>★{hardMasteryCount}</Text>
+                  </View>
+                ) : null}
               </Pressable>
             </View>
           ) : null}
@@ -1138,7 +1276,7 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         </View>
 
-        {/* Non-Expiring Inline Board Reset Confirmation Bar */}
+        {/* Non-Expiring Inline Board Reset Confirmation Bar (>= 44px buttons) */}
         {retryConfirmVisible ? (
           <View testID="retry-confirm-bar" style={styles.retryConfirmBar}>
             <Text style={styles.retryConfirmText}>Reset this board?</Text>
@@ -1206,6 +1344,7 @@ export default function UnderMapScreen({ navigation, route }) {
           colorBlindMode={colorBlindMode}
           reducedMotion={reducedMotion}
           celebrateMastery={finishBanner?.tone === 'mastery' && !summaryVisible}
+          previewTelegraph={previewTelegraph}
           onStartDrag={handleStartDrag}
           onDragEnter={handleDragEnter}
           onEndDrag={handleEndDrag}
@@ -1259,7 +1398,7 @@ export default function UnderMapScreen({ navigation, route }) {
           })}
         </View>
 
-        {/* Non-Blocking Live Truth, Tool, Deadlock & Tactical Feedback Strip */}
+        {/* Non-Blocking Live Truth, Rescue Window, Drag Preview, Tool & Deadlock Strip */}
         {activeToolMeta ? (
           <View style={[styles.feedStrip, { borderColor: `${activeToolMeta.color}66` }]}>
             <View style={styles.feedHead}>
@@ -1268,16 +1407,58 @@ export default function UnderMapScreen({ navigation, route }) {
                 {activeToolMeta.label} ARMED · TAP HIGHLIGHTED TILE
               </Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>{formatRivalMessage(activeToolMeta.shortDesc)}</Text>
+            <Text style={styles.feedBody}>{truncateWords(formatRivalMessage(activeToolMeta.shortDesc), 112)}</Text>
+          </View>
+        ) : awaitingRescue ? (
+          <View
+            testID="undermap-rescue-window"
+            style={[styles.feedStrip, styles.rescueWindowCard]}
+          >
+            <View style={styles.feedHead}>
+              <MaterialCommunityIcons name="fire" size={14} color="#C4B5FD" />
+              <Text style={[styles.feedKicker, { color: '#E9DDFF' }]}>LAST CHANCE · PURGE RESCUE</Text>
+            </View>
+            <Text style={styles.feedBody}>
+              LAST CHANCE · Tap PURGE to rescue a red ✕ landmark, or Finish Scarred
+            </Text>
+            <View style={styles.feedActionRow}>
+              <Pressable
+                testID="finish-scarred-btn"
+                onPress={handleFinishScarred}
+                style={({ pressed }) => [styles.finishScarredBtn, pressed && { opacity: 0.8 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Finish Scarred"
+              >
+                <Text style={styles.finishScarredBtnText}>Finish Scarred</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : previewTelegraph?.active && previewThreatGlyph ? (
+          <View
+            testID="undermap-preview-warning"
+            style={[styles.feedStrip, styles.previewWarningCard]}
+          >
+            <View style={styles.feedHead}>
+              <MaterialCommunityIcons name="alert-outline" size={14} color="#FBBF24" />
+              <Text style={[styles.feedKicker, { color: '#FBBF24' }]}>LIVE THREAT PREVIEW</Text>
+            </View>
+            <Text style={[styles.feedBody, { color: '#FEF3C7' }]}>
+              {`⚠ IF LOCKED HERE · Crimson pivots to claim Pair ${previewThreatGlyph}!`}
+            </Text>
           </View>
         ) : isDeadlocked ? (
           <View
             testID="undermap-deadlock-card"
-            style={[styles.feedStrip, { borderColor: 'rgba(255,77,109,0.58)', backgroundColor: 'rgba(42,14,22,0.78)' }]}
+            style={[styles.feedStrip, { borderColor: 'rgba(255,77,109,0.58)', backgroundColor: 'rgba(42,14,22,0.82)' }]}
           >
             <View style={styles.feedHead}>
               <MaterialCommunityIcons name="alert-circle-outline" size={14} color="#FF6B85" />
               <Text style={[styles.feedKicker, { color: '#FF6B85' }]}>ROUTE BLOCKED</Text>
+            </View>
+            <Text style={styles.feedBody}>
+              ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY
+            </Text>
+            <View style={styles.feedActionRow}>
               {canUndo ? (
                 <Pressable
                   onPress={handleUndoMove}
@@ -1297,9 +1478,6 @@ export default function UnderMapScreen({ navigation, route }) {
                 <Text style={styles.deadlockActionText}>RETRY</Text>
               </Pressable>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>
-              ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY
-            </Text>
           </View>
         ) : feedNotice ? (
           <View
@@ -1312,7 +1490,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 {feedNotice.kicker}
               </Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>{feedNotice.body}</Text>
+            <Text style={styles.feedBody}>{truncateWords(feedNotice.body, 114)}</Text>
           </View>
         ) : inspectedAnchor ? (
           <View style={[styles.feedStrip, { borderColor: `${inspectedAnchor.pair.color}55` }]}>
@@ -1322,9 +1500,12 @@ export default function UnderMapScreen({ navigation, route }) {
                 PAIR {inspectedAnchor.pair.glyph} · {inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aLabel : inspectedAnchor.pair.bLabel}
               </Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>
-              {(inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aDetail : inspectedAnchor.pair.bDetail)
-                || `Drag to connect ${inspectedAnchor.pair.aLabel} with ${inspectedAnchor.pair.bLabel}.`}
+            <Text style={styles.feedBody}>
+              {truncateWords(
+                (inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aDetail : inspectedAnchor.pair.bDetail)
+                  || `Drag to connect ${inspectedAnchor.pair.aLabel} with ${inspectedAnchor.pair.bLabel}.`,
+                110,
+              )}
             </Text>
           </View>
         ) : latestTruth ? (
@@ -1342,7 +1523,7 @@ export default function UnderMapScreen({ navigation, route }) {
               </Text>
               <Text style={styles.feedExpandHint}>TAP TO READ ›</Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>{latestTruth.revelation}</Text>
+            <Text style={styles.feedBody}>{truncateWords(latestTruth.revelation, 108)}</Text>
           </Pressable>
         ) : (
           <View style={styles.feedStrip}>
@@ -1352,7 +1533,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 DRAG OR TAP STREETS TO LINK MATCHING PAIRS
               </Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>
+            <Text style={styles.feedBody}>
               Locked lines wall off crimson arrows. Tap Clue Tools above or ? for the symbol guide.
             </Text>
           </View>
@@ -1476,7 +1657,11 @@ export default function UnderMapScreen({ navigation, route }) {
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Crimson Breach</Text>
-                  <Text style={styles.legendItemDesc}>Crimson Drift (The Other Reader) spreads from here.</Text>
+                  <Text style={styles.legendItemDesc}>
+                    {isCase001A
+                      ? 'Crimson Drift (an unseen rival) spreads from here.'
+                      : 'Crimson Drift (The Other Reader) spreads from here.'}
+                  </Text>
                 </View>
               </View>
 
@@ -1506,7 +1691,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
-                  <Text style={styles.legendItemDesc}>Route any line through to recharge +1 Clue Tool.</Text>
+                  <Text style={styles.legendItemDesc}>Route any line through to recharge your lowest or empty Clue Tool.</Text>
                 </View>
               </View>
 
@@ -1880,6 +2065,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   diffPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -1902,15 +2090,30 @@ const styles = StyleSheet.create({
   diffPillTextHardActive: {
     color: '#FF7A93',
   },
+  hardMasteryPill: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 999,
+    backgroundColor: 'rgba(212,168,87,0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(241,197,114,0.55)',
+  },
+  hardMasteryText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    color: COLORS.amberLight,
+  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
   helpIconBtn: {
-    width: 30,
-    height: 32,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(167,139,250,0.36)',
     backgroundColor: 'rgba(167,139,250,0.12)',
@@ -1919,17 +2122,19 @@ const styles = StyleSheet.create({
   },
   helpIconText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 13.5,
+    fontSize: 15,
     color: '#E9DDFF',
   },
   iconPillBtn: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
-    minHeight: 32,
-    borderRadius: 8,
+    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(245,230,205,0.2)',
     backgroundColor: 'rgba(16,18,32,0.86)',
@@ -1948,8 +2153,8 @@ const styles = StyleSheet.create({
   },
   iconPillText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 0.8,
+    fontSize: 8.5,
+    letterSpacing: 0.6,
     color: COLORS.textSecondary,
   },
   retryConfirmBar: {
@@ -1963,41 +2168,48 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(212,168,87,0.55)',
-    backgroundColor: 'rgba(34,24,14,0.92)',
+    backgroundColor: 'rgba(34,24,14,0.94)',
   },
   retryConfirmText: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 0.6,
     color: COLORS.amberLight,
+    flexShrink: 1,
   },
   retryConfirmActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   retryCancelBtn: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 7,
+    minWidth: 68,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 9,
     borderWidth: 1,
-    borderColor: 'rgba(245,230,205,0.24)',
-    backgroundColor: 'rgba(16,18,32,0.8)',
+    borderColor: 'rgba(245,230,205,0.28)',
+    backgroundColor: 'rgba(16,18,32,0.86)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   retryCancelText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
+    fontSize: 10.5,
     color: COLORS.textSecondary,
   },
   retryExecuteBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 7,
+    minWidth: 96,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 9,
     backgroundColor: BRASS_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   retryExecuteText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
+    fontSize: 10.5,
     color: BRASS_INK,
   },
   statusRow: {
@@ -2164,18 +2376,54 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: COLORS.textSecondary,
   },
-  deadlockActionBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  rescueWindowCard: {
+    borderColor: 'rgba(167,139,250,0.68)',
+    backgroundColor: 'rgba(28,18,48,0.92)',
+  },
+  previewWarningCard: {
+    borderColor: 'rgba(245,158,11,0.72)',
+    backgroundColor: 'rgba(42,24,10,0.92)',
+  },
+  feedActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  finishScarredBtn: {
+    flex: 1,
+    minWidth: 120,
+    minHeight: 44,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,107,133,0.55)',
-    backgroundColor: 'rgba(255,77,109,0.18)',
+    borderColor: 'rgba(245,230,205,0.34)',
+    backgroundColor: 'rgba(18,16,32,0.88)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  finishScarredBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 0.9,
+    color: COLORS.textPrimary,
+  },
+  deadlockActionBtn: {
+    flex: 1,
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,107,133,0.62)',
+    backgroundColor: 'rgba(255,77,109,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   deadlockActionText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.8,
+    fontSize: 10.5,
+    letterSpacing: 0.9,
     color: '#FFE4E8',
   },
   kdot: {

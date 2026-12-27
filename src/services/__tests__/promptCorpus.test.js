@@ -173,5 +173,7 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/Clue-span grammar/i);
     expect(sys).toMatch(/MOST RECENTLY MAPPED truths/i);
     expect(sys).toMatch(/Setting match:/i);
+    expect(sys).toMatch(/simple past tense/i);
+    expect(sys).toMatch(/Never caption a scene after a place Ray only passed/i);
   });
 });

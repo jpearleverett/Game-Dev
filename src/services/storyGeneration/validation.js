@@ -328,7 +328,7 @@ class ValidationMethods {
       };
     });
 
-    return {
+    return this._enforceMonotonicTimestamps({
       ...branchingNarrative,
       opening,
       firstChoice: {
@@ -336,7 +336,7 @@ class ValidationMethods {
         options: normalizedFirstOptions,
       },
       secondChoices: normalizedSecondChoices,
-    };
+    });
   }
 
 
@@ -1101,6 +1101,9 @@ class ValidationMethods {
       },
     );
 
+    // Repair present-tense narrator slips outside quoted dialogue (e.g. "Ray skips" -> "Ray skipped").
+    cleaned = this._repairNarratorPresentTense(cleaned);
+
     return cleaned
       // Normalize 3+ blank lines down to a single paragraph break.
       .replace(/\n{3,}/g, '\n\n')
@@ -1108,15 +1111,94 @@ class ValidationMethods {
   }
 
   /**
+   * Repair common third-person present-tense narrator slips ("Ray skips" -> "Ray skipped")
+   * strictly outside quoted dialogue so spoken lines stay untouched.
+   */
+  _repairNarratorPresentTense(text) {
+    if (typeof text !== 'string' || !text) return text;
+    const PRESENT_TO_PAST = {
+      skips: 'skipped',
+      steps: 'stepped',
+      reaches: 'reached',
+      pulls: 'pulled',
+      turns: 'turned',
+      opens: 'opened',
+      checks: 'checked',
+      walks: 'walked',
+      ducks: 'ducked',
+      stops: 'stopped',
+      stares: 'stared',
+      glances: 'glanced',
+      slips: 'slipped',
+      pushes: 'pushed',
+      drops: 'dropped',
+      leans: 'leaned',
+      watches: 'watched',
+      listens: 'listened',
+      counts: 'counted',
+    };
+    const verbAlternation = Object.keys(PRESENT_TO_PAST).join('|');
+    const directRe = new RegExp(`\\b(Ray(?:\\s+Coyle)?|Coyle)\\s+(${verbAlternation})\\b`, 'g');
+    const chainedRe = new RegExp(
+      `\\b(Ray(?:\\s+Coyle)?|Coyle)\\s+([a-z]+ed\\b[^.\\n?!]{0,90}\\band\\s+)(${verbAlternation})\\b`,
+      'g',
+    );
+    const commaChainedRe = new RegExp(
+      `\\b(Ray(?:\\s+Coyle)?|Coyle)\\s+([a-z]+ed\\b[^.\\n?!]{0,90},\\s+)(${verbAlternation})\\b`,
+      'g',
+    );
+
+    const fixNarrationChunk = (chunk) => {
+      let out = chunk.replace(directRe, (_, subj, verb) => `${subj} ${PRESENT_TO_PAST[verb] || verb}`);
+      // Handle compound predicates ("Ray stepped inside, reaches for the handle, and walks out")
+      for (let pass = 0; pass < 3; pass += 1) {
+        const next = out
+          .replace(commaChainedRe, (_, subj, mid, verb) => `${subj} ${mid}${PRESENT_TO_PAST[verb] || verb}`)
+          .replace(chainedRe, (_, subj, mid, verb) => `${subj} ${mid}${PRESENT_TO_PAST[verb] || verb}`);
+        if (next === out) break;
+        out = next;
+      }
+      return out;
+    };
+
+    // Split on straight double-quoted spans so spoken dialogue is never modified.
+    const parts = text.split(/("[^"\n]*")/g);
+    for (let i = 0; i < parts.length; i += 2) {
+      parts[i] = fixNarrationChunk(parts[i]);
+    }
+    return parts.join('');
+  }
+
+  /**
    * Align a segment's visualBeat locationKey and caption header (e.g. "8:14 PM, FULTON EXCHANGE")
    * with the physical setting established in that segment's opening paragraph so mismatched
-   * location headers cannot ship.
+   * location headers cannot ship. Strips negated/bypassed/relative references first so
+   * "ducked past Tully's Bar without looking in" or "third floor above Tully's Bar" never
+   * misclassifies the active setting.
    */
   _alignVisualBeatWithProse(visualBeat, prose) {
     if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
     if (typeof prose !== 'string' || !prose.trim()) return visualBeat;
 
-    const openingSlice = prose.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 560);
+    const rawOpening = prose.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 560);
+    if (!rawOpening) return visualBeat;
+
+    // Strip negated, bypassed, departed, or relative-reference location mentions before matching.
+    const placeNames = `(?:marden\\s+)?(?:tully(?:'s|\u2019s)?(?:\\s+bar)?|civic\\s+archive|records\\s+annex|records\\s+office|archive\\s+vault|fulton\\s+exchange|underbridge\\s+market|perrin(?:'s|\u2019s)?\\s+penthouse|margot(?:'s|\u2019s)?\\s+penthouse|penthouse)`;
+    const negatedPlaceRe = new RegExp(
+      `\\b(?:past|beyond|away\\s+from|leaving|left|exited|departed|walked\\s+out\\s+of|stepped\\s+out\\s+of|skipped|skips|bypassed|avoided|avoiding|outside\\s+of|across\\s+from|down\\s+the\\s+street\\s+from|blocks?\\s+from|above|below|beneath|under|beside|next\\s+to|opposite|near|from|remembered\\s+from|worked\\s+(?:five\\s+years\\s+)?at|years\\s+at|headed\\s+(?:toward|for)|heading\\s+(?:toward|for)|driving\\s+(?:toward|for)|bound\\s+for)\\s+(?:the\\s+)?(?:glowing\\s+|lit\\s+|dark\\s+|wet\\s+|old\\s+|shut\\s+|padlocked\\s+)?(?:doors?\\s+of\\s+|steps\\s+of\\s+|windows?\\s+of\\s+|sign\\s+of\\s+)?${placeNames}(?:\\s+without\\s+(?:looking|going|stepping|entering)[^.,;\\n]{0,24})?`,
+      'gi',
+    );
+    const withoutEnteringRe = new RegExp(
+      `[^.,;\\n]{0,50}${placeNames}[^.,;\\n]{0,40}\\b(?:without\\s+(?:looking|going|stepping|entering)|didn't\\s+(?:go|step|look)\\s+in|did\\s+not\\s+(?:go|step|look)\\s+in|never\\s+went\\s+in)\\b[^.,;\\n]{0,20}`,
+      'gi',
+    );
+
+    const openingSlice = rawOpening
+      .replace(withoutEnteringRe, ' ')
+      .replace(negatedPlaceRe, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
     if (!openingSlice) return visualBeat;
 
     const SETTING_SPECS = [
@@ -1135,8 +1217,8 @@ class ValidationMethods {
       {
         key: 'office',
         display: "RAY'S OFFICE",
-        proseRe: /\b(?:ray(?:'s|\u2019s)?\s+office|his\s+third-floor\s+office|his\s+office\s+above\s+tully|his\s+scarred\s+desk|desk\s+lamp\s+in\s+his\s+office)\b/i,
-        captionRe: /\b(?:ray(?:'s|\u2019s)?\s+office|coyle(?:'s|\u2019s)?\s+office|third-floor\s+office)\b/i,
+        proseRe: /\b(?:ray(?:'s|\u2019s)?\s+office|his\s+third-floor\s+office|third-floor\s+office|his\s+office|his\s+scarred\s+desk|desk\s+lamp\s+in\s+his\s+office)\b/i,
+        captionRe: /\b(?:ray(?:'s|\u2019s)?\s+office|coyle(?:'s|\u2019s)?\s+office|third-floor\s+office|office\s+above\s+tully(?:'s|\u2019s)?(?:\s+bar)?)\b/i,
       },
       {
         key: 'underbridge_market',
@@ -1163,7 +1245,12 @@ class ValidationMethods {
 
     const actualSetting = matchedProseSpecs[0];
     const caption = String(visualBeat.caption || '').trim();
-    const captionMatchedSpec = SETTING_SPECS.find((s) => s.captionRe.test(caption)) || null;
+    // Never treat a relative landmark qualifier in a caption ("ABOVE TULLY'S BAR") as a mismatched venue.
+    const captionWithoutRelative = caption.replace(
+      new RegExp(`\\b(?:above|past|near|outside|across\\s+from|below|leaving)\\s+${placeNames}`, 'gi'),
+      ' ',
+    );
+    const captionMatchedSpec = SETTING_SPECS.find((s) => s.captionRe.test(captionWithoutRelative)) || null;
 
     const locationMismatched = visualBeat.locationKey && visualBeat.locationKey !== actualSetting.key;
     const captionMismatched = captionMatchedSpec && captionMatchedSpec.key !== actualSetting.key;
@@ -1172,13 +1259,123 @@ class ValidationMethods {
 
     let nextCaption = caption;
     if (captionMismatched && captionMatchedSpec) {
-      nextCaption = caption.replace(captionMatchedSpec.captionRe, actualSetting.display);
+      const tsPrefixMatch = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
+      if (tsPrefixMatch) {
+        nextCaption = `${tsPrefixMatch[1]}${actualSetting.display}`;
+      } else {
+        nextCaption = caption.replace(captionMatchedSpec.captionRe, actualSetting.display);
+      }
     }
 
     return {
       ...visualBeat,
       locationKey: actualSetting.key,
       caption: nextCaption,
+    };
+  }
+
+  /**
+   * Enforce strictly monotonic forward clock timestamps (H:MM AM/PM) across
+   * Scene 1 (opening) -> Scene 2 (firstChoice options) -> Scene 3 (secondChoices endings).
+   * Any backward or identical timestamp (e.g. 5:54 PM -> 6:14 PM -> 6:02 PM, or
+   * 12:28 AM -> 11:42 PM) is advanced cleanly by +14 minutes from the preceding scene.
+   */
+  _enforceMonotonicTimestamps(branchingNarrative) {
+    if (!branchingNarrative || typeof branchingNarrative !== 'object') return branchingNarrative;
+
+    const TIME_RE = /\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b/i;
+
+    const parseClockMinutes = (str) => {
+      if (typeof str !== 'string' || !str) return null;
+      const m = str.match(TIME_RE);
+      if (!m) return null;
+      const h12 = parseInt(m[1], 10);
+      const mins = parseInt(m[2], 10);
+      const period = m[3].toUpperCase();
+      const h24 = (h12 % 12) + (period === 'PM' ? 12 : 0);
+      return { totalMinutes: h24 * 60 + mins, raw: m[0] };
+    };
+
+    const formatClockMinutes = (totalMinutes) => {
+      const mDay = ((totalMinutes % 1440) + 1440) % 1440;
+      const h24 = Math.floor(mDay / 60);
+      const mins = mDay % 60;
+      const period = h24 >= 12 ? 'PM' : 'AM';
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      return `${h12}:${String(mins).padStart(2, '0')} ${period}`;
+    };
+
+    const extractSegmentTime = (seg) => {
+      const fromCaption = parseClockMinutes(seg?.visualBeat?.caption);
+      if (fromCaption) return fromCaption;
+      const body = typeof seg?.text === 'string' ? seg.text : typeof seg?.response === 'string' ? seg.response : '';
+      return parseClockMinutes(body.slice(0, 180));
+    };
+
+    const advanceIfBackward = (seg, prevMinutes) => {
+      if (!seg || typeof seg !== 'object' || prevMinutes == null) {
+        return { segment: seg, minutes: extractSegmentTime(seg)?.totalMinutes ?? prevMinutes };
+      }
+      const parsed = extractSegmentTime(seg);
+      if (!parsed) {
+        return { segment: seg, minutes: prevMinutes };
+      }
+      const forwardDelta = (parsed.totalMinutes - prevMinutes + 1440) % 1440;
+      // Backward drift (> 12h modulo 24h) or zero delta: advance cleanly by +14 min.
+      if (forwardDelta === 0 || forwardDelta > 720) {
+        const fixedMinutes = (prevMinutes + 14) % 1440;
+        const fixedLabel = formatClockMinutes(fixedMinutes);
+        const nextSeg = { ...seg };
+        if (nextSeg.visualBeat && typeof nextSeg.visualBeat.caption === 'string' && TIME_RE.test(nextSeg.visualBeat.caption)) {
+          nextSeg.visualBeat = {
+            ...nextSeg.visualBeat,
+            caption: nextSeg.visualBeat.caption.replace(TIME_RE, fixedLabel),
+          };
+        }
+        const bodyKey = typeof nextSeg.text === 'string' ? 'text' : typeof nextSeg.response === 'string' ? 'response' : null;
+        if (bodyKey) {
+          const head = nextSeg[bodyKey].slice(0, 180);
+          if (head.includes(parsed.raw)) {
+            nextSeg[bodyKey] = head.replace(parsed.raw, fixedLabel) + nextSeg[bodyKey].slice(180);
+          }
+        }
+        return { segment: nextSeg, minutes: fixedMinutes };
+      }
+      return { segment: seg, minutes: parsed.totalMinutes };
+    };
+
+    const openingMinutes = extractSegmentTime(branchingNarrative.opening)?.totalMinutes ?? null;
+    const firstChoiceMinutes = new Map();
+
+    const firstOptions = Array.isArray(branchingNarrative.firstChoice?.options)
+      ? branchingNarrative.firstChoice.options.map((opt) => {
+        const { segment, minutes } = advanceIfBackward(opt, openingMinutes);
+        if (segment?.key) {
+          firstChoiceMinutes.set(String(segment.key).toUpperCase(), minutes);
+        }
+        return segment;
+      })
+      : branchingNarrative.firstChoice?.options;
+
+    const secondChoices = Array.isArray(branchingNarrative.secondChoices)
+      ? branchingNarrative.secondChoices.map((sc) => {
+        const parentKey = String(sc?.afterChoice || '').toUpperCase();
+        const anchorMinutes = firstChoiceMinutes.has(parentKey)
+          ? firstChoiceMinutes.get(parentKey)
+          : openingMinutes;
+        const options = Array.isArray(sc?.options)
+          ? sc.options.map((opt) => advanceIfBackward(opt, anchorMinutes).segment)
+          : sc?.options;
+        return { ...sc, options };
+      })
+      : branchingNarrative.secondChoices;
+
+    return {
+      ...branchingNarrative,
+      ...(branchingNarrative.firstChoice
+        ? { firstChoice: { ...branchingNarrative.firstChoice, options: firstOptions } }
+        : {}),
+      ...(Array.isArray(secondChoices) ? { secondChoices } : {}),
     };
   }
 

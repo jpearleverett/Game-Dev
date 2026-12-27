@@ -46,14 +46,14 @@ export const FIELD_NOTES = {
     icon: 'account-question-outline',
     title: 'The Other Reader',
     body:
-      'Crimson arrows on the blueprint show exactly where The Other Reader will surge after your next locked circuit. Wall off their corridor with your own glowing conduits to contain them, or freeze and purge before they reach an unlinked landmark.',
+      'Crimson arrows on the blueprint show exactly where The Other Reader will surge after your next locked circuit. Wall off their corridor with your own glowing lines to contain them, or freeze and purge before they reach an unlinked landmark.',
   },
   incursion: {
     key: 'incursion',
     icon: 'fountain-pen-tip',
     title: 'Their Ink on Your Map',
     body:
-      'When crimson ink reaches an unlinked landmark first, The Other Reader claims that pair. You can accept the scar and press on into the story, or hit Retry for Clean Mastery to outmaneuver them before moving forward.',
+      'When crimson ink reaches an unlinked landmark first, Crimson Drift claims that pair. Tap PURGE on any red ✕ landmark to rescue it back, or tap RETRY for a clean run.',
   },
   dailyThread: {
     key: 'dailyThread',

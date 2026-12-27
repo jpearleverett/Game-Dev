@@ -15,6 +15,53 @@ import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBack }) {
   const completedCaseNumbers = progress?.storyCampaign?.completedCaseNumbers || [];
   const activeCaseNumber = progress?.storyCampaign?.activeCaseNumber || '001A';
+  const branchingChoices = Array.isArray(progress?.storyCampaign?.branchingChoices)
+    ? progress.storyCampaign.branchingChoices
+    : [];
+  const underMap = progress?.storyCampaign?.underMap || null;
+
+  const truthsByCase = useMemo(() => {
+    const counts = {};
+    if (!underMap || !Array.isArray(underMap.nodes)) return counts;
+    const confirmed = underMap.nodes.filter(
+      (n) => n && (n.revelation || n.label) && !n.unresolvedReading && !n.foilClaimed,
+    );
+    const fragments = Array.isArray(underMap.fragments) ? underMap.fragments : [];
+    const connections = Array.isArray(underMap.connections) ? underMap.connections : [];
+    const fragById = new Map(fragments.map((f) => [f.id, f]));
+    const connByNodeId = new Map();
+    connections.forEach((c) => {
+      if (c?.relationId && !connByNodeId.has(`node_${c.relationId}`)) {
+        connByNodeId.set(`node_${c.relationId}`, c);
+      }
+    });
+
+    const bump = (cn) => {
+      if (!cn) return;
+      counts[cn] = (counts[cn] || 0) + 1;
+    };
+
+    confirmed.forEach((node) => {
+      const seen = new Set();
+      if (node.caseNumber) seen.add(node.caseNumber);
+      const conn = connByNodeId.get(node.id);
+      if (conn) {
+        const fa = fragById.get(conn.a);
+        const fb = fragById.get(conn.b);
+        [fa, fb].forEach((f) => {
+          if (!f) return;
+          if (f.caseNumber) seen.add(f.caseNumber);
+          if (f.lastCaseNumber) seen.add(f.lastCaseNumber);
+          if (Array.isArray(f.discoveredInCases)) {
+            f.discoveredInCases.forEach((c) => { if (c) seen.add(c); });
+          }
+        });
+      }
+      seen.forEach(bump);
+    });
+    return counts;
+  }, [underMap]);
+
   const enrichedCases = useMemo(
     () =>
       cases
@@ -28,18 +75,33 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
           const solved = solvedIds.includes(caseData.id)
             || completedCaseNumbers.includes(caseData.caseNumber);
           const failed = failedIds.includes(caseData.id);
-          return { ...caseData, unlocked, solved, failed };
+          const branchEntry = branchingChoices.find(
+            (bc) => bc?.caseNumber === caseData.caseNumber && bc?.isComplete !== false,
+          );
+          const truthsMapped = truthsByCase[caseData.caseNumber] || 0;
+          const branchLabel = branchEntry?.secondChoice
+            ? `Branch ${branchEntry.secondChoice} explored`
+            : solved
+              ? 'Branch explored'
+              : 'Branch open';
+          const coverageLabel = `${truthsMapped} ${truthsMapped === 1 ? 'truth' : 'truths'} mapped · ${branchLabel}`;
+          return { ...caseData, unlocked, solved, failed, coverageLabel };
         })
         .filter((c) => c.unlocked || c.solved || c.caseNumber === '001A'),
-    [cases, progress, completedCaseNumbers, activeCaseNumber],
+    [cases, progress, completedCaseNumbers, activeCaseNumber, branchingChoices, truthsByCase],
   );
 
   const reducedMotion = !!progress?.settings?.reducedMotion;
 
   return (
     <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>
-      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-        <SecondaryButton label="Back" arrow onPress={onBack} />
+      <View style={styles.stickyHeader} testID="archive-sticky-header">
+        <SecondaryButton label="Back" arrow size="compact" onPress={onBack} />
+        <Text style={styles.stickyHeaderTitle} numberOfLines={1}>CASE ARCHIVE</Text>
+        <View style={styles.stickyHeaderSpacer} />
+      </View>
+
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.titleBlock}>
           <Text style={styles.eyebrow}>MARDEN RECORDS ANNEX</Text>
           <Text style={styles.title}>CASE ARCHIVE</Text>
@@ -80,6 +142,12 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                 </Text>
               ) : null}
               {item.unlocked ? (
+                <View style={styles.coverageBadge} testID={`archive-coverage-${item.caseNumber}`}>
+                  <MaterialCommunityIcons name="source-branch" size={13} color={COLORS.amberLight} />
+                  <Text style={styles.coverageText}>{item.coverageLabel}</Text>
+                </View>
+              ) : null}
+              {item.unlocked ? (
                 <SecondaryButton
                   label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
                   icon={item.solved
@@ -112,15 +180,42 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
 }
 
 const styles = StyleSheet.create({
-    surface: {
-      paddingHorizontal: SPACING.sm,
-    },
-    container: {
-      flexGrow: 1,
-      paddingHorizontal: SPACING.sm,
-      paddingVertical: SPACING.xl,
-      gap: SPACING.lg,
-    },
+  surface: {
+    paddingHorizontal: SPACING.sm,
+    paddingTop: 0,
+  },
+  stickyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(245, 230, 205, 0.12)',
+    backgroundColor: 'rgba(13, 11, 10, 0.88)',
+    zIndex: 10,
+  },
+  stickyHeaderTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.monoBold,
+    fontSize: FONT_SIZES.xs,
+    letterSpacing: 3,
+    color: COLORS.accentSecondary,
+  },
+  stickyHeaderSpacer: {
+    width: 68,
+  },
+  scroll: {
+    flex: 1,
+  },
+  container: {
+    flexGrow: 1,
+    paddingHorizontal: SPACING.sm,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.xxl,
+    gap: SPACING.lg,
+  },
   titleBlock: { gap: 2 },
   eyebrow: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZES.xs, letterSpacing: 4, color: COLORS.accentSecondary, textTransform: 'uppercase' },
   title: {
@@ -200,6 +295,24 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
     letterSpacing: 1.2,
+  },
+  coverageBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.35)',
+    backgroundColor: 'rgba(212, 168, 87, 0.12)',
+  },
+  coverageText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    letterSpacing: 0.5,
+    color: COLORS.amberLight,
   },
   lockedCopy: {
     fontFamily: FONTS.primary,

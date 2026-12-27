@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, FlatList, Text } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('expo-image', () => {
@@ -293,6 +293,76 @@ describe('BranchingNarrativeReader', () => {
     });
     expect(allTexts).not.toContain('INKING PANEL...');
     unmountClean(tree);
+  });
+
+  test('renders inline 3x3 SealMicroMap after Choice 1 in Case 001A and completes via tap-to-step around (1,1) barricade', () => {
+    const tree = mount({ caseNumber: '001A' });
+
+    // Not rendered before Choice 1
+    expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
+
+    // Tap Choice 1A -> Scene 2 unfolds with SealMicroMap right at top
+    const choice1A = tree.root.findAll(
+      (n) =>
+        typeof n.props?.onPress === 'function'
+        && String(n.props?.accessibilityLabel || '').includes('Follow it down into the flooded lower vault'),
+    )[0];
+    act(() => {
+      choice1A.props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
+
+    // Tapping center barricade (1,1) does not solve; stepping around (0,0)->(0,1)->(0,2)->(1,2)->(2,2) completes it
+    const tapCell = (r, c) => {
+      act(() => {
+        tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
+      });
+    };
+    tapCell(0, 0);
+    tapCell(1, 1);
+    tapCell(0, 1);
+    tapCell(0, 2);
+    tapCell(1, 2);
+    tapCell(2, 2);
+
+    const allTexts = tree.root.findAllByType(Text).map((n) => {
+      const c = n.props.children;
+      return Array.isArray(c) ? c.join('') : String(c ?? '');
+    });
+    expect(allTexts.some((t) => t.includes('FIRST LEY-LINE SEALED'))).toBe(true);
+    unmountClean(tree);
+  });
+
+  test('permanently resolves INKING PANEL... after 8s hard cap and never resets it on clue taps or remounts', () => {
+    const {
+      INKING_HARD_CAP_MS,
+      resetPanelInkingCacheForTests,
+    } = require('../BranchingNarrativeReader');
+    resetPanelInkingCacheForTests();
+    mockGetInstantPanel.mockReturnValue({ source: 1, isBundled: false, isLive: false });
+    mockGetOrGeneratePanel.mockImplementation(() => new Promise(() => {})); // hangs forever
+
+    const tree = mount({ caseNumber: '001B', pathKey: '1A-2A' });
+    const getTexts = (t) => t.root.findAllByType(Text).map((n) => {
+      const c = n.props.children;
+      return Array.isArray(c) ? c.join('') : String(c ?? '');
+    });
+
+    expect(getTexts(tree)).toContain('INKING PANEL...');
+    act(() => {
+      jest.advanceTimersByTime(INKING_HARD_CAP_MS + 50);
+    });
+    expect(getTexts(tree)).not.toContain('INKING PANEL...');
+
+    // Tapping a clue / remounting MUST NOT re-trigger INKING PANEL...
+    unmountClean(tree);
+    const remounted = mount({ caseNumber: '001B', pathKey: '1A-2A' });
+    expect(getTexts(remounted)).not.toContain('INKING PANEL...');
+    unmountClean(remounted);
+
+    resetPanelInkingCacheForTests();
+    mockGetInstantPanel.mockReturnValue({ source: 1, isBundled: true, isLive: false });
+    mockGetOrGeneratePanel.mockResolvedValue({ source: 1, isBundled: true, isLive: false });
   });
 });
 

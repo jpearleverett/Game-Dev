@@ -187,4 +187,121 @@ describe('branching narrative prose cleaning', () => {
     expect(out).toHaveLength(2);
     expect(out[0].nodeRef).toBe('The vault ledger erased Pier Four from the Civic Archive.');
   });
+
+  test('negative-location guard prevents rewriting caption to bypassed/relative places like Tullys Bar or Civic Archive', () => {
+    // 1. Ray walks past Tully's Bar without looking in -> MUST keep INDUSTRIAL BASIN
+    const bypassed = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: "Ray ducked past the glowing door of Tully's Bar without looking in, and reached his sedan along the wet curb, steering west toward the industrial basin.",
+        visualBeat: {
+          locationKey: 'threshold_rain',
+          camera: 'wide_establishing',
+          subject: 'Rain-slick industrial basin street',
+          action: 'Sedan headlights cutting fog',
+          lighting: 'sodium amber',
+          anomalyLevel: 'none',
+          characters: ['protagonist'],
+          caption: '5:44 PM, INDUSTRIAL BASIN',
+        },
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+    expect(bypassed.opening.visualBeat.locationKey).toBe('threshold_rain');
+    expect(bypassed.opening.visualBeat.caption).toBe('5:44 PM, INDUSTRIAL BASIN');
+
+    // 2. Office third floor above Tully's Bar recalling a Civic Archive sheet -> NEVER "ABOVE MARDEN CIVIC ARCHIVE"
+    const aboveTully = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: "In his third-floor office above Tully's Bar, Ray unfolded a carbon slip pulled years ago from the Marden Civic Archive.",
+        visualBeat: {
+          locationKey: 'office',
+          camera: 'medium_shot',
+          subject: 'Ray at his desk',
+          action: 'Studying carbon slip',
+          lighting: 'desk lamp glow',
+          anomalyLevel: 'subtle',
+          characters: ['protagonist'],
+          caption: "5:30 PM, ABOVE TULLY'S BAR",
+        },
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+    expect(aboveTully.opening.visualBeat.locationKey).toBe('office');
+    expect(aboveTully.opening.visualBeat.caption).toBe("5:30 PM, ABOVE TULLY'S BAR");
+    expect(aboveTully.opening.visualBeat.caption).not.toContain('CIVIC ARCHIVE');
+  });
+
+  test('enforces strictly monotonic forward timestamps across Scene 1 -> Scene 2 -> Scene 3 while allowing valid midnight crossings', () => {
+    const out = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'Rain lashed the loading dock.',
+        visualBeat: { caption: '5:54 PM, LOADING DOCK', locationKey: 'threshold_rain' },
+      },
+      firstChoice: {
+        options: [
+          {
+            key: '1A',
+            response: 'Ray stepped into the hallway.',
+            visualBeat: { caption: '6:14 PM, ARCHIVE HALLWAY', locationKey: 'civic_archive' },
+          },
+          {
+            key: '1B',
+            response: 'He watched the late ferry depart.',
+            visualBeat: { caption: '11:50 PM, HARBOR PIER', locationKey: 'underbridge_market' },
+          },
+        ],
+      },
+      secondChoices: [
+        {
+          afterChoice: '1A',
+          options: [
+            {
+              key: '1A-2A',
+              response: 'At 6:02 PM the fluorescent tube buzzed overhead.',
+              visualBeat: { caption: '6:02 PM, ARCHIVE BASEMENT', locationKey: 'civic_archive' },
+            },
+          ],
+        },
+        {
+          afterChoice: '1B',
+          options: [
+            {
+              key: '1B-2A',
+              response: 'Midnight rain pattered across the steel.',
+              visualBeat: { caption: '12:08 AM, HARBOR PIER', locationKey: 'underbridge_market' },
+            },
+            {
+              key: '1B-2B',
+              response: 'A clock drifted backward.',
+              visualBeat: { caption: '11:42 PM, HARBOR PIER', locationKey: 'underbridge_market' },
+            },
+          ],
+        },
+      ],
+    });
+
+    // 5:54 PM -> 6:14 PM -> 6:02 PM (backward!) fixed to 6:28 PM
+    expect(out.secondChoices[0].options[0].visualBeat.caption).toBe('6:28 PM, ARCHIVE BASEMENT');
+    expect(out.secondChoices[0].options[0].response).toContain('6:28 PM');
+    // 11:50 PM -> 12:08 AM (valid midnight crossing) stays intact
+    expect(out.secondChoices[1].options[0].visualBeat.caption).toBe('12:08 AM, HARBOR PIER');
+    // 11:50 PM -> 11:42 PM (backward!) advances +14 min across midnight to 12:04 AM
+    expect(out.secondChoices[1].options[1].visualBeat.caption).toBe('12:04 AM, HARBOR PIER');
+  });
+
+  test('repairs narrator present-tense slips outside dialogue while preserving spoken dialogue verbatim', () => {
+    const out = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'Ray skips the glowing door, reaches for his keys, and walks to the curb. "Ray walks past here every night," Tully said. Ray checks the lock and opens the trunk.',
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+
+    expect(out.opening.text).toContain('Ray skipped the glowing door, reached for his keys, and walked to the curb.');
+    expect(out.opening.text).toContain('"Ray walks past here every night," Tully said.');
+    expect(out.opening.text).toContain('Ray checked the lock and opened the trunk.');
+  });
 });

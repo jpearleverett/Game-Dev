@@ -168,6 +168,11 @@ export default function CodexScreen({ navigation }) {
         <View style={[styles.worldview, { borderColor: v.color + '66' }]}>
           <Text style={styles.worldviewKicker}>WHERE YOUR BELIEFS STEER</Text>
           <Text style={[styles.worldviewLabel, { color: v.color }]}>{v.label}</Text>
+          {theories.length === 0 ? (
+            <Text style={styles.worldviewStarterHint} testID="codex-belief-starter-hint">
+              Sealed in Part C: finish Parts A & B, then commit what you believe at the chapter climax.
+            </Text>
+          ) : null}
           {cl.resolved > 0 ? (
             <Text style={styles.worldviewClarity}>You read the hidden world true {cl.correct} of {cl.resolved} times · {Math.round(cl.ratio * 100)}% clarity</Text>
           ) : null}
@@ -186,17 +191,37 @@ export default function CodexScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Stat strip: balanced 2x3 grid with crisp 1-line definitions + full-width days mapped strip */}
+        {/* Stat strip: balanced 2x3 grid with plain-English onboarding hints for unreached advanced terms */}
         <View style={styles.statStrip}>
           {[
-            [map.fragments.length, 'FRAGMENTS', 'Pinned clues'],
-            [nodes.length, 'TRUTHS', 'Campaign truths'],
-            [motifCount(map), 'MOTIFS', 'Clues seen 2+ times'],
-            [keystoneCount(map), 'KEYSTONES', 'Motifs across issues'],
-            [arcNodeCount(map), 'ARC TRUTHS', 'Cross-issue truths'],
-            [bestFlawlessStreak(map), 'BEST STREAK', 'Flawless map runs'],
-          ].map(([n, l, def]) => (
-            <View key={l} style={styles.stat}>
+            [map.fragments.length, 'FRAGMENTS', 'Pinned clues', false],
+            [nodes.length, 'TRUTHS', 'Campaign truths', false],
+            [
+              motifCount(map),
+              'MOTIFS',
+              motifCount(map) > 0 ? 'Clues seen 2+ times' : 'Unlocks as recurring clues appear',
+              motifCount(map) === 0,
+            ],
+            [
+              keystoneCount(map),
+              'KEYSTONES',
+              keystoneCount(map) > 0 ? 'Motifs across issues' : 'Unlocks when clues span issues',
+              keystoneCount(map) === 0,
+            ],
+            [
+              arcNodeCount(map),
+              'ARC TRUTHS',
+              arcNodeCount(map) > 0 ? 'Cross-issue truths' : 'Unlocks via cross-issue links',
+              arcNodeCount(map) === 0,
+            ],
+            [
+              bestFlawlessStreak(map),
+              'BEST STREAK',
+              bestFlawlessStreak(map) > 0 ? 'Flawless map runs' : 'Clean map runs in a row',
+              false,
+            ],
+          ].map(([n, l, def, muted]) => (
+            <View key={l} style={[styles.stat, muted && styles.statMuted]}>
               <Text style={styles.statNum}>{n}</Text>
               <Text style={styles.statLabel}>{l}</Text>
               <Text style={styles.statDef}>{def}</Text>
@@ -343,6 +368,7 @@ const styles = StyleSheet.create({
   worldview: { borderWidth: 1, borderRadius: 16, padding: 18, backgroundColor: 'rgba(20,16,30,0.6)', marginTop: 8 },
   worldviewKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 2, color: COLORS.textMuted },
   worldviewLabel: { fontFamily: FONTS.secondaryBold, fontSize: 26, marginTop: 6 },
+  worldviewStarterHint: { fontFamily: FONTS.mono, fontSize: 11, lineHeight: 16, letterSpacing: 0.3, color: COLORS.amberLight, marginTop: 6 },
   worldviewClarity: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textSecondary, marginTop: 8 },
   worldviewLine: { fontFamily: FONTS.primary, fontSize: 13.5, lineHeight: 21, color: COLORS.textSecondary, marginTop: 10 },
   foilCard: { borderWidth: 1, borderColor: COLORS.bloodRed + '55', borderRadius: 16, padding: 18, backgroundColor: 'rgba(30,14,16,0.55)', marginTop: 12 },
@@ -352,6 +378,7 @@ const styles = StyleSheet.create({
 
   statStrip: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 18, marginHorizontal: -6 },
   stat: { width: '33.33%', paddingHorizontal: 6, paddingVertical: 8, alignItems: 'center' },
+  statMuted: { opacity: 0.78 },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 22, color: COLORS.underViolet },
   statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.textMuted, marginTop: 2, textAlign: 'center' },
   statDef: { fontFamily: FONTS.primary, fontSize: 10.5, lineHeight: 14, color: COLORS.textSecondary, marginTop: 2, textAlign: 'center' },

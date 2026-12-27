@@ -38,7 +38,7 @@ import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { createCasePalette } from "../theme/casePalette";
 import { getStoryEntry, ROOT_PATH_KEY, buildRealizedNarrative, fragmentsOnRealizedPath, getStoryEntryAsync, parseCaseNumber, computeBranchPathKey } from "../data/storyContent";
 import { confirmedNodes, pendingProbeBonus } from "../data/underMap";
-import { computeToolLoadout, getClueToolCounts, STORY_TOOL_CLUE_CAP, TOOL_IDS, TOOL_META } from "../utils/underMapGrid";
+import { computeCaseToolDetails, STORY_TOOL_CLUE_CAP, TOOL_IDS, TOOL_META } from "../utils/underMapGrid";
 import { getPuzzleActionLabel, getPuzzleMode, PUZZLE_MODE } from "../utils/puzzleMode";
 import { resolveStoryDecision, decisionOptionsFrom, decisionIntroFrom } from "../utils/storyDecision";
 import { CHAPTER_UNLOCK_DELAY_MS, EARLY_CHAPTER_UNLOCK_DELAY_MS, LONG_GATE_CHAPTER } from "../utils/storyAdvance";
@@ -54,6 +54,13 @@ import { isLayer1Partial, secondChoiceResponsesNeeded } from "../services/storyG
 
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
+
+const PRE_MAP_TOOL_TIPS = {
+  bridge: 'BRIDGE · Lets two traced lines cross over each other on the city grid.',
+  clear: 'CLEAR · Opens a sealed street barricade on the city grid.',
+  freeze: 'FREEZE · Halts rival spread on the city grid for 1 move.',
+  purge: 'PURGE · Cleanses rival ink or rescues a lost pair on the city grid.',
+};
 
 function useSafeInsetsOptional() {
   try {
@@ -125,6 +132,9 @@ export default function CaseFileScreen({
   const [countdown, setCountdown] = useState(formatCountdown(unlockTarget));
   const scrollRef = useRef(null);
   const scrollYRef = useRef(0);
+  const observationScrollAnchorRef = useRef(null);
+  const tooltipScrollAnchorRef = useRef(null);
+  const lastInnerTapAtRef = useRef(0);
   const beatScrollTimerRef = useRef(null);
 
   useEffect(() => () => {
@@ -134,10 +144,60 @@ export default function CaseFileScreen({
     }
   }, []);
 
+  const handleObservationChange = useCallback((detail) => {
+    if (detail) {
+      lastInnerTapAtRef.current = Date.now();
+      observationScrollAnchorRef.current = scrollYRef.current;
+      setActiveToolTipId(null);
+      tooltipScrollAnchorRef.current = null;
+    } else {
+      observationScrollAnchorRef.current = null;
+    }
+    setActiveObservation(detail);
+  }, []);
+
+  const handleToggleToolTip = useCallback((toolId) => {
+    triggerSelection();
+    lastInnerTapAtRef.current = Date.now();
+    setActiveObservation(null);
+    observationScrollAnchorRef.current = null;
+    setActiveToolTipId((prev) => {
+      const next = prev === toolId ? null : toolId;
+      tooltipScrollAnchorRef.current = next ? scrollYRef.current : null;
+      return next;
+    });
+  }, []);
+
+  const handleOutsideTap = useCallback(() => {
+    if (Date.now() - lastInnerTapAtRef.current < 80) return;
+    if (activeObservation) {
+      setActiveObservation(null);
+      observationScrollAnchorRef.current = null;
+    }
+    if (activeToolTipId) {
+      setActiveToolTipId(null);
+      tooltipScrollAnchorRef.current = null;
+    }
+  }, [activeObservation, activeToolTipId]);
+
   const handleScroll = useCallback((event) => {
     const y = event?.nativeEvent?.contentOffset?.y;
     if (typeof y === 'number' && Number.isFinite(y)) {
       scrollYRef.current = y;
+      if (
+        observationScrollAnchorRef.current !== null
+        && Math.abs(y - observationScrollAnchorRef.current) > 40
+      ) {
+        setActiveObservation(null);
+        observationScrollAnchorRef.current = null;
+      }
+      if (
+        tooltipScrollAnchorRef.current !== null
+        && Math.abs(y - tooltipScrollAnchorRef.current) > 40
+      ) {
+        setActiveToolTipId(null);
+        tooltipScrollAnchorRef.current = null;
+      }
     }
   }, []);
 
@@ -513,11 +573,19 @@ export default function CaseFileScreen({
     const out = [];
     for (const f of frags) {
       if (!f) continue;
+      const hasCaseMeta = Boolean(
+        f.caseNumber
+        || f.lastCaseNumber
+        || f.firstCaseNumber
+        || (Array.isArray(f.discoveredInCases) && f.discoveredInCases.length > 0),
+      );
       const belongsToCase =
         !activeCn
-        || !f.lastCaseNumber
+        || !hasCaseMeta
+        || f.caseNumber === activeCn
         || f.lastCaseNumber === activeCn
-        || f.firstCaseNumber === activeCn;
+        || f.firstCaseNumber === activeCn
+        || (Array.isArray(f.discoveredInCases) && f.discoveredInCases.includes(activeCn));
       if (!belongsToCase) continue;
       if (f.label) out.push(f.label);
       if (f.phrase) out.push(f.phrase);
@@ -533,11 +601,19 @@ export default function CaseFileScreen({
     const activeCn = activeCase?.caseNumber || null;
     for (const f of frags) {
       if (!f?.label) continue;
+      const hasCaseMeta = Boolean(
+        f.caseNumber
+        || f.lastCaseNumber
+        || f.firstCaseNumber
+        || (Array.isArray(f.discoveredInCases) && f.discoveredInCases.length > 0),
+      );
       const belongsToCase =
         !activeCn
-        || !f.lastCaseNumber
+        || !hasCaseMeta
+        || f.caseNumber === activeCn
         || f.lastCaseNumber === activeCn
-        || f.firstCaseNumber === activeCn;
+        || f.firstCaseNumber === activeCn
+        || (Array.isArray(f.discoveredInCases) && f.discoveredInCases.includes(activeCn));
       if (belongsToCase) seeded.add(f.label);
     }
     examinedLabelsRef.current = seeded;
@@ -548,12 +624,23 @@ export default function CaseFileScreen({
     if (!frag || !frag.label) return;
     if (examinedLabelsRef.current.has(frag.label)) return;
     examinedLabelsRef.current.add(frag.label);
-    setSessionPinnedFragments((prev) => [...prev, { label: frag.label, kind: frag.kind, phrase: frag.phrase }]);
+    const activeCn = storyMeta?.caseNumber || activeCase?.caseNumber || null;
+    setSessionPinnedFragments((prev) => [
+      ...prev,
+      {
+        label: frag.label,
+        kind: frag.kind,
+        phrase: frag.phrase,
+        caseNumber: activeCn,
+        lastCaseNumber: activeCn,
+        discoveredInCases: activeCn ? [activeCn] : [],
+      },
+    ]);
     if (typeof onIngestFragments !== "function") return;
     // Ingest the single tapped fragment + the scene relations (relations re-resolve
     // as more fragments are collected, so it's safe to pass them every time).
     onIngestFragments([frag], sceneRelations, {
-      caseNumber: storyMeta?.caseNumber || activeCase?.caseNumber,
+      caseNumber: activeCn,
       chapter: storyMeta?.chapter,
       subchapter: storyMeta?.subchapter,
     });
@@ -1350,30 +1437,96 @@ export default function CaseFileScreen({
     [storyCampaign?.underMap],
   );
 
-  const previewLoadout = useMemo(
-    () => computeToolLoadout(previewUnderMap, { dailyBonus, mode: 'story' }),
-    [previewUnderMap, dailyBonus],
+  // Use applyFloor: false on CaseFileScreen so tapping Clue #1 (e.g. +1 FREEZE) displays
+  // FREEZE 1 ONLY — never spawning a phantom PURGE 1 that vanishes on Clue #2!
+  const toolDetails = useMemo(
+    () => computeCaseToolDetails(previewUnderMap, {
+      dailyBonus,
+      mode: 'story',
+      caseNumber: caseNumber || null,
+      applyFloor: false,
+    }),
+    [previewUnderMap, dailyBonus, caseNumber],
   );
 
-  const clueToolCounts = useMemo(
-    () => getClueToolCounts(previewUnderMap),
-    [previewUnderMap],
-  );
-
+  const previewLoadout = toolDetails.tools;
   const clueKindCounts = useMemo(() => ({
-    symbol: clueToolCounts.bridge || 0,
-    place: clueToolCounts.clear || 0,
-    person: clueToolCounts.freeze || 0,
-    phenomenon: clueToolCounts.purge || 0,
-  }), [clueToolCounts]);
+    symbol: toolDetails.rawEarned?.bridge || 0,
+    place: toolDetails.rawEarned?.clear || 0,
+    person: toolDetails.rawEarned?.freeze || 0,
+    phenomenon: toolDetails.rawEarned?.purge || 0,
+  }), [toolDetails.rawEarned]);
 
-  const totalPinnedFragments = previewUnderMap.fragments.length;
+  // Compute exact smart-overflow or cap feedback for ObservationToast via single source of truth
+  const resolveClueToolFeedback = useCallback((detail) => {
+    if (!detail?.isFragment) return { overflowTool: null, toolMaxed: false };
+    const fragLabel = detail.evidenceCard || detail.phrase || '';
+    const normLabel = String(fragLabel).trim().toLowerCase();
+
+    // If already pinned, look up whether this clue originally granted an overflow charge
+    const existingOverflow = (toolDetails.overflowAwards || []).find(
+      (a) => String(a?.fragmentLabel || '').trim().toLowerCase() === normLabel,
+    );
+    if (existingOverflow) {
+      return { overflowTool: existingOverflow.toTool, toolMaxed: false };
+    }
+    if (detail.isRevealed) {
+      return { overflowTool: null, toolMaxed: false };
+    }
+
+    // Simulate pinning this new clue against current case fragments
+    const candidateFrag = {
+      id: `preview_${normLabel}`,
+      label: fragLabel,
+      kind: detail.kind || 'phenomenon',
+      phrase: detail.phrase,
+      caseNumber: caseNumber || null,
+      lastCaseNumber: caseNumber || null,
+      discoveredInCases: caseNumber ? [caseNumber] : [],
+    };
+    const nextMap = {
+      ...previewUnderMap,
+      fragments: [...previewUnderMap.fragments, candidateFrag],
+    };
+    const nextDetails = computeCaseToolDetails(nextMap, {
+      dailyBonus: 0,
+      mode: 'story',
+      caseNumber: caseNumber || null,
+      applyFloor: false,
+    });
+    const newOverflow = (nextDetails.overflowAwards || []).find(
+      (a) => String(a?.fragmentLabel || '').trim().toLowerCase() === normLabel,
+    );
+    if (newOverflow) {
+      return { overflowTool: newOverflow.toTool, toolMaxed: false };
+    }
+    const prevBaseDetails = computeCaseToolDetails(previewUnderMap, {
+      dailyBonus: 0,
+      mode: 'story',
+      caseNumber: caseNumber || null,
+      applyFloor: false,
+    });
+    const prevSum = TOOL_IDS.reduce((acc, id) => acc + (prevBaseDetails.tools[id] || 0), 0);
+    const nextSum = TOOL_IDS.reduce((acc, id) => acc + (nextDetails.tools[id] || 0), 0);
+    return {
+      overflowTool: null,
+      toolMaxed: nextSum <= prevSum && Boolean(nextDetails.atTotalClueCap),
+    };
+  }, [toolDetails.overflowAwards, previewUnderMap, caseNumber]);
+
+  const casePinnedCount = toolDetails.caseFragmentCount || 0;
   const chargedToolsCount = useMemo(
     () => TOOL_IDS.filter((id) => (previewLoadout[id] || 0) > 0).length,
     [previewLoadout],
   );
+  const hasEnteredUnderMap = Boolean(
+    hasRevealedNodes
+    || gameProgress?.seenLessons?.underMapBriefing
+    || chapter > 1
+    || (subchapterLetter && subchapterLetter !== 'A'),
+  );
   const showToolPills = Boolean(
-    totalPinnedFragments > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0,
+    casePinnedCount > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0,
   );
 
   const showUnderMapStrip = Boolean(
@@ -1394,6 +1547,13 @@ export default function CaseFileScreen({
     && (allScene1Pinned || anomalyProgress.firstChoiceMade),
   );
   const activeToolMeta = activeToolTipId ? TOOL_META[activeToolTipId] : null;
+  const activeTooltipCopy = activeToolMeta
+    ? (
+      !hasEnteredUnderMap
+        ? PRE_MAP_TOOL_TIPS[activeToolTipId]
+        : `${activeToolMeta.label} · ${activeToolMeta.shortDesc}`
+    )
+    : null;
 
   return (
     <View style={styles.root}>
@@ -1432,7 +1592,7 @@ export default function CaseFileScreen({
         )}
       </View>
 
-      {/* Compact live Under-Map tool status strip beneath header */}
+      {/* Compact live tool status strip beneath header */}
       {showUnderMapStrip ? (
         <View style={styles.underMapStrip} testID="undermap-ready-strip">
           {showToolPills ? (
@@ -1455,10 +1615,7 @@ export default function CaseFileScreen({
                     <Pressable
                       key={toolId}
                       testID={`tool-pill-${toolId}`}
-                      onPress={() => {
-                        triggerSelection();
-                        setActiveToolTipId((prev) => (prev === toolId ? null : toolId));
-                      }}
+                      onPress={() => handleToggleToolTip(toolId)}
                       accessibilityRole="button"
                       accessibilityLabel={`${meta.label} tool ${active ? `charged (${count})` : 'uncharged'}`}
                       accessibilityState={{ selected }}
@@ -1477,7 +1634,7 @@ export default function CaseFileScreen({
                     >
                       <MaterialCommunityIcons
                         name={meta.icon}
-                        size={12}
+                        size={13}
                         color={active ? meta.color : COLORS.textMuted}
                         style={!active && styles.underMapToolIconDim}
                       />
@@ -1504,23 +1661,25 @@ export default function CaseFileScreen({
             <View style={styles.underMapStarterRow} testID="undermap-starter-hint">
               <MaterialCommunityIcons name="compass-outline" size={14} color={COLORS.underCyan} />
               <Text style={styles.underMapStarterText}>
-                Tap glowing clues in the prose to charge Under-Map tools
+                Tap colored phrases in the story to pin clues.
               </Text>
             </View>
           )}
 
-          {activeToolMeta ? (
-            <Text
-              testID="undermap-tool-tooltip"
-              style={[styles.underMapTooltipText, { color: activeToolMeta.color }]}
-            >
-              {activeToolMeta.label}: {activeToolMeta.shortDesc} (Max {STORY_TOOL_CLUE_CAP} from clues)
-            </Text>
+          {activeTooltipCopy ? (
+            <View style={styles.underMapTooltipBox}>
+              <Text
+                testID="undermap-tool-tooltip"
+                style={styles.underMapTooltipText}
+              >
+                {activeTooltipCopy}
+              </Text>
+            </View>
           ) : showToolTeaser ? (
             <Text style={styles.underMapTeaserText} numberOfLines={2}>
               {chargedToolsCount > 0
-                ? '✦ Clues pinned: these exact tactical tools unlock on the Under-Map grid after this scene.'
-                : '◆ Pin colored prose clues to charge Bridge, Clear, Freeze, and Purge tools for the Under-Map.'}
+                ? '✦ Clues pinned: these tactical tools unlock on the city grid after this scene.'
+                : '◆ Pin colored story phrases to charge Bridge, Clear, Freeze, and Purge tools.'}
             </Text>
           ) : null}
         </View>
@@ -1537,6 +1696,12 @@ export default function CaseFileScreen({
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
+        <Pressable
+          testID="casefile-outside-tap-catcher"
+          onPress={handleOutsideTap}
+          accessible={false}
+          style={styles.scrollTapCatcher}
+        >
         {/* Compact dark-editorial title masthead */}
         <View style={styles.masthead}>
           <Text style={styles.mastheadKicker}>{caseDisplayCode}</Text>
@@ -1644,12 +1809,14 @@ export default function CaseFileScreen({
               onEvidenceCollected={handleEvidenceCollected}
               onExamineFragment={handleExamineFragment}
               onAnomalyProgress={setAnomalyProgress}
-              onObservationChange={setActiveObservation}
+              onObservationChange={handleObservationChange}
               onBeatRevealed={handleBeatRevealed}
               initialChoice={branchingChoiceSeed}
               initialPinnedLabels={initialPinnedLabels}
               clueKindCounts={clueKindCounts}
               toolClueCap={STORY_TOOL_CLUE_CAP}
+              resolveClueToolFeedback={resolveClueToolFeedback}
+              hideInitialCueStrip={!showToolPills}
               history={caseHistory}
             />
           </View>
@@ -1796,13 +1963,14 @@ export default function CaseFileScreen({
             </View>
           )}
         </View>
+        </Pressable>
       </ScrollView>
 
       {/* Non-blocking clue observation toast docked above bottom safe area */}
       {ObservationToast ? (
         <ObservationToast
           detail={activeObservation}
-          onDismiss={() => setActiveObservation(null)}
+          onDismiss={() => handleObservationChange(null)}
           reducedMotion={reducedMotion}
           bottomOffset={Math.max(insets?.bottom || 0, 12)}
         />
@@ -1818,6 +1986,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#0D0B0A',
+  },
+  scrollTapCatcher: {
+    flex: 1,
   },
   topBar: {
     flexDirection: 'row',
@@ -1836,7 +2007,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(17, 14, 22, 0.95)',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(103, 232, 249, 0.14)',
-    gap: 5,
+    gap: 6,
     zIndex: 9,
   },
   underMapStripRow: {
@@ -1855,7 +2026,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    minHeight: 24,
+    minHeight: 26,
   },
   underMapStarterText: {
     fontFamily: FONTS.mono,
@@ -1876,9 +2047,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
-    minHeight: 28,
+    minHeight: 40,
     paddingHorizontal: 5,
-    paddingVertical: 4,
+    paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.12)',
@@ -1895,14 +2066,23 @@ const styles = StyleSheet.create({
   },
   underMapToolCount: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
+    fontSize: 9.5,
     letterSpacing: 0.2,
+  },
+  underMapTooltipBox: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(26, 22, 38, 0.96)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.32)',
   },
   underMapTooltipText: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 0.3,
+    fontSize: 10.5,
+    lineHeight: 15,
+    letterSpacing: 0.25,
+    color: '#F4F0FF',
   },
   underMapTeaserText: {
     fontFamily: FONTS.mono,

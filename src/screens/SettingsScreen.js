@@ -108,7 +108,7 @@ export default function SettingsScreen({
     try {
       const ok = await onPurchasePremium();
       if (ok) {
-        setIapFeedback({ tone: 'ok', text: 'Full Season Key unlocked. Unlimited hints, full Case Archive access, and instant pacing bypass are now active.' });
+        setIapFeedback({ tone: 'ok', text: 'Full Season Key unlocked. Full Case Archive access and instant pacing bypass are now active.' });
       } else {
         setIapFeedback({ tone: 'warn', text: 'Purchase could not be completed. Check your store account or try again later.' });
       }
@@ -206,14 +206,9 @@ export default function SettingsScreen({
             </Text>
             <SettingToggle
               label="Hints Enabled"
-              subtitle={
-                premiumUnlocked
-                  ? 'Show subtle clue guidance during investigations.'
-                  : 'Unlock via Full Season Key below'
-              }
+              subtitle="Free accessibility aid: show subtle clue guidance during investigations."
               value={Boolean(settings.hintsEnabled)}
               onToggle={handleToggle('hintsEnabled')}
-              disabled={!premiumUnlocked}
             />
             <SecondaryButton label="Replay Tutorial" onPress={onReplayTutorial} />
           </View>
@@ -260,8 +255,8 @@ export default function SettingsScreen({
             <Text style={styles.sectionTitle}>Full Season Key</Text>
             <Text style={styles.metaText}>
               {premiumUnlocked
-                ? 'Full Season Key active. Unlimited investigation hints, full Case Archive access, and instant pacing bypass are unlocked.'
-                : 'One-time supporter unlock: unlimited investigation hints, full Case Archive access, and instant bypass whenever optional Daily Noir Pacing is enabled.'}
+                ? 'Full Season Key active. Full Case Archive access and instant bypass for optional Daily Noir Pacing are unlocked.'
+                : 'One-time supporter unlock: full Case Archive access and instant bypass whenever optional Daily Noir Pacing is enabled.'}
             </Text>
             {premiumUnlocked ? (
               <PrimaryButton label="Full Season Active" disabled arrow={false} />

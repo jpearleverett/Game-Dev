@@ -1342,7 +1342,7 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('CodexScreen never displays 100% mapped / hidden world revealed in Chapter 1, explains every stat term inline, and clarifies Daily Threads vs Campaign Truths', () => {
+    test('CodexScreen never displays 100% mapped / hidden world revealed in Chapter 1, shows plain-English onboarding hints for unreached terms, and clarifies Daily Threads vs Campaign Truths', () => {
       mockGameState = {
         ...mockGameState,
         progress: {
@@ -1376,21 +1376,23 @@ describe('Meta Screens', () => {
       expect(joined).toContain('Campaign truths');
       expect(joined).toContain('Optional Desk grids that bank bonus tools');
       expect(joined).toContain('Campaign truths linked from story clues across Marden.');
-      expect(joined).toContain('Clues seen 2+ times');
-      expect(joined).toContain('Motifs across issues');
-      expect(joined).toContain('Cross-issue truths');
-      expect(joined).toContain('Flawless map runs');
+      expect(joined).toContain('Sealed in Part C:');
+      expect(joined).toContain('Unlocks as recurring clues appear');
+      expect(joined).toContain('Unlocks when clues span issues');
+      expect(joined).toContain('Unlocks via cross-issue links');
+      expect(joined).toContain('Clean map runs in a row');
 
       act(() => tree.unmount());
     });
 
-    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, renders dynamic noir recap, PART A/B/C arc, Daily 6x6 & 7x7 subtitle, and banked gold bonus tool badge', () => {
+    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly at word boundaries (zero "...."), shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle, and banked gold bonus tool badge', () => {
       updateGeneratedCache('001C', 'ROOT', {
         caseNumber: '001C',
         title: 'The Ledger at Fulton',
       });
 
       const stale001B = { id: 2, caseNumber: '001B', title: 'The Paper Trail Breaks' };
+      const longTruth = 'The Fulton Exchange warehouse ledger carries the exact three-stroke mark carved into the 1953 municipal survey drawer.';
       const progress = {
         premiumUnlocked: false,
         settings: { reducedMotion: true, dailyPacingEnabled: false },
@@ -1407,7 +1409,7 @@ describe('Meta Screens', () => {
           underMap: {
             fragments: [{ id: 'frag_symbol_wax', label: 'Wax Seal', kind: 'symbol', seen: 1 }],
             relations: [],
-            nodes: [{ id: 'node_r1', revelation: 'The Fulton Exchange seal matches the 1953 archive plat.' }],
+            nodes: [{ id: 'node_r1', revelation: longTruth }],
             theories: [],
             pendingProbeBonus: 1,
             dailyStir: { date: '2026-12-27', fragmentId: 'frag_symbol_wax', resolved: false },
@@ -1431,6 +1433,7 @@ describe('Meta Screens', () => {
       });
 
       const texts = getAllText(tree);
+      const joined = texts.join(' ');
       expect(texts).toContain('CASE 001 · C');
       expect(texts).toContain('OPEN');
       expect(texts).not.toContain('CLOSED');
@@ -1438,8 +1441,14 @@ describe('Meta Screens', () => {
       expect(texts).not.toContain('The Paper Trail Breaks');
       expect(texts).toContain('Open case file');
       expect(texts).not.toContain('Review the case file');
-      expect(texts.some((t) => t.includes('The Fulton Exchange seal matches the 1953 archive plat'))).toBe(true);
-      expect(texts).not.toContain('Tap glowing clues as you read. Your choices shape where the night goes.');
+      // Word-boundary truncation: single ellipsis, never 4 dots ("....") or mid-word cut
+      const recapLine = texts.find((t) => t.startsWith('Mapped:'));
+      expect(recapLine).toBeTruthy();
+      expect(recapLine).toContain('…');
+      expect(recapLine).not.toContain('....');
+      expect(recapLine).not.toContain('...');
+      expect(recapLine).not.toContain('….”');
+      expect(joined).not.toContain('Tap glowing clues as you read. Your choices shape where the night goes.');
       expect(texts).toContain('PART A · MAP');
       expect(texts).toContain('PART B · MAP');
       expect(texts).toContain('PART C · THEORY');
@@ -1449,7 +1458,8 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('SettingsScreen pins sticky Back header outside ScrollView, explains locked Hints inline, and pitches Full Season Key cleanly', () => {
+    test('SettingsScreen pins sticky Back header, keeps Hints Enabled free for all players, and pitches Full Season Key cleanly', () => {
+      const onUpdateSettings = jest.fn();
       let tree;
       act(() => {
         tree = renderer.create(
@@ -1467,7 +1477,7 @@ describe('Meta Screens', () => {
             }}
             premiumUnlocked={false}
             llmConfigured
-            onUpdateSettings={jest.fn()}
+            onUpdateSettings={onUpdateSettings}
             onResetProgress={jest.fn()}
             onReplayTutorial={jest.fn()}
             onPurchasePremium={jest.fn()}
@@ -1483,12 +1493,70 @@ describe('Meta Screens', () => {
         stickyHeader.findAll((n) => isButtonNode(n) && n.props?.accessibilityLabel === 'Back'),
       ).toHaveLength(1);
 
+      const hintsSwitch = tree.root.findAll(
+        (n) => n.props?.accessibilityRole === 'switch' && n.props?.accessibilityLabel === 'Hints Enabled',
+      )[0];
+      expect(hintsSwitch).toBeTruthy();
+      act(() => {
+        hintsSwitch.props.onPress();
+      });
+      expect(onUpdateSettings).toHaveBeenCalledWith({ hintsEnabled: true });
+
       const joined = getAllText(tree).join(' ');
-      expect(joined).toContain('Unlock via Full Season Key below');
-      expect(joined).toContain('unlimited investigation hints');
+      expect(joined).toContain('Free accessibility aid');
       expect(joined).toContain('full Case Archive access');
       expect(joined).toContain('optional Daily Noir Pacing');
+      expect(joined).not.toContain('Unlock via Full Season Key below');
       expect(joined).not.toContain('—');
+
+      act(() => tree.unmount());
+    });
+
+    test('ArchiveScreen renders sticky Back header and per-chapter truths mapped & branch explored coverage badge', () => {
+      const sampleCases = SEASON_ONE_CASES.slice(0, 2);
+      const progress = {
+        unlockedCaseIds: [1, 2],
+        solvedCaseIds: [1],
+        settings: { reducedMotion: true },
+        storyCampaign: {
+          activeCaseNumber: '001B',
+          completedCaseNumbers: ['001A'],
+          branchingChoices: [
+            { caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2B', isComplete: true },
+          ],
+          underMap: {
+            fragments: [
+              { id: 'f1', label: 'Wax Seal', caseNumber: '001A' },
+              { id: 'f2', label: 'Fulton Exchange', caseNumber: '001A' },
+              { id: 'f3', label: 'Black Envelope', caseNumber: '001A' },
+            ],
+            connections: [
+              { a: 'f1', b: 'f2', relationId: 'r1' },
+              { a: 'f2', b: 'f3', relationId: 'r2' },
+            ],
+            nodes: [
+              { id: 'node_r1', revelation: 'Truth one.' },
+              { id: 'node_r2', revelation: 'Truth two.' },
+            ],
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <ArchiveScreen cases={sampleCases} progress={progress} onSelectCase={jest.fn()} onBack={jest.fn()} />,
+        );
+      });
+
+      expect(tree.root.findByProps({ testID: 'archive-sticky-header' })).toBeTruthy();
+      const covA = tree.root.findByProps({ testID: 'archive-coverage-001A' });
+      const covAText = covA.findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(covAText).toContain('2 truths mapped · Branch 1A-2B explored');
+
+      const covB = tree.root.findByProps({ testID: 'archive-coverage-001B' });
+      const covBText = covB.findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(covBText).toContain('0 truths mapped · Branch open');
 
       act(() => tree.unmount());
     });

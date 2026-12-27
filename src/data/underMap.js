@@ -232,9 +232,27 @@ export const makeFragment = ({ label, kind, detail = '', anomalous = true, caseN
     seen: 1,
     firstCaseNumber: caseNumber,
     lastCaseNumber: caseNumber,
+    discoveredInCases: caseNumber ? [caseNumber] : [],
     discoveredAt: now,
     lastSeenAt: now,
   };
+};
+
+const normalizeDiscoveredCases = (frag, extraCase = null) => {
+  const cases = [];
+  const push = (cn) => {
+    if (!cn) return;
+    const val = String(cn).trim();
+    if (val && !cases.includes(val)) cases.push(val);
+  };
+  if (Array.isArray(frag?.discoveredInCases)) {
+    frag.discoveredInCases.forEach(push);
+  }
+  push(frag?.firstCaseNumber);
+  push(frag?.caseNumber);
+  push(frag?.lastCaseNumber);
+  push(extraCase);
+  return cases;
 };
 
 /**
@@ -251,22 +269,34 @@ export const addFragments = (map, fragments = []) => {
   let changed = false;
   (Array.isArray(fragments) ? fragments : []).forEach((raw) => {
     if (!raw || !raw.label) return;
-    const f = raw.id ? raw : makeFragment(raw);
+    const baseFrag = raw.id ? raw : makeFragment(raw);
+    const incomingCase = baseFrag.caseNumber || baseFrag.lastCaseNumber || null;
+    const f = Array.isArray(baseFrag.discoveredInCases)
+      ? baseFrag
+      : {
+          ...baseFrag,
+          caseNumber: baseFrag.caseNumber ?? incomingCase,
+          discoveredInCases: normalizeDiscoveredCases(baseFrag, incomingCase),
+        };
     const existing = byId.get(f.id);
     if (existing) {
-      const incomingCase = f.caseNumber || f.lastCaseNumber || null;
       const lastCase = existing.lastCaseNumber || existing.caseNumber || null;
       const sameScene = !!incomingCase && !!lastCase && incomingCase === lastCase;
       const nextDetail = existing.detail || f.detail || '';
+      const existingCases = Array.isArray(existing.discoveredInCases) ? existing.discoveredInCases : null;
+      const hasIncomingCase = !incomingCase
+        || (existingCases ? existingCases.includes(incomingCase) : sameScene);
       // A re-tap inside the same scene deepens nothing: same motif count, same
       // scene, no new detail. Rewriting lastSeenAt for it produced a new map on
       // every tap, which defeated every caller's no-op guard and re-persisted
       // the whole progress blob for nothing.
-      if (sameScene && nextDetail === existing.detail) return;
+      if (sameScene && nextDetail === existing.detail && hasIncomingCase) return;
       byId.set(f.id, {
         ...existing,
+        caseNumber: existing.caseNumber || incomingCase || null,
         seen: sameScene ? (existing.seen || 1) : (existing.seen || 1) + 1,
-        lastCaseNumber: f.caseNumber || f.lastCaseNumber || existing.lastCaseNumber || existing.caseNumber || null,
+        lastCaseNumber: incomingCase || existing.lastCaseNumber || existing.caseNumber || null,
+        discoveredInCases: normalizeDiscoveredCases(existing, incomingCase),
         lastSeenAt: new Date().toISOString(),
         detail: nextDetail,
       });
