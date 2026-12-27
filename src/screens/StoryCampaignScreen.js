@@ -82,7 +82,10 @@ export default function StoryCampaignScreen({
   const rawCountdown = useUnlockCountdown(campaign.nextStoryUnlockAt);
   const countdown = dailyPacingEnabled && !fullUnlockOwned ? rawCountdown : null;
   const hasHistory = Array.isArray(campaign.choiceHistory) && campaign.choiceHistory.length > 0;
-  const hasStarted = Boolean(campaign.startedAt || hasHistory);
+  const hasBranching = Array.isArray(campaign.branchingChoices) && campaign.branchingChoices.length > 0;
+  const hasCompletedAny = Array.isArray(campaign.completedCaseNumbers) && campaign.completedCaseNumbers.length > 0;
+  const hasFragments = Array.isArray(campaign.underMap?.fragments) && campaign.underMap.fragments.length > 0;
+  const hasStarted = Boolean(campaign.startedAt || hasHistory || hasBranching || hasCompletedAny || hasFragments);
   const completed = Boolean(campaign.completed);
   const resumeAvailable = hasStarted && !awaitingDecision && !countdown && !completed;
   const subLetter = ['A', 'B', 'C'][Math.max(0, (campaign.subchapter || 1) - 1)] || 'A';
@@ -137,7 +140,7 @@ export default function StoryCampaignScreen({
           <Text
             style={[
               styles.heroSubtitle,
-              { fontSize: moderateScale(FONT_SIZES.md), letterSpacing: compact ? 1.2 : 2 },
+              { fontSize: moderateScale(FONT_SIZES.md), letterSpacing: 0.2 },
             ]}
           >
             Twelve chapters. Branching letters, impossible fragments, and beliefs Marden answers.
@@ -178,12 +181,14 @@ export default function StoryCampaignScreen({
                 }
               }}
             />
-            <SecondaryButton
-              label={hasHistory ? 'Restart Campaign' : 'Start Fresh'}
-              icon={<MaterialCommunityIcons name="refresh" size={20} color={COLORS.textSecondary} />}
-              onPress={hasHistory ? handleRestart : onStartStory}
-              style={compact ? { alignSelf: 'stretch' } : null}
-            />
+            {hasStarted ? (
+              <SecondaryButton
+                label="Restart Campaign"
+                icon={<MaterialCommunityIcons name="refresh" size={20} color={COLORS.textSecondary} />}
+                onPress={handleRestart}
+                style={compact ? { alignSelf: 'stretch' } : null}
+              />
+            ) : null}
             {!fullUnlockOwned && dailyPacingEnabled && (
               <SecondaryButton
                 label="Unlock All ($6.99)"

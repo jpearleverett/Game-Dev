@@ -96,15 +96,21 @@ export default function MenuScreen({
             />
 
             <SecondaryButton
-              label="Daily Case Archive"
+              label="Case Archive"
               icon={<MaterialCommunityIcons name="archive-outline" size={16} color={COLORS.textSecondary} />}
               onPress={handleOpenArchive}
               style={styles.featureButton}
             />
             
             <SecondaryButton 
-              label={hasCompletedStory ? "Chapter Select" : "Chapter Select 🔒"}
-              icon={<MaterialCommunityIcons name="source-branch" size={16} color={COLORS.textSecondary} />}
+              label={hasCompletedStory ? "Chapter Select" : "Chapter Select (Locked)"}
+              icon={
+                <MaterialCommunityIcons
+                  name={hasCompletedStory ? "source-branch" : "lock-outline"}
+                  size={16}
+                  color={COLORS.textSecondary}
+                />
+              }
               onPress={onOpenChapterSelect}
               style={styles.featureButton}
               disabled={!hasCompletedStory}

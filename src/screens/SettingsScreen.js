@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
@@ -163,7 +164,10 @@ export default function SettingsScreen({
       >
         <View style={styles.container}>
           <SecondaryButton label="Back" arrow onPress={onBack} />
-          <Text style={styles.title}>Settings</Text>
+          <View style={styles.titleBlock}>
+            <Text style={styles.eyebrow}>CASE DESK</Text>
+            <Text style={styles.title}>Settings</Text>
+          </View>
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Audio</Text>
@@ -316,7 +320,11 @@ export default function SettingsScreen({
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Data</Text>
-            <PrimaryButton label="Reset Progress" onPress={handleConfirmReset} icon="🗑️" />
+            <PrimaryButton
+              label="Reset Progress"
+              onPress={handleConfirmReset}
+              icon={<MaterialCommunityIcons name="trash-can-outline" size={18} color="#2a120c" />}
+            />
           </View>
 
           <View style={styles.section}>
@@ -478,6 +486,16 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     gap: SPACING.xl,
+  },
+  titleBlock: {
+    gap: 2,
+  },
+  eyebrow: {
+    fontFamily: FONTS.monoBold,
+    fontSize: FONT_SIZES.xs,
+    letterSpacing: 4,
+    color: COLORS.accentSecondary,
+    textTransform: 'uppercase',
   },
   title: {
     fontFamily: FONTS.secondaryBold,

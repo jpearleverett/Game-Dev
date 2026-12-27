@@ -97,6 +97,7 @@ export default function EndingScreen({ navigation, route }) {
           caption={ending?.title || 'The Threshold'}
           anomalyLevel={anomalyLevel}
           aspectRatio={4 / 3}
+          fullBleed
           showInspectHint
           reducedMotion={reducedMotion}
           onPress={() => setInspectArt(true)}

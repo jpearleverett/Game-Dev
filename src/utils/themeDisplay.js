@@ -1,4 +1,4 @@
-export function formatCaseOutlierThemes(caseData, { separator = ' • ' } = {}) {
+export function formatCaseOutlierThemes(caseData, { separator = ' • ', includeIcon = true } = {}) {
   if (!caseData) {
     return null;
   }
@@ -8,7 +8,7 @@ export function formatCaseOutlierThemes(caseData, { separator = ' • ' } = {}) 
           if (!theme) return null;
           const key = theme.optionKey || theme.key || null;
           const name = theme.name || (key ? `Path ${key}` : null);
-          const icon = theme.icon || null;
+          const icon = includeIcon ? (theme.icon || null) : null;
           if (!name && !icon) return null;
           const prefix = icon ? `${icon} ` : '';
           return `${prefix}${name || ''}`.trim();
@@ -19,7 +19,7 @@ export function formatCaseOutlierThemes(caseData, { separator = ' • ' } = {}) 
     return branchingThemes.join(separator);
   }
   if (caseData.outlierTheme?.name) {
-    const icon = caseData.outlierTheme.icon ? `${caseData.outlierTheme.icon} ` : '';
+    const icon = includeIcon && caseData.outlierTheme.icon ? `${caseData.outlierTheme.icon} ` : '';
     return `${icon}${caseData.outlierTheme.name}`.trim();
   }
   return null;

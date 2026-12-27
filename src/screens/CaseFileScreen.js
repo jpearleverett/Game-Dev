@@ -114,6 +114,37 @@ export default function CaseFileScreen({
   const unlockTarget = storyUnlockAt || nextUnlockAt;
   const [countdown, setCountdown] = useState(formatCountdown(unlockTarget));
   const scrollRef = useRef(null);
+  const scrollYRef = useRef(0);
+  const beatScrollTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (beatScrollTimerRef.current) {
+      clearTimeout(beatScrollTimerRef.current);
+      beatScrollTimerRef.current = null;
+    }
+  }, []);
+
+  const handleScroll = useCallback((event) => {
+    const y = event?.nativeEvent?.contentOffset?.y;
+    if (typeof y === 'number' && Number.isFinite(y)) {
+      scrollYRef.current = y;
+    }
+  }, []);
+
+  const handleBeatRevealed = useCallback(() => {
+    if (beatScrollTimerRef.current) {
+      clearTimeout(beatScrollTimerRef.current);
+    }
+    beatScrollTimerRef.current = setTimeout(() => {
+      beatScrollTimerRef.current = null;
+      if (scrollRef.current?.scrollTo) {
+        scrollRef.current.scrollTo({
+          y: Math.max(0, scrollYRef.current + 215),
+          animated: !reducedMotion,
+        });
+      }
+    }, 140);
+  }, [reducedMotion]);
 
   useEffect(() => {
     if (!unlockTarget) {
@@ -1261,6 +1292,8 @@ export default function CaseFileScreen({
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + 36 }]}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
       >
         {/* Compact dark-editorial title masthead */}
         <View style={styles.masthead}>
@@ -1307,6 +1340,7 @@ export default function CaseFileScreen({
                 source={beliefVerdict.correct ? COMIC_SCREENS.verdict_held : COMIC_SCREENS.verdict_subverted}
                 anomalyLevel={beliefVerdict.correct ? "bleed" : "fracture"}
                 aspectRatio={16 / 9}
+                fullBleed
                 compact
                 reducedMotion={reducedMotion}
                 style={{ marginBottom: 10 }}
@@ -1368,6 +1402,7 @@ export default function CaseFileScreen({
               onEvidenceCollected={handleEvidenceCollected}
               onExamineFragment={handleExamineFragment}
               onAnomalyProgress={setAnomalyProgress}
+              onBeatRevealed={handleBeatRevealed}
               initialChoice={branchingChoiceSeed}
               history={caseHistory}
             />
@@ -1405,18 +1440,22 @@ export default function CaseFileScreen({
                 </Text>
               )}
               {generationError && !isGenerating && (
-                <Text style={styles.errorHint}>⚠️ {generationError}</Text>
+                <View style={styles.errorRow}>
+                  <MaterialCommunityIcons name="alert-circle-outline" size={15} color={COLORS.bloodRed} />
+                  <Text style={styles.errorHint}>{generationError}</Text>
+                </View>
               )}
             </View>
           )}
 
           {showGenerationFailure && !showNextBriefingCTA && (
             <View style={styles.actionCard}>
-              <Text style={styles.errorHint}>
-                {generationError
-                  ? `⚠️ ${generationError}`
-                  : '⚠️ This chapter did not come through. Check your connection and try again.'}
-              </Text>
+              <View style={styles.errorRow}>
+                <MaterialCommunityIcons name="alert-circle-outline" size={15} color={COLORS.bloodRed} />
+                <Text style={styles.errorHint}>
+                  {generationError || 'This chapter did not come through. Check your connection and try again.'}
+                </Text>
+              </View>
               <PrimaryButton
                 label="Retry Chapter Generation"
                 onPress={onContinueStory}
@@ -1786,11 +1825,18 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
   errorHint: {
     fontFamily: FONTS.mono,
     fontSize: 12,
     letterSpacing: 0.6,
     color: COLORS.bloodRed,
     textAlign: 'center',
+    flexShrink: 1,
   },
 });

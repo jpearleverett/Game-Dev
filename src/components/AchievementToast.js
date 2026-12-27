@@ -6,6 +6,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
+import { getAchievementIconName } from '../data/achievementsData';
 
 function useSafeInsetsOptional() {
   try {
@@ -33,8 +34,8 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       translateY.setValue(-40);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
-        Animated.timing(translateY, { toValue: 0, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }),
       ]);
       enterAnim.start();
     }
@@ -54,7 +55,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
           onDismiss?.();
         }
       });
-    }, 3200);
+    }, 2500);
 
     return () => {
       cancelled = true;
@@ -68,7 +69,8 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
-  const topOffset = Math.max(58, (insets?.top || 0) + 54);
+  const topOffset = Math.max(10, (insets?.top || 0) + 8);
+  const iconName = getAchievementIconName(achievement, false);
 
   return (
     <Animated.View
@@ -85,13 +87,13 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
         accessibilityLabel={`Achievement unlocked: ${achievement.title}. Tap to dismiss.`}
       >
         <View style={styles.iconWrap}>
-          <Text style={styles.icon}>{achievement.icon}</Text>
+          <MaterialCommunityIcons name={iconName} size={18} color={COLORS.amberLight} />
         </View>
         <View style={styles.copy}>
           <Text style={styles.kicker}>ACHIEVEMENT UNLOCKED{count > 1 ? ` +${count - 1}` : ''}</Text>
           <Text style={styles.title} numberOfLines={1}>{achievement.title}</Text>
         </View>
-        <MaterialCommunityIcons name="chevron-up" size={18} color={COLORS.textMuted} />
+        <MaterialCommunityIcons name="chevron-up" size={16} color={COLORS.textMuted} />
       </Pressable>
     </Animated.View>
   );
@@ -102,33 +104,38 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
+    alignItems: 'center',
     zIndex: 100,
   },
   card: {
+    width: '100%',
+    maxWidth: 348,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: 'rgba(241,197,114,0.42)',
-    backgroundColor: 'rgba(15,12,20,0.95)',
+    borderColor: 'rgba(241,197,114,0.48)',
+    backgroundColor: '#13101A',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    shadowColor: COLORS.amberLight,
-    shadowOpacity: 0.22,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
+    paddingVertical: 9,
+    shadowColor: '#000',
+    shadowOpacity: 0.55,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 14,
   },
   iconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(241,197,114,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(241,197,114,0.3)',
+    backgroundColor: 'rgba(241,197,114,0.12)',
   },
-  icon: { fontSize: 18 },
-  copy: { flex: 1 },
+  copy: { flex: 1, minWidth: 0 },
   kicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 9.5,

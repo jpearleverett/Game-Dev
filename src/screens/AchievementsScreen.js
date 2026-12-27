@@ -23,6 +23,7 @@ import {
   ACHIEVEMENT_CATEGORIES,
   ACHIEVEMENTS_BY_CATEGORY,
   RARITY_CONFIG,
+  getAchievementIconName,
   getTotalPossiblePoints,
   calculateEarnedPoints,
   getAchievementProgress,
@@ -39,7 +40,7 @@ function AchievementCard({ achievement, isUnlocked, unlockedAt, compact }) {
   const isHidden = achievement.hidden && !isUnlocked;
   const displayTitle = isHidden ? '???' : achievement.title;
   const displayDescription = isHidden ? 'Hidden achievement' : achievement.description;
-  const displayIcon = isHidden ? '❓' : achievement.icon;
+  const iconName = getAchievementIconName(achievement, isHidden);
 
   return (
     <View
@@ -57,7 +58,11 @@ function AchievementCard({ achievement, isUnlocked, unlockedAt, compact }) {
             { backgroundColor: isUnlocked ? rarityConfig.backgroundColor : 'rgba(157, 150, 141, 0.1)' },
           ]}
         >
-          <Text style={styles.achievementIcon}>{displayIcon}</Text>
+          <MaterialCommunityIcons
+            name={iconName}
+            size={24}
+            color={isUnlocked ? rarityConfig.color : COLORS.textMuted}
+          />
           {isUnlocked && (
             <View style={styles.checkBadge}>
               <MaterialCommunityIcons name="check-circle" size={14} color={COLORS.successGreen} />
@@ -319,7 +324,7 @@ export default function AchievementsScreen({
         {/* 100% Completion */}
         {progressPercent === 100 && (
           <View style={styles.completionBanner}>
-            <Text style={styles.completionIcon}>🏆</Text>
+            <MaterialCommunityIcons name="trophy-award" size={52} color={COLORS.amberLight} />
             <Text style={styles.completionTitle}>Platinum Detective</Text>
             <Text style={styles.completionText}>
               You've unlocked every achievement. A true master of the craft.

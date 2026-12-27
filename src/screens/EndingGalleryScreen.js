@@ -112,6 +112,7 @@ function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, onSelectE
           issueTag={issueTag}
           anomalyLevel={ENDING_ANOMALY[ending.id] || 'subtle'}
           aspectRatio={4 / 3}
+          fullBleed
           showInspectHint
           reducedMotion={reducedMotion}
           onPress={() => setInspectArt(true)}
@@ -146,7 +147,9 @@ function EndingDetailView({ ending, isUnlocked, discoveredAt, onClose, onSelectE
         </Text>
 
         <Text style={styles.detailSummary}>
-          {isUnlocked ? ending.summary : ending.hint}
+          {isUnlocked
+            ? ending.summary
+            : 'This finale remains sealed until your readings lead Ray Coyle here.'}
         </Text>
 
         {isUnlocked ? (

@@ -51,6 +51,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
           issueTag="RECORDS ANNEX · OPEN DOSSIERS"
           anomalyLevel="subtle"
           aspectRatio={4 / 3}
+          fullBleed
           compact
           reducedMotion={reducedMotion}
         />
@@ -75,7 +76,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
               <Text style={styles.caseTitle}>{item.title}</Text>
               {item.mainTheme?.name ? (
                 <Text style={styles.caseThemes}>
-                  {item.mainTheme.icon} {item.mainTheme.name} • {formatCaseOutlierThemes(item) || 'Under-Map File'}
+                  ◆ {item.mainTheme.name} · {formatCaseOutlierThemes(item, { includeIcon: false, separator: ' · ' }) || 'Under-Map File'}
                 </Text>
               ) : null}
               {item.unlocked ? (

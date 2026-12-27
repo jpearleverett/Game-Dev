@@ -254,6 +254,35 @@ export const RARITY_CONFIG = {
   },
 };
 
+export const ACHIEVEMENT_VECTOR_ICONS = {
+  THE_BEGINNING: 'email-seal-outline',
+  FIRST_FRAGMENT: 'rhombus-outline',
+  FIRST_TRUTH: 'map-marker-path',
+  CLEAN_DESCENT: 'candle',
+  FLAWLESS_THREE: 'compass-outline',
+  FIRST_BELIEF: 'eye-circle-outline',
+  READING_HELD: 'weather-sunny',
+  READING_SUBVERTED: 'moon-waning-crescent',
+  MOTIF_DEEPENED: 'orbit',
+  KEYSTONE_FOUND: 'diamond-stone',
+  MAP_TAKING_SHAPE: 'star-four-points-outline',
+  OTHER_READER_STIRS: 'eye-outline',
+  OTHER_READER_MANIFEST: 'drama-masks',
+  CHAPTER_THREE: 'book-open-page-variant-outline',
+  FIRST_ENDING: 'flag-checkered',
+  CLEAR_EYED: 'shimmer',
+  HALF_BLIND: 'contrast-circle',
+  DECEIVED: 'circle-off-outline',
+  NIGHT_READER: 'owl',
+  SEVEN_DAYS_MAPPED: 'calendar-star',
+};
+
+export function getAchievementIconName(achievement, isHidden = false) {
+  if (isHidden) return 'help-circle-outline';
+  if (!achievement) return 'medal-outline';
+  return achievement.vectorIcon || ACHIEVEMENT_VECTOR_ICONS[achievement.id] || 'medal-outline';
+}
+
 export function getAchievementById(id) {
   return ACHIEVEMENTS[id] || null;
 }

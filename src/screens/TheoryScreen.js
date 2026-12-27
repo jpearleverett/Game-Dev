@@ -398,6 +398,7 @@ export default function TheoryScreen({ navigation, route }) {
           issueTag={chapter ? `CHAPTER ${String(chapter).padStart(2, '0')} · THRESHOLD` : 'THEORY BOARD'}
           anomalyLevel="bleed"
           aspectRatio={16 / 9}
+          fullBleed
           compact
           reducedMotion={reducedMotion}
           style={{ marginBottom: SPACING.md }}

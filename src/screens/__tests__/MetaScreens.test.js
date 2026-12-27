@@ -256,7 +256,7 @@ describe('Meta Screens', () => {
       expect(onOpenStats).toHaveBeenCalledTimes(1);
 
       // Chapter Select is disabled until story campaign is completed
-      const chapterBtn = findPressableByLabel(tree, 'Chapter Select 🔒');
+      const chapterBtn = findPressableByLabel(tree, 'Chapter Select (Locked)');
       expect(chapterBtn.props.disabled).toBe(true);
 
       // Share, Tutorial, Ending Gallery, Achievements, Back callbacks

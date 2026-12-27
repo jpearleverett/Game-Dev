@@ -157,9 +157,9 @@ export const createBlankProgress = () => ({
   tutorialCompleted: false,
   premiumUnlocked: false,
   settings: {
-    sfxVolume: 0.8,
-    musicVolume: 0.6,
-    ambienceVolume: 0.4,
+    sfxVolume: 0.6,
+    musicVolume: 0.5,
+    ambienceVolume: 0.3,
     reducedMotion: false,
     // Opt-IN. The retention hooks used to fire a system permission prompt on the
     // first hydrated launch, before the player had seen the game; a denial there

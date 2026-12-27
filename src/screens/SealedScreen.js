@@ -101,6 +101,7 @@ export default function SealedScreen({ navigation, route }) {
           issueTag={`CHAPTER ${String(sealedChapter).padStart(2, '0')} · SEALED`}
           anomalyLevel="subtle"
           aspectRatio={4 / 3}
+          fullBleed
           compact
           reducedMotion={reducedMotion}
           style={styles.panelBanner}

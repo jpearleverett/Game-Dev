@@ -265,8 +265,8 @@ const styles = StyleSheet.create({
   },
   issueTag: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 1.5,
+    fontSize: 10,
+    letterSpacing: 0.85,
     color: COLORS.amberLight,
     textTransform: 'uppercase',
   },
