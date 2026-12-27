@@ -36,6 +36,14 @@ export default function MenuScreen({
   const game = useGame();
   const navigation = useContext(NavigationContext);
   const reducedMotion = !!game?.progress?.settings?.reducedMotion;
+  const storyCampaign = game?.progress?.storyCampaign;
+  const hasPlayedScene =
+    Boolean(game?.progress?.chapterCheckpoints?.unlocked)
+    || Boolean(storyCampaign?.completed)
+    || (storyCampaign?.chapter || 1) > 1
+    || (Array.isArray(storyCampaign?.completedCaseNumbers) && storyCampaign.completedCaseNumbers.length >= 1)
+    || (Array.isArray(storyCampaign?.branchingChoices) && storyCampaign.branchingChoices.some((bc) => bc && bc.isComplete !== false));
+  const chapterSelectUnlocked = Boolean(hasCompletedStory || hasPlayedScene);
   const handleShare = () => {
     onShare?.(SHARE_MESSAGE);
   };
@@ -103,23 +111,23 @@ export default function MenuScreen({
             />
             
             <SecondaryButton 
-              label={hasCompletedStory ? "Chapter Select" : "Chapter Select (Locked)"}
+              label={chapterSelectUnlocked ? "Chapter Select" : "Chapter Select (Locked)"}
               icon={
                 <MaterialCommunityIcons
-                  name={hasCompletedStory ? "source-branch" : "lock-outline"}
+                  name={chapterSelectUnlocked ? "source-branch" : "lock-outline"}
                   size={16}
                   color={COLORS.textSecondary}
                 />
               }
               onPress={onOpenChapterSelect}
               style={styles.featureButton}
-              disabled={!hasCompletedStory}
+              disabled={!chapterSelectUnlocked}
             />
           </View>
           
-          {!hasCompletedStory && (
+          {!chapterSelectUnlocked && (
             <Text style={styles.hint}>
-              Complete the story campaign to unlock Chapter Select for replays.
+              Complete your first scene to unlock Chapter Select for replays.
             </Text>
           )}
         </View>

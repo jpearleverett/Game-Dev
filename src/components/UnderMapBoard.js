@@ -34,6 +34,7 @@ import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
 const COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const ROW_RAIL_W = 14;
 const DIR_ICON = {
   up: 'chevron-up',
   down: 'chevron-down',
@@ -192,13 +193,31 @@ export default function UnderMapBoard({
     return map;
   }, [pairs]);
 
+  const telegraphSteps = useMemo(
+    () => (telegraph?.steps || []).map((s, idx) => ({ ...s, order: idx + 1 })),
+    [telegraph],
+  );
+
   const telegraphStepByKey = useMemo(() => {
     const map = {};
-    (telegraph?.steps || []).forEach((s, idx) => {
-      map[s.key] = { ...s, order: idx + 1 };
+    telegraphSteps.forEach((s) => {
+      map[s.key] = s;
     });
     return map;
-  }, [telegraph]);
+  }, [telegraphSteps]);
+
+  const relayCells = useMemo(() => {
+    const list = [];
+    for (let r = 0; r < cells.length; r += 1) {
+      const row = cells[r];
+      for (let c = 0; c < row.length; c += 1) {
+        if (row[c] === CELL.RELAY) {
+          list.push({ r, c, key: cellKey(r, c) });
+        }
+      }
+    }
+    return list;
+  }, [cells]);
 
   const validTargets = useMemo(
     () => getValidToolTargets(puzzle, activeTool),
@@ -229,34 +248,48 @@ export default function UnderMapBoard({
 
   return (
     <View style={styles.frameWrap}>
-      {/* Blueprint column coordinate ticks */}
-      <View style={[styles.colHeaderRow, { width: boardSize }]}>
-        {Array.from({ length: size }).map((_, c) => (
-          <Text key={c} style={[styles.coordTick, { width: cellSize }]}>
-            {COL_LABELS[c] || c + 1}
-          </Text>
-        ))}
+      {/* Blueprint column coordinate ticks aligned over board columns */}
+      <View style={styles.colHeaderWrap}>
+        <View style={{ width: ROW_RAIL_W }} />
+        <View style={[styles.colHeaderRow, { width: boardSize }]}>
+          {Array.from({ length: size }).map((_, c) => (
+            <Text key={c} style={[styles.coordTick, { width: cellSize }]}>
+              {COL_LABELS[c] || c + 1}
+            </Text>
+          ))}
+        </View>
+        <View style={{ width: ROW_RAIL_W }} />
       </View>
 
-      <View
-        ref={gridRef}
-        onLayout={handleLayout}
-        style={[styles.boardOuter, { width: boardSize, height: boardSize }]}
-        {...panResponder.panHandlers}
-      >
-        {/* Layer 1: Architectural Street Tiles + Interactive Cells */}
-        <View style={styles.cellsLayer}>
-          {cells.map((row, r) => (
-            <View key={r} style={styles.gridRow}>
-              {row.map((cellType, c) => {
-                const k = cellKey(r, c);
-                const anchorInfo = getAnchorAt(puzzle, r, c);
-                const isBridged = Boolean(bridges[k]);
-                const isRelay = cellType === CELL.RELAY;
-                const relayClaimed = Boolean(claimedRelays[k]);
-                const isBlocked = cellType === CELL.BLOCKED;
-                const isBreach = cellType === CELL.BREACH;
-                const isCrimson = cellType === CELL.CRIMSON;
+      <View style={styles.boardWithRail}>
+        {/* Left-rail blueprint row numbers (1..size) */}
+        <View style={[styles.rowRailCol, { width: ROW_RAIL_W, height: boardSize }]}>
+          {Array.from({ length: size }).map((_, r) => (
+            <View key={r} style={[styles.rowTickWrap, { height: cellSize }]}>
+              <Text style={styles.rowCoordTick}>{r + 1}</Text>
+            </View>
+          ))}
+        </View>
+
+        <View
+          ref={gridRef}
+          onLayout={handleLayout}
+          style={[styles.boardOuter, { width: boardSize, height: boardSize }]}
+          {...panResponder.panHandlers}
+        >
+          {/* Layer 1: Architectural Street Tiles + Interactive Cells */}
+          <View style={styles.cellsLayer}>
+            {cells.map((row, r) => (
+              <View key={r} style={styles.gridRow}>
+                {row.map((cellType, c) => {
+                  const k = cellKey(r, c);
+                  const anchorInfo = getAnchorAt(puzzle, r, c);
+                  const isBridged = Boolean(bridges[k]);
+                  const isRelay = cellType === CELL.RELAY;
+                  const relayClaimed = Boolean(claimedRelays[k]);
+                  const isBlocked = cellType === CELL.BLOCKED;
+                  const isBreach = cellType === CELL.BREACH;
+                  const isCrimson = cellType === CELL.CRIMSON;
                 const teleStep = telegraphStepByKey[k] || null;
                 const isToolTarget = validTargets.has(k);
                 const isInDraft = draftCellSet.has(k);
@@ -267,319 +300,361 @@ export default function UnderMapBoard({
                 const pairDrafting = pair && draft?.pairId === pair.pairId;
                 const pairThreatened = pair && !pairLocked && !pairClaimed && telegraph?.threatenedPairId === pair.pairId;
 
-                const a11yLabel = anchorInfo
-                  ? `Landmark ${pair.glyph}: ${anchorInfo.end === 'a' ? pair.aLabel : pair.bLabel}${pairLocked ? ', connected' : pairClaimed ? ', claimed by rival' : ''}`
-                  : isBlocked
-                    ? `Barricaded alley row ${r + 1} col ${c + 1}`
-                    : isBreach
-                      ? `Crimson breach row ${r + 1} col ${c + 1}`
-                      : isCrimson
-                        ? `Crimson ink row ${r + 1} col ${c + 1}`
-                        : isRelay
-                          ? `Signal relay row ${r + 1} col ${c + 1}`
-                          : `Street row ${r + 1} col ${c + 1}`;
+                  const a11yBase = anchorInfo
+                    ? `Landmark ${pair.glyph}: ${anchorInfo.end === 'a' ? pair.aLabel : pair.bLabel}${pairLocked ? ', connected' : pairClaimed ? ', claimed by rival' : ''}`
+                    : isBlocked
+                      ? `Barricaded alley row ${r + 1} col ${c + 1}`
+                      : isBreach
+                        ? `Crimson breach row ${r + 1} col ${c + 1}`
+                        : isCrimson
+                          ? `Crimson ink row ${r + 1} col ${c + 1}`
+                          : isRelay
+                            ? `Signal relay row ${r + 1} col ${c + 1}`
+                            : `Street row ${r + 1} col ${c + 1}`;
+                  const a11yLabel = teleStep ? `${a11yBase}, crimson step ${teleStep.order}` : a11yBase;
 
-                return (
-                  <Pressable
-                    key={k}
-                    testID={`grid-cell-${r}-${c}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={a11yLabel}
-                    onPressIn={() => {
-                      measureBoard();
-                      touchOriginRef.current = { r, c };
-                      if (anchorInfo) {
-                        onInspectAnchor?.(anchorInfo);
-                      }
-                    }}
-                    onPress={() => {
-                      if (draggingRef.current) return;
-                      onCellTap?.(r, c);
-                    }}
-                    style={[
-                      styles.cell,
-                      { width: cellSize, height: cellSize },
-                      isBlocked && styles.cellBlocked,
-                      isCrimson && styles.cellCrimson,
-                      isBreach && styles.cellBreach,
-                      isInDraft && { backgroundColor: 'rgba(255,255,255,0.06)' },
-                    ]}
-                  >
-                    {/* Subtle street intersection pip on empty streets */}
-                    {cellType === CELL.OPEN && !anchorInfo && !isBridged && !teleStep ? (
-                      <View style={styles.streetPip} pointerEvents="none" />
-                    ) : null}
+                  return (
+                    <Pressable
+                      key={k}
+                      testID={`grid-cell-${r}-${c}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={a11yLabel}
+                      onPressIn={() => {
+                        measureBoard();
+                        touchOriginRef.current = { r, c };
+                        if (anchorInfo) {
+                          onInspectAnchor?.(anchorInfo);
+                        }
+                      }}
+                      onPress={() => {
+                        if (draggingRef.current) return;
+                        onCellTap?.(r, c);
+                      }}
+                      style={[
+                        styles.cell,
+                        { width: cellSize, height: cellSize },
+                        isBlocked && styles.cellBlocked,
+                        isCrimson && styles.cellCrimson,
+                        isBreach && styles.cellBreach,
+                        isInDraft && { backgroundColor: 'rgba(255,255,255,0.06)' },
+                      ]}
+                    >
+                      {/* Subtle street intersection pip on empty streets */}
+                      {cellType === CELL.OPEN && !anchorInfo && !isBridged && !teleStep ? (
+                        <View style={styles.streetPip} pointerEvents="none" />
+                      ) : null}
 
-                    {/* Barricaded/Flooded alley graphic */}
-                    {isBlocked ? (
-                      <View style={styles.blockedInner} pointerEvents="none">
-                        <Svg width={cellSize - 6} height={cellSize - 6} viewBox="0 0 36 36" style={StyleSheet.absoluteFill}>
-                          <Line x1="4" y1="32" x2="32" y2="4" stroke="rgba(148,163,184,0.22)" strokeWidth="2.5" />
-                          <Line x1="4" y1="18" x2="18" y2="4" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
-                          <Line x1="18" y1="32" x2="32" y2="18" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
-                        </Svg>
-                        <MaterialCommunityIcons name="wall" size={Math.max(13, Math.round(cellSize * 0.28))} color="rgba(148,163,184,0.52)" />
-                      </View>
-                    ) : null}
+                      {/* Barricaded/Flooded alley graphic */}
+                      {isBlocked ? (
+                        <View style={styles.blockedInner} pointerEvents="none">
+                          <Svg width={cellSize - 6} height={cellSize - 6} viewBox="0 0 36 36" style={StyleSheet.absoluteFill}>
+                            <Line x1="4" y1="32" x2="32" y2="4" stroke="rgba(148,163,184,0.22)" strokeWidth="2.5" />
+                            <Line x1="4" y1="18" x2="18" y2="4" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
+                            <Line x1="18" y1="32" x2="32" y2="18" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
+                          </Svg>
+                          <MaterialCommunityIcons name="wall" size={Math.max(13, Math.round(cellSize * 0.28))} color="rgba(148,163,184,0.52)" />
+                        </View>
+                      ) : null}
 
-                    {/* Signal Relay beacon */}
-                    {isRelay ? (
-                      <View
-                        pointerEvents="none"
-                        style={[
-                          styles.relayBadge,
-                          relayClaimed && styles.relayBadgeClaimed,
-                        ]}
-                      >
-                        <MaterialCommunityIcons
-                          name="lightning-bolt"
-                          size={Math.max(13, Math.round(cellSize * 0.3))}
-                          color={relayClaimed ? COLORS.amberLight : COLORS.underCyan}
-                        />
-                      </View>
-                    ) : null}
-
-                    {/* Overpass Bridge rails */}
-                    {isBridged ? (
-                      <View style={styles.bridgeBadge} pointerEvents="none">
-                        <View style={styles.bridgeRailTop} />
-                        <View style={styles.bridgeRailBottom} />
-                        <MaterialCommunityIcons name="bridge" size={12} color={COLORS.amberLight} style={styles.bridgeMiniIcon} />
-                      </View>
-                    ) : null}
-
-                    {/* Crimson Breach fissure */}
-                    {isBreach ? (
-                      <View style={styles.breachCore} pointerEvents="none">
-                        <Animated.View
+                      {/* Signal Relay subtle floor ring (crisp corner badge sits in Layer 3 above conduits) */}
+                      {isRelay ? (
+                        <View
+                          pointerEvents="none"
                           style={[
-                            styles.breachHalo,
-                            rivalFrozenTurns > 0 ? styles.breachHaloFrozen : null,
-                            { opacity: threatPulseOpacity },
+                            styles.relayFloorRing,
+                            relayClaimed && styles.relayFloorRingClaimed,
                           ]}
                         />
-                        <MaterialCommunityIcons
-                          name={rivalFrozenTurns > 0 ? 'snowflake' : 'flare'}
-                          size={Math.max(16, Math.round(cellSize * 0.36))}
-                          color={rivalFrozenTurns > 0 ? COLORS.underCyan : '#FF5A79'}
+                      ) : null}
+
+                      {/* Overpass Bridge rails */}
+                      {isBridged ? (
+                        <View style={styles.bridgeBadge} pointerEvents="none">
+                          <View style={styles.bridgeRailTop} />
+                          <View style={styles.bridgeRailBottom} />
+                          <MaterialCommunityIcons name="bridge" size={12} color={COLORS.amberLight} style={styles.bridgeMiniIcon} />
+                        </View>
+                      ) : null}
+
+                      {/* Crimson Breach fissure */}
+                      {isBreach ? (
+                        <View style={styles.breachCore} pointerEvents="none">
+                          <Animated.View
+                            style={[
+                              styles.breachHalo,
+                              rivalFrozenTurns > 0 ? styles.breachHaloFrozen : null,
+                              { opacity: threatPulseOpacity },
+                            ]}
+                          />
+                          <MaterialCommunityIcons
+                            name={rivalFrozenTurns > 0 ? 'snowflake' : 'flare'}
+                            size={Math.max(16, Math.round(cellSize * 0.36))}
+                            color={rivalFrozenTurns > 0 ? COLORS.underCyan : '#FF5A79'}
+                          />
+                        </View>
+                      ) : null}
+
+                      {/* Crimson Spread stain */}
+                      {isCrimson && !anchorInfo ? (
+                        <View style={styles.crimsonDot} pointerEvents="none" />
+                      ) : null}
+
+                      {/* Into-the-Breach Telegraphed Threat Arrow */}
+                      {teleStep && !isBreach ? (
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[
+                            styles.telegraphOverlay,
+                            teleStep.willClaimPairId && styles.telegraphDanger,
+                            { opacity: threatPulseOpacity },
+                          ]}
+                        >
+                          <MaterialCommunityIcons
+                            name={DIR_ICON[teleStep.dir] || 'chevron-right'}
+                            size={Math.max(15, Math.round(cellSize * 0.34))}
+                            color={teleStep.willClaimPairId ? '#FFE4E8' : '#FF5A79'}
+                          />
+                        </Animated.View>
+                      ) : null}
+
+                      {/* Active Clue Tool valid target ring */}
+                      {isToolTarget ? (
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[
+                            styles.toolTargetRing,
+                            { borderColor: toolColor, opacity: targetPulseOpacity },
+                          ]}
                         />
-                      </View>
-                    ) : null}
+                      ) : null}
 
-                    {/* Crimson Spread stain */}
-                    {isCrimson && !anchorInfo ? (
-                      <View style={styles.crimsonDot} pointerEvents="none" />
-                    ) : null}
-
-                    {/* Into-the-Breach Telegraphed Threat Arrow */}
-                    {teleStep && !isBreach ? (
-                      <Animated.View
-                        pointerEvents="none"
-                        style={[
-                          styles.telegraphOverlay,
-                          teleStep.willClaimPairId && styles.telegraphDanger,
-                          { opacity: threatPulseOpacity },
-                        ]}
-                      >
-                        <MaterialCommunityIcons
-                          name={DIR_ICON[teleStep.dir] || 'chevron-right'}
-                          size={Math.max(15, Math.round(cellSize * 0.34))}
-                          color={teleStep.willClaimPairId ? '#FFE4E8' : '#FF5A79'}
+                      {/* Anchor placeholder z-index metadata stored; rendered above SVG conduits below */}
+                      {pairThreatened ? (
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[styles.threatRing, { opacity: threatPulseOpacity }]}
                         />
-                      </Animated.View>
-                    ) : null}
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
 
-                    {/* Active Clue Tool valid target ring */}
-                    {isToolTarget ? (
-                      <Animated.View
-                        pointerEvents="none"
-                        style={[
-                          styles.toolTargetRing,
-                          { borderColor: toolColor, opacity: targetPulseOpacity },
-                        ]}
-                      />
-                    ) : null}
-
-                    {/* Anchor placeholder z-index metadata stored; rendered above SVG conduits below */}
-                    {pairThreatened ? (
-                      <Animated.View
-                        pointerEvents="none"
-                        style={[styles.threatRing, { opacity: threatPulseOpacity }]}
-                      />
-                    ) : null}
-                  </Pressable>
+          {/* Layer 2: Glowing Neon-Chalk SVG Conduits (locked routes + live draft) */}
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <Svg
+              width={boardSize}
+              height={boardSize}
+              viewBox={`0 0 ${boardSize} ${boardSize}`}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            >
+              {/* Blueprint hairline grid sheen */}
+              {Array.from({ length: size - 1 }).map((_, idx) => {
+                const pos = (idx + 1) * cellSize;
+                return (
+                  <React.Fragment key={`grid-${idx}`}>
+                    <Line x1={pos} y1={0} x2={pos} y2={boardSize} stroke="rgba(167,139,250,0.09)" strokeWidth="1" />
+                    <Line x1={0} y1={pos} x2={boardSize} y2={pos} stroke="rgba(167,139,250,0.09)" strokeWidth="1" />
+                  </React.Fragment>
                 );
               })}
-            </View>
-          ))}
-        </View>
 
-        {/* Layer 2: Glowing Neon-Chalk SVG Conduits (locked routes + live draft) */}
-        <Svg
-          width={boardSize}
-          height={boardSize}
-          viewBox={`0 0 ${boardSize} ${boardSize}`}
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        >
-          {/* Blueprint hairline grid sheen */}
-          {Array.from({ length: size - 1 }).map((_, idx) => {
-            const pos = (idx + 1) * cellSize;
-            return (
-              <React.Fragment key={`grid-${idx}`}>
-                <Line x1={pos} y1={0} x2={pos} y2={boardSize} stroke="rgba(167,139,250,0.09)" strokeWidth="1" />
-                <Line x1={0} y1={pos} x2={boardSize} y2={pos} stroke="rgba(167,139,250,0.09)" strokeWidth="1" />
-              </React.Fragment>
-            );
-          })}
-
-          {/* Telegraphed crimson threat connector vector */}
-          {(telegraph?.steps || []).map((st, idx) => (
-            <Line
-              key={`tg-${idx}`}
-              x1={(st.from.c + 0.5) * cellSize}
-              y1={(st.from.r + 0.5) * cellSize}
-              x2={(st.to.c + 0.5) * cellSize}
-              y2={(st.to.r + 0.5) * cellSize}
-              stroke="#FF4D6D"
-              strokeWidth="2"
-              strokeDasharray="4 4"
-              opacity={0.72}
-            />
-          ))}
-
-          {/* Locked glowing conduits */}
-          {Object.entries(lockedPaths).map(([pairId, pts]) => {
-            const pair = pairById[pairId];
-            if (!pair || !Array.isArray(pts) || pts.length < 2) return null;
-            const d = buildSvgPath(pts, cellSize);
-            return (
-              <React.Fragment key={`lock-${pairId}`}>
-                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter} strokeLinecap="round" strokeLinejoin="round" opacity={0.22} />
-                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" opacity={0.96} />
-                <Path d={d} fill="none" stroke="#FFFBF5" strokeWidth={strokeCore} strokeLinecap="round" strokeLinejoin="round" opacity={0.72} />
-              </React.Fragment>
-            );
-          })}
-
-          {/* Active draft preview conduit */}
-          {draft && Array.isArray(draft.path) && draft.path.length >= 2 ? (() => {
-            const pair = pairById[draft.pairId];
-            if (!pair) return null;
-            const d = buildSvgPath(draft.path, cellSize);
-            const tip = draft.path[draft.path.length - 1];
-            return (
-              <React.Fragment>
-                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter * 0.9} strokeLinecap="round" strokeLinejoin="round" opacity={0.28} />
-                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="8 5" opacity={0.95} />
-                <Circle
-                  cx={(tip.c + 0.5) * cellSize}
-                  cy={(tip.r + 0.5) * cellSize}
-                  r={Math.max(6, cellSize * 0.16)}
-                  fill="#FFFBF5"
-                  stroke={pair.color}
-                  strokeWidth="3"
+              {/* Telegraphed crimson threat connector vector */}
+              {telegraphSteps.map((st, idx) => (
+                <Line
+                  key={`tg-${idx}`}
+                  x1={(st.from.c + 0.5) * cellSize}
+                  y1={(st.from.r + 0.5) * cellSize}
+                  x2={(st.to.c + 0.5) * cellSize}
+                  y2={(st.to.r + 0.5) * cellSize}
+                  stroke="#FF4D6D"
+                  strokeWidth="2"
+                  strokeDasharray="4 4"
+                  opacity={0.72}
                 />
-              </React.Fragment>
-            );
-          })() : null}
+              ))}
 
-          {/* Subtle bridge arch indicators over crossing conduits */}
-          {Object.keys(bridges).map((bk) => {
-            const [br, bc] = bk.split(',').map(Number);
-            const x = bc * cellSize + 5;
-            const y = br * cellSize + 5;
-            const box = cellSize - 10;
-            return (
-              <Rect
-                key={`br-${bk}`}
-                x={x}
-                y={y}
-                width={box}
-                height={box}
-                rx={7}
-                fill="none"
-                stroke="#F1C572"
-                strokeWidth="1.5"
-                strokeDasharray="4 3"
-                opacity={0.78}
-              />
-            );
-          })}
-        </Svg>
+              {/* Locked glowing conduits */}
+              {Object.entries(lockedPaths).map(([pairId, pts]) => {
+                const pair = pairById[pairId];
+                if (!pair || !Array.isArray(pts) || pts.length < 2) return null;
+                const d = buildSvgPath(pts, cellSize);
+                return (
+                  <React.Fragment key={`lock-${pairId}`}>
+                    <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter} strokeLinecap="round" strokeLinejoin="round" opacity={0.22} />
+                    <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" opacity={0.96} />
+                    <Path d={d} fill="none" stroke="#FFFBF5" strokeWidth={strokeCore} strokeLinecap="round" strokeLinejoin="round" opacity={0.72} />
+                  </React.Fragment>
+                );
+              })}
 
-        {/* Layer 3: Crisp Landmark Medallions sitting cleanly above conduits */}
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          {pairs.map((pair) => {
-            const locked = Boolean(lockedPaths[pair.pairId]);
-            const claimed = Boolean(claimedByRival[pair.pairId]);
-            const drafting = draft?.pairId === pair.pairId;
-            return [
-              { end: 'a', pos: pair.a, icon: pair.aIcon },
-              { end: 'b', pos: pair.b, icon: pair.bIcon },
-            ].map(({ end, pos, icon }) => {
-              const cx = (pos.c + 0.5) * cellSize;
-              const cy = (pos.r + 0.5) * cellSize;
-              return (
-                <View
-                  key={`${pair.pairId}-${end}`}
-                  style={[
-                    styles.medallion,
-                    {
-                      width: medallionSize,
-                      height: medallionSize,
-                      borderRadius: medallionSize / 2,
-                      left: cx - medallionSize / 2,
-                      top: cy - medallionSize / 2,
-                      borderColor: claimed ? '#FF4D6D' : drafting ? '#FFFFFF' : pair.color,
-                      backgroundColor: claimed
-                        ? '#2A0D16'
-                        : locked
-                          ? pair.color
-                          : '#131524',
-                      shadowColor: claimed ? '#FF4D6D' : pair.color,
-                      shadowOpacity: locked || drafting ? 0.72 : 0.42,
-                      transform: [{ scale: drafting ? 1.09 : 1 }],
-                    },
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name={claimed ? 'close-thick' : icon}
-                    size={iconSize}
-                    color={claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
+              {/* Active draft preview conduit */}
+              {draft && Array.isArray(draft.path) && draft.path.length >= 2 ? (() => {
+                const pair = pairById[draft.pairId];
+                if (!pair) return null;
+                const d = buildSvgPath(draft.path, cellSize);
+                const tip = draft.path[draft.path.length - 1];
+                return (
+                  <React.Fragment>
+                    <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter * 0.9} strokeLinecap="round" strokeLinejoin="round" opacity={0.28} />
+                    <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="8 5" opacity={0.95} />
+                    <Circle
+                      cx={(tip.c + 0.5) * cellSize}
+                      cy={(tip.r + 0.5) * cellSize}
+                      r={Math.max(6, cellSize * 0.16)}
+                      fill="#FFFBF5"
+                      stroke={pair.color}
+                      strokeWidth="3"
+                    />
+                  </React.Fragment>
+                );
+              })() : null}
+
+              {/* Subtle bridge arch indicators over crossing conduits */}
+              {Object.keys(bridges).map((bk) => {
+                const [br, bc] = bk.split(',').map(Number);
+                const x = bc * cellSize + 5;
+                const y = br * cellSize + 5;
+                const box = cellSize - 10;
+                return (
+                  <Rect
+                    key={`br-${bk}`}
+                    x={x}
+                    y={y}
+                    width={box}
+                    height={box}
+                    rx={7}
+                    fill="none"
+                    stroke="#F1C572"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3"
+                    opacity={0.78}
                   />
-                  {/* Corner pair glyph badge (always legible & colorblind friendly) */}
+                );
+              })}
+            </Svg>
+          </View>
+
+          {/* Layer 3: Crisp Landmark Medallions & Corner Badges sitting cleanly above conduits */}
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {pairs.map((pair) => {
+              const locked = Boolean(lockedPaths[pair.pairId]);
+              const claimed = Boolean(claimedByRival[pair.pairId]);
+              const drafting = draft?.pairId === pair.pairId;
+              return [
+                { end: 'a', pos: pair.a, icon: pair.aIcon },
+                { end: 'b', pos: pair.b, icon: pair.bIcon },
+              ].map(({ end, pos, icon }) => {
+                const cx = (pos.c + 0.5) * cellSize;
+                const cy = (pos.r + 0.5) * cellSize;
+                return (
                   <View
+                    key={`${pair.pairId}-${end}`}
                     style={[
-                      styles.glyphTag,
+                      styles.medallion,
                       {
-                        backgroundColor: claimed ? '#FF4D6D' : pair.color,
-                        borderColor: '#0A0B14',
+                        width: medallionSize,
+                        height: medallionSize,
+                        borderRadius: medallionSize / 2,
+                        left: cx - medallionSize / 2,
+                        top: cy - medallionSize / 2,
+                        borderColor: claimed ? '#FF4D6D' : drafting ? '#FFFFFF' : pair.color,
+                        backgroundColor: claimed
+                          ? '#2A0D16'
+                          : locked
+                            ? pair.color
+                            : '#131524',
+                        shadowColor: claimed ? '#FF4D6D' : pair.color,
+                        shadowOpacity: locked || drafting ? 0.72 : 0.42,
+                        transform: [{ scale: drafting ? 1.09 : 1 }],
                       },
                     ]}
                   >
-                    <Text style={styles.glyphTagText}>
-                      {locked ? '✓' : colorBlindMode ? `${pair.glyph}${end === 'a' ? '1' : '2'}` : pair.glyph}
-                    </Text>
+                    <MaterialCommunityIcons
+                      name={claimed ? 'close-thick' : icon}
+                      size={iconSize}
+                      color={claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
+                    />
+                    {/* Corner pair glyph badge (always legible & colorblind friendly) */}
+                    <View
+                      style={[
+                        styles.glyphTag,
+                        {
+                          backgroundColor: claimed ? '#FF4D6D' : pair.color,
+                          borderColor: '#0A0B14',
+                        },
+                      ]}
+                    >
+                      <Text style={styles.glyphTagText}>
+                        {locked ? '✓' : colorBlindMode ? `${pair.glyph}${end === 'a' ? '1' : '2'}` : pair.glyph}
+                      </Text>
+                    </View>
                   </View>
+                );
+              });
+            })}
+
+            {/* Layer 3 Bridge overpass corner tags (top-right) */}
+            {Object.keys(bridges).map((bk) => {
+              const [br, bc] = bk.split(',').map(Number);
+              const x = bc * cellSize + cellSize - 20;
+              const y = br * cellSize + 3;
+              return (
+                <View
+                  key={`br-tag-${bk}`}
+                  style={[styles.bridgeCornerTag, { left: x, top: y }]}
+                >
+                  <MaterialCommunityIcons name="bridge" size={11} color="#120E18" />
                 </View>
               );
-            });
-          })}
-          {Object.keys(bridges).map((bk) => {
-            const [br, bc] = bk.split(',').map(Number);
-            const x = bc * cellSize + cellSize - 20;
-            const y = br * cellSize + 3;
-            return (
-              <View
-                key={`br-tag-${bk}`}
-                style={[styles.bridgeCornerTag, { left: x, top: y }]}
-              >
-                <MaterialCommunityIcons name="bridge" size={11} color="#120E18" />
-              </View>
-            );
-          })}
+            })}
+
+            {/* Layer 3 Signal Relay corner badges (bottom-left so locked conduits never hide the bolt) */}
+            {relayCells.map((rc) => {
+              const relayClaimed = Boolean(claimedRelays[rc.key]);
+              const x = rc.c * cellSize + 3;
+              const y = rc.r * cellSize + cellSize - 20;
+              return (
+                <View
+                  key={`rl-tag-${rc.key}`}
+                  testID={`relay-badge-${rc.r}-${rc.c}`}
+                  style={[
+                    styles.relayCornerTag,
+                    relayClaimed && styles.relayCornerTagClaimed,
+                    { left: x, top: y },
+                  ]}
+                >
+                  <MaterialCommunityIcons name="lightning-bolt" size={11} color="#0A0B14" />
+                </View>
+              );
+            })}
+
+            {/* Layer 3 Numbered 1 / 2 Crimson Telegraph Step Badges (top-left, always crisp) */}
+            {telegraphSteps.map((st) => {
+              const x = st.to.c * cellSize + 3;
+              const y = st.to.r * cellSize + 3;
+              return (
+                <View
+                  key={`tg-num-${st.key}-${st.order}`}
+                  testID={`telegraph-step-${st.order}`}
+                  style={[
+                    styles.telegraphStepTag,
+                    st.willClaimPairId && styles.telegraphStepTagDanger,
+                    { left: x, top: y },
+                  ]}
+                >
+                  <Text style={styles.telegraphStepText}>{st.order}</Text>
+                </View>
+              );
+            })}
+          </View>
         </View>
+
+        {/* Symmetric right balance spacer matching left row rail */}
+        <View style={{ width: ROW_RAIL_W }} />
       </View>
 
       {/* Subtle layout ready hook sentinel */}
@@ -592,16 +667,39 @@ const styles = StyleSheet.create({
   frameWrap: {
     alignItems: 'center',
   },
+  colHeaderWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
   colHeaderRow: {
     flexDirection: 'row',
-    marginBottom: 4,
   },
   coordTick: {
     textAlign: 'center',
     fontFamily: FONTS.mono,
     fontSize: 9.5,
     letterSpacing: 1,
-    color: 'rgba(167, 139, 250, 0.48)',
+    color: 'rgba(167, 139, 250, 0.5)',
+  },
+  boardWithRail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rowRailCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTickWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowCoordTick: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    color: 'rgba(167, 139, 250, 0.5)',
+    textAlign: 'center',
   },
   boardOuter: {
     borderRadius: 16,
@@ -656,19 +754,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  relayBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+  relayFloorRing: {
+    ...StyleSheet.absoluteFill,
+    margin: 5,
+    borderRadius: 9,
     borderWidth: 1.2,
-    borderColor: 'rgba(103, 232, 249, 0.72)',
-    backgroundColor: 'rgba(103, 232, 249, 0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderStyle: 'dashed',
+    borderColor: 'rgba(103, 232, 249, 0.52)',
+    backgroundColor: 'rgba(103, 232, 249, 0.08)',
   },
-  relayBadgeClaimed: {
-    borderColor: 'rgba(241, 197, 114, 0.85)',
-    backgroundColor: 'rgba(241, 197, 114, 0.2)',
+  relayFloorRingClaimed: {
+    borderColor: 'rgba(241, 197, 114, 0.56)',
+    backgroundColor: 'rgba(241, 197, 114, 0.1)',
   },
   bridgeBadge: {
     ...StyleSheet.absoluteFill,
@@ -789,5 +886,41 @@ const styles = StyleSheet.create({
     borderColor: '#0A0B14',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  relayCornerTag: {
+    position: 'absolute',
+    width: 17,
+    height: 17,
+    borderRadius: 6,
+    backgroundColor: COLORS.underCyan,
+    borderWidth: 1,
+    borderColor: '#0A0B14',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  relayCornerTagClaimed: {
+    backgroundColor: COLORS.amberLight,
+  },
+  telegraphStepTag: {
+    position: 'absolute',
+    minWidth: 16,
+    height: 16,
+    borderRadius: 5,
+    paddingHorizontal: 3,
+    backgroundColor: '#C81E45',
+    borderWidth: 1,
+    borderColor: '#0A0B14',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  telegraphStepTagDanger: {
+    backgroundColor: '#FF3358',
+    borderColor: '#FFE4E8',
+  },
+  telegraphStepText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    lineHeight: 11,
+    color: '#FFFBF5',
   },
 });

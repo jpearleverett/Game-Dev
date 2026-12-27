@@ -81,6 +81,8 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
           source={COMIC_SCREENS.prologue_letter}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
+          transition={0}
+          priority="high"
         />
         <LinearGradient
           colors={['rgba(10,8,7,0.68)', 'rgba(10,8,7,0.08)', 'rgba(10,8,7,0.35)', '#0C0A09']}
@@ -103,7 +105,7 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
         accessibilityLabel={revealedAll ? undefined : 'Tap to reveal all text'}
       >
         <View style={styles.proseBlock}>
-          <Text style={styles.captionBar}>4:47 PM · A BLACK ENVELOPE WAITS ON YOUR DESK</Text>
+          <Text style={styles.captionBar}>4:47 PM · A BLACK ENVELOPE WAITS AT YOUR THRESHOLD</Text>
           {LINES.map((line, index) => (
             <Animated.Text
               key={index}

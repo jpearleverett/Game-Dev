@@ -87,11 +87,30 @@ export default function CodexScreen({ navigation }) {
     : flPresence === 1 ? 'Glimpsed twice at the edges. Gaining ground each time you read wrong.'
     : 'A rumor at the margins: the road you did not take, waiting.';
   const depth = useMemo(() => mapDepth(map), [map]);
-  const depthPct = Math.round(depth.ratio * 100);
   const v = VARIANT[variant] || VARIANT.unproven;
 
   const theories = useMemo(() => [...map.theories].sort((a, b) => (b.chapter || 0) - (a.chapter || 0)), [map.theories]);
   const nodes = useMemo(() => map.nodes.filter((n) => n && n.revelation && !n.unresolvedReading && !n.foilClaimed), [map.nodes]);
+  const currentChapter = Math.max(1, Number(progress?.storyCampaign?.chapter) || 1);
+  const campaignDone = Boolean(progress?.storyCampaign?.completed);
+  const totalIssues = 12;
+  const issueLabel = `Issue ${String(currentChapter).padStart(2, '0')} of ${totalIssues}`;
+  const seasonPct = useMemo(() => {
+    if (campaignDone) {
+      return depth.total > 0 ? Math.round(depth.ratio * 100) : 100;
+    }
+    if (nodes.length === 0 && depth.drawn === 0) return 0;
+    const completedIssues = Math.max(0, currentChapter - 1);
+    const localShare = depth.total > 0 ? depth.ratio : 0.5;
+    return Math.min(95, Math.max(4, Math.round(((completedIssues + localShare) / totalIssues) * 100)));
+  }, [campaignDone, currentChapter, depth.drawn, depth.ratio, depth.total, nodes.length]);
+  const progressLine = useMemo(() => {
+    const truthsText = `${nodes.length} ${nodes.length === 1 ? 'truth' : 'truths'} mapped`;
+    if (campaignDone && depth.ratio >= 1) {
+      return `The hidden world stands revealed · ${truthsText}`;
+    }
+    return `${truthsText} · ${issueLabel}`;
+  }, [campaignDone, depth.ratio, issueLabel, nodes.length]);
   const motifs = useMemo(
     () => map.fragments.filter(isMotif).sort((a, b) => (b.seen || 0) - (a.seen || 0)),
     [map.fragments],
@@ -133,10 +152,8 @@ export default function CodexScreen({ navigation }) {
         </View>
         <Text style={styles.title}>Your Reading of{'\n'}the Hidden World</Text>
         <View style={styles.depthWrap}>
-          <View style={styles.depthTrack}><View style={[styles.depthFill, { width: `${Math.max(3, depthPct)}%` }]} /></View>
-          <Text style={styles.depthLabel}>
-            {depthPct >= 100 ? 'The hidden world stands revealed' : depthPct >= 50 ? 'The map is taking shape' : 'Something is forming in the dark'} · {depthPct}% mapped
-          </Text>
+          <View style={styles.depthTrack}><View style={[styles.depthFill, { width: `${Math.max(3, seasonPct)}%` }]} /></View>
+          <Text style={styles.depthLabel}>{progressLine}</Text>
         </View>
       </View>
 
@@ -169,19 +186,20 @@ export default function CodexScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Stat strip: balanced 2x3 grid + full-width days mapped strip (no orphan cell) */}
+        {/* Stat strip: balanced 2x3 grid with crisp 1-line definitions + full-width days mapped strip */}
         <View style={styles.statStrip}>
           {[
-            [map.fragments.length, 'FRAGMENTS'],
-            [nodes.length, 'TRUTHS'],
-            [motifCount(map), 'MOTIFS'],
-            [keystoneCount(map), 'KEYSTONES'],
-            [arcNodeCount(map), 'ARC TRUTHS'],
-            [bestFlawlessStreak(map), 'BEST STREAK'],
-          ].map(([n, l]) => (
+            [map.fragments.length, 'FRAGMENTS', 'Pinned clues'],
+            [nodes.length, 'TRUTHS', 'Linked pairs'],
+            [motifCount(map), 'MOTIFS', 'Clues seen 2+ times'],
+            [keystoneCount(map), 'KEYSTONES', 'Motifs across issues'],
+            [arcNodeCount(map), 'ARC TRUTHS', 'Cross-issue truths'],
+            [bestFlawlessStreak(map), 'BEST STREAK', 'Flawless map runs'],
+          ].map(([n, l, def]) => (
             <View key={l} style={styles.stat}>
               <Text style={styles.statNum}>{n}</Text>
               <Text style={styles.statLabel}>{l}</Text>
+              <Text style={styles.statDef}>{def}</Text>
             </View>
           ))}
         </View>
@@ -332,6 +350,7 @@ const styles = StyleSheet.create({
   stat: { width: '33.33%', paddingHorizontal: 6, paddingVertical: 8, alignItems: 'center' },
   statNum: { fontFamily: FONTS.secondaryBold, fontSize: 22, color: COLORS.underViolet },
   statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.8, color: COLORS.textMuted, marginTop: 2, textAlign: 'center' },
+  statDef: { fontFamily: FONTS.primary, fontSize: 10.5, lineHeight: 14, color: COLORS.textSecondary, marginTop: 2, textAlign: 'center' },
   daysMappedBar: {
     marginTop: 10,
     paddingHorizontal: 14,

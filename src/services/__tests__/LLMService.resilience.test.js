@@ -258,4 +258,83 @@ describe('LLMService security, concurrency & resilience', () => {
     expect(sleepSpy).toHaveBeenCalledWith(7000);
     sleepSpy.mockRestore();
   });
+
+  test('on web runtime, _callViaProxy omits unsafe Connection header, skips react-native-sse, and parses JSON & SSE cleanly', async () => {
+    const prevWindow = global.window;
+    const prevDocument = global.document;
+    global.window = {};
+    global.document = {};
+    try {
+      const EventSourceMock = require('react-native-sse');
+      EventSourceMock.mockClear();
+
+      const { llmService } = require('../LLMService');
+      llmService.minRequestInterval = 0;
+      await llmService.init();
+      await llmService.setConfig({ proxyUrl: 'https://proxy.test/api/gemini', maxRetries: 2 });
+
+      // 1. Direct JSON response on web
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: (h) => (h.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        text: async () => JSON.stringify({ success: true, content: '{"ok":true}', finishReason: 'STOP', usage: { totalTokens: 5 } }),
+      }));
+
+      const jsonRes = await llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 16 });
+      expect(jsonRes.content).toBe('{"ok":true}');
+      expect(EventSourceMock).not.toHaveBeenCalled();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const sentHeaders = global.fetch.mock.calls[0][1].headers;
+      expect(sentHeaders.Connection).toBeUndefined();
+      expect(sentHeaders.connection).toBeUndefined();
+      expect(sentHeaders['Content-Type']).toBe('application/json');
+
+      // 2. Streaming SSE response on web via ReadableStream
+      const encoder = new TextEncoder();
+      const chunks = [
+        encoder.encode('data: {"type":"heartbeat","seq":1}\n\n'),
+        encoder.encode('data: {"type":"response","success":true,"content":"hello","finishReason":"STOP"}\n\n'),
+      ];
+      let idx = 0;
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: (h) => (h.toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+        body: {
+          getReader: () => ({
+            read: async () => (idx < chunks.length ? { done: false, value: chunks[idx++] } : { done: true }),
+            cancel: async () => {},
+          }),
+        },
+      }));
+
+      const sseRes = await llmService.complete([{ role: 'user', content: 'stream' }], { maxTokens: 16 });
+      expect(sseRes.content).toBe('hello');
+      expect(EventSourceMock).not.toHaveBeenCalled();
+    } finally {
+      global.window = prevWindow;
+      global.document = prevDocument;
+    }
+  });
+
+  test('_callViaProxy caps stream idle timeouts to at most 1 retry instead of 4x retry storms', async () => {
+    const { llmService } = require('../LLMService');
+    llmService.minRequestInterval = 0;
+    await llmService.init();
+    await llmService.setConfig({ proxyUrl: 'https://proxy.test/api/gemini', maxRetries: 4 });
+
+    const sleepSpy = jest.spyOn(llmService, '_sleep').mockResolvedValue(undefined);
+    const timeoutErr = new Error('SSE stream timeout: no data received for 90 seconds');
+    timeoutErr.isTimeout = true;
+    const sseSpy = jest.spyOn(llmService, '_trySSEStreaming').mockRejectedValue(timeoutErr);
+
+    await expect(
+      llmService.complete([{ role: 'user', content: 'hi' }], { maxTokens: 16 }),
+    ).rejects.toThrow(/SSE stream timeout/i);
+
+    // Attempt 1 fails (timeoutRetries = 1 -> 1 retry), Attempt 2 fails (timeoutRetries = 2 > 1 -> stops).
+    expect(sseSpy).toHaveBeenCalledTimes(2);
+    sleepSpy.mockRestore();
+  });
 });

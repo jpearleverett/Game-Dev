@@ -175,6 +175,11 @@ describe('FTUE Screens', () => {
       });
 
       expect(getAllText(tree)).toContain('Opening the case…');
+      // Cover artwork renders immediately visible at opacity 1 with zero fade-in delay
+      const coverImage = tree.root.findByProps({ testID: 'expo-image' });
+      expect(coverImage.props.transition).toBe(0);
+      expect(flattenStyle(coverImage.props.style).opacity).toBe(1);
+
       const enterPressable = findButton(tree, 'Begin Dead Letters');
       expect(enterPressable.props.disabled).toBe(true);
       act(() => {
@@ -220,6 +225,8 @@ describe('FTUE Screens', () => {
 
       const texts = getAllText(tree);
       expect(texts).toContain('PROLOGUE · MARDEN');
+      expect(texts).toContain('4:47 PM · A BLACK ENVELOPE WAITS AT YOUR THRESHOLD');
+      expect(texts.join(' ')).not.toContain('ON YOUR DESK');
       expect(texts).toContain("You've read this before.");
       expect(texts).toContain("You just don't remember yet.");
       expect(texts).toContain('When the envelope arrives, it all begins.');

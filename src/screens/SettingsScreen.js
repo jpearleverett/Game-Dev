@@ -108,7 +108,7 @@ export default function SettingsScreen({
     try {
       const ok = await onPurchasePremium();
       if (ok) {
-        setIapFeedback({ tone: 'ok', text: 'Full Season Key unlocked. Pacing timers bypassed and hints enabled.' });
+        setIapFeedback({ tone: 'ok', text: 'Full Season Key unlocked. Unlimited hints, full Case Archive access, and instant pacing bypass are now active.' });
       } else {
         setIapFeedback({ tone: 'warn', text: 'Purchase could not be completed. Check your store account or try again later.' });
       }
@@ -202,6 +202,11 @@ export default function SettingsScreen({
             </Text>
             <SettingToggle
               label="Hints Enabled"
+              subtitle={
+                premiumUnlocked
+                  ? 'Show subtle clue guidance during investigations.'
+                  : 'Unlock via Full Season Key below'
+              }
               value={Boolean(settings.hintsEnabled)}
               onToggle={handleToggle('hintsEnabled')}
               disabled={!premiumUnlocked}
@@ -251,8 +256,8 @@ export default function SettingsScreen({
             <Text style={styles.sectionTitle}>Full Season Key</Text>
             <Text style={styles.metaText}>
               {premiumUnlocked
-                ? 'Full Season Access active. Pacing timers are bypassed and investigation hints are unlocked.'
-                : 'Unlock investigation hints and bypass optional daily noir pacing timers.'}
+                ? 'Full Season Key active. Unlimited investigation hints, full Case Archive access, and instant pacing bypass are unlocked.'
+                : 'One-time supporter unlock: unlimited investigation hints, full Case Archive access, and instant bypass whenever optional Daily Noir Pacing is enabled.'}
             </Text>
             {premiumUnlocked ? (
               <PrimaryButton label="Full Season Active" disabled arrow={false} />
@@ -441,11 +446,14 @@ function AdjustButton({ label, onPress, disabled, accessibilityLabel, position }
   );
 }
 
-function SettingToggle({ label, value, onToggle, disabled = false }) {
+function SettingToggle({ label, subtitle = null, value, onToggle, disabled = false }) {
   const checked = Boolean(value);
   return (
     <View style={styles.toggleRow}>
-      <Text style={styles.toggleLabel}>{label}</Text>
+      <View style={styles.toggleLabelCol}>
+        <Text style={styles.toggleLabel}>{label}</Text>
+        {subtitle ? <Text style={styles.toggleSubtitle}>{subtitle}</Text> : null}
+      </View>
       {disabled ? (
         <Text style={styles.toggleDisabled}>Locked</Text>
       ) : (
@@ -596,11 +604,20 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     minHeight: 44,
   },
-  toggleLabel: {
+  toggleLabelCol: {
     flex: 1,
+    gap: 2,
+  },
+  toggleLabel: {
     fontFamily: FONTS.primary,
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
+  },
+  toggleSubtitle: {
+    fontFamily: FONTS.primary,
+    fontSize: FONT_SIZES.xs,
+    lineHeight: LINE_HEIGHTS.tight,
+    color: COLORS.textMuted,
   },
   toggleDisabled: {
     fontFamily: FONTS.primary,

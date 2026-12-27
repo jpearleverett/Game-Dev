@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Pressable,
@@ -9,8 +9,147 @@ import {
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
+import { COMIC_LOCATIONS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
+
+export const INKING_TIMEOUT_MS = 18000;
+
+const LOCATION_ROTATION = [
+  'civic_archive',
+  'threshold_rain',
+  'underbridge_market',
+  'tullys_bar',
+  'perrin_penthouse',
+  'office',
+  'fulton_exchange',
+];
+
+const LOCATION_KEYWORD_RULES = [
+  {
+    key: 'civic_archive',
+    strong: /\b(archive|archives|ledger|ledgers|civic|records|plat|plats|survey|vault|municipal|filing|deed|sheet)\b/gi,
+    soft: /\b(clerk|index|drawer|microfilm|cabinet|basement|stack|register)\b/gi,
+  },
+  {
+    key: 'tullys_bar',
+    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub)\b/gi,
+    soft: /\b(stool|booth|neon|drink|club soda|pour|liquor|glasses)\b/gi,
+  },
+  {
+    key: 'perrin_penthouse',
+    strong: /\b(penthouse|perrin|margot|high-rise|highrise|tower|skyline)\b/gi,
+    soft: /\b(elevator|suite|slate floor|glass wall|broker|marble|terrace)\b/gi,
+  },
+  {
+    key: 'office',
+    strong: /\b(office|desk|blotter|benny|brass lamp|third floor)\b/gi,
+    soft: /\b(envelope|legal pad|typewriter|desktop|phone|windowpane|wall plat)\b/gi,
+  },
+  {
+    key: 'underbridge_market',
+    strong: /\b(underbridge|market|dock|docks|pier|wharf|harbor|bridge|tracks|viaduct|trestle)\b/gi,
+    soft: /\b(alley|alleys|tarp|stall|freight|puddle|concrete|steel|waterfront|rain)\b/gi,
+  },
+  {
+    key: 'threshold_rain',
+    strong: /\b(threshold|hinge|hinges|alley|alleys|door|doors|doorway|stairwell|seam)\b/gi,
+    soft: /\b(rain|raining|rain-slick|puddle|reflection|wet street|corridor|fog|storm|curb|sidewalk)\b/gi,
+  },
+  {
+    key: 'fulton_exchange',
+    strong: /\b(fulton|exchange|cannery|canneries|padlock|soaped)\b/gi,
+    soft: /\b(1952|limestone|brick|warehouse|dead end|condemn)\b/gi,
+  },
+];
+
+function countPatternHits(text, regex) {
+  if (!text) return 0;
+  const matches = text.match(regex);
+  if (!matches) return 0;
+  return new Set(matches.map((m) => m.toLowerCase())).size;
+}
+
+function stableTextHash(input) {
+  const str = String(input || '');
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Pick the most atmospheric bundled Marden location key from heading/caption/prose
+ * keywords while avoiding repeating locations already shown in prior scenes.
+ */
+export function pickLocationKeyFromContext({
+  caption = '',
+  issueTag = '',
+  sceneText = '',
+  locationHint = '',
+  sceneIndex = 0,
+  excludeLocationKeys = [],
+} = {}) {
+  const excluded = new Set(
+    Array.isArray(excludeLocationKeys) ? excludeLocationKeys.filter(Boolean) : [],
+  );
+  const headingText = `${issueTag || ''} ${caption || ''}`.trim();
+  const proseSlice = String(sceneText || '').slice(0, 1200);
+  const normalizedHint = String(locationHint || '').trim().toLowerCase();
+
+  let bestKey = null;
+  let bestScore = -Infinity;
+
+  for (const rule of LOCATION_KEYWORD_RULES) {
+    // Keep fulton_exchange slightly lower-weighted on incidental mentions so specific
+    // rooms/streets inside Fulton-adjacent scenes earn distinct noir panels.
+    const isGenericFulton = rule.key === 'fulton_exchange';
+    const strongHeading = countPatternHits(headingText, rule.strong);
+    const softHeading = countPatternHits(headingText, rule.soft);
+    const strongProse = countPatternHits(proseSlice, rule.strong);
+    const softProse = countPatternHits(proseSlice, rule.soft);
+
+    let score =
+      strongHeading * (isGenericFulton ? 2.4 : 4.2) +
+      softHeading * 1.6 +
+      strongProse * (isGenericFulton ? 1.1 : 2.3) +
+      softProse * 0.7;
+
+    if (normalizedHint && normalizedHint === rule.key) {
+      score += isGenericFulton ? 0.8 : 1.5;
+    }
+
+    if (excluded.has(rule.key)) {
+      score -= 8;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestKey = rule.key;
+    }
+  }
+
+  // If no strong keyword differentiated from already-excluded locations, pick a varied
+  // unused location deterministically from the scene context + index.
+  if (!bestKey || bestScore <= 0) {
+    const seed = stableTextHash(`${headingText}|${proseSlice.slice(0, 120)}|${sceneIndex}`);
+    const available = LOCATION_ROTATION.filter((k) => !excluded.has(k));
+    const pool = available.length > 0 ? available : LOCATION_ROTATION;
+    bestKey = pool[(seed + Math.max(0, Number(sceneIndex) || 0)) % pool.length];
+  }
+
+  return bestKey;
+}
+
+export function resolveLocationFallbackArt(options = {}) {
+  const locationKey = pickLocationKeyFromContext(options);
+  return {
+    locationKey,
+    source: COMIC_LOCATIONS[locationKey] || COMIC_LOCATIONS.threshold_rain,
+  };
+}
 
 const ANOMALY_THEMES = {
   none: {
@@ -73,6 +212,12 @@ export default function ComicPanelCard({
   fallbackSource = null,
   caption = '',
   issueTag = '',
+  sceneText = '',
+  locationHint = '',
+  sceneIndex = 0,
+  excludeLocationKeys = null,
+  isFallbackArt = false,
+  inkingTimeoutMs = INKING_TIMEOUT_MS,
   anomalyLevel = 'none',
   aspectRatio = 3 / 4,
   isInking = false,
@@ -89,11 +234,49 @@ export default function ComicPanelCard({
   const pulse = useRef(new Animated.Value(0.55)).current;
   const [primaryError, setPrimaryError] = useState(false);
   const [fallbackError, setFallbackError] = useState(false);
+  const [inkingTimedOut, setInkingTimedOut] = useState(false);
 
-  const sourceKey = typeof source === 'object' && source !== null ? source.uri : source;
-  const fallbackKey = typeof fallbackSource === 'object' && fallbackSource !== null
-    ? fallbackSource.uri
+  const excludeKeySig = Array.isArray(excludeLocationKeys) ? excludeLocationKeys.join(',') : '';
+  const hasContextHints = Boolean(caption || sceneText || locationHint);
+
+  const smartLocationFallback = useMemo(() => {
+    if (!isFallbackArt && (source || fallbackSource || !hasContextHints)) {
+      return null;
+    }
+    return resolveLocationFallbackArt({
+      caption,
+      issueTag,
+      sceneText,
+      locationHint,
+      sceneIndex,
+      excludeLocationKeys: excludeKeySig ? excludeKeySig.split(',') : [],
+    }).source;
+  }, [
+    isFallbackArt,
+    source,
+    fallbackSource,
+    hasContextHints,
+    caption,
+    issueTag,
+    sceneText,
+    locationHint,
+    sceneIndex,
+    excludeKeySig,
+  ]);
+
+  const effectivePrimarySource = isFallbackArt && smartLocationFallback
+    ? smartLocationFallback
+    : (source || (!fallbackSource ? smartLocationFallback : null));
+  const effectiveFallbackSource = isFallbackArt && smartLocationFallback
+    ? (fallbackSource || source || null)
     : fallbackSource;
+
+  const sourceKey = typeof effectivePrimarySource === 'object' && effectivePrimarySource !== null
+    ? effectivePrimarySource.uri
+    : effectivePrimarySource;
+  const fallbackKey = typeof effectiveFallbackSource === 'object' && effectiveFallbackSource !== null
+    ? effectiveFallbackSource.uri
+    : effectiveFallbackSource;
 
   useEffect(() => {
     setPrimaryError(false);
@@ -103,8 +286,25 @@ export default function ComicPanelCard({
     setFallbackError(false);
   }, [fallbackKey]);
 
+  // Cap the INKING PANEL... badge so it can never linger indefinitely if image
+  // generation stalls or fails silently in offline/web environments.
   useEffect(() => {
-    if (!isInking || reducedMotion) {
+    if (!isInking) {
+      setInkingTimedOut(false);
+      return undefined;
+    }
+    setInkingTimedOut(false);
+    const timeoutMs = Math.max(0, Number(inkingTimeoutMs) || INKING_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      setInkingTimedOut(true);
+    }, timeoutMs);
+    return () => clearTimeout(timer);
+  }, [isInking, sourceKey, inkingTimeoutMs]);
+
+  const effectiveInking = Boolean(isInking && !inkingTimedOut);
+
+  useEffect(() => {
+    if (!effectiveInking || reducedMotion) {
       pulse.setValue(0.85);
       return undefined;
     }
@@ -116,16 +316,16 @@ export default function ComicPanelCard({
     );
     anim.start();
     return () => anim.stop();
-  }, [isInking, reducedMotion, pulse]);
+  }, [effectiveInking, reducedMotion, pulse]);
 
-  const activeSource = !primaryError && source
-    ? source
-    : (!fallbackError && fallbackSource ? fallbackSource : null);
+  const activeSource = !primaryError && effectivePrimarySource
+    ? effectivePrimarySource
+    : (!fallbackError && effectiveFallbackSource ? effectiveFallbackSource : null);
 
   const handleImageError = () => {
-    if (!primaryError && source) {
+    if (!primaryError && effectivePrimarySource) {
       setPrimaryError(true);
-    } else if (!fallbackError && fallbackSource) {
+    } else if (!fallbackError && effectiveFallbackSource) {
       setFallbackError(true);
     }
   };
@@ -144,7 +344,7 @@ export default function ComicPanelCard({
     ? [fullBleed ? styles.viewportBleed : styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
     : [fullBleed ? styles.viewportBleed : styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
 
-  const hasRightBadge = Boolean(isInking || (showInspectHint && onPress));
+  const hasRightBadge = Boolean(effectiveInking || (showInspectHint && onPress));
   const showTopRow = !compact && Boolean((!fullBleed && issueTag) || hasRightBadge);
 
   const content = (
@@ -194,7 +394,7 @@ export default function ComicPanelCard({
               <View style={styles.topRowSpacer} />
             )}
 
-            {isInking ? (
+            {effectiveInking ? (
               <Animated.View style={[styles.inkingBadge, { opacity: pulse, borderColor: theme.badgeAccent }]}>
                 <View style={[styles.inkingDot, { backgroundColor: theme.badgeAccent }]} />
                 <Text style={[styles.inkingText, { color: theme.badgeAccent }]} numberOfLines={1}>

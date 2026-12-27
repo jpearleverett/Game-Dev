@@ -29,9 +29,33 @@ import ChapterSelectScreen from '../screens/ChapterSelectScreen';
 import AchievementsScreen from '../screens/AchievementsScreen';
 import { ACHIEVEMENT_COUNT } from '../data/achievementsData';
 import { selectEndingById } from '../data/endings';
+import { getStoryEntry, resolveStoryPathKey } from '../data/storyContent';
+import { mergeCaseWithStory } from '../utils/caseMerger';
 
 const Stack = createNativeStackNavigator();
 const NavigatorDepsContext = createContext({ fontsReady: true, audio: null });
+
+function isChapterSelectUnlocked(progress) {
+  if (!progress || typeof progress !== 'object') return false;
+  if (progress.chapterCheckpoints?.unlocked) return true;
+  const sc = progress.storyCampaign;
+  if (!sc) return false;
+  if (sc.completed) return true;
+  if ((sc.chapter || 1) > 1) return true;
+  if (Array.isArray(sc.completedCaseNumbers) && sc.completedCaseNumbers.length >= 1) return true;
+  if (Array.isArray(sc.branchingChoices) && sc.branchingChoices.some((bc) => bc && bc.isComplete !== false)) return true;
+  return false;
+}
+
+function resolvePreviousBranchingPath(caseNumber, branchingChoices) {
+  if (!caseNumber || !Array.isArray(branchingChoices)) return null;
+  const letter = String(caseNumber).slice(3, 4).toUpperCase();
+  if (letter !== 'B' && letter !== 'C') return null;
+  const prevLetter = letter === 'B' ? 'A' : 'B';
+  const prevCaseNumber = `${String(caseNumber).slice(0, 3)}${prevLetter}`;
+  const prevChoice = branchingChoices.find((bc) => bc?.caseNumber === prevCaseNumber);
+  return prevChoice?.secondChoice || null;
+}
 
 // ============================================================================
 // NAMED SCREEN WRAPPER COMPONENTS
@@ -83,10 +107,33 @@ function DeskRoute({ navigation }) {
   const game = useGame();
   const { audio } = useContext(NavigatorDepsContext);
   const actions = useNavigationActions(navigation, game, audio);
-  const { activeCase, progress, purchaseBribe, drawUnderMapDailyStir } = game;
+  const { activeCase, cases, progress, purchaseBribe, drawUnderMapDailyStir } = game;
+  const storyCampaign = progress?.storyCampaign;
+  const campaignCaseNumber = storyCampaign?.awaitingDecision && storyCampaign?.pendingDecisionCase
+    ? storyCampaign.pendingDecisionCase
+    : storyCampaign?.activeCaseNumber;
+
+  const deskActiveCase = useMemo(() => {
+    const targetCaseNumber = campaignCaseNumber || activeCase?.caseNumber || null;
+    if (!targetCaseNumber) return activeCase;
+    const baseCase = activeCase?.caseNumber === targetCaseNumber
+      ? activeCase
+      : (cases?.find((c) => c.caseNumber === targetCaseNumber) || activeCase);
+    if (!baseCase) return activeCase;
+    const prevBranch = resolvePreviousBranchingPath(targetCaseNumber, storyCampaign?.branchingChoices);
+    const merged = mergeCaseWithStory(baseCase, storyCampaign, (cn, pk) => getStoryEntry(cn, pk, prevBranch));
+    if (!merged) return baseCase;
+    const pathKey = resolveStoryPathKey(targetCaseNumber, storyCampaign);
+    const cached = getStoryEntry(targetCaseNumber, pathKey, prevBranch);
+    if (cached?.title && cached.title !== 'Untitled' && merged.title !== cached.title) {
+      return { ...merged, title: cached.title };
+    }
+    return merged;
+  }, [activeCase, campaignCaseNumber, cases, storyCampaign]);
+
   return (
     <DeskScreen
-      activeCase={activeCase}
+      activeCase={deskActiveCase}
       progress={progress}
       onStartCase={actions.handleStartCase}
       onOpenArchive={() => navigation.navigate('Archive')}
@@ -289,7 +336,7 @@ function CaseFileRoute({ navigation, route }) {
         if (!effectivelyStoryMode && (status === GAME_STATUS.SOLVED || status === GAME_STATUS.FAILED)) {
           navigation.navigate('Solved');
         } else {
-          navigation.navigate(isStoryMode ? 'Story' : 'Desk');
+          navigation.navigate('Desk');
         }
       }}
     />
@@ -328,7 +375,7 @@ function MenuRoute({ navigation }) {
   const { progress } = game;
   const endingsCount = progress.endings?.unlockedEndingIds?.length || 0;
   const achievementsCount = progress.achievements?.unlockedAchievementIds?.length || 0;
-  const hasCompletedStory = progress.chapterCheckpoints?.unlocked || false;
+  const hasCompletedStory = isChapterSelectUnlocked(progress);
   return (
     <MenuScreen
       onBack={() => navigation.navigate('Desk')}
@@ -412,7 +459,7 @@ function ChapterSelectRoute({ navigation }) {
     <ChapterSelectScreen
       storyCampaign={progress.storyCampaign}
       checkpoints={progress.chapterCheckpoints?.checkpoints || []}
-      isUnlocked={progress.chapterCheckpoints?.unlocked || false}
+      isUnlocked={isChapterSelectUnlocked(progress)}
       onSelectChapter={(chapter) => {
         actions.handleChapterSelect?.(chapter);
       }}

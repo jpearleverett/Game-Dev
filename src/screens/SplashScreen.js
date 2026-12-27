@@ -19,8 +19,7 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
     }
     const anim = Animated.timing(enter, {
       toValue: 1,
-      duration: 700,
-      delay: 200,
+      duration: 500,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
@@ -49,15 +48,21 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
     onContinue?.();
   };
 
+  const titleOpacity = reducedMotion
+    ? 1
+    : enter.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
+  const titleRise = reducedMotion
+    ? 0
+    : enter.interpolate({ inputRange: [0, 1], outputRange: [8, 0] });
   const promptOpacity = reducedMotion
     ? (bootReady ? 1 : 0.85)
     : bootReady
-      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] })
-      : enter.interpolate({ inputRange: [0, 1], outputRange: [0, 0.85] });
+      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.68, 1] })
+      : enter.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.88] });
   const promptScale = reducedMotion || !bootReady
     ? 1
     : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1.03] });
-  const promptRise = reducedMotion ? 0 : enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  const promptRise = reducedMotion ? 0 : enter.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
   return (
     <Pressable
@@ -67,9 +72,17 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
       accessibilityRole="button"
       accessibilityLabel="Begin Dead Letters"
     >
-      <Image source={COMIC_SCREENS.splash_cover} style={styles.image} contentFit="cover" pointerEvents="none" />
+      <Image
+        source={COMIC_SCREENS.splash_cover}
+        style={styles.image}
+        contentFit="cover"
+        transition={0}
+        priority="high"
+        cachePolicy="memory-disk"
+        pointerEvents="none"
+      />
       <LinearGradient
-        colors={['rgba(7,5,4,0.82)', 'rgba(7,5,4,0.18)', 'rgba(7,5,4,0.12)', 'rgba(7,5,4,0.88)']}
+        colors={['rgba(7,5,4,0.72)', 'rgba(7,5,4,0.10)', 'rgba(7,5,4,0.08)', 'rgba(7,5,4,0.82)']}
         locations={[0, 0.28, 0.62, 1]}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
@@ -84,10 +97,15 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
         ]}
         pointerEvents="none"
       >
-        <View style={styles.masthead}>
+        <Animated.View
+          style={[
+            styles.masthead,
+            { opacity: titleOpacity, transform: [{ translateY: titleRise }] },
+          ]}
+        >
           <Text style={styles.issueKicker}>ISSUE NO. 01 · A MARDEN MYSTERY</Text>
           <Text style={styles.title}>DEAD LETTERS</Text>
-        </View>
+        </Animated.View>
 
         <Animated.View
           style={[
@@ -115,6 +133,7 @@ const styles = StyleSheet.create({
   },
   image: {
     ...StyleSheet.absoluteFill,
+    opacity: 1,
   },
   content: {
     flex: 1,

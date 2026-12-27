@@ -87,8 +87,13 @@ jest.mock('../../context/GameContext', () => ({
   useGameStateOptional: () => mockGame,
 }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import UnderMapScreen from '../UnderMapScreen';
-import { buildUnderMapPuzzle } from '../../utils/underMapGrid';
+import {
+  CELL,
+  buildUnderMapPuzzle,
+  serializePuzzleState,
+} from '../../utils/underMapGrid';
 import { normalizeUnderMap } from '../../data/underMap';
 
 const FRAG_A = {
@@ -136,16 +141,19 @@ function makeGame(overrides = {}) {
   const underMapOverrides = storyOverrides.underMap || {};
   const progressOverrides = overrides.progress || {};
   const settingsOverrides = progressOverrides.settings || {};
+  const seenLessonsOverrides = progressOverrides.seenLessons || {};
 
   const progress = {
+    ...progressOverrides,
     seenLessons: {
       whisper: true,
       sense: true,
       latent: true,
       incursion: true,
       dailyThread: true,
+      underMapBriefing: true,
+      ...seenLessonsOverrides,
     },
-    ...progressOverrides,
     settings: {
       reducedMotion: true,
       ...settingsOverrides,
@@ -251,9 +259,10 @@ function mountUnderMap({ gameOverrides = {}, routeParams = {} } = {}) {
 }
 
 describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    await AsyncStorage.clear();
   });
 
   afterEach(() => {
@@ -263,7 +272,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     jest.useRealTimers();
   });
 
-  test('renders blueprint grid, landmark pairs, Rival status badge, and 4 Clue Tools', () => {
+  test('renders blueprint grid, row/col coords, numbered 1/2 telegraph arrows, honest Rival badge, and 4 Clue Tools', () => {
     const { tree, game } = mountUnderMap();
     expect(game.touchUnderMap).toHaveBeenCalledTimes(1);
 
@@ -274,31 +283,75 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).toContain('CLEAR');
     expect(texts).toContain('FREEZE');
     expect(texts).toContain('PURGE');
-    expect(texts.some((t) => /0\/[2-4]/.test(t))).toBe(true);
+    expect(texts).toContain('0/3');
+
+    // Left-rail row numbers (1..5) and top column ticks (A..E) exist
+    expect(texts).toContain('A');
+    expect(texts).toContain('E');
+    expect(texts).toContain('1');
+    expect(texts).toContain('5');
+
+    // Honest Rival badge never renders confusing "SURGE IN"
+    expect(texts.some((t) => t.startsWith('SURGE IN'))).toBe(false);
+    expect(texts.some((t) => /^(2\/LOCK · \d+ AWAY|ANCHOR IN RANGE)$/.test(t))).toBe(true);
+
+    // Numbered crimson telegraph step 1 badge renders on the board
+    expect(tree.root.findByProps({ testID: 'telegraph-step-1' })).toBeTruthy();
 
     // Chapter 1 renders a 5x5 blueprint grid (25 cells)
     expect(findCell(tree, 0, 0)).toBeTruthy();
     expect(findCell(tree, 4, 4)).toBeTruthy();
   });
 
-  test('activates FREEZE tool immediately and arms CLEAR tool on tap', () => {
-    const { tree } = mountUnderMap();
-
-    const freezeBtn = tree.root.findByProps({ testID: 'tool-btn-freeze' });
-    act(() => {
-      freezeBtn.props.onPress();
+  test('shows first-time 1-card Tactical Primer overlay and marks underMapBriefing seen on Start Mapping', () => {
+    const { tree, game } = mountUnderMap({
+      gameOverrides: {
+        progress: { seenLessons: { underMapBriefing: false } },
+      },
     });
-    expect(getAllText(tree)).toContain('RIVAL FROZEN (1)');
 
-    const clearBtn = tree.root.findByProps({ testID: 'tool-btn-clear' });
+    expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
+    const texts = getAllText(tree);
+    expect(texts).toContain('Trace Lines');
+    expect(texts).toContain('Crimson Threat');
+    expect(texts).toContain('Clue Tools');
+    expect(texts).toContain('Start Mapping →');
+
     act(() => {
-      clearBtn.props.onPress();
+      tree.root.findByProps({ testID: 'undermap-primer-start' }).props.onPress();
     });
-    expect(getAllText(tree).some((t) => t.includes('CLEAR ARMED'))).toBe(true);
+
+    expect(game.markLessonSeen).toHaveBeenCalledWith('underMapBriefing');
+    expect(tree.root.findAllByProps({ testID: 'undermap-primer-overlay' })).toHaveLength(0);
   });
 
-  test('routing all pairs via tap-to-step reveals truths, opens CLEAN MASTERY summary, and continues story', async () => {
-    const { tree, game, navigation } = mountUnderMap();
+  test('opens compact Tactical Legend modal from header ? button with all symbols and 4 Clue Tools', () => {
+    const { tree } = mountUnderMap();
+
+    act(() => {
+      tree.root.findByProps({ testID: 'undermap-legend-btn' }).props.onPress();
+    });
+
+    const texts = getAllText(tree);
+    expect(texts).toContain('TACTICAL LEGEND');
+    expect(texts).toContain('Crimson Breach');
+    expect(texts).toContain('Numbered 1→2 Threat Arrows');
+    expect(texts).toContain('Barricade');
+    expect(texts).toContain('Signal Relay (+1 Clue Tool)');
+    expect(texts).toContain('Bridge Overpass');
+    expect(texts).toContain('BRIDGE');
+    expect(texts).toContain('CLEAR');
+    expect(texts).toContain('FREEZE');
+    expect(texts).toContain('PURGE');
+
+    act(() => {
+      findButton(tree, 'Close tactical legend').props.onPress();
+    });
+    expect(getAllText(tree)).not.toContain('TACTICAL LEGEND');
+  });
+
+  test('activates FREEZE immediately with RIVAL FROZEN badge + feed flash, arms CLEAR, and flashes tap-routing hint on non-adjacent tap', () => {
+    const { tree, game } = mountUnderMap();
     const expectedPuzzle = buildUnderMapPuzzle({
       map: normalizeUnderMap(game.progress.storyCampaign.underMap),
       chapter: 1,
@@ -308,12 +361,68 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       dailyBonus: 0,
     });
 
-    // Freeze first so every carved solution route completes with Clean Mastery
+    const freezeBtn = tree.root.findByProps({ testID: 'tool-btn-freeze' });
+    act(() => {
+      freezeBtn.props.onPress();
+    });
+    const afterFreeze = getAllText(tree);
+    expect(afterFreeze).toContain('RIVAL FROZEN');
+    expect(afterFreeze.some((t) => t.includes('skip their next surge'))).toBe(true);
+
+    const clearBtn = tree.root.findByProps({ testID: 'tool-btn-clear' });
+    act(() => {
+      clearBtn.props.onPress();
+    });
+    expect(getAllText(tree).some((t) => t.includes('CLEAR ARMED'))).toBe(true);
+    // Disarm CLEAR by tapping it again
+    act(() => {
+      clearBtn.props.onPress();
+    });
+
+    // Start tap-routing from Pair A endpoint a, then tap a far non-adjacent open street
+    const firstPair = expectedPuzzle.pairs[0];
+    act(() => {
+      findCell(tree, firstPair.a.r, firstPair.a.c).props.onPress();
+    });
+    let farOpen = null;
+    for (let r = 0; r < expectedPuzzle.size && !farOpen; r += 1) {
+      for (let c = 0; c < expectedPuzzle.size && !farOpen; c += 1) {
+        const dist = Math.abs(r - firstPair.a.r) + Math.abs(c - firstPair.a.c);
+        const isAnchor = expectedPuzzle.pairs.some(
+          (p) => (p.a.r === r && p.a.c === c) || (p.b.r === r && p.b.c === c),
+        );
+        if (dist >= 2 && expectedPuzzle.cells[r][c] === CELL.OPEN && !isAnchor) {
+          farOpen = { r, c };
+        }
+      }
+    }
+    expect(farOpen).toBeTruthy();
+    act(() => {
+      findCell(tree, farOpen.r, farOpen.c).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('Tap an adjacent street or drag from the glowing tip.');
+  });
+
+  test('routing all pairs reveals truths, holds 650ms celebration beat before summary, sets Replay Grid a11yLabel, and continues story', async () => {
+    const { tree, game, navigation } = mountUnderMap({
+      gameOverrides: {
+        progress: { settings: { reducedMotion: false } },
+      },
+    });
+    const expectedPuzzle = buildUnderMapPuzzle({
+      map: normalizeUnderMap(game.progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      dailyBonus: 0,
+    });
+
+    // Freeze first and prioritize any threatened pair so all 3 carved routes lock with Clean Mastery
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });
 
-    // Inspect first anchor via onPressIn
     const firstPair = expectedPuzzle.pairs[0];
     act(() => {
       findCell(tree, firstPair.a.r, firstPair.a.c).props.onPressIn();
@@ -339,26 +448,36 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       findButton(tree, 'Back to board').props.onPress();
     });
 
-    // Complete remaining pairs
-    for (let i = 1; i < expectedPuzzle.pairs.length; i += 1) {
-      const p = expectedPuzzle.pairs[i];
+    // Lock remaining pairs (lock whichever pair the breach threatens first!)
+    const remaining = expectedPuzzle.pairs.slice(1);
+    const threatId = expectedPuzzle.telegraph?.threatenedPairId;
+    remaining.sort((x, y) => Number(y.pairId === threatId) - Number(x.pairId === threatId));
+    remaining.forEach((p) => {
       tapPath(tree, p.solutionRoute);
-    }
+    });
 
-    // Advance timer for Descent Complete Summary modal
+    // Immediately after final lock: celebration beat banner is visible BEFORE 650ms Summary opens
+    expect(tree.root.findByProps({ testID: 'undermap-finish-banner' })).toBeTruthy();
+    expect(getAllText(tree)).not.toContain('Continue Story →');
+
+    // Advance 650ms for Descent Complete Summary modal
     act(() => {
-      jest.advanceTimersByTime(400);
+      jest.advanceTimersByTime(650);
     });
 
     const summaryTexts = getAllText(tree);
     expect(summaryTexts).toContain('CLEAN MASTERY');
     expect(summaryTexts).toContain('Continue Story →');
     expect(summaryTexts).toContain('Replay Grid');
+    expect(summaryTexts).toContain('Scroll for all truths');
+    // Replay Grid accessibilityLabel matches 'Replay Grid' on mastery
+    expect(findButton(tree, 'Replay Grid')).toBeTruthy();
 
-    // Continue Story transitions cleanly to CaseFile 001B
+    // Continue Story clears persisted board and transitions cleanly to CaseFile 001B
     await act(async () => {
       await findButton(tree, 'Continue Story').props.onPress();
     });
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith('undermap_active_story_001A');
     expect(game.ensureStoryContent).toHaveBeenCalled();
     expect(game.recordUnderMapDescent).toHaveBeenCalledWith(
       expect.objectContaining({ caseNumber: '001A', hadMisstep: false, used: true }),
@@ -369,7 +488,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '001B' });
   });
 
-  test('Retry board resets progress without committing rival claims', () => {
+  test('RETRY uses smooth 2-tap CONFIRM? protection when >= 1 circuit is locked and stays 1-tap instant at 0 locked', () => {
     const { tree, game } = mountUnderMap();
     const expectedPuzzle = buildUnderMapPuzzle({
       map: normalizeUnderMap(game.progress.storyCampaign.underMap),
@@ -380,7 +499,14 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       dailyBonus: 0,
     });
 
-    // Lock first circuit then hit RETRY
+    // At 0 locked: 1-tap RETRY stays instant without showing CONFIRM?
+    act(() => {
+      tree.root.findByProps({ testID: 'header-retry-btn' }).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('RETRY');
+    expect(getAllText(tree)).not.toContain('CONFIRM?');
+
+    // Lock first circuit -> 1st RETRY tap arms CONFIRM? without resetting progress
     const firstPair = expectedPuzzle.pairs[0];
     tapPath(tree, firstPair.solutionRoute);
     expect(getAllText(tree).some((t) => t.startsWith('1/'))).toBe(true);
@@ -388,12 +514,19 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     act(() => {
       findButton(tree, 'Retry board').props.onPress();
     });
+    expect(getAllText(tree)).toContain('CONFIRM?');
+    expect(getAllText(tree).some((t) => t.startsWith('1/'))).toBe(true);
 
+    // 2nd tap confirms and resets cleanly to 0/3 without committing rival claims
+    act(() => {
+      findButton(tree, 'Confirm retry board').props.onPress();
+    });
     expect(getAllText(tree).some((t) => t.startsWith('0/'))).toBe(true);
+    expect(getAllText(tree)).toContain('RETRY');
     expect(game.recordUnderMapRivalClaim).not.toHaveBeenCalled();
   });
 
-  test('Desk mode renders 6x6 Daily/Practice grid, NEW practice button, and settlesDailyStir: true', () => {
+  test('Desk mode renders 6x6 Daily grid, Layer-3 Signal Relay badge + tap explanation, and 6x6 STD / 7x7 HARD toggle', () => {
     const { tree, game } = mountUnderMap({
       routeParams: { asPuzzle: false, caseNumber: '001A' },
       gameOverrides: {
@@ -409,10 +542,49 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       },
     });
 
-    // 6x6 grid exists (cell 5,5)
+    // 6x6 grid exists (cell 5,5) with 4 pairs (A..D)
     expect(findCell(tree, 5, 5)).toBeTruthy();
+    expect(getAllText(tree)).toContain('0/4');
 
-    // NEW practice grid button exists in Desk mode and spawns a fresh PRACTICE GRID
+    // Find the Signal Relay tile on the 6x6 board, verify Layer-3 badge & tap explanation
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const dailyPuzzle = buildUnderMapPuzzle({
+      map: normalizeUnderMap(game.progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: todayKey,
+      mode: 'daily',
+      seedSalt: 0,
+      dailyBonus: 0,
+    });
+    let relayPos = null;
+    for (let r = 0; r < dailyPuzzle.size && !relayPos; r += 1) {
+      for (let c = 0; c < dailyPuzzle.size && !relayPos; c += 1) {
+        if (dailyPuzzle.cells[r][c] === CELL.RELAY) relayPos = { r, c };
+      }
+    }
+    expect(relayPos).toBeTruthy();
+    expect(tree.root.findByProps({ testID: `relay-badge-${relayPos.r}-${relayPos.c}` })).toBeTruthy();
+
+    act(() => {
+      findCell(tree, relayPos.r, relayPos.c).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('⚡ SIGNAL RELAY · Route any line through this tile to recharge +1 Clue Tool.');
+
+    // Toggle to 7x7 HARD -> renders 7x7 grid (cell 6,6) with 5 pairs (A..E)
+    act(() => {
+      tree.root.findByProps({ testID: 'difficulty-hard' }).props.onPress();
+    });
+    expect(findCell(tree, 6, 6)).toBeTruthy();
+    expect(getAllText(tree)).toContain('0/5');
+    expect(getAllText(tree)).toContain('E');
+    expect(getAllText(tree)).toContain('7');
+
+    // Toggle back to 6x6 STD and test NEW practice grid button
+    act(() => {
+      tree.root.findByProps({ testID: 'difficulty-standard' }).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('0/4');
+
     const newBtn = findButton(tree, 'New practice grid');
     expect(newBtn).toBeTruthy();
     act(() => {
@@ -420,5 +592,114 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
     expect(getAllText(tree)).toContain('PRACTICE GRID');
     expect(game.recordUnderMapRivalClaim).not.toHaveBeenCalled();
+  });
+
+  test('Daily/Practice Rival-Claimed summary shows SCARRED badge and Retry for Clean Mastery alongside New Practice Grid & Return to Desk', async () => {
+    // Seed a saved in-progress Daily board where 1 pair is already claimed by rival and 1 pair remains open
+    const dailyMap = normalizeUnderMap(makeGame({
+      storyCampaign: {
+        underMap: {
+          fragments: [FRAG_A, FRAG_B, FRAG_C, FRAG_D],
+          relations: [],
+          pendingProbeBonus: 1,
+          dailyStir: { dayKey: '2026-12-27', fragmentId: FRAG_A.id, resolved: false },
+        },
+      },
+    }).progress.storyCampaign.underMap);
+    const baseDaily = buildUnderMapPuzzle({
+      map: dailyMap,
+      chapter: 1,
+      caseNumber: new Date().toISOString().slice(0, 10),
+      mode: 'daily',
+      seedSalt: 0,
+      dailyBonus: 0,
+    });
+    const claimedPair = baseDaily.pairs[0];
+    const finalPair = baseDaily.pairs[baseDaily.pairs.length - 1];
+    const preLocked = {};
+    baseDaily.pairs.slice(1, -1).forEach((p) => {
+      preLocked[p.pairId] = p.solutionRoute;
+    });
+    const scarredMidState = {
+      ...baseDaily,
+      lockedPaths: preLocked,
+      claimedByRival: { [claimedPair.pairId]: true },
+      status: 'playing',
+    };
+    const serialized = serializePuzzleState(scarredMidState);
+    await AsyncStorage.setItem('undermap_active_daily_001A', JSON.stringify(serialized));
+
+    const { tree } = mountUnderMap({
+      routeParams: { asPuzzle: false, caseNumber: '001A' },
+      gameOverrides: {
+        storyCampaign: {
+          underMap: {
+            fragments: [FRAG_A, FRAG_B, FRAG_C, FRAG_D],
+            relations: [],
+            pendingProbeBonus: 1,
+            dailyStir: { dayKey: '2026-12-27', fragmentId: FRAG_A.id, resolved: false },
+          },
+        },
+      },
+    });
+
+    // Wait for AsyncStorage hydration effect
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Complete final remaining pair -> finishes board with 1 rival claim!
+    tapPath(tree, finalPair.solutionRoute);
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+
+    const texts = getAllText(tree);
+    expect(texts).toContain('SCARRED · 1 LOST');
+    expect(texts).not.toContain('RIVAL CONTAINED');
+    expect(texts).toContain('DAILY DRIFT SETTLED · +1 BRIDGE BANKED');
+    expect(findButton(tree, 'Retry for Clean Mastery')).toBeTruthy();
+    expect(findButton(tree, 'Play another grid')).toBeTruthy();
+    expect(findButton(tree, 'Return to Desk')).toBeTruthy();
+  });
+
+  test('persists active mid-board state across reloads and restores exact locked paths, crimson spread, and tools', async () => {
+    const first = mountUnderMap();
+    const expectedPuzzle = buildUnderMapPuzzle({
+      map: normalizeUnderMap(first.game.progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      dailyBonus: 0,
+    });
+
+    // Use FREEZE and lock Circuit 1 -> persisted under undermap_active_story_001A
+    act(() => {
+      first.tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
+    });
+    tapPath(first.tree, expectedPuzzle.pairs[0].solutionRoute);
+    expect(getAllText(first.tree)).toContain('1/3');
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith(
+      'undermap_active_story_001A',
+      expect.any(String),
+    );
+
+    // Unmount and remount cleanly (simulating reload after locking 1/3!)
+    act(() => {
+      first.tree.unmount();
+    });
+
+    const reloaded = mountUnderMap();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Restores exact 1/3 progress & surfaced truth instead of shrinking or resetting to 0/3
+    const restoredTexts = getAllText(reloaded.tree);
+    expect(restoredTexts).toContain('1/3');
+    expect(restoredTexts.some((t) => t.includes(expectedPuzzle.pairs[0].revelation))).toBe(true);
   });
 });

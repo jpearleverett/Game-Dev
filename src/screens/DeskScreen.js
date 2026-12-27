@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -12,11 +12,41 @@ import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 import { mapDepth, foilPresence, dailyStirFragment, dailyStreak } from '../data/underMap';
+import {
+  getStoryEntry,
+  getStoryEntryAsync,
+  isDynamicChapter,
+  parseCaseNumber,
+  resolveStoryPathKey,
+  subscribeGeneratedCache,
+  getGeneratedCacheVersion,
+} from '../data/storyContent';
 import { formatCountdown } from '../utils/caseFileHelpers';
-import { hasFullUnlock } from '../utils/gameLogic';
+import { formatCaseNumber, getCaseByNumber, hasFullUnlock } from '../utils/gameLogic';
 import { triggerSelection } from '../utils/haptics';
 
 const STAGES = ['Read', 'Connect', 'Theory'];
+
+function validTitle(value) {
+  return typeof value === 'string' && value.trim() && value.trim() !== 'Untitled' ? value.trim() : null;
+}
+
+function nextSequentialCaseNumber(caseNumber) {
+  const { chapter, subchapter } = parseCaseNumber(caseNumber);
+  if (subchapter < 3) return formatCaseNumber(chapter, subchapter + 1);
+  if (chapter < 12) return formatCaseNumber(chapter + 1, 1);
+  return caseNumber;
+}
+
+function getPreviousBranchingPath(caseNumber, branchingChoices) {
+  if (!caseNumber || !Array.isArray(branchingChoices)) return null;
+  const letter = String(caseNumber).slice(3, 4).toUpperCase();
+  if (letter !== 'B' && letter !== 'C') return null;
+  const prevLetter = letter === 'B' ? 'A' : 'B';
+  const prevCaseNumber = `${String(caseNumber).slice(0, 3)}${prevLetter}`;
+  const prevChoice = branchingChoices.find((bc) => bc?.caseNumber === prevCaseNumber);
+  return prevChoice?.secondChoice || null;
+}
 
 function useSafeInsetsOptional() {
   try {
@@ -44,6 +74,11 @@ export default function DeskScreen({
   onViewEnding,
 }) {
   const insets = useSafeInsetsOptional();
+  const storyCacheVersion = useSyncExternalStore(
+    subscribeGeneratedCache,
+    getGeneratedCacheVersion,
+    getGeneratedCacheVersion,
+  );
   const storyCampaign = progress?.storyCampaign || {};
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const underMap = storyCampaign?.underMap || {};
@@ -77,11 +112,41 @@ export default function DeskScreen({
     return () => clearInterval(timer);
   }, [nextStoryUnlockAt, dailyPacingEnabled, fullUnlockOwned]);
 
-  const caseNumber = activeCase?.caseNumber || storyCampaign?.activeCaseNumber || '001A';
+  const campaignDone = Boolean(storyCampaign.completed);
+  const awaitingDecision = Boolean(storyCampaign.awaitingDecision && storyCampaign.pendingDecisionCase);
+  const completedCaseNumbers = Array.isArray(storyCampaign.completedCaseNumbers) ? storyCampaign.completedCaseNumbers : [];
+  const branchingChoices = Array.isArray(storyCampaign.branchingChoices) ? storyCampaign.branchingChoices : [];
+
+  // Always follow storyCampaign's authoritative open subchapter so returning from
+  // 001B -> 001C (or any stale activeCaseId) never traps Desk on a closed prior part.
+  const caseNumber = useMemo(() => {
+    let resolved = awaitingDecision
+      ? storyCampaign.pendingDecisionCase
+      : (storyCampaign?.activeCaseNumber || activeCase?.caseNumber || '001A');
+
+    if (!campaignDone && !awaitingDecision && resolved) {
+      let guard = 0;
+      while (completedCaseNumbers.includes(resolved) && resolved !== '012C' && guard < 36) {
+        const nextNum = nextSequentialCaseNumber(resolved);
+        if (nextNum === resolved) break;
+        resolved = nextNum;
+        guard += 1;
+      }
+    }
+    return resolved || '001A';
+  }, [
+    awaitingDecision,
+    campaignDone,
+    storyCampaign?.pendingDecisionCase,
+    storyCampaign?.activeCaseNumber,
+    activeCase?.caseNumber,
+    completedCaseNumbers,
+  ]);
+
   const chapterStr = caseNumber.slice(0, 3);
   const letter = caseNumber.slice(3, 4) || 'A';
-  const storyChapter = storyCampaign.chapter || 1;
-  const awaitingDecision = Boolean(storyCampaign.awaitingDecision && storyCampaign.pendingDecisionCase);
+  const parsedCaseChapter = parseInt(chapterStr, 10);
+  const storyChapter = Number.isFinite(parsedCaseChapter) ? parsedCaseChapter : (storyCampaign.chapter || 1);
   const unlockMs = nextStoryUnlockAt ? new Date(nextStoryUnlockAt).getTime() : 0;
   const storyLocked = Boolean(
     !awaitingDecision &&
@@ -90,11 +155,44 @@ export default function DeskScreen({
     Number.isFinite(unlockMs) &&
     unlockMs > Date.now(),
   );
-  const completedCaseNumbers = Array.isArray(storyCampaign.completedCaseNumbers) ? storyCampaign.completedCaseNumbers : [];
-  const branchingChoices = Array.isArray(storyCampaign.branchingChoices) ? storyCampaign.branchingChoices : [];
-  const caseRead = branchingChoices.some((bc) => bc?.caseNumber === caseNumber && bc?.isComplete !== false)
-    || completedCaseNumbers.includes(caseNumber);
-  const caseCompleted = completedCaseNumbers.includes(caseNumber);
+  const caseCompleted = !awaitingDecision && completedCaseNumbers.includes(caseNumber);
+  const caseRead = awaitingDecision
+    || branchingChoices.some((bc) => bc?.caseNumber === caseNumber && bc?.isComplete !== false)
+    || caseCompleted;
+
+  // Pull cached generated chapter title when available so Desk matches CaseFileScreen.
+  const pathKey = useMemo(
+    () => resolveStoryPathKey(caseNumber, storyCampaign),
+    [caseNumber, storyCampaign],
+  );
+  const previousBranchingPath = useMemo(
+    () => getPreviousBranchingPath(caseNumber, branchingChoices),
+    [caseNumber, branchingChoices],
+  );
+  const cachedStoryEntry = useMemo(
+    () => getStoryEntry(caseNumber, pathKey, previousBranchingPath),
+    [caseNumber, pathKey, previousBranchingPath, storyCacheVersion],
+  );
+  const [asyncCachedTitle, setAsyncCachedTitle] = useState({ caseNumber: null, title: null });
+
+  useEffect(() => {
+    if (!isDynamicChapter(caseNumber) || validTitle(cachedStoryEntry?.title)) {
+      return undefined;
+    }
+    let cancelled = false;
+    getStoryEntryAsync(caseNumber, pathKey, previousBranchingPath)
+      .then((entry) => {
+        if (cancelled) return;
+        const resolved = validTitle(entry?.title);
+        if (resolved) {
+          setAsyncCachedTitle({ caseNumber, title: resolved });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [caseNumber, pathKey, previousBranchingPath, cachedStoryEntry?.title]);
 
   // Clean 3-stage rhythm: Read -> Connect (A/B) or Theory (C)
   const activeStageIndex = caseCompleted
@@ -106,7 +204,6 @@ export default function DeskScreen({
         : 1;
 
   const solved = caseCompleted;
-  const campaignDone = Boolean(storyCampaign.completed);
   const latestTheory = Array.isArray(underMap?.theories) && underMap.theories.length ? underMap.theories[0] : null;
   const teaser = campaignDone
     ? 'Twelve chapters mapped. The file is closed, yet Marden keeps what you read into it.'
@@ -167,7 +264,15 @@ export default function DeskScreen({
     : storyLocked && onPickUpTrail ? onPickUpTrail : onStartCase;
   const onDailyStirPress = tap(() => { onOpenCaseBoard?.(); });
 
-  const dossierTitle = activeCase?.title || 'Untitled Case File';
+  const matchedActiveTitle = activeCase?.caseNumber === caseNumber ? validTitle(activeCase?.title) : null;
+  const hydratedTitle = asyncCachedTitle.caseNumber === caseNumber ? validTitle(asyncCachedTitle.title) : null;
+  const dossierTitle =
+    validTitle(cachedStoryEntry?.title)
+    || hydratedTitle
+    || matchedActiveTitle
+    || validTitle(getCaseByNumber(caseNumber)?.title)
+    || validTitle(activeCase?.title)
+    || 'Untitled Case File';
   const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
   const hasDailyStir = Boolean(stirFragment && !stir?.resolved);
   const topInset = Math.max(insets?.top || 0, 14);
@@ -348,10 +453,10 @@ export default function DeskScreen({
                 <Text style={styles.underMapTitle}>The Under-Map</Text>
                 <Text style={styles.underMapSub} numberOfLines={1}>
                   {hasDailyStir
-                    ? `Daily 6×6 grid ready · bank +1 Clue Tool`
+                    ? '6×6 drift ready · +1 bonus tool'
                     : totalRelations > 0
-                      ? `${truths} of ${totalRelations} truths mapped · ${depthPct}%`
-                      : `${fragments} clues pinned · practice grids open`}
+                      ? `${truths}/${totalRelations} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
+                      : `${fragments} clues pinned · practice open`}
                 </Text>
               </View>
               <MaterialCommunityIcons name="chevron-right" size={22} color={COLORS.underViolet} />

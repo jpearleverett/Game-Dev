@@ -1279,4 +1279,185 @@ describe('Meta Screens', () => {
       act(() => failedTree.unmount());
     });
   });
+
+  describe('Panel 1 Hub, Codex, Menu & Settings Regressions', () => {
+    const DeskScreen = require('../DeskScreen').default;
+    const SettingsScreen = require('../SettingsScreen').default;
+    const { updateGeneratedCache, clearGeneratedCache } = require('../../data/storyContent');
+
+    afterEach(() => {
+      clearGeneratedCache();
+    });
+
+    test('MenuScreen unlocks Chapter Select as soon as the player completes 1 scene/subchapter', () => {
+      const onOpenChapterSelect = jest.fn();
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true },
+          storyCampaign: {
+            chapter: 1,
+            subchapter: 2,
+            activeCaseNumber: '001B',
+            completedCaseNumbers: ['001A'],
+            branchingChoices: [{ caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2A', isComplete: true }],
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <MenuScreen
+            onBack={jest.fn()}
+            onOpenChapterSelect={onOpenChapterSelect}
+            hasCompletedStory={false}
+          />,
+        );
+      });
+
+      const chapterBtn = findPressableByLabel(tree, 'Chapter Select');
+      expect(chapterBtn.props.disabled).toBe(false);
+      act(() => {
+        chapterBtn.props.onPress();
+      });
+      expect(onOpenChapterSelect).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    test('CodexScreen never displays 100% mapped / hidden world revealed in Chapter 1 and explains every stat term inline', () => {
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true },
+          storyCampaign: {
+            chapter: 1,
+            completed: false,
+            underMap: {
+              fragments: [
+                { id: 'f1', label: 'Wax Seal', kind: 'symbol', seen: 1, caseNumber: '001A' },
+                { id: 'f2', label: 'Fulton Exchange', kind: 'place', seen: 1, caseNumber: '001A' },
+              ],
+              relations: [{ id: 'r1', a: 'f1', b: 'f2', revelation: 'Same seal.' }],
+              connections: [{ a: 'f1', b: 'f2', relationId: 'r1' }],
+              nodes: [{ id: 'node_r1', label: 'Same seal.', revelation: 'Same seal.' }],
+              theories: [],
+            },
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
+      });
+
+      const joined = getAllText(tree).join(' ');
+      expect(joined).toContain('1 truth mapped · Issue 01 of 12');
+      expect(joined).not.toContain('100% mapped');
+      expect(joined).not.toContain('The hidden world stands revealed');
+      expect(joined).toContain('Clues seen 2+ times');
+      expect(joined).toContain('Motifs across issues');
+      expect(joined).toContain('Cross-issue truths');
+      expect(joined).toContain('Flawless map runs');
+
+      act(() => tree.unmount());
+    });
+
+    test('DeskScreen advances cleanly to OPEN 001C even if activeCase lags on completed 001B, pulls cached generated title, and uses non-clipping Daily subtitle', () => {
+      updateGeneratedCache('001C', 'ROOT', {
+        caseNumber: '001C',
+        title: 'The Ledger at Fulton',
+      });
+
+      const stale001B = { id: 2, caseNumber: '001B', title: 'The Paper Trail Breaks' };
+      const progress = {
+        premiumUnlocked: false,
+        settings: { reducedMotion: true, dailyPacingEnabled: false },
+        storyCampaign: {
+          chapter: 1,
+          subchapter: 3,
+          activeCaseNumber: '001C',
+          completedCaseNumbers: ['001A', '001B'],
+          branchingChoices: [
+            { caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2A', isComplete: true },
+            { caseNumber: '001B', firstChoice: '1B', secondChoice: '1B-2A', isComplete: true },
+          ],
+          completed: false,
+          underMap: {
+            fragments: [{ id: 'frag_symbol_wax', label: 'Wax Seal', kind: 'symbol', seen: 1 }],
+            relations: [],
+            nodes: [],
+            theories: [],
+            dailyStir: { date: '2026-12-27', fragmentId: 'frag_symbol_wax', resolved: false },
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <DeskScreen
+            activeCase={stale001B}
+            progress={progress}
+            onStartCase={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenCaseBoard={jest.fn()}
+            onOpenCodex={jest.fn()}
+            onOpenStoryCampaign={jest.fn()}
+          />,
+        );
+      });
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('CASE 001 · C');
+      expect(texts).toContain('OPEN');
+      expect(texts).not.toContain('CLOSED');
+      expect(texts).toContain('The Ledger at Fulton');
+      expect(texts).not.toContain('The Paper Trail Breaks');
+      expect(texts).toContain('Open case file');
+      expect(texts).not.toContain('Review the case file');
+      expect(texts).toContain('6×6 drift ready · +1 bonus tool');
+
+      act(() => tree.unmount());
+    });
+
+    test('SettingsScreen explains locked Hints Enabled inline and pitches Full Season Key without contradicting default-OFF Daily Noir Pacing', () => {
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <SettingsScreen
+            settings={{
+              sfxVolume: 0.5,
+              musicVolume: 0.5,
+              ambienceVolume: 0.4,
+              dailyPacingEnabled: false,
+              hintsEnabled: false,
+              reducedMotion: true,
+              colorBlindMode: false,
+              highContrast: false,
+              notificationsEnabled: false,
+            }}
+            premiumUnlocked={false}
+            llmConfigured
+            onUpdateSettings={jest.fn()}
+            onResetProgress={jest.fn()}
+            onReplayTutorial={jest.fn()}
+            onPurchasePremium={jest.fn()}
+            onRestorePremium={jest.fn()}
+            onBack={jest.fn()}
+          />,
+        );
+      });
+
+      const joined = getAllText(tree).join(' ');
+      expect(joined).toContain('Unlock via Full Season Key below');
+      expect(joined).toContain('unlimited investigation hints');
+      expect(joined).toContain('full Case Archive access');
+      expect(joined).toContain('optional Daily Noir Pacing');
+      expect(joined).not.toContain('—');
+
+      act(() => tree.unmount());
+    });
+  });
 });

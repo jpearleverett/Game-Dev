@@ -22,7 +22,7 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import SecondaryButton from "../components/SecondaryButton";
 import PrimaryButton from "../components/PrimaryButton";
 import NarrativePager from "../components/NarrativePager";
-import BranchingNarrativeReader from "../components/BranchingNarrativeReader";
+import BranchingNarrativeReader, { ObservationToast } from "../components/BranchingNarrativeReader";
 import ComicPanelCard from "../components/ComicPanelCard";
 import { COMIC_SCREENS } from "../assets/comicAssets";
 import CaseSummary from "../components/case-file/CaseSummary";
@@ -53,6 +53,13 @@ import { isLayer1Partial, secondChoiceResponsesNeeded } from "../services/storyG
 
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
+
+const UNDERMAP_TOOL_CHIPS = [
+  { kind: "symbol", tool: "BRIDGE", icon: "bridge", color: "#F4C97A" },
+  { kind: "place", tool: "CLEAR", icon: "pickaxe", color: "#7AD9E8" },
+  { kind: "person", tool: "FREEZE", icon: "snowflake", color: "#F08A7C" },
+  { kind: "phenomenon", tool: "PURGE", icon: "fire", color: "#C2A6FF" },
+];
 
 function useSafeInsetsOptional() {
   try {
@@ -93,7 +100,15 @@ export default function CaseFileScreen({
   const navigation = useContext(NavigationContext);
   const { progress: gameProgress, markLessonSeen, clearUnderMapBlockedPairs } = useGame();
   const reducedMotion = !!gameProgress?.settings?.reducedMotion;
-  const [anomalyProgress, setAnomalyProgress] = useState({ found: 0, total: 0 });
+  const [anomalyProgress, setAnomalyProgress] = useState({
+    found: 0,
+    total: 0,
+    openingFound: 0,
+    openingTotal: 0,
+    firstChoiceMade: false,
+  });
+  const [activeObservation, setActiveObservation] = useState(null);
+  const [sessionPinnedFragments, setSessionPinnedFragments] = useState([]);
 
   // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
   // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
@@ -498,9 +513,11 @@ export default function CaseFileScreen({
   useEffect(() => { examinedLabelsRef.current = new Set(); }, [activeCase?.caseNumber]);
 
   const handleExamineFragment = useCallback((frag) => {
-    if (!frag || !frag.label || typeof onIngestFragments !== "function") return;
+    if (!frag || !frag.label) return;
     if (examinedLabelsRef.current.has(frag.label)) return;
     examinedLabelsRef.current.add(frag.label);
+    setSessionPinnedFragments((prev) => [...prev, { label: frag.label, kind: frag.kind, phrase: frag.phrase }]);
+    if (typeof onIngestFragments !== "function") return;
     // Ingest the single tapped fragment + the scene relations (relations re-resolve
     // as more fragments are collected, so it's safe to pass them every time).
     onIngestFragments([frag], sceneRelations, {
@@ -552,6 +569,8 @@ export default function CaseFileScreen({
     setLazyLoadingFor(null);
     setLazyError(null);
     setLazyFragments(null);
+    setActiveObservation(null);
+    setSessionPinnedFragments([]);
   }, [caseNumber]);
 
   // The path key under which this case's content is stored (mirrors storyMeta resolution).
@@ -1250,6 +1269,46 @@ export default function CaseFileScreen({
     return `ISSUE ${ch} · PART ${ltr}`;
   }, [caseNumber, chapter]);
 
+  const toolChargeCounts = useMemo(() => {
+    const counts = { symbol: 0, place: 0, person: 0, phenomenon: 0 };
+    const seenLabels = new Set();
+    const allFrags = [
+      ...(Array.isArray(storyCampaign?.underMap?.fragments) ? storyCampaign.underMap.fragments : []),
+      ...sessionPinnedFragments,
+    ];
+    for (const frag of allFrags) {
+      const key = String(frag?.label || frag?.phrase || '').trim().toLowerCase();
+      if (!key || seenLabels.has(key)) continue;
+      seenLabels.add(key);
+      const kind = String(frag?.kind || '').toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(counts, kind)) {
+        counts[kind] += 1;
+      }
+    }
+    return counts;
+  }, [storyCampaign?.underMap?.fragments, sessionPinnedFragments]);
+
+  const chargedToolsCount = useMemo(
+    () => UNDERMAP_TOOL_CHIPS.filter((chip) => toolChargeCounts[chip.kind] > 0).length,
+    [toolChargeCounts],
+  );
+
+  const showUnderMapStrip = Boolean(
+    isStoryMode
+    && hasBranchingNarrative
+    && !isCaseSolved
+    && (anomalyProgress.total > 0 || chargedToolsCount > 0 || sceneFragments.length > 0),
+  );
+  const allScene1Pinned = Boolean(
+    anomalyProgress.openingTotal > 0 && anomalyProgress.openingFound >= anomalyProgress.openingTotal,
+  );
+  const showToolTeaser = Boolean(
+    showUnderMapStrip
+    && !narrativeComplete
+    && !branchingChoiceComplete
+    && (allScene1Pinned || anomalyProgress.firstChoiceMade),
+  );
+
   return (
     <View style={styles.root}>
       {/* Sticky minimal graphic-novel reading header */}
@@ -1287,10 +1346,89 @@ export default function CaseFileScreen({
         )}
       </View>
 
+      {/* Compact live Under-Map tool status strip beneath header */}
+      {showUnderMapStrip ? (
+        <View style={styles.underMapStrip} testID="undermap-ready-strip">
+          <View style={styles.underMapStripRow}>
+            <View style={styles.underMapStripLabelWrap}>
+              <View
+                style={[
+                  styles.underMapDot,
+                  chargedToolsCount > 0 && styles.underMapDotActive,
+                ]}
+              />
+              <Text
+                style={[
+                  styles.underMapStripLabel,
+                  chargedToolsCount > 0 && styles.underMapStripLabelActive,
+                ]}
+                numberOfLines={1}
+              >
+                UNDER-MAP READY
+              </Text>
+            </View>
+
+            <View style={styles.underMapToolRow}>
+              {UNDERMAP_TOOL_CHIPS.map((chip) => {
+                const count = toolChargeCounts[chip.kind] || 0;
+                const active = count > 0;
+                return (
+                  <View
+                    key={chip.kind}
+                    accessibilityLabel={`${chip.tool} tool ${active ? `charged (${count})` : 'uncharged'}`}
+                    style={[
+                      styles.underMapToolChip,
+                      active && {
+                        backgroundColor: `${chip.color}1C`,
+                        borderColor: `${chip.color}66`,
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={chip.icon}
+                      size={12}
+                      color={active ? chip.color : COLORS.textMuted}
+                      style={!active && styles.underMapToolIconDim}
+                    />
+                    {!compact ? (
+                      <Text
+                        style={[
+                          styles.underMapToolText,
+                          active && { color: chip.color },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {chip.tool}
+                      </Text>
+                    ) : null}
+                    {active ? (
+                      <Text style={[styles.underMapToolCount, { color: chip.color }]}>
+                        {count}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+
+          {showToolTeaser ? (
+            <Text style={styles.underMapTeaserText} numberOfLines={2}>
+              {chargedToolsCount > 0
+                ? '✦ Clues pinned: these tactical tools unlock on the Under-Map grid after this scene.'
+                : '◆ Pin colored prose clues to charge Bridge, Clear, Freeze, and Purge tools for the Under-Map.'}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + 36 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: bottomInset + (activeObservation ? 184 : 44) },
+        ]}
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
@@ -1402,6 +1540,7 @@ export default function CaseFileScreen({
               onEvidenceCollected={handleEvidenceCollected}
               onExamineFragment={handleExamineFragment}
               onAnomalyProgress={setAnomalyProgress}
+              onObservationChange={setActiveObservation}
               onBeatRevealed={handleBeatRevealed}
               initialChoice={branchingChoiceSeed}
               history={caseHistory}
@@ -1552,6 +1691,16 @@ export default function CaseFileScreen({
         </View>
       </ScrollView>
 
+      {/* Non-blocking clue observation toast docked above bottom safe area */}
+      {ObservationToast ? (
+        <ObservationToast
+          detail={activeObservation}
+          onDismiss={() => setActiveObservation(null)}
+          reducedMotion={reducedMotion}
+          bottomOffset={Math.max(insets?.bottom || 0, 12)}
+        />
+      ) : null}
+
       {/* One-time teaching card: The Other Reader, at the first subverted verdict. */}
       <FieldNoteCard note={fieldNote} visible={!!fieldNote} onDismiss={() => setFieldNote(null)} reducedMotion={reducedMotion} />
     </View>
@@ -1573,6 +1722,84 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(245, 230, 205, 0.09)',
     zIndex: 10,
+  },
+  underMapStrip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    backgroundColor: 'rgba(17, 14, 22, 0.95)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(103, 232, 249, 0.14)',
+    gap: 4,
+    zIndex: 9,
+  },
+  underMapStripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  underMapStripLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  underMapDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(171, 163, 153, 0.45)',
+  },
+  underMapDotActive: {
+    backgroundColor: COLORS.underCyan,
+  },
+  underMapStripLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 1.2,
+    color: COLORS.textMuted,
+  },
+  underMapStripLabelActive: {
+    color: COLORS.underCyan,
+  },
+  underMapToolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  underMapToolChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  underMapToolIconDim: {
+    opacity: 0.42,
+  },
+  underMapToolText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    letterSpacing: 0.5,
+    color: COLORS.textMuted,
+  },
+  underMapToolCount: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.2,
+  },
+  underMapTeaserText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 0.3,
+    color: COLORS.amberLight,
   },
   topBackBtn: {
     flexDirection: 'row',

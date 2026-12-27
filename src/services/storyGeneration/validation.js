@@ -1071,6 +1071,25 @@ class ValidationMethods {
       typoFixes.push({ pattern: /\bash port\b/gi, replacement: cityName });
     }
 
+    // Enforce US English noir spelling locally without burning an LLM repair pass.
+    const preserveCase = (match, usWord) => {
+      if (match === match.toUpperCase()) return usWord.toUpperCase();
+      if (match[0] === match[0].toUpperCase()) {
+        return usWord[0].toUpperCase() + usWord.slice(1);
+      }
+      return usWord;
+    };
+    const usSpellingFixes = [
+      { pattern: /\btyres\b/gi, usWord: 'tires' },
+      { pattern: /\btyre\b/gi, usWord: 'tire' },
+      { pattern: /\bcolours\b/gi, usWord: 'colors' },
+      { pattern: /\bcolour\b/gi, usWord: 'color' },
+      { pattern: /\bcoloured\b/gi, usWord: 'colored' },
+      { pattern: /\bgrey\b/gi, usWord: 'gray' },
+      { pattern: /\bgreys\b/gi, usWord: 'grays' },
+      { pattern: /\bgreyish\b/gi, usWord: 'grayish' },
+    ];
+
     const applyFixes = (text) => {
       if (typeof text !== 'string' || !text) return text;
       let updated = text;
@@ -1081,8 +1100,21 @@ class ValidationMethods {
           fixCount++;
         }
       }
+      for (const { pattern, usWord } of usSpellingFixes) {
+        const before = updated;
+        updated = updated.replace(pattern, (m) => preserveCase(m, usWord));
+        if (before !== updated) {
+          fixCount++;
+        }
+      }
       return updated;
     };
+
+    const fixDetails = (details) => (Array.isArray(details)
+      ? details.map((d) => (d && typeof d.phrase === 'string'
+        ? { ...d, phrase: applyFixes(d.phrase), ...(typeof d.note === 'string' ? { note: applyFixes(d.note) } : {}) }
+        : d))
+      : details);
 
     const narrative = typeof content.narrative === 'string' ? applyFixes(content.narrative) : content.narrative;
     let branchingNarrative = content.branchingNarrative;
@@ -1094,6 +1126,9 @@ class ValidationMethods {
             opening: {
               ...branchingNarrative.opening,
               text: applyFixes(branchingNarrative.opening.text),
+              ...(Array.isArray(branchingNarrative.opening.details)
+                ? { details: fixDetails(branchingNarrative.opening.details) }
+                : {}),
             },
           }
           : {}),
@@ -1102,8 +1137,12 @@ class ValidationMethods {
             firstChoice: {
               ...branchingNarrative.firstChoice,
               options: (branchingNarrative.firstChoice.options || []).map((opt) => (
-                opt && typeof opt.response === 'string'
-                  ? { ...opt, response: applyFixes(opt.response) }
+                opt
+                  ? {
+                    ...opt,
+                    ...(typeof opt.response === 'string' ? { response: applyFixes(opt.response) } : {}),
+                    ...(Array.isArray(opt.details) ? { details: fixDetails(opt.details) } : {}),
+                  }
                   : opt
               )),
             },
@@ -1114,8 +1153,12 @@ class ValidationMethods {
             secondChoices: branchingNarrative.secondChoices.map((sc) => ({
               ...sc,
               options: (sc?.options || []).map((opt) => (
-                opt && typeof opt.response === 'string'
-                  ? { ...opt, response: applyFixes(opt.response) }
+                opt
+                  ? {
+                    ...opt,
+                    ...(typeof opt.response === 'string' ? { response: applyFixes(opt.response) } : {}),
+                    ...(Array.isArray(opt.details) ? { details: fixDetails(opt.details) } : {}),
+                  }
                   : opt
               )),
             })),
@@ -1123,6 +1166,16 @@ class ValidationMethods {
           : {}),
       };
     }
+
+    const fragments = Array.isArray(content.fragments)
+      ? content.fragments.map((f) => (f && typeof f === 'object'
+        ? {
+          ...f,
+          ...(typeof f.phrase === 'string' ? { phrase: applyFixes(f.phrase) } : {}),
+          ...(typeof f.detail === 'string' ? { detail: applyFixes(f.detail) } : {}),
+        }
+        : f))
+      : content.fragments;
 
     if (fixCount > 0) {
       console.log(`[StoryGenerationService] Fixed ${fixCount} typos locally (no LLM call needed)`);
@@ -1132,6 +1185,7 @@ class ValidationMethods {
       ...content,
       narrative,
       branchingNarrative,
+      ...(Array.isArray(fragments) ? { fragments } : {}),
     };
   }
 

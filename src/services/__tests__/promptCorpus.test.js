@@ -158,3 +158,15 @@ describe('the negative examples annotate themselves, not an earlier draft', () =
     });
   });
 });
+
+describe('canon and continuity guardrails stay explicit in the system prompt', () => {
+  test('master system prompt pins Records Office tenure (5 years), chronological timestamps, location continuity, US English spelling, and 2-3 sentence paragraphs', () => {
+    const sys = buildMasterSystemPrompt();
+    expect(sys).toMatch(/5 years in the Marden City Records Office/i);
+    expect(sys).toMatch(/NEVER write that he spent 10 years in the Records Office/i);
+    expect(sys).toMatch(/forward in clock time/i);
+    expect(sys).toMatch(/Physical location continuity/i);
+    expect(sys).toMatch(/US English noir spelling/i);
+    expect(sys).toMatch(/2-3 sentence paragraphs/i);
+  });
+});

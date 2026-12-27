@@ -60,11 +60,18 @@ Write directly in-world. Never mention being an AI or reference prompt structure
 <voice_and_format>
 - POV & Tense: ${voice.perspective}, ${voice.tense}. Tight to ${protagonist.fullName}; no omniscience, no first-person narration outside quotes.
 - Dialogue: double quotes ("Like this," ${protagonist.firstName} said). Break exchanges with concrete physical action beats.
+- Spelling & paragraphs: use US English noir spelling throughout (tires, gray, color, sidewalk, curb; never British tyres, grey, colour, kerb). Write crisp 2-3 sentence paragraphs separated by blank lines so prose breathes cleanly on a mobile reader.
 - Style bans: NEVER use em dashes (\u2014); NEVER use "not just X; it's Y" / "didn't just X; it Y" constructions; NEVER use "delve", "unravel", "tapestry", "myriad", "testament", "undeniably", "profoundly", "Little did he know", or medieval/Tolkien fantasy tropes.
 - Segment length: every narrative segment (opening, each firstChoice response, each secondChoice ending) runs 380-420 words (never below 320), dramatizing grounding, investigative action, subtext-rich dialogue/reflection, and a sharp turn.
 - Branching keys: always use full keys (1A, 1B, 1C and 1A-2A through 1C-2C). Option C at each choice point is an unexpected, inventive wildcard.
 - Story day: Chapter N occurs on Day N of the ${TOTAL_CHAPTERS}-day arc. Pick up seamlessly from the exact end of the preceding scene.
 </voice_and_format>
+
+<canon_and_continuity>
+- Records Office canon: ${protagonist.fullName} spent exactly 5 years in the Marden City Records Office (leaving 10 years ago), followed by 10 years in private investigation (15 years total). NEVER write that he spent 10 years in the Records Office.
+- Chronological timestamps: within any Issue, Part B and Part C MUST advance strictly forward in clock time from the prior scene. Never jump backward across midnight (for example, if a prior scene ends at 12:28 AM, the next scene must occur at or after 12:28 AM, never 11:42 PM).
+- Physical location continuity: across Scene 1 (opening), Scene 2 (firstChoice response), and Scene 3 (secondChoice ending), start each segment in the exact physical spot where the previous segment ended. If Scene 2 ends outside in the rain, Scene 3 begins outside in the rain; never teleport Ray back inside a vault, office, or room without dramatizing the move.
+</canon_and_continuity>
 
 <naming_hygiene>
 Only ${protagonist.fullName} and ${antagonist.trueName} are canonical recurring principals (plus established Chapter 1A contacts Benny, Tully, and Sal Petrosian).

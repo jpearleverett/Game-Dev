@@ -57,6 +57,20 @@ const SAFETY_SETTINGS = [
 // build can still carry the old shape.
 const envString = (value) => (typeof value === 'string' && value.trim().length ? value.trim() : null);
 
+function isWebRuntime() {
+  try {
+    // Lazy require avoids loading react-native native bridges inside pure-Node logic tests.
+    // eslint-disable-next-line global-require
+    const rn = require('react-native');
+    if (rn?.Platform?.OS) {
+      return rn.Platform.OS === 'web';
+    }
+  } catch (_e) {
+    // Pure Node environment without react-native
+  }
+  return typeof window !== 'undefined' && typeof document !== 'undefined';
+}
+
 function getExpoExtra() {
   try {
     return Constants?.expoConfig?.extra
@@ -997,25 +1011,28 @@ class LLMService {
       console.log(`[LLMService] [${localRequestId}] Starting SSE stream (react-native-sse)...`);
 
       const bodyStr = typeof requestBody === 'string' ? requestBody : JSON.stringify(requestBody);
+      const sseHeaders = { ...headers, 'Accept': 'text/event-stream' };
+      if (isWebRuntime()) {
+        delete sseHeaders.Connection;
+        delete sseHeaders.connection;
+      }
 
       // react-native-sse supports POST with body via options
       const es = new EventSource(url, {
         method: 'POST',
-        headers: {
-          ...headers,
-          'Accept': 'text/event-stream',
-        },
+        headers: sseHeaders,
         body: bodyStr,
         pollingInterval: 0, // Disable auto-reconnect - we handle retries ourselves
       });
 
-      // Timeout if no data received for 45 seconds (longer than heartbeat interval)
+      // Timeout if no data received for 90 seconds (tolerates proxy/network jitter while catching dead sockets)
+      const SSE_IDLE_TIMEOUT_MS = 90000;
       const dataTimeout = setInterval(() => {
         const timeSinceData = Date.now() - lastDataTime;
-        if (timeSinceData > 45000 && !hasCompleted) {
+        if (timeSinceData > SSE_IDLE_TIMEOUT_MS && !hasCompleted) {
           console.error(`[LLMService] [${localRequestId}] SSE timeout: no data for ${Math.round(timeSinceData/1000)}s`);
           cleanup();
-          const timeoutErr = new Error('SSE stream timeout: no data received for 45 seconds');
+          const timeoutErr = new Error(`SSE stream timeout: no data received for ${Math.round(SSE_IDLE_TIMEOUT_MS / 1000)} seconds`);
           timeoutErr.isTimeout = true;
           reject(timeoutErr);
         }
@@ -1230,18 +1247,35 @@ class LLMService {
     const chunks = [];
     const decoder = new TextDecoder();
     let heartbeatCount = 0;
-    const chunkTimeout = 30000; // 30s without data = timeout
+    const chunkTimeout = 90000; // 90s without data = timeout
 
     try {
       while (true) {
         let timeoutHandle;
+        let onAbort = null;
         const readPromise = reader.read();
         const timeoutPromise = new Promise((_, reject) => {
           timeoutHandle = setTimeout(() => {
-            const err = new Error('No data received for 30 seconds');
+            const err = new Error('No data received for 90 seconds');
             err.isTimeout = true;
             reject(err);
           }, chunkTimeout);
+          if (signal && typeof signal.addEventListener === 'function') {
+            if (signal.aborted) {
+              const abortErr = new Error('Request timed out');
+              abortErr.name = 'AbortError';
+              abortErr.isTimeout = true;
+              reject(abortErr);
+              return;
+            }
+            onAbort = () => {
+              const abortErr = new Error('Request timed out');
+              abortErr.name = 'AbortError';
+              abortErr.isTimeout = true;
+              reject(abortErr);
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+          }
         });
 
         let result;
@@ -1249,10 +1283,17 @@ class LLMService {
           result = await Promise.race([readPromise, timeoutPromise]);
         } finally {
           clearTimeout(timeoutHandle);
+          if (onAbort && signal && typeof signal.removeEventListener === 'function') {
+            signal.removeEventListener('abort', onAbort);
+          }
         }
 
         const { done, value } = result;
-        if (done) break;
+        if (done) {
+          const tail = decoder.decode();
+          if (tail) chunks.push(tail);
+          break;
+        }
 
         const text = decoder.decode(value, { stream: true });
         chunks.push(text);
@@ -1279,6 +1320,148 @@ class LLMService {
   }
 
   /**
+   * Browser-native fetch transport for web (Platform.OS === 'web').
+   * Avoids react-native-sse (which sets forbidden/CORS-breaking headers like
+   * Connection, Cache-Control, and X-Requested-With and stalls behind buffering
+   * dev proxies). Handles both streaming SSE and direct JSON responses cleanly.
+   */
+  async _tryWebFetch(url, requestBodyStr, headers, signal, localRequestId, bodyReadStart) {
+    const safeHeaders = { ...headers };
+    delete safeHeaders.Connection;
+    delete safeHeaders.connection;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: safeHeaders,
+      body: requestBodyStr,
+      signal,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const headerRetry = response.headers?.get?.('Retry-After');
+      throw applicationError(errBody.error || `Proxy HTTP ${response.status}`, {
+        status: errBody.geminiStatus ?? response.status,
+        details: errBody.details ?? response.statusText ?? null,
+        permanent: errBody.permanent === true,
+        retryAfter: errBody.retryAfter ?? (headerRetry ? parseInt(headerRetry, 10) : null),
+      });
+    }
+
+    const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+    const reader = contentType.includes('text/event-stream') ? response.body?.getReader?.() : null;
+
+    if (!reader) {
+      const responseText = await this._readResponseTextWithSignal(response, signal);
+      return {
+        responseText,
+        heartbeatCount: 0,
+        streamingMethod: 'web-fetch',
+        response,
+      };
+    }
+
+    const chunks = [];
+    const decoder = new TextDecoder();
+    let heartbeatCount = 0;
+    let accumulated = '';
+    const WEB_STREAM_IDLE_TIMEOUT_MS = 120000;
+
+    try {
+      while (true) {
+        let timeoutHandle;
+        let onAbort = null;
+        const readPromise = reader.read();
+        const timeoutPromise = new Promise((_, reject) => {
+          timeoutHandle = setTimeout(() => {
+            const err = new Error('Web stream idle timeout: no data received for 120 seconds');
+            err.isTimeout = true;
+            reject(err);
+          }, WEB_STREAM_IDLE_TIMEOUT_MS);
+          if (signal && typeof signal.addEventListener === 'function') {
+            if (signal.aborted) {
+              const abortErr = new Error('Request timed out');
+              abortErr.name = 'AbortError';
+              abortErr.isTimeout = true;
+              reject(abortErr);
+              return;
+            }
+            onAbort = () => {
+              const abortErr = new Error('Request timed out');
+              abortErr.name = 'AbortError';
+              abortErr.isTimeout = true;
+              reject(abortErr);
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+
+        let result;
+        try {
+          result = await Promise.race([readPromise, timeoutPromise]);
+        } finally {
+          clearTimeout(timeoutHandle);
+          if (onAbort && signal && typeof signal.removeEventListener === 'function') {
+            signal.removeEventListener('abort', onAbort);
+          }
+        }
+
+        const { done, value } = result;
+        if (done) {
+          const tail = decoder.decode();
+          if (tail) {
+            chunks.push(tail);
+            accumulated += tail;
+          }
+          break;
+        }
+
+        const text = decoder.decode(value, { stream: true });
+        chunks.push(text);
+        accumulated += text;
+
+        if (text.includes('"type":"heartbeat"')) {
+          heartbeatCount++;
+          log.debug('LLMService', `[${localRequestId}] Heartbeat via web-fetch (${heartbeatCount})`);
+        }
+
+        // Resolve promptly once a complete terminal SSE frame arrives even if a proxy holds the socket open.
+        if (accumulated.includes('\n\n') && (accumulated.includes('"type":"response"') || accumulated.includes('"type":"error"') || accumulated.includes('"success":'))) {
+          const frames = accumulated.split('\n\n');
+          const completeFrames = frames.slice(0, -1);
+          const hasTerminal = completeFrames.some((frame) => {
+            const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+            if (!dataLine) return false;
+            try {
+              const parsed = JSON.parse(dataLine.substring(6));
+              return parsed && (parsed.type === 'response' || parsed.type === 'error' || parsed.success !== undefined);
+            } catch (_e) {
+              return false;
+            }
+          });
+          if (hasTerminal) {
+            reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      }
+
+      const elapsed = Date.now() - bodyReadStart;
+      log.debug('LLMService', `[${localRequestId}] web-fetch stream complete: ${chunks.length} chunks, ${heartbeatCount} heartbeats in ${elapsed}ms`);
+
+      return {
+        responseText: chunks.join(''),
+        heartbeatCount,
+        streamingMethod: 'web-fetch-stream',
+        response,
+      };
+    } catch (streamError) {
+      reader.cancel().catch(() => {});
+      throw streamError;
+    }
+  }
+
+  /**
    * Call Gemini API via secure Vercel Edge proxy
    * Used in production to keep API key secure
    */
@@ -1286,9 +1469,12 @@ class LLMService {
     let lastError = null;
     let attempt = 0;
     const MAX_RATE_LIMIT_WAITS = 3;
+    const MAX_TIMEOUT_RETRIES = 1;
     let rateLimitWaits = 0;
+    let timeoutRetries = 0;
     const operationStart = Date.now();
     const localRequestId = `llm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const isWeb = isWebRuntime();
 
     console.log(`[LLMService] [${localRequestId}] Starting: ${model}, ${messages.length} msgs${responseSchema ? ', structured' : ''}`);
 
@@ -1317,7 +1503,7 @@ class LLMService {
 
         const headers = {
           'Content-Type': 'application/json',
-          'Connection': 'keep-alive',
+          ...(!isWeb ? { 'Connection': 'keep-alive' } : {}),
         };
 
         if (this.config.appToken) {
@@ -1367,90 +1553,107 @@ class LLMService {
         let streamingMethod = 'unknown';
         let response = null;
 
-        // Method 1: Try react-native-sse (XMLHttpRequest-based, most reliable on Android)
-        try {
-          const result = await this._trySSEStreaming(
+        if (isWeb) {
+          // On web, use native browser fetch directly (no unsafe Connection header, no XHR SSE polyfill).
+          const result = await this._tryWebFetch(
             this.config.proxyUrl,
-            requestBody,
+            requestBodyStr,
             headers,
+            controller.signal,
             localRequestId,
-            bodyReadStart,
-            this.config.timeout
+            bodyReadStart
           );
           responseText = result.responseText;
           heartbeatCount = result.heartbeatCount;
           streamingMethod = result.streamingMethod;
           response = result.response;
           clearTimeout(timeoutId);
-        } catch (sseError) {
-          // Never fall through to Method 2/3 on application errors or deadline/AbortError timeouts
-          // (falling through on timeout would launch a duplicate upstream Gemini call).
-          if (sseError.isApplicationError || sseError.isTimeout || sseError.name === 'AbortError') {
-            clearTimeout(timeoutId);
-            throw sseError;
-          }
-
-          console.warn(`[LLMService] [${localRequestId}] SSE streaming failed: ${sseError.message}, trying expo/fetch...`);
-
-          // Method 2: Try expo/fetch streaming (falls back to response.text() on the SAME
-          // response when ReadableStream is unavailable, keeping timeoutId armed through body read).
+        } else {
+          // Method 1: Try react-native-sse (XMLHttpRequest-based, most reliable on Android)
           try {
-            const result = await this._tryExpoFetchStreaming(
+            const result = await this._trySSEStreaming(
               this.config.proxyUrl,
               requestBody,
               headers,
-              controller.signal,
               localRequestId,
-              bodyReadStart
+              bodyReadStart,
+              this.config.timeout
             );
             responseText = result.responseText;
             heartbeatCount = result.heartbeatCount;
             streamingMethod = result.streamingMethod;
             response = result.response;
             clearTimeout(timeoutId);
-          } catch (expoError) {
-            if (expoError.isApplicationError || expoError.isTimeout || expoError.name === 'AbortError') {
+          } catch (sseError) {
+            // Never fall through to Method 2/3 on application errors or deadline/AbortError timeouts
+            // (falling through on timeout would launch a duplicate upstream Gemini call).
+            if (sseError.isApplicationError || sseError.isTimeout || sseError.name === 'AbortError') {
               clearTimeout(timeoutId);
-              throw expoError;
+              throw sseError;
             }
 
-            console.warn(`[LLMService] [${localRequestId}] expo/fetch streaming failed: ${expoError.message}, using response.text() fallback...`);
+            console.warn(`[LLMService] [${localRequestId}] SSE streaming failed: ${sseError.message}, trying expo/fetch...`);
 
-            // Method 3: Fallback to expoFetch with response.text() (keep timeoutId armed until body read finishes)
-            streamingMethod = 'expoFetch-text';
-
-            const headersObj = new Headers(headers);
-            response = await expoFetch(this.config.proxyUrl, {
-              method: 'POST',
-              headers: headersObj,
-              body: requestBodyStr,
-              signal: controller.signal,
-            });
-
-            if (!response.ok) {
-              clearTimeout(timeoutId);
-              const errBody = await response.json().catch(() => ({}));
-              const headerRetry = response.headers?.get?.('Retry-After');
-              throw applicationError(errBody.error || `Proxy HTTP ${response.status}`, {
-                status: errBody.geminiStatus ?? response.status,
-                details: errBody.details ?? response.statusText ?? null,
-                permanent: errBody.permanent === true,
-                retryAfter: errBody.retryAfter ?? (headerRetry ? parseInt(headerRetry, 10) : null),
-              });
-            }
-
-            log.debug('LLMService', `[${localRequestId}] Response received (status=${response.status}), waiting for body...`);
-
-            const progressInterval = setInterval(() => {
-              const elapsed = Date.now() - bodyReadStart;
-              log.debug('LLMService', `[${localRequestId}] Still waiting for response body... (${Math.round(elapsed/1000)}s elapsed)`);
-            }, 10000);
-
+            // Method 2: Try expo/fetch streaming (falls back to response.text() on the SAME
+            // response when ReadableStream is unavailable, keeping timeoutId armed through body read).
             try {
-              responseText = await this._readResponseTextWithSignal(response, controller.signal);
-            } finally {
-              clearInterval(progressInterval);
+              const result = await this._tryExpoFetchStreaming(
+                this.config.proxyUrl,
+                requestBody,
+                headers,
+                controller.signal,
+                localRequestId,
+                bodyReadStart
+              );
+              responseText = result.responseText;
+              heartbeatCount = result.heartbeatCount;
+              streamingMethod = result.streamingMethod;
+              response = result.response;
               clearTimeout(timeoutId);
+            } catch (expoError) {
+              if (expoError.isApplicationError || expoError.isTimeout || expoError.name === 'AbortError') {
+                clearTimeout(timeoutId);
+                throw expoError;
+              }
+
+              console.warn(`[LLMService] [${localRequestId}] expo/fetch streaming failed: ${expoError.message}, using response.text() fallback...`);
+
+              // Method 3: Fallback to expoFetch with response.text() (keep timeoutId armed until body read finishes)
+              streamingMethod = 'expoFetch-text';
+
+              const headersObj = new Headers(headers);
+              response = await expoFetch(this.config.proxyUrl, {
+                method: 'POST',
+                headers: headersObj,
+                body: requestBodyStr,
+                signal: controller.signal,
+              });
+
+              if (!response.ok) {
+                clearTimeout(timeoutId);
+                const errBody = await response.json().catch(() => ({}));
+                const headerRetry = response.headers?.get?.('Retry-After');
+                throw applicationError(errBody.error || `Proxy HTTP ${response.status}`, {
+                  status: errBody.geminiStatus ?? response.status,
+                  details: errBody.details ?? response.statusText ?? null,
+                  permanent: errBody.permanent === true,
+                  retryAfter: errBody.retryAfter ?? (headerRetry ? parseInt(headerRetry, 10) : null),
+                });
+              }
+
+              log.debug('LLMService', `[${localRequestId}] Response received (status=${response.status}), waiting for body...`);
+
+              const progressInterval = setInterval(() => {
+                const elapsed = Date.now() - bodyReadStart;
+                log.debug('LLMService', `[${localRequestId}] Still waiting for response body... (${Math.round(elapsed/1000)}s elapsed)`);
+              }, 10000);
+
+              try {
+                responseText = await this._readResponseTextWithSignal(response, controller.signal);
+              } finally {
+                clearInterval(progressInterval);
+                clearTimeout(timeoutId);
+              }
             }
           }
         }
@@ -1458,7 +1661,7 @@ class LLMService {
         const networkTime = Date.now() - attemptStart;
         log.debug('LLMService', `[${localRequestId}] Body read complete via ${streamingMethod}: ${responseText.length} bytes in ${networkTime}ms`);
 
-        // Parse response - supports both SSE format (data: {...}\n\n) and NDJSON ({...}\n)
+        // Parse response - supports SSE (data: {...}\n\n), plain JSON ({...}), and NDJSON ({...}\n)
         let data = null;
         let parsedHeartbeatCount = 0;
 
@@ -1506,16 +1709,28 @@ class LLMService {
             if (data) break;
           }
         } else {
-          const lines = responseText.split('\n').filter(line => line.trim());
-          for (const line of lines) {
-            let parsed = null;
-            try {
-              parsed = JSON.parse(line);
-            } catch (_parseErr) {
-              console.warn(`[LLMService] [${localRequestId}] Failed to parse NDJSON line: ${line.substring(0, 100)}`);
-              continue;
+          let parsedWhole = false;
+          try {
+            const whole = JSON.parse(responseText);
+            if (whole && typeof whole === 'object') {
+              parsedWhole = true;
+              handleParsedFrame(whole);
             }
-            if (handleParsedFrame(parsed)) break;
+          } catch (_wholeErr) {
+            // Fall back to NDJSON line-by-line parsing below
+          }
+          if (!parsedWhole) {
+            const lines = responseText.split('\n').filter(line => line.trim());
+            for (const line of lines) {
+              let parsed = null;
+              try {
+                parsed = JSON.parse(line);
+              } catch (_parseErr) {
+                console.warn(`[LLMService] [${localRequestId}] Failed to parse NDJSON line: ${line.substring(0, 100)}`);
+                continue;
+              }
+              if (handleParsedFrame(parsed)) break;
+            }
           }
         }
 
@@ -1691,6 +1906,23 @@ class LLMService {
             }, 'error');
           }
           throw error;
+        }
+
+        if (error.isTimeout) {
+          timeoutRetries += 1;
+          if (timeoutRetries > MAX_TIMEOUT_RETRIES) {
+            console.error(`[LLMService] [${localRequestId}] Stream timed out ${timeoutRetries} times after ${attemptTime}ms; stopping to prevent retry storm.`);
+            if (traceId) {
+              llmTrace('LLMService', traceId, 'llm.proxy.timeout', {
+                timeoutMs: this.config.timeout,
+                attemptTimeMs: attemptTime,
+                attempt: attempt + 1,
+                timeoutRetries,
+                localRequestId,
+              }, 'error');
+            }
+            throw error;
+          }
         }
 
         attempt++;

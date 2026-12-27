@@ -69,7 +69,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
-  const topOffset = Math.max(10, (insets?.top || 0) + 8);
+  const topOffset = Math.max((insets?.top || 0) + 60, 74);
   const iconName = getAchievementIconName(achievement, false);
 
   return (
@@ -105,7 +105,8 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     alignItems: 'center',
-    zIndex: 100,
+    zIndex: 9999,
+    elevation: 100,
   },
   card: {
     width: '100%',
@@ -123,7 +124,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.55,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 14,
+    elevation: 100,
   },
   iconWrap: {
     width: 32,
