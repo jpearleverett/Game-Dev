@@ -55,7 +55,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
           onDismiss?.();
         }
       });
-    }, 2200);
+    }, 2000);
 
     return () => {
       cancelled = true;
@@ -69,7 +69,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
-  const topOffset = Math.max((insets?.top || 0) + 4, 8);
+  const topOffset = Math.max((insets?.top || 0) + 152, 158);
   const iconName = getAchievementIconName(achievement, false);
 
   return (
@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
   },
   card: {
     width: '100%',
-    maxWidth: 260,
+    maxWidth: 268,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs + 2,

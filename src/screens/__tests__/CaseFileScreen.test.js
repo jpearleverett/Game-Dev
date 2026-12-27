@@ -551,7 +551,7 @@ describe('CaseFileScreen', () => {
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     expect(reader.props.hideInitialCueStrip).toBe(true);
 
-    // Pin Clue #1 (person -> FREEZE): shows FREEZE 1 ONLY — ZERO phantom PURGE 1!
+    // Pin Clue #1 (person -> FREEZE): shows FREEZE 1/1 ONLY — ZERO phantom PURGE 1!
     act(() => {
       reader.props.onExamineFragment({
         label: 'Benny',
@@ -562,8 +562,10 @@ describe('CaseFileScreen', () => {
     expect(tree.root.findAllByProps({ testID: 'undermap-starter-hint' })).toHaveLength(0);
     const freezePill = tree.root.findByProps({ testID: 'tool-pill-freeze' });
     const purgePill = tree.root.findByProps({ testID: 'tool-pill-purge' });
-    expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1)');
-    expect(purgePill.props.accessibilityLabel).toBe('PURGE tool uncharged');
+    expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1/1)');
+    expect(purgePill.props.accessibilityLabel).toBe('PURGE tool uncharged (0/1)');
+    // First-pin atmospheric caption appears beneath newly revealed tool pills on Issue 01
+    expect(tree.root.findByProps({ testID: 'undermap-first-pin-context' })).toBeTruthy();
 
     // CaseFile tool pills enforce >= 40px touch height
     const pillStyle = StyleSheet.flatten(
@@ -588,7 +590,7 @@ describe('CaseFileScreen', () => {
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
 
-    // Smart overflow: a 2nd person clue overflows cleanly into the next uncharged tool (BRIDGE)
+    // Smart overflow via getFragmentToolGrant: 2nd person clue overflows cleanly into BRIDGE
     const overflowFb = reader.props.resolveClueToolFeedback({
       isFragment: true,
       isRevealed: false,
@@ -596,10 +598,11 @@ describe('CaseFileScreen', () => {
       evidenceCard: 'Margot Perrin',
       phrase: 'Margot Perrin',
     });
-    expect(overflowFb).toEqual({ overflowTool: 'bridge', toolMaxed: false });
+    expect(overflowFb).toEqual({ overflowTool: 'bridge', toolMaxed: false, capForTool: 1 });
 
-    // Completing Scene 1 clues reveals the teaser
+    // Completing SealMicroMap clears first-pin caption and reveals Scene 1 teaser
     act(() => {
+      reader.props.onSealMicroMapComplete();
       reader.props.onAnomalyProgress({
         found: 2,
         total: 2,
@@ -614,7 +617,7 @@ describe('CaseFileScreen', () => {
 
     act(() => tree.unmount());
 
-    // Daily Drift banked bonus (+1) reflects 1:1 in preview pills right on CaseFileScreen
+    // Daily Drift banked bonus (+1) reflects 1:1 in preview pills right on CaseFileScreen (1/2 cap)
     const withBonus = mountCaseFile({
       storyCampaign: makeStoryCampaign({
         underMap: {
@@ -631,8 +634,80 @@ describe('CaseFileScreen', () => {
     });
     expect(
       withBonus.tree.root.findByProps({ testID: 'tool-pill-purge' }).props.accessibilityLabel,
-    ).toBe('PURGE tool charged (1)');
+    ).toBe('PURGE tool charged (1/2)');
     act(() => withBonus.tree.unmount());
+  });
+
+  test('persists Choice 1 immediately mid-chapter across unmount/remount (Desk navigation) without dropping branch', () => {
+    const campaign = makeStoryCampaign({
+      chapter: 1,
+      subchapter: 2,
+      activeCaseNumber: '001B',
+      startedAt: '2026-12-27T15:00:00.000Z',
+    });
+    const case001B = makeCase({
+      caseNumber: '001B',
+      storyMeta: {
+        caseNumber: '001B',
+        chapter: 1,
+        subchapter: 2,
+        branchingNarrative: SAMPLE_BRANCHING,
+        fragments: [],
+        relations: [],
+      },
+    });
+
+    const firstMount = mountCaseFile({ activeCase: case001B, storyCampaign: campaign });
+    const reader1 = firstMount.tree.root.findByProps({ testID: 'branching-reader' });
+    act(() => {
+      reader1.props.onFirstChoice('1B');
+    });
+    act(() => firstMount.tree.unmount());
+
+    // Returning from Desk immediately re-hydrates Choice 1B intact!
+    const secondMount = mountCaseFile({ activeCase: case001B, storyCampaign: campaign });
+    const reader2 = secondMount.tree.root.findByProps({ testID: 'branching-reader' });
+    expect(reader2.props.initialChoice).toEqual({ firstChoice: '1B', secondChoice: null });
+    act(() => secondMount.tree.unmount());
+  });
+
+  test('live-refreshes Part C FOLLOWS FROM WHAT YOU MAPPED from newest Part B truths instead of stale prefetched Part A echoes', () => {
+    const stalePartATruth = 'Old Part A truth from the initial envelope.';
+    const freshPartBTruth = 'Fresh Part B truth from the Civic Archive ledger gap.';
+    const { tree } = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001C',
+        storyMeta: {
+          caseNumber: '001C',
+          chapter: 1,
+          subchapter: 3,
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [],
+          relations: [],
+          echoes: [{ nodeRef: stalePartATruth, line: 'Stale echo.' }],
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        chapter: 1,
+        subchapter: 3,
+        activeCaseNumber: '001C',
+        underMap: {
+          fragments: [],
+          nodes: [
+            { id: 'n1', revelation: stalePartATruth, at: '2026-12-27T10:00:00.000Z' },
+            { id: 'n2', revelation: freshPartBTruth, at: '2026-12-27T10:15:00.000Z' },
+          ],
+          theories: [],
+          foil: { presence: 0 },
+        },
+      }),
+    });
+
+    const texts = getAllText(tree).join(' ');
+    expect(texts).toContain(freshPartBTruth);
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    expect(reader.props.mappedEchoTruths[0].nodeRef).toBe(freshPartBTruth);
+    act(() => tree.unmount());
   });
 
   test('does NOT pre-credit Scene 3 unpinned clues on handleBranchingComplete and backfills only on Descend into the Under-Map', () => {
@@ -722,7 +797,7 @@ describe('CaseFileScreen', () => {
     act(() => tree.unmount());
   });
 
-  test('docks non-blocking ObservationToast with primary, OVERFLOW, and Detective Note badges, and auto-dismisses on >40px scroll or outside tap', () => {
+  test('docks flush bottom ObservationToast with primary, OVERFLOW -> +1 TOOL, MAXED (1/1), and Detective Note badges, and auto-dismisses on >40px scroll or outside tap', () => {
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
     const { tree } = mountCaseFile();
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
@@ -748,18 +823,38 @@ describe('CaseFileScreen', () => {
       expect(getAllText(tree)).toContain(expectedBadge);
     }
 
-    // Overflow pill displays OVERFLOW · +1 CLEAR TOOL cleanly
+    // Overflow pill displays concise OVERFLOW -> +1 CLEAR TOOL with zero clipping at 412px
     act(() => {
       reader.props.onObservationChange({
         phrase: 'overflow-phrase',
-        evidenceCard: 'Second Person Clue',
+        evidenceCard: 'Second Phenomenon Clue',
         note: 'Overflows into an uncharged tool.',
-        kind: 'person',
+        kind: 'phenomenon',
         isFragment: true,
         overflowTool: 'clear',
       });
     });
-    expect(getAllText(tree)).toContain('OVERFLOW · +1 CLEAR TOOL');
+    expect(getAllText(tree)).toContain('OVERFLOW -> +1 CLEAR TOOL');
+
+    // Maxed pill displays exact dynamic cap: PLACE · CLEAR MAXED (1/1)
+    act(() => {
+      reader.props.onObservationChange({
+        phrase: 'maxed-phrase',
+        evidenceCard: 'Extra Place Clue',
+        note: 'Already at tool cap.',
+        kind: 'place',
+        isFragment: true,
+        toolMaxed: true,
+        capForTool: 1,
+      });
+    });
+    expect(getAllText(tree)).toContain('PLACE · CLEAR MAXED (1/1)');
+
+    // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
+    const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
+    const cardStyle = StyleSheet.flatten(toastCard.props.style);
+    expect(cardStyle.borderBottomLeftRadius).toBe(0);
+    expect(cardStyle.borderBottomRightRadius).toBe(0);
 
     // Auto-dismisses on scrolling > 40px
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
@@ -811,7 +906,7 @@ describe('CaseFileScreen', () => {
     expect(formatted.join(' ')).toContain('"Where did Benny go?" he asked aloud');
   });
 
-  test('ComicPanelCard caps INKING PANEL... at 8s, strips negated location mentions, prioritizes headers, and strictly varies fallback art across 3 scenes', () => {
+  test('ComicPanelCard never shows INKING PANEL over fallback art, caps explicit inking at 8s, strips negated locations, and varies fallback art across 3 scenes', () => {
     jest.useFakeTimers();
 
     expect(INKING_TIMEOUT_MS).toBe(8000);
@@ -854,12 +949,28 @@ describe('CaseFileScreen', () => {
     });
     expect(new Set([scene1, scene2, scene3]).size).toBe(3);
 
-    // 8s timeout clears INKING PANEL... cleanly
+    // Curated fallback art NEVER displays INKING PANEL... badge
+    let fallbackTree;
+    act(() => {
+      fallbackTree = renderer.create(
+        <ComicPanelCard
+          source={{ uri: 'file:///fallback.jpg' }}
+          issueTag="ISSUE 01 · PART B · SCENE I"
+          isFallbackArt
+          isInking
+          reducedMotion
+        />,
+      );
+    });
+    expect(getAllText(fallbackTree)).not.toContain('INKING PANEL...');
+    act(() => fallbackTree.unmount());
+
+    // Non-fallback explicit inking clears after 8s timeout
     let cardTree;
     act(() => {
       cardTree = renderer.create(
         <ComicPanelCard
-          source={{ uri: 'file:///fallback.jpg' }}
+          source={{ uri: 'file:///live-placeholder.jpg' }}
           issueTag="ISSUE 01 · PART B · SCENE I"
           isInking
           reducedMotion
@@ -891,7 +1002,7 @@ describe('CaseFileScreen', () => {
     jest.useRealTimers();
   });
 
-  test('AchievementToast renders as compact top-center floating pill with pointerEvents="none", maxWidth<=260, and zero interactive button role', () => {
+  test('AchievementToast floats in open band below headers/tool pills (top>=120, maxWidth<=268, pointerEvents="none", zero button role)', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
@@ -907,13 +1018,14 @@ describe('CaseFileScreen', () => {
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
     expect(wrapStyle.bottom).toBeUndefined();
-    expect(wrapStyle.top).toBeGreaterThanOrEqual(8);
+    // Mocked safe area top inset is 24 -> top >= 158 (insets.top + 152 = 176)
+    expect(wrapStyle.top).toBeGreaterThanOrEqual(158);
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(9000);
     expect(wrapStyle.elevation).toBeGreaterThanOrEqual(50);
 
     const cardNode = rootJson.children[0];
     const cardStyle = StyleSheet.flatten(cardNode.props.style);
-    expect(cardStyle.maxWidth).toBeLessThanOrEqual(260);
+    expect(cardStyle.maxWidth).toBeLessThanOrEqual(268);
 
     // Must not inject a role="button" that shifts DOM button indices when auto-dismissing
     expect(

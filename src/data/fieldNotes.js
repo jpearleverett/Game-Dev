@@ -25,7 +25,7 @@ export const FIELD_NOTES = {
     icon: 'toolbox-outline',
     title: 'Clue Tools Under the Rain',
     body:
-      'The clues you collect in scenes fuel your tactical tray: Symbol clues build Bridges so lines can cross, Place clues Clear barricaded alleys, Person clues Freeze The Other Reader for a turn, and Phenomenon clues Purge crimson ink.',
+      'The clues you collect in scenes fuel your tactical tray: Symbol clues build Bridges so lines can cross, Place clues Clear barricaded alleys, Person clues Freeze Crimson Drift for a turn, and Phenomenon clues Purge crimson ink.',
   },
   latent: {
     key: 'latent',

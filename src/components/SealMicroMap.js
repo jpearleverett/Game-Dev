@@ -3,6 +3,7 @@ import {
   Animated,
   Easing,
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -20,6 +21,8 @@ const BOARD_PX = GRID_SIZE * CELL_SIZE; // 216x216px
 const START_KEY = '0,0';
 const END_KEY = '2,2';
 const BARRICADE_KEY = '1,1';
+const SPARK_KEY = '2,0';
+const SPARK_TARGET_KEY = '2,1';
 
 const cellKey = (r, c) => `${r},${c}`;
 const isAdjacent = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
@@ -34,8 +37,12 @@ function isCompletePath(path) {
 
 /**
  * First-90-second inline 3x3 ley-line calibration micro-board for Case 001A Scene 2.
- * Non-blocking and self-contained: supports both smooth drag and tap-to-step routing
- * from Pair A (Cold Wax at 0,0) to Pair A (Silver Ink at 2,2) around the sealed center (1,1).
+ * Non-blocking and self-contained:
+ *  - Pair A: Cold Wax at (0,0) -> Silver Ink at (2,2)
+ *  - Center barricade at (1,1)
+ *  - Pulsing Crimson Spark at (2,0) with red "1 ->" arrow pointing east to (2,1)
+ *  - Layered strictly so the neon trail (zIndex 1) sits BEHIND solid opaque endpoint badges (zIndex 2)
+ *  - Supports BOTH smooth web pointer drag (elementFromPoint + rect fallback) / PanResponder AND tap-to-step
  */
 export default function SealMicroMap({
   reducedMotion = false,
@@ -52,43 +59,96 @@ export default function SealMicroMap({
   const boardOriginRef = useRef({ x: 0, y: 0 });
   const pathRef = useRef(path);
   const solvedRef = useRef(solved);
+  const webDraggingRef = useRef(false);
+  const webDragMovedRef = useRef(false);
+  const webDragStartRef = useRef({ x: 0, y: 0 });
+  const suppressClickUntilRef = useRef(0);
+
   pathRef.current = path;
   solvedRef.current = solved;
 
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const lockScaleAnim = useRef(new Animated.Value(1)).current;
+  const sparkPulseAnim = useRef(new Animated.Value(0.82)).current;
+
+  useEffect(() => {
+    if (solved || reducedMotion) {
+      sparkPulseAnim.setValue(solved ? 0.45 : 0.9);
+      return undefined;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sparkPulseAnim, {
+          toValue: 1,
+          duration: 680,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sparkPulseAnim, {
+          toValue: 0.52,
+          duration: 680,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [solved, reducedMotion, sparkPulseAnim]);
 
   const triggerSolved = useCallback((finalPath) => {
     setPath(finalPath);
     setSolved(true);
     setHint('');
+    webDraggingRef.current = false;
     (haptics.triggerSuccess || haptics.notificationHaptic)?.();
     (audio?.playSuccess || audio?.playSelect)?.();
     onComplete?.();
 
     if (!reducedMotion) {
       shimmerAnim.setValue(0);
-      Animated.sequence([
-        Animated.timing(shimmerAnim, {
-          toValue: 1,
-          duration: 360,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(shimmerAnim, {
-          toValue: 0.35,
-          duration: 420,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
+      lockScaleAnim.setValue(1);
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(shimmerAnim, {
+            toValue: 1,
+            duration: 280,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(shimmerAnim, {
+            toValue: 0.32,
+            duration: 360,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(lockScaleAnim, {
+            toValue: 1.035,
+            duration: 140,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(lockScaleAnim, {
+            toValue: 1,
+            duration: 140,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]),
       ]).start();
     } else {
-      shimmerAnim.setValue(0.35);
+      shimmerAnim.setValue(0.32);
+      lockScaleAnim.setValue(1);
     }
-  }, [audio, onComplete, reducedMotion, shimmerAnim]);
+  }, [audio, onComplete, reducedMotion, shimmerAnim, lockScaleAnim]);
 
   useEffect(() => () => {
     shimmerAnim.stopAnimation();
-  }, [shimmerAnim]);
+    lockScaleAnim.stopAnimation();
+    sparkPulseAnim.stopAnimation();
+  }, [shimmerAnim, lockScaleAnim, sparkPulseAnim]);
 
   const stepToCell = useCallback((r, c, { fromDrag = false } = {}) => {
     if (solvedRef.current) return;
@@ -98,7 +158,14 @@ export default function SealMicroMap({
     if (k === BARRICADE_KEY) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('The center block is sealed. Route around it.');
+        setHint('The center block is sealed. Route around the top-right.');
+      }
+      return;
+    }
+    if (k === SPARK_KEY) {
+      if (!fromDrag) {
+        (haptics.triggerLight || haptics.impactHaptic)?.();
+        setHint('Crimson Spark at bottom-left. Route around the top-right to seal it off.');
       }
       return;
     }
@@ -184,10 +251,93 @@ export default function SealMicroMap({
     return [row, col];
   }, []);
 
+  // Web pointer hit-tester using document.elementFromPoint(clientX, clientY) matching micro-cell-r-c,
+  // with getBoundingClientRect fallback for smooth mouse/touch drag in browsers & Playwright.
+  const resolveWebCellFromEvent = useCallback((evt) => {
+    const native = evt?.nativeEvent || evt;
+    const clientX = native?.clientX ?? native?.pageX;
+    const clientY = native?.clientY ?? native?.pageY;
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+
+    if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+      let el = document.elementFromPoint(clientX, clientY);
+      let hops = 0;
+      while (el && hops < 8) {
+        const tid = typeof el.getAttribute === 'function' ? el.getAttribute('data-testid') : null;
+        if (tid) {
+          const m = /^micro-cell-(\d)-(\d)$/.exec(tid);
+          if (m) return [Number(m[1]), Number(m[2])];
+        }
+        el = el.parentElement;
+        hops += 1;
+      }
+    }
+
+    const node = boardRef.current;
+    if (node && typeof node.getBoundingClientRect === 'function') {
+      const rect = node.getBoundingClientRect();
+      const col = Math.floor((clientX - rect.left) / (rect.width / GRID_SIZE));
+      const row = Math.floor((clientY - rect.top) / (rect.height / GRID_SIZE));
+      if (row >= 0 && row < GRID_SIZE && col >= 0 && col < GRID_SIZE) {
+        return [row, col];
+      }
+    }
+    return null;
+  }, []);
+
+  const webPointerHandlers = useMemo(() => {
+    if (Platform.OS !== 'web') return {};
+    return {
+      onPointerDown: (evt) => {
+        if (solvedRef.current) return;
+        const hit = resolveWebCellFromEvent(evt);
+        if (!hit) return;
+        const k = cellKey(hit[0], hit[1]);
+        const cur = pathRef.current;
+        const canDragFromHere =
+          isEndpointKey(k)
+          || (cur.length > 0 && cur[cur.length - 1][0] === hit[0] && cur[cur.length - 1][1] === hit[1]);
+        if (!canDragFromHere) return;
+        const native = evt?.nativeEvent || evt;
+        webDraggingRef.current = true;
+        webDragMovedRef.current = false;
+        webDragStartRef.current = { x: native?.clientX || 0, y: native?.clientY || 0 };
+        if (isEndpointKey(k) && cur.length === 0) {
+          stepToCell(hit[0], hit[1], { fromDrag: true });
+        }
+      },
+      onPointerMove: (evt) => {
+        if (!webDraggingRef.current || solvedRef.current) return;
+        const native = evt?.nativeEvent || evt;
+        const dx = (native?.clientX || 0) - webDragStartRef.current.x;
+        const dy = (native?.clientY || 0) - webDragStartRef.current.y;
+        if (Math.hypot(dx, dy) > 6) {
+          webDragMovedRef.current = true;
+        }
+        const hit = resolveWebCellFromEvent(evt);
+        if (hit) {
+          stepToCell(hit[0], hit[1], { fromDrag: true });
+        }
+      },
+      onPointerUp: () => {
+        if (webDraggingRef.current && webDragMovedRef.current) {
+          suppressClickUntilRef.current = Date.now() + 260;
+        }
+        webDraggingRef.current = false;
+        webDragMovedRef.current = false;
+      },
+      onPointerCancel: () => {
+        webDraggingRef.current = false;
+        webDragMovedRef.current = false;
+      },
+    };
+  }, [resolveWebCellFromEvent, stepToCell]);
+
   const panResponder = useMemo(
     () => PanResponder.create({
       onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_evt, gs) => !solvedRef.current && (Math.abs(gs.dx) > 6 || Math.abs(gs.dy) > 6),
+      onMoveShouldSetPanResponder: (_evt, gs) =>
+        Platform.OS !== 'web' && !solvedRef.current && (Math.abs(gs.dx) > 6 || Math.abs(gs.dy) > 6),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
         measureBoard();
@@ -205,7 +355,7 @@ export default function SealMicroMap({
   const pathKeys = useMemo(() => new Set(path.map(([r, c]) => cellKey(r, c))), [path]);
   const tipKey = path.length > 0 ? cellKey(path[path.length - 1][0], path[path.length - 1][1]) : null;
 
-  // Build glowing neon connector segments between consecutive path cells (pure RN Views, zero SVG mock issues)
+  // Build glowing neon connector segments between consecutive path cells (Layer 1, behind solid badges)
   const pathSegments = useMemo(() => {
     const segs = [];
     for (let i = 0; i < path.length - 1; i += 1) {
@@ -233,9 +383,13 @@ export default function SealMicroMap({
   const glowColor = solved ? 'rgba(241, 197, 114, 0.36)' : 'rgba(103, 232, 249, 0.32)';
 
   return (
-    <View
+    <Animated.View
       testID="seal-micro-map"
-      style={[styles.card, solved && styles.cardSolved]}
+      style={[
+        styles.card,
+        solved && styles.cardSolved,
+        { transform: [{ scale: lockScaleAnim }] },
+      ]}
     >
       {solved ? (
         <Animated.View
@@ -278,18 +432,53 @@ export default function SealMicroMap({
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
         {solved
-          ? '✦ FIRST LEY-LINE SEALED · The Under-Map awakens! Pin colored clues as you read to charge tactical tools for the full grid.'
-          : 'Drag or tap from A (Cold Wax) to A (Silver Ink) around the sealed center.'}
+          ? '✦ CRIMSON CONTAINED · FIRST LEY-LINE SEALED · The Under-Map awaits!'
+          : 'Drag or tap from A (Cold Wax) to A (Silver Ink) to wall off the Crimson Spark.'}
       </Text>
 
       <View
         ref={boardRef}
         onLayout={measureBoard}
-        style={[styles.board, solved && styles.boardSolved]}
+        style={[
+          styles.board,
+          solved && styles.boardSolved,
+          Platform.OS === 'web' && styles.boardWebDrag,
+        ]}
         {...panResponder.panHandlers}
+        {...webPointerHandlers}
       >
-        {/* Neon trail layer */}
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        {/* LAYER 0: Grid cell backgrounds & subtle borders */}
+        <View style={[StyleSheet.absoluteFill, styles.layerGrid]} pointerEvents="none">
+          {[0, 1, 2].map((r) => (
+            <View key={r} style={styles.row}>
+              {[0, 1, 2].map((c) => {
+                const k = cellKey(r, c);
+                const isBarricade = k === BARRICADE_KEY;
+                const isSpark = k === SPARK_KEY;
+                const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
+                const inPath = pathKeys.has(k);
+                const isTip = !solved && tipKey === k;
+                return (
+                  <View
+                    key={k}
+                    style={[
+                      styles.cellBg,
+                      isBarricade && styles.cellBarricade,
+                      isSpark && styles.cellSparkBg,
+                      isSparkTarget && styles.cellSparkTarget,
+                      inPath && !isEndpointKey(k) && styles.cellLit,
+                      inPath && solved && styles.cellSolved,
+                      isTip && styles.cellTip,
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          ))}
+        </View>
+
+        {/* LAYER 1: Neon path segments strictly BEHIND solid opaque endpoint badges (zIndex 1 < zIndex 2) */}
+        <View style={[StyleSheet.absoluteFill, styles.layerTrail]} pointerEvents="none">
           {pathSegments.map((seg) => (
             <React.Fragment key={seg.key}>
               <View
@@ -297,8 +486,8 @@ export default function SealMicroMap({
                   styles.trailGlow,
                   {
                     backgroundColor: glowColor,
-                    left: seg.isHoriz ? seg.left - 7 : seg.left - 7,
-                    top: seg.isHoriz ? seg.top - 7 : seg.top - 7,
+                    left: seg.left - 7,
+                    top: seg.top - 7,
                     width: seg.isHoriz ? seg.length + 14 : 14,
                     height: seg.isHoriz ? 14 : seg.length + 14,
                   },
@@ -309,8 +498,8 @@ export default function SealMicroMap({
                   styles.trailCore,
                   {
                     backgroundColor: lineColor,
-                    left: seg.isHoriz ? seg.left - 2.5 : seg.left - 2.5,
-                    top: seg.isHoriz ? seg.top - 2.5 : seg.top - 2.5,
+                    left: seg.left - 2.5,
+                    top: seg.top - 2.5,
                     width: seg.isHoriz ? seg.length + 5 : 5,
                     height: seg.isHoriz ? 5 : seg.length + 5,
                   },
@@ -320,67 +509,119 @@ export default function SealMicroMap({
           ))}
         </View>
 
-        {[0, 1, 2].map((r) => (
-          <View key={r} style={styles.row}>
-            {[0, 1, 2].map((c) => {
-              const k = cellKey(r, c);
-              const isStart = k === START_KEY;
-              const isEnd = k === END_KEY;
-              const isBarricade = k === BARRICADE_KEY;
-              const inPath = pathKeys.has(k);
-              const isTip = !solved && tipKey === k;
+        {/* LAYER 2: Solid opaque endpoint badges, barricade, Crimson Spark + east 1-> arrow (zIndex 2) */}
+        <View style={[StyleSheet.absoluteFill, styles.layerBadges]} pointerEvents="none">
+          {[0, 1, 2].map((r) => (
+            <View key={r} style={styles.row}>
+              {[0, 1, 2].map((c) => {
+                const k = cellKey(r, c);
+                const isStart = k === START_KEY;
+                const isEnd = k === END_KEY;
+                const isBarricade = k === BARRICADE_KEY;
+                const isSpark = k === SPARK_KEY;
+                const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
+                const inPath = pathKeys.has(k);
 
-              return (
-                <Pressable
-                  key={k}
-                  testID={`micro-cell-${r}-${c}`}
-                  onPress={() => stepToCell(r, c)}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isStart
-                      ? 'Landmark A Cold Wax'
-                      : isEnd
-                        ? 'Landmark A Silver Ink'
-                        : isBarricade
-                          ? 'Sealed center barricade'
-                          : `Street tile row ${r + 1} column ${c + 1}`
-                  }
-                  style={[
-                    styles.cell,
-                    isBarricade && styles.cellBarricade,
-                    inPath && !isStart && !isEnd && styles.cellLit,
-                    inPath && solved && styles.cellSolved,
-                    isTip && styles.cellTip,
-                  ]}
-                >
-                  {isStart || isEnd ? (
-                    <View style={[styles.endpointBadge, (inPath || solved) && styles.endpointBadgeActive]}>
-                      <Text style={styles.endpointLetter}>A</Text>
-                      <Text style={styles.endpointCaption} numberOfLines={1}>
-                        {isStart ? 'Cold Wax' : 'Silver Ink'}
-                      </Text>
-                    </View>
-                  ) : isBarricade ? (
-                    <View style={styles.barricadeInner}>
-                      <MaterialCommunityIcons name="close-octagon-outline" size={18} color="#94A3B8" />
-                      <Text style={styles.barricadeText}>SEALED</Text>
-                    </View>
-                  ) : inPath ? (
-                    <View style={[styles.pathDot, { backgroundColor: lineColor }]} />
-                  ) : (
-                    <View style={styles.openDot} />
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
+                return (
+                  <View key={k} style={styles.cellOverlay}>
+                    {isStart || isEnd ? (
+                      <View
+                        style={[
+                          styles.endpointBadge,
+                          (inPath || solved) && styles.endpointBadgeActive,
+                        ]}
+                      >
+                        <Text style={styles.endpointLetter}>A</Text>
+                        <Text style={styles.endpointCaption} numberOfLines={1}>
+                          {isStart ? 'Cold Wax' : 'Silver Ink'}
+                        </Text>
+                      </View>
+                    ) : isBarricade ? (
+                      <View style={styles.barricadeInner}>
+                        <MaterialCommunityIcons name="close-octagon-outline" size={18} color="#94A3B8" />
+                        <Text style={styles.barricadeText}>SEALED</Text>
+                      </View>
+                    ) : isSpark ? (
+                      <Animated.View
+                        testID="micro-crimson-spark"
+                        style={[
+                          styles.sparkBadge,
+                          solved && styles.sparkBadgeContained,
+                          { opacity: sparkPulseAnim },
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name={solved ? 'shield-check-outline' : 'fire'}
+                          size={19}
+                          color={solved ? '#94A3B8' : '#FCA5A5'}
+                        />
+                        <Text style={[styles.sparkText, solved && styles.sparkTextContained]}>
+                          {solved ? 'HELD' : 'SPARK'}
+                        </Text>
+                      </Animated.View>
+                    ) : isSparkTarget ? (
+                      <View testID="micro-spark-arrow" style={styles.sparkArrowWrap}>
+                        <View style={styles.sparkStepBadge}>
+                          <Text style={styles.sparkStepText}>1</Text>
+                        </View>
+                        <MaterialCommunityIcons name="arrow-right-bold" size={16} color="#F87171" />
+                      </View>
+                    ) : inPath ? (
+                      <View style={[styles.pathDot, { backgroundColor: lineColor }]} />
+                    ) : (
+                      <View style={styles.openDot} />
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+
+        {/* LAYER 3: Transparent interactive 72x72 hit targets (zIndex 3) */}
+        <View style={[StyleSheet.absoluteFill, styles.layerHits]}>
+          {[0, 1, 2].map((r) => (
+            <View key={r} style={styles.row}>
+              {[0, 1, 2].map((c) => {
+                const k = cellKey(r, c);
+                const isStart = k === START_KEY;
+                const isEnd = k === END_KEY;
+                const isBarricade = k === BARRICADE_KEY;
+                const isSpark = k === SPARK_KEY;
+
+                return (
+                  <Pressable
+                    key={k}
+                    testID={`micro-cell-${r}-${c}`}
+                    onPress={() => {
+                      if (Date.now() < suppressClickUntilRef.current) return;
+                      stepToCell(r, c);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isStart
+                        ? 'Landmark A Cold Wax'
+                        : isEnd
+                          ? 'Landmark A Silver Ink'
+                          : isBarricade
+                            ? 'Sealed center barricade'
+                            : isSpark
+                              ? 'Crimson Spark threat'
+                              : `Street tile row ${r + 1} column ${c + 1}`
+                    }
+                    style={styles.hitCell}
+                  />
+                );
+              })}
+            </View>
+          ))}
+        </View>
       </View>
 
       {hint && !solved ? (
         <Text style={styles.hintText}>{hint}</Text>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -398,11 +639,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   cardSolved: {
-    borderColor: 'rgba(212, 168, 87, 0.62)',
+    borderColor: 'rgba(212, 168, 87, 0.68)',
     backgroundColor: '#171412',
   },
   solvedShimmer: {
-    backgroundColor: 'rgba(212, 168, 87, 0.14)',
+    backgroundColor: 'rgba(212, 168, 87, 0.16)',
   },
   headerRow: {
     width: '100%',
@@ -461,24 +702,56 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
+  boardWebDrag: {
+    touchAction: 'none',
+    userSelect: 'none',
+  },
   boardSolved: {
-    borderColor: 'rgba(241, 197, 114, 0.65)',
+    borderColor: 'rgba(241, 197, 114, 0.68)',
+  },
+  layerGrid: {
+    zIndex: 0,
+  },
+  layerTrail: {
+    zIndex: 1,
+  },
+  layerBadges: {
+    zIndex: 2,
+  },
+  layerHits: {
+    zIndex: 3,
   },
   row: {
     flexDirection: 'row',
     width: BOARD_PX,
     height: CELL_SIZE,
   },
-  cell: {
+  cellBg: {
     width: CELL_SIZE,
     height: CELL_SIZE,
     borderWidth: 0.5,
     borderColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  cellOverlay: {
+    width: CELL_SIZE,
+    height: CELL_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  hitCell: {
+    width: CELL_SIZE,
+    height: CELL_SIZE,
+    backgroundColor: 'transparent',
+  },
   cellBarricade: {
-    backgroundColor: 'rgba(51, 65, 85, 0.42)',
+    backgroundColor: 'rgba(51, 65, 85, 0.44)',
+  },
+  cellSparkBg: {
+    backgroundColor: 'rgba(220, 38, 38, 0.18)',
+  },
+  cellSparkTarget: {
+    backgroundColor: 'rgba(239, 68, 68, 0.09)',
+    borderColor: 'rgba(248, 113, 113, 0.35)',
   },
   cellLit: {
     backgroundColor: 'rgba(103, 232, 249, 0.1)',
@@ -494,7 +767,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 60,
     borderRadius: 12,
-    backgroundColor: 'rgba(241, 197, 114, 0.16)',
+    backgroundColor: '#1E1912',
     borderWidth: 1.5,
     borderColor: '#D4A857',
     alignItems: 'center',
@@ -503,7 +776,7 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   endpointBadgeActive: {
-    backgroundColor: 'rgba(241, 197, 114, 0.28)',
+    backgroundColor: '#2A2215',
     borderColor: '#F1C572',
   },
   endpointLetter: {
@@ -532,6 +805,49 @@ const styles = StyleSheet.create({
     fontSize: 8,
     letterSpacing: 0.8,
     color: '#94A3B8',
+  },
+  sparkBadge: {
+    width: 58,
+    height: 54,
+    borderRadius: 12,
+    backgroundColor: '#2A1014',
+    borderWidth: 1.5,
+    borderColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  sparkBadgeContained: {
+    backgroundColor: '#1A1C24',
+    borderColor: 'rgba(148, 163, 184, 0.4)',
+  },
+  sparkText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8,
+    letterSpacing: 0.7,
+    color: '#FCA5A5',
+  },
+  sparkTextContained: {
+    color: '#94A3B8',
+  },
+  sparkArrowWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  sparkStepBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sparkStepText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    color: '#FFFFFF',
   },
   openDot: {
     width: 6,

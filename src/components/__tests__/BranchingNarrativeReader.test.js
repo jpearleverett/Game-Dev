@@ -295,13 +295,20 @@ describe('BranchingNarrativeReader', () => {
     unmountClean(tree);
   });
 
-  test('renders inline 3x3 SealMicroMap after Choice 1 in Case 001A and completes via tap-to-step around (1,1) barricade', () => {
-    const tree = mount({ caseNumber: '001A' });
+  test('renders inline 3x3 SealMicroMap with Crimson Spark at (2,0) after Choice 1 in Case 001A and completes around center/spark', () => {
+    const onSealMicroMapComplete = jest.fn();
+    const tree = mount({ caseNumber: '001A', onSealMicroMapComplete });
+
+    // Approach tags render on choices
+    const preTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(preTexts).toContain('METHODICAL');
+    expect(preTexts).toContain('BOLD');
+    expect(preTexts).toContain('OBSERVANT');
 
     // Not rendered before Choice 1
     expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
 
-    // Tap Choice 1A -> Scene 2 unfolds with SealMicroMap right at top
+    // Tap Choice 1A -> Scene 2 unfolds with SealMicroMap + pulsing Crimson Spark at (2,0) and east 1-> arrow
     const choice1A = tree.root.findAll(
       (n) =>
         typeof n.props?.onPress === 'function'
@@ -311,8 +318,10 @@ describe('BranchingNarrativeReader', () => {
       choice1A.props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'micro-crimson-spark' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
 
-    // Tapping center barricade (1,1) does not solve; stepping around (0,0)->(0,1)->(0,2)->(1,2)->(2,2) completes it
+    // Tapping center barricade (1,1) or Crimson Spark (2,0) does not solve; stepping (0,0)->(0,1)->(0,2)->(1,2)->(2,2) completes it
     const tapCell = (r, c) => {
       act(() => {
         tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
@@ -320,6 +329,7 @@ describe('BranchingNarrativeReader', () => {
     };
     tapCell(0, 0);
     tapCell(1, 1);
+    tapCell(2, 0);
     tapCell(0, 1);
     tapCell(0, 2);
     tapCell(1, 2);
@@ -329,13 +339,41 @@ describe('BranchingNarrativeReader', () => {
       const c = n.props.children;
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
-    expect(allTexts.some((t) => t.includes('FIRST LEY-LINE SEALED'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('CRIMSON CONTAINED · FIRST LEY-LINE SEALED'))).toBe(true);
+    expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
     unmountClean(tree);
   });
 
-  test('permanently resolves INKING PANEL... after 8s hard cap and never resets it on clue taps or remounts', () => {
+  test('hydrates Choice 1 alone from initialChoice without requiring secondChoice and surfaces CLUE INSIGHT once >=2 clues are pinned', () => {
+    const base = narrative(para('ending', 30));
+    base.opening.text = 'The Silver Staircase and Cold Brass Key waited in the hall.';
+    base.opening.details = [
+      { phrase: 'The Silver Staircase', note: 'Turns wrong.', evidenceCard: 'Silver Staircase', kind: 'place', __fragment: true },
+      { phrase: 'Cold Brass Key', note: 'Never warmed.', evidenceCard: 'Cold Brass Key', kind: 'symbol', __fragment: true },
+    ];
+
+    const withTwoClues = mount({
+      caseNumber: '001B',
+      branchingNarrative: base,
+      initialPinnedLabels: ['Silver Staircase', 'Cold Brass Key'],
+    });
+    expect(withTwoClues.root.findByProps({ testID: 'choice-insight-0' })).toBeTruthy();
+    unmountClean(withTwoClues);
+
+    // Hydrating Choice 1 alone unfolds Scene 2 (YOU CHOSE) without marking Choice 2 done
+    const resumed = mount({
+      caseNumber: '001B',
+      branchingNarrative: base,
+      initialChoice: { firstChoice: '1A', secondChoice: null },
+    });
+    const texts = resumed.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(texts).toContain('YOU CHOSE');
+    expect(texts).toContain('THE TURN');
+    unmountClean(resumed);
+  });
+
+  test('never renders INKING PANEL... badge over curated fallback illustrations while live art generates silently in the background', () => {
     const {
-      INKING_HARD_CAP_MS,
       resetPanelInkingCacheForTests,
     } = require('../BranchingNarrativeReader');
     resetPanelInkingCacheForTests();
@@ -348,17 +386,10 @@ describe('BranchingNarrativeReader', () => {
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
 
-    expect(getTexts(tree)).toContain('INKING PANEL...');
-    act(() => {
-      jest.advanceTimersByTime(INKING_HARD_CAP_MS + 50);
-    });
+    // Zero INKING PANEL... pill rendered over curated fallback art!
     expect(getTexts(tree)).not.toContain('INKING PANEL...');
-
-    // Tapping a clue / remounting MUST NOT re-trigger INKING PANEL...
+    expect(mockGetOrGeneratePanel).toHaveBeenCalledTimes(1);
     unmountClean(tree);
-    const remounted = mount({ caseNumber: '001B', pathKey: '1A-2A' });
-    expect(getTexts(remounted)).not.toContain('INKING PANEL...');
-    unmountClean(remounted);
 
     resetPanelInkingCacheForTests();
     mockGetInstantPanel.mockReturnValue({ source: 1, isBundled: true, isLive: false });

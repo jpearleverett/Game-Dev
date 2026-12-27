@@ -429,6 +429,97 @@ const enhancedServiceMethods = {
   },
 
   /**
+   * Fire-and-forget prewarm of a generated subchapter's opening comic panel art
+   * immediately upon generation completion, persisting the live URI back into
+   * detective_portrait_generated_story_v1 so opening Case 001B/001C shows finished
+   * bespoke Ray Coyle comic art on Frame 1.
+   */
+  async prewarmOpeningPanel(entry, { foilPresence = 0, panelServiceOverride = null } = {}) {
+    if (!entry || typeof entry !== 'object') return false;
+    if (entry.isFallback || entry.isEmergencyFallback) return false;
+    const caseNumber = entry.caseNumber;
+    if (!caseNumber || !isDynamicChapter(caseNumber)) return false;
+
+    const visualBeat = entry.branchingNarrative?.opening?.visualBeat;
+    if (!visualBeat || typeof visualBeat !== 'object') return false;
+
+    const pathKey = normalizeStoryPathKey(entry.pathKey || 'ROOT');
+    if (readPanelImageFromEntry(entry, 'opening') || this.getPersistedScenePanelImage(caseNumber, pathKey, 'opening')) {
+      return true;
+    }
+
+    if (!this._panelPrewarmInFlight) {
+      this._panelPrewarmInFlight = new Set();
+    }
+    const prewarmKey = `${caseNumber}_${pathKey}_opening`;
+    if (this._panelPrewarmInFlight.has(prewarmKey)) return false;
+
+    let panelService = panelServiceOverride;
+    if (!panelService) {
+      try {
+        // Lazy require keeps pure-Node logic tests free of react-native imports.
+        // eslint-disable-next-line global-require
+        const mod = require('./ComicPanelService');
+        panelService = mod?.comicPanelService || mod?.default || null;
+      } catch (_e) {
+        return false;
+      }
+    }
+    if (!panelService || typeof panelService.getOrGeneratePanel !== 'function') {
+      return false;
+    }
+
+    this._panelPrewarmInFlight.add(prewarmKey);
+    try {
+      const res = await panelService.getOrGeneratePanel({
+        caseNumber,
+        pathKey,
+        nodeKey: 'opening',
+        visualBeat,
+        chapter: entry.chapter || (parseInt(String(caseNumber).slice(0, 3), 10) || 1),
+        foilPresence: Number(foilPresence) || 0,
+        aspectRatio: '3:4',
+        allowGeneration: true,
+      });
+      if (res?.isLive && !res?.isBundled && res?.source?.uri) {
+        await this.persistScenePanelImage(caseNumber, pathKey, 'opening', res.source.uri);
+        return true;
+      }
+      return false;
+    } catch (_err) {
+      return false;
+    } finally {
+      this._panelPrewarmInFlight.delete(prewarmKey);
+    }
+  },
+
+  /**
+   * Wrap generateSubchapter so every freshly generated dynamic subchapter (001B/001C/...)
+   * immediately kicks off a non-blocking opening comic panel prewarm in the background.
+   */
+  async generateSubchapter(chapter, subchapter, pathKey, choiceHistory = [], options = {}) {
+    const entry = await generationMethods.generateSubchapter.call(
+      this,
+      chapter,
+      subchapter,
+      pathKey,
+      choiceHistory,
+      options,
+    );
+    if (
+      entry
+      && !entry.isFallback
+      && !entry.isEmergencyFallback
+      && entry.branchingNarrative?.opening?.visualBeat
+    ) {
+      this.prewarmOpeningPanel(entry, {
+        foilPresence: options?.underMap?.foil?.presence || 0,
+      }).catch(() => {});
+    }
+    return entry;
+  },
+
+  /**
    * Enrich character knowledge with an explicit branch-scoped introduced/unintroduced cast list
    * derived strictly from the player's actual realized prior prose.
    */

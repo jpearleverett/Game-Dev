@@ -154,12 +154,15 @@ class ValidationMethods {
         result.fragments = this._normalizeFragments([...(result.fragments || []), ...derivedFragments]);
       }
 
-      // CONNECT GUARANTEE: a CONNECT beat (A/B) must always have probeable pairs.
-      // If the model under-delivered relations, synthesize kind-bond ones among
-      // this scene's own fragments so the puzzle is never empty. (Skip C/decision
-      // beats — those are THEORY, not CONNECT.)
+      // CONNECT GUARANTEE: a CONNECT beat (A/B) must always have 4 bespoke probeable pairs
+      // grounded strictly in this scene's valid fragments (prioritizing shared-opening clues)
+      // plus held fragments, never unseen branch-only phantoms or generic placeholders.
       if (!isDecisionPoint) {
-        result.relations = this._ensureConnectableRelations(result.fragments, result.relations, 2);
+        result.relations = this._ensureConnectableRelations(result.fragments, result.relations, 4, {
+          title: result.title,
+          heldFragments: requestUnderMap?.fragments || [],
+          branchingNarrative: result.branchingNarrative,
+        });
       }
 
       // Convert decision format if present
@@ -268,12 +271,17 @@ class ValidationMethods {
       return `${fk}-${fallback}`;
     };
 
-    const clean = (t) => this._cleanBranchingProse(t);
+    const cleanPhrase = (t) => this._cleanBranchingProse(t, { ensureTerminalPunctuation: false });
     // A detail's `phrase` is looked up verbatim in the cleaned prose, so it has
-    // to be cleaned identically or the reader can never highlight it.
+    // to be cleaned identically (without forcing a trailing period) or the reader
+    // can never highlight it.
     const cleanDetails = (details) => (Array.isArray(details)
-      ? details.map((d) => (d && typeof d.phrase === 'string' ? { ...d, phrase: clean(d.phrase) } : d))
+      ? details.map((d) => (d && typeof d.phrase === 'string' ? { ...d, phrase: cleanPhrase(d.phrase) } : d))
       : details);
+    const cleanSegment = (t, cleanedDetails) => {
+      const base = this._cleanBranchingProse(t, { ensureTerminalPunctuation: true });
+      return this._repairClueSpanBoundaries(base, cleanedDetails);
+    };
     const cleanBeat = (vb, prose) => (
       vb && typeof vb === 'object'
         ? this._alignVisualBeatWithProse(normalizeVisualBeat(vb), prose)
@@ -281,13 +289,14 @@ class ValidationMethods {
     );
 
     // Clean the shared opening prose (preserving paragraph structure) and visualBeat.
-    const openingText = clean(branchingNarrative.opening?.text);
+    const openingDetails = cleanDetails(branchingNarrative.opening?.details);
+    const openingText = cleanSegment(branchingNarrative.opening?.text, openingDetails);
     const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat, openingText);
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
       ? {
         ...branchingNarrative.opening,
         text: openingText,
-        details: cleanDetails(branchingNarrative.opening.details),
+        details: openingDetails,
         ...(openingBeat ? { visualBeat: openingBeat } : {}),
       }
       : branchingNarrative.opening;
@@ -295,13 +304,14 @@ class ValidationMethods {
     const firstChoice = branchingNarrative.firstChoice || {};
     const firstOptions = Array.isArray(firstChoice.options) ? firstChoice.options : [];
     const normalizedFirstOptions = firstOptions.map((opt, idx) => {
-      const cleanedResp = typeof opt?.response === 'string' ? clean(opt.response) : undefined;
+      const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details) : undefined;
+      const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
       const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
       return {
         ...opt,
         key: normalizeFirstKey(opt?.key, idx),
         ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
-        ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
+        ...(optDetails !== undefined ? { details: optDetails } : {}),
         ...(optBeat ? { visualBeat: optBeat } : {}),
       };
     });
@@ -311,13 +321,14 @@ class ValidationMethods {
       const afterChoice = normalizeFirstKey(sc?.afterChoice, scIdx);
       const options = Array.isArray(sc?.options) ? sc.options : [];
       const normalizedOptions = options.map((opt, optIdx) => {
-        const cleanedResp = typeof opt?.response === 'string' ? clean(opt.response) : undefined;
+        const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details) : undefined;
+        const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
         const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
         return {
           ...opt,
           key: normalizeSecondKey(afterChoice, opt?.key, optIdx),
           ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
-          ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
+          ...(optDetails !== undefined ? { details: optDetails } : {}),
           ...(optBeat ? { visualBeat: optBeat } : {}),
         };
       });
@@ -579,69 +590,116 @@ class ValidationMethods {
   }
 
   /**
-   * CONNECT GUARANTEE: a templated kind-bond relation between two fragments,
-   * used as a deterministic fallback so a CONNECT beat is never empty. Lower
-   * quality than authored relations, but grounded in the bond grammar and only
-   * used to top up to the minimum.
+   * CONNECT GUARANTEE: a bespoke chapter-grounded kind-bond relation between two
+   * real scene fragments, weaving in the chapter title and fragment notes rather
+   * than generic placeholders. Zero em dashes.
    */
-  _deriveBondRelation(fa, fb) {
+  _deriveBondRelation(fa, fb, { title = '' } = {}) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
     const byKind = (k) => (fa.kind === k ? fa.label : fb.label);
+    const cleanTitle = typeof title === 'string' && title.trim() && title.trim() !== 'Untitled'
+      ? title.trim()
+      : '';
+    const titleClause = cleanTitle ? ` in ${cleanTitle}` : '';
     let revelation;
     let falseReadings;
     switch (pairKey) {
       case 'place|symbol': {
         const sym = byKind('symbol');
         const place = byKind('place');
-        revelation = `The ${sym} is cut into ${place}. The mark and the ground are the same claim.`;
-        falseReadings = [`The ${sym} is just old graffiti on ${place}.`, `${place} and the ${sym} have nothing to do with each other.`];
+        revelation = `${sym} is cut directly into ${place}${titleClause}. The mark and the threshold belong to the same hand.`;
+        falseReadings = [`${sym} is only weathered graffiti left on ${place}.`, `${place} and ${sym} crossed paths by sheer chance.`];
         break;
       }
       case 'person|phenomenon': {
         const per = byKind('person');
         const phe = byKind('phenomenon');
-        revelation = `The ${phe} clings to ${per}. It follows wherever they go.`;
-        falseReadings = [`${per} only happened to be near the ${phe}.`, `The ${phe} is a trick of the light, nothing to do with ${per}.`];
+        revelation = `${phe} clings to ${per}${titleClause}. Wherever they step, the anomaly answers.`;
+        falseReadings = [`${per} merely stood too close to ${phe}.`, `${phe} is ordinary coastal weather with no tie to ${per}.`];
         break;
       }
       case 'person|place': {
         const per = byKind('person');
         const place = byKind('place');
-        revelation = `${place} remembers ${per}. It still holds the shape of their passing.`;
-        falseReadings = [`${per} has never set foot in ${place}.`, `It is coincidence that ${per} and ${place} keep surfacing together.`];
+        revelation = `${place} still holds the imprint of ${per}${titleClause}. Someone made sure their trail led back here.`;
+        falseReadings = [`${per} never set foot near ${place}.`, `Seeing ${per} and ${place} linked is a clerical mix-up.`];
         break;
       }
       case 'phenomenon|symbol': {
         const sym = byKind('symbol');
         const phe = byKind('phenomenon');
-        revelation = `The ${sym} is what sets the ${phe} loose. The mark is the trigger.`;
-        falseReadings = [`The ${phe} would happen with or without the ${sym}.`, `The ${sym} is decorative; the ${phe} is unrelated.`];
+        revelation = `${sym} triggers ${phe}${titleClause}. Once the mark is laid, the city bends around it.`;
+        falseReadings = [`${phe} would happen with or without ${sym}.`, `${sym} is ornamental; ${phe} has a mundane cause.`];
         break;
       }
       default: {
-        revelation = `${fa.label} and ${fb.label} keep surfacing together, two faces of one hidden thing.`;
-        falseReadings = [`${fa.label} and ${fb.label} are unconnected; the city is full of echoes.`, `One explains the other in an ordinary way, nothing hidden here.`];
+        revelation = `${fa.label} and ${fb.label} interlock across the ledger${titleClause}, two halves of the same hidden route.`;
+        falseReadings = [`${fa.label} and ${fb.label} are unrelated scraps from the same night.`, `One explains the other through ordinary Marden paperwork.`];
       }
     }
     return { aLabel: fa.label, bLabel: fb.label, revelation, falseReadings, scope: 'chapter' };
   }
 
   /**
-   * Ensure at least `minCount` relations resolve among THIS scene's fragments,
-   * topping up with templated kind-bond relations (preferring bond-grammar pairs)
-   * when the model authored too few. Guarantees a CONNECT beat is never empty.
+   * Ensure up to `minCount` (default 4) bespoke relations resolve strictly among THIS
+   * scene's valid fragments (prioritizing shared-opening fragments so no player ever hits
+   * an unseen branch-only clue) and held Under-Map fragments. Drops phantom/boilerplate
+   * chapter relations when the scene has valid fragments.
    */
-  _ensureConnectableRelations(fragments, relations, minCount = 2) {
+  _ensureConnectableRelations(fragments, relations, minCount = 4, options = {}) {
     const frags = (Array.isArray(fragments) ? fragments : []).filter((f) => f && f.label);
-    const rels = Array.isArray(relations) ? [...relations] : [];
-    if (frags.length < 2) return rels;
+    const rawRels = Array.isArray(relations) ? [...relations] : [];
+    if (frags.length < 2) return rawRels;
 
     const lc = (v) => String(v || '').trim().toLowerCase();
-    const labels = new Set(frags.map((f) => lc(f.label)));
+    const BOILERPLATE_RE = /^(?:field cable|vault index|catalog slip|dossier match)$/i;
+    const heldList = Array.isArray(options?.heldFragments) ? options.heldFragments : [];
+    const sceneLabels = new Set(frags.map((f) => lc(f.label)));
+    const heldLabels = new Set(heldList.map((f) => lc(f?.label)).filter(Boolean));
+    const validLabels = new Set([...sceneLabels, ...heldLabels]);
+
+    // Identify labels that appear in the shared opening (seen by 100% of branches).
+    const openingTextLower = String(options?.branchingNarrative?.opening?.text || '').toLowerCase();
+    const openingDetailLabels = new Set(
+      (Array.isArray(options?.branchingNarrative?.opening?.details) ? options.branchingNarrative.opening.details : [])
+        .map((d) => lc(d?.evidenceCard))
+        .filter(Boolean),
+    );
+    const isOpeningFragment = (f) => {
+      if (openingDetailLabels.has(lc(f.label))) return true;
+      const p = lc(f.phrase);
+      return Boolean(p && openingTextLower && openingTextLower.includes(p));
+    };
+
     const pairKey = (a, b) => [lc(a), lc(b)].sort().join('::');
-    const resolvable = (r) => labels.has(lc(r.aLabel)) && labels.has(lc(r.bLabel)) && lc(r.aLabel) !== lc(r.bLabel);
-    const have = new Set(rels.filter(resolvable).map((r) => pairKey(r.aLabel, r.bLabel)));
-    if (have.size >= minCount) return rels;
+
+    // Strictly keep relations whose endpoints exist in this scene's valid fragments (or held map),
+    // preserving explicit arc-scoped relations while dropping unseen phantom/boilerplate labels.
+    const seenPairs = new Set();
+    const rels = [];
+    for (const r of rawRels) {
+      if (!r || !r.aLabel || !r.bLabel) continue;
+      if (BOILERPLATE_RE.test(String(r.aLabel).trim()) || BOILERPLATE_RE.test(String(r.bLabel).trim())) {
+        continue;
+      }
+      const aNorm = lc(r.aLabel);
+      const bNorm = lc(r.bLabel);
+      if (aNorm === bNorm) continue;
+      const bothValid = validLabels.has(aNorm) && validLabels.has(bNorm);
+      if (!bothValid && r.scope !== 'arc') {
+        continue;
+      }
+      const pk = pairKey(r.aLabel, r.bLabel);
+      if (seenPairs.has(pk)) continue;
+      seenPairs.add(pk);
+      rels.push(r);
+    }
+
+    const resolvableInScene = (r) =>
+      sceneLabels.has(lc(r.aLabel)) && sceneLabels.has(lc(r.bLabel)) && lc(r.aLabel) !== lc(r.bLabel);
+    const have = new Set(rels.filter(resolvableInScene).map((r) => pairKey(r.aLabel, r.bLabel)));
+    const targetCount = Math.min(minCount, Math.floor((frags.length * (frags.length - 1)) / 2));
+    if (have.size >= targetCount) return rels;
 
     const BOND = new Set(['place|symbol', 'person|phenomenon', 'person|place', 'phenomenon|symbol']);
     const isBond = (a, b) => BOND.has([a.kind, b.kind].sort().join('|'));
@@ -649,16 +707,21 @@ class ValidationMethods {
     for (let i = 0; i < frags.length; i += 1) {
       for (let j = i + 1; j < frags.length; j += 1) pairs.push([frags[i], frags[j]]);
     }
-    // Prefer bond-grammar pairs (more legible deductions) first.
-    pairs.sort((p, q) => (isBond(q[0], q[1]) ? 1 : 0) - (isBond(p[0], p[1]) ? 1 : 0));
+    // Prefer shared-opening pairs first (100% realized-path visible), then bond-grammar pairs.
+    const pairScore = ([a, b]) => {
+      const openingScore = (isOpeningFragment(a) ? 2 : 0) + (isOpeningFragment(b) ? 2 : 0);
+      const bondScore = isBond(a, b) ? 1 : 0;
+      return openingScore * 10 + bondScore;
+    };
+    pairs.sort((p, q) => pairScore(q) - pairScore(p));
 
     let count = have.size;
     for (const [a, b] of pairs) {
-      if (count >= minCount) break;
+      if (count >= targetCount) break;
       const key = pairKey(a.label, b.label);
       if (have.has(key)) continue;
       have.add(key);
-      rels.push(this._deriveBondRelation(a, b));
+      rels.push(this._deriveBondRelation(a, b, { title: options?.title || '' }));
       count += 1;
     }
     return rels;
@@ -1038,7 +1101,7 @@ class ValidationMethods {
    * repairing broken clue-span sentence boundaries, normalizing dialogue quotes,
    * and splitting merged multi-speaker dialogue onto separate paragraphs.
    */
-  _cleanBranchingProse(text) {
+  _cleanBranchingProse(text, { ensureTerminalPunctuation = false } = {}) {
     if (typeof text !== 'string' || !text) return text;
 
     let cleaned = text
@@ -1061,7 +1124,7 @@ class ValidationMethods {
     );
 
     // Repair missing sentence-ending period before unambiguous capitalized sentence starters
-    // (e.g. "The missing 1953 survey sheet In its slot..." -> "The missing 1953 survey sheet. In its slot...").
+    // (e.g. "The missing 1953 survey sheet In its slot..." or "a thin dusting of dry chalk dust He pinched").
     const nonSentenceEndWords = new Set([
       'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'without',
       'and', 'or', 'but', 'nor', 'as', 'if', 'so', 'yet', 'than', 'that', 'this', 'these', 'those',
@@ -1072,7 +1135,7 @@ class ValidationMethods {
       'mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'no', 'sgt', 'det', 'lt', 'capt', 'prof', 'ave', 'rd', 'blvd', 'de', 'la', 'van', 'von',
     ]);
     cleaned = cleaned.replace(
-      /\b([a-z]{2,}) (In|He|She|They|It|There|Then|Here|Outside|Inside|Beneath|Nobody|Nothing|Someone) ([a-z]{2,})\b/g,
+      /\b([a-z]{2,}|\d{4}) (In|He|She|They|It|There|Then|Here|Outside|Inside|Beneath|Nobody|Nothing|Someone|Already|Instead|Slowly|Quietly) ([a-z]{2,})\b/g,
       (full, prev, starter, nextWord) => {
         if (nonSentenceEndWords.has(prev.toLowerCase())) return full;
         return `${prev}. ${starter} ${nextWord}`;
@@ -1104,10 +1167,73 @@ class ValidationMethods {
     // Repair present-tense narrator slips outside quoted dialogue (e.g. "Ray skips" -> "Ray skipped").
     cleaned = this._repairNarratorPresentTense(cleaned);
 
-    return cleaned
+    cleaned = cleaned
       // Normalize 3+ blank lines down to a single paragraph break.
       .replace(/\n{3,}/g, '\n\n')
       .trim();
+
+    if (ensureTerminalPunctuation) {
+      cleaned = this._ensureParagraphTerminalPunctuation(cleaned);
+    }
+
+    return cleaned;
+  }
+
+  /**
+   * Guarantee every prose paragraph ends cleanly with terminal punctuation
+   * (`.`, `?`, `!`, `"`, `'`, or `…`), repairing truncated or dangling trailing commas.
+   */
+  _ensureParagraphTerminalPunctuation(prose) {
+    if (typeof prose !== 'string' || !prose.trim()) return prose;
+    return prose
+      .split(/\n\n/)
+      .map((para) => {
+        const trimmed = para.trim();
+        if (!trimmed) return '';
+        // Skip tiny synthetic test stubs or short uppercase sluglines
+        if (trimmed.length < 15 || !/[a-z]/.test(trimmed) || !/\s/.test(trimmed)) {
+          return trimmed;
+        }
+        if (/[.?!\u2026"'\u201D\u2019)]$/.test(trimmed)) {
+          return trimmed;
+        }
+        if (/[,;:]$/.test(trimmed)) {
+          return `${trimmed.slice(0, -1)}.`;
+        }
+        return `${trimmed}.`;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  /**
+   * Repair missing sentence boundaries directly after inline clue phrases
+   * (e.g. "a thin dusting of dry chalk dust Ray pinched" -> "a thin dusting of dry chalk dust. Ray pinched")
+   * while keeping every detail phrase 100% verbatim so inline highlighting always matches.
+   */
+  _repairClueSpanBoundaries(prose, details) {
+    if (typeof prose !== 'string' || !prose || !Array.isArray(details) || !details.length) {
+      return prose;
+    }
+    const skipTrailingWords = new Set([
+      'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'and', 'or', 'but',
+      'into', 'onto', 'over', 'under', 'through', 'near', 'past', 'above', 'below', 'between',
+      'is', 'was', 'were', 'had', 'has', 'have', 'said', 'asked', 'told', 'called', 'named',
+    ]);
+    let out = prose;
+    for (const d of details) {
+      const phrase = String(d?.phrase || '').trim();
+      if (phrase.length < 4 || /[.?!,;:"'\u201D]$/.test(phrase)) continue;
+      const lastWord = phrase.split(/\s+/).pop()?.toLowerCase() || '';
+      if (skipTrailingWords.has(lastWord)) continue;
+      const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const boundaryRe = new RegExp(
+        `(${escaped}) +(He|She|They|It|Ray|Coyle|His|Her|Their|The|There|Then|In|On|At|Outside|Inside|Beneath|Nobody|Nothing|Someone|After|Before|When|Where) +([a-z]{2,})\\b`,
+        'g',
+      );
+      out = out.replace(boundaryRe, '$1. $2 $3');
+    }
+    return out;
   }
 
   /**

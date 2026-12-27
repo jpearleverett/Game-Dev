@@ -77,8 +77,8 @@ export default function MenuScreen({
       >
         <Stagger reducedMotion={reducedMotion} distance={14}>
         <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>MARDEN FIELD MANUAL</Text>
-          <Text style={styles.title}>MENU</Text>
+          <Text style={styles.eyebrow}>RAY COYLE · MARDEN DOSSIER</Text>
+          <Text style={styles.title}>FIELD MANUAL</Text>
         </View>
 
         <View style={styles.section} testID="field-guide-section">

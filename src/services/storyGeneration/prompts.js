@@ -88,10 +88,10 @@ ${revealTimingRules.map((rule) => `- ${rule}`).join('\n')}
 
 <under_map_contract>
 Dead Letters is NOT a whodunit; the player maps a hidden layer of reality beneath ${setting.city}.
-- fragments: 3-5 striking anomalies noticed in this scene (symbol, place, person, phenomenon). Give each a 2-4 word label, Ray's crisp note, and a 2-5 word verbatim "phrase" lifted character-for-character from your prose.
+- fragments: 5-6 striking anomalies noticed in this scene (symbol, place, person, phenomenon), placing at least 4 core anomalies inside the SHARED OPENING prose so every branch encounters them. Give each a 2-4 word label, Ray's crisp note, and a 2-5 word verbatim "phrase" lifted character-for-character from your prose.
 - Double-mark every fragment: each fragment must ALSO appear in the matching segment's "details" array with "kind" and "evidenceCard" matching the fragment's exact "label".
 - Cross-chapter weaving: reuse exact labels from <under_map_state> whenever a motif recurs, and author at least one relation connecting a new fragment here to one the player already holds.
-- relations: author 4 relations (2 within this scene, 1 cross-chapter to a held fragment when available, 1 dangling thread naming a fragment a later scene will introduce). Follow bond grammar (SYMBOL marked into PLACE; PHENOMENON clings to PERSON; PLACE remembers PERSON; SYMBOL triggers PHENOMENON) with 2 tempting but false "falseReadings" per relation.
+- relations: author EXACTLY 4 bespoke story relations ("relations" array length 4) where EVERY "aLabel" and "bLabel" matches an exact fragment label from this scene's SHARED OPENING (or a held fragment from <under_map_state>). NEVER anchor a relation to an unseen branch-only clue that another branch skips, and NEVER emit generic placeholders like "Field cable" or "Vault index". Follow bond grammar (SYMBOL marked into PLACE; PHENOMENON clings to PERSON; PLACE remembers PERSON; SYMBOL triggers PHENOMENON) with 2 tempting but false "falseReadings" per relation.
 - echoes: when the player has mapped truths in <under_map_state>, anchor echoes.nodeRef to the MOST RECENTLY MAPPED truths (from the immediately preceding Under-Map descent, such as Part B when writing Part C) rather than repeating stale earlier truths.
 </under_map_contract>
 

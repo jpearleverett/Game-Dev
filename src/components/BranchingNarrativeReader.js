@@ -337,6 +337,7 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
   return (
     <Text
       onPress={handlePress}
+      hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
       accessibilityRole="button"
       accessibilityLabel={
         isUnderMapClue
@@ -469,6 +470,21 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
   );
 });
 
+const CHOICE_APPROACHES = [
+  {
+    tag: 'METHODICAL',
+    insight: '✦ CLUE INSIGHT · Steady trace · Grants +1 Signal Relay on the city grid.',
+  },
+  {
+    tag: 'BOLD',
+    insight: '✦ CLUE INSIGHT · Direct push · Grants +1 Clear charge on the city grid.',
+  },
+  {
+    tag: 'OBSERVANT',
+    insight: '✦ CLUE INSIGHT · Careful read · Delays rival breach on the city grid.',
+  },
+];
+
 const DecisionBlock = React.memo(function DecisionBlock({
   kicker,
   prompt,
@@ -476,6 +492,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   selectedKey,
   onSelect,
   normalizeOptionKey,
+  scenePinnedCount = 0,
 }) {
   const letters = ['A', 'B', 'C'];
   const chosen = useMemo(() => {
@@ -502,6 +519,8 @@ const DecisionBlock = React.memo(function DecisionBlock({
     );
   }
 
+  const showInsights = scenePinnedCount >= 2;
+
   return (
     <View style={styles.decisionWrap}>
       <View style={styles.decisionRuleRow}>
@@ -513,6 +532,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
       <View style={styles.decisionList}>
         {(options || []).map((option, idx) => {
           const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
+          const approach = CHOICE_APPROACHES[idx % CHOICE_APPROACHES.length];
           const labelText = option.label || option.title || `Option ${letters[idx] || idx + 1}`;
           return (
             <Pressable
@@ -532,7 +552,17 @@ const DecisionBlock = React.memo(function DecisionBlock({
               <View style={[styles.choiceLetterBadge, { borderColor: `${accent}66`, backgroundColor: `${accent}18` }]}>
                 <Text style={[styles.choiceLetterText, { color: accent }]}>{letters[idx] || idx + 1}</Text>
               </View>
-              <Text style={styles.choiceCardText}>{labelText}</Text>
+              <View style={styles.choiceTextCol}>
+                <Text style={[styles.choiceApproachTag, { color: accent }]}>
+                  {approach.tag}
+                </Text>
+                <Text style={styles.choiceCardText}>{labelText}</Text>
+                {showInsights ? (
+                  <Text style={styles.choiceInsightText} testID={`choice-insight-${idx}`}>
+                    {approach.insight}
+                  </Text>
+                ) : null}
+              </View>
               <MaterialCommunityIcons name="chevron-right" size={20} color={COLORS.textMuted} />
             </Pressable>
           );
@@ -543,9 +573,10 @@ const DecisionBlock = React.memo(function DecisionBlock({
 });
 
 /**
- * Sleek non-blocking bottom observation toast/card.
- * Leaves the prose above completely interactive for scrolling and tapping more clues,
- * immediately swapping when another clue is tapped.
+ * Flush solid non-blocking bottom observation drawer.
+ * Sits cleanly flush at bottom: 0 with safe-area padding so zero sliver of prose peeks beneath,
+ * leaves the prose above interactive for scrolling and tapping more clues,
+ * and swaps immediately when another clue is tapped.
  */
 export const ObservationToast = React.memo(function ObservationToast({
   detail,
@@ -588,20 +619,25 @@ export const ObservationToast = React.memo(function ObservationToast({
   if (!detail) return null;
 
   const isUnderMapClue = Boolean(detail.isFragment);
+  const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
+  const kindLabel = kindKey.toUpperCase();
   const baseToolMeta = isUnderMapClue
-    ? (KIND_TOOL_BADGE[detail.kind] || KIND_TOOL_BADGE.phenomenon)
+    ? (KIND_TOOL_BADGE[kindKey] || KIND_TOOL_BADGE.phenomenon)
     : null;
   const overflowMeta = isUnderMapClue && detail.overflowTool
     ? (TOOL_ID_BADGE[String(detail.overflowTool).toLowerCase()] || null)
     : null;
   const displayMeta = overflowMeta || baseToolMeta;
   const accent = isUnderMapClue ? displayMeta.color : '#CBD5E1';
+  const capCount = Number.isFinite(Number(detail.capForTool)) && Number(detail.capForTool) > 0
+    ? Number(detail.capForTool)
+    : 1;
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
     : overflowMeta
-      ? `OVERFLOW · +1 ${overflowMeta.tool} TOOL`
+      ? `OVERFLOW -> +1 ${overflowMeta.tool} TOOL`
       : detail.toolMaxed
-        ? baseToolMeta.maxedBadgeText
+        ? `${kindLabel} · ${baseToolMeta.tool} MAXED (${capCount}/${capCount})`
         : baseToolMeta.badgeText;
 
   return (
@@ -611,7 +647,7 @@ export const ObservationToast = React.memo(function ObservationToast({
         styles.obsDock,
         fixedOnWeb && Platform.OS === 'web' && styles.obsDockFixed,
         {
-          bottom: bottomOffset,
+          bottom: 0,
           opacity: animOpacity,
           transform: [{ translateY: animTranslateY }],
         },
@@ -622,6 +658,7 @@ export const ObservationToast = React.memo(function ObservationToast({
         accessibilityRole="alert"
         style={[
           styles.obsCard,
+          { paddingBottom: Math.max(bottomOffset, 18) },
           isUnderMapClue
             ? { borderColor: `${accent}55` }
             : styles.obsCardNote,
@@ -702,6 +739,7 @@ export default function BranchingNarrativeReader({
   toolClueCap = 1,
   resolveClueToolFeedback = null,
   hideInitialCueStrip = false,
+  onSealMicroMapComplete = null,
   style,
   secondChoiceLoading = false,
   secondChoiceError = null,
@@ -791,13 +829,21 @@ export default function BranchingNarrativeReader({
   useEffect(() => {
     if (!initialChoice) return;
     const initialFirst = String(initialChoice.firstChoice || '').trim().toUpperCase();
-    const initialSecondRaw = initialChoice.secondChoice || initialChoice.path || '';
-    const normalizedSecond = normalizePathKey(initialFirst, initialSecondRaw);
-    const inferredFirst = initialFirst || (normalizedSecond ? normalizedSecond.split('-')[0] : '');
+    const initialSecondRaw = String(initialChoice.secondChoice || '').trim().toUpperCase();
+    const rawPath = String(initialChoice.path || '').trim().toUpperCase();
+    const hasSecond =
+      /^1[ABC]-2[ABC]$/i.test(initialSecondRaw)
+      || /^2[ABC]$/i.test(initialSecondRaw)
+      || /^1[ABC]-2[ABC]$/i.test(rawPath);
+    const normalizedSecond = hasSecond
+      ? normalizePathKey(initialFirst, initialSecondRaw || rawPath)
+      : null;
+    const inferredFirst =
+      initialFirst
+      || (normalizedSecond ? normalizedSecond.split('-')[0] : (/^1[ABC]$/i.test(rawPath) ? rawPath : ''));
 
-    if (!inferredFirst || !normalizedSecond) return;
-    if (!firstChoiceMade) setFirstChoiceMade(inferredFirst);
-    if (!secondChoiceMade) setSecondChoiceMade(normalizedSecond);
+    if (inferredFirst && !firstChoiceMade) setFirstChoiceMade(inferredFirst);
+    if (normalizedSecond && !secondChoiceMade) setSecondChoiceMade(normalizedSecond);
   }, [initialChoice, normalizePathKey, firstChoiceMade, secondChoiceMade]);
 
   const currentMiddleSegment = useMemo(() => {
@@ -1233,12 +1279,16 @@ export default function BranchingNarrativeReader({
     const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
     let overflowTool = null;
     let toolMaxed = false;
+    let capForTool = toolClueCap;
 
     if (detail.isFragment) {
       if (typeof resolveClueToolFeedback === 'function') {
         const fb = resolveClueToolFeedback(detail) || {};
         overflowTool = fb.overflowTool || null;
         toolMaxed = Boolean(fb.toolMaxed);
+        if (Number.isFinite(Number(fb.capForTool)) && Number(fb.capForTool) > 0) {
+          capForTool = Number(fb.capForTool);
+        }
       } else {
         const priorKindCount = clueKindCounts && typeof clueKindCounts[kindKey] === 'number'
           ? clueKindCounts[kindKey]
@@ -1247,7 +1297,7 @@ export default function BranchingNarrativeReader({
       }
     }
 
-    emitObservation({ ...detail, overflowTool, toolMaxed });
+    emitObservation({ ...detail, overflowTool, toolMaxed, capForTool });
     if (!detail.isRevealed) {
       setRevealedDetails((prev) => new Set(prev).add(detail.phrase));
       if (detail.isFragment) {
@@ -1410,7 +1460,7 @@ export default function BranchingNarrativeReader({
         isFallbackArt={openingIsFallback}
         isLivePanel={Boolean(openingPanel.isLive || openingPanel.isBundled)}
         anomalyLevel={openingBeat.anomalyLevel}
-        isInking={Boolean(openingPanel.isInking)}
+        isInking={false}
         reducedMotion={reducedMotion}
         fullBleed
         showInspectHint
@@ -1451,6 +1501,7 @@ export default function BranchingNarrativeReader({
           selectedKey={firstChoiceMade}
           onSelect={handleFirstChoice}
           normalizeOptionKey={normalizeFirstKey}
+          scenePinnedCount={anomalyProgress.openingFound}
         />
       ) : null}
 
@@ -1458,7 +1509,10 @@ export default function BranchingNarrativeReader({
       {currentMiddleSegment ? (
         <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
           {showSealMicroMap ? (
-            <SealMicroMap reducedMotion={reducedMotion} />
+            <SealMicroMap
+              reducedMotion={reducedMotion}
+              onComplete={onSealMicroMapComplete}
+            />
           ) : null}
           <ComicPanelCard
             source={middlePanel.source}
@@ -1471,7 +1525,7 @@ export default function BranchingNarrativeReader({
             isFallbackArt={middleIsFallback}
             isLivePanel={Boolean(middlePanel.isLive || middlePanel.isBundled)}
             anomalyLevel={middleBeat.anomalyLevel}
-            isInking={Boolean(middlePanel.isInking)}
+            isInking={false}
             reducedMotion={reducedMotion}
             fullBleed
             showInspectHint
@@ -1499,6 +1553,7 @@ export default function BranchingNarrativeReader({
           selectedKey={secondChoiceMade}
           onSelect={handleSecondChoice}
           normalizeOptionKey={normalizeSecondKey}
+          scenePinnedCount={anomalyProgress.found}
         />
       ) : null}
 
@@ -1517,7 +1572,7 @@ export default function BranchingNarrativeReader({
               isFallbackArt={endingIsFallback}
               isLivePanel={Boolean(endingPanel.isLive || endingPanel.isBundled)}
               anomalyLevel={endingBeat.anomalyLevel}
-              isInking={Boolean(endingPanel.isInking)}
+              isInking={false}
               reducedMotion={reducedMotion}
               fullBleed
               showInspectHint
@@ -1681,35 +1736,35 @@ const styles = StyleSheet.create({
   proseParagraph: {
     fontFamily: FONTS.primary,
     fontSize: 17,
-    lineHeight: 32,
+    lineHeight: 35,
     color: '#EFE6D8',
   },
   proseParagraphHighContrast: {
     color: '#FFFFFF',
     fontSize: 18,
-    lineHeight: 34,
+    lineHeight: 37,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
     fontSize: 31,
-    lineHeight: 32,
+    lineHeight: 35,
     color: COLORS.amberLight,
   },
   inlinePhrase: {
     fontWeight: '600',
-    minHeight: 40,
-    borderRadius: 6,
+    minHeight: 36,
+    borderRadius: 5,
     paddingHorizontal: 5,
-    paddingVertical: 5,
+    paddingVertical: 3,
     borderBottomWidth: 1.5,
     overflow: 'visible',
   },
   inlineNotePhrase: {
     fontWeight: '500',
-    minHeight: 40,
+    minHeight: 36,
     borderRadius: 5,
     paddingHorizontal: 5,
-    paddingVertical: 5,
+    paddingVertical: 3,
     borderBottomWidth: 1,
     overflow: 'visible',
   },
@@ -1776,12 +1831,29 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 13,
   },
-  choiceCardText: {
+  choiceTextCol: {
     flex: 1,
+    gap: 2,
+  },
+  choiceApproachTag: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 1.5,
+    opacity: 0.9,
+  },
+  choiceCardText: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 15,
     lineHeight: 21,
     color: COLORS.offWhite,
+  },
+  choiceInsightText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 0.25,
+    color: COLORS.amberLight,
+    marginTop: 3,
   },
   chosenWrap: {
     paddingHorizontal: 20,
@@ -1863,8 +1935,9 @@ const styles = StyleSheet.create({
   },
   obsDock: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: 'center',
     zIndex: 40,
     elevation: 18,
@@ -1874,23 +1947,29 @@ const styles = StyleSheet.create({
   },
   obsCard: {
     width: '100%',
-    maxWidth: 460,
-    paddingHorizontal: 16,
+    maxWidth: 540,
+    paddingHorizontal: 18,
     paddingTop: 14,
-    paddingBottom: 14,
-    borderRadius: 16,
-    backgroundColor: '#16121C',
-    borderWidth: 1,
+    paddingBottom: 18,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    backgroundColor: '#141118',
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 0,
     overflow: 'hidden',
     gap: 6,
     shadowColor: '#000',
-    shadowOpacity: 0.62,
+    shadowOpacity: 0.72,
     shadowRadius: 24,
-    shadowOffset: { width: 0, height: -4 },
+    shadowOffset: { width: 0, height: -6 },
     elevation: 18,
   },
   obsCardNote: {
-    backgroundColor: '#14171E',
+    backgroundColor: '#13161E',
     borderColor: 'rgba(203, 213, 225, 0.34)',
   },
   obsTopRule: {

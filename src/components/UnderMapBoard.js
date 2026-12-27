@@ -60,6 +60,8 @@ export default function UnderMapBoard({
   reducedMotion = false,
   celebrateMastery = false,
   previewTelegraph = null,
+  lockedPulsePairId = null,
+  containedPulse = false,
   onStartDrag,
   onDragEnter,
   onEndDrag,
@@ -93,6 +95,7 @@ export default function UnderMapBoard({
   callbacksRef.current = { onStartDrag, onDragEnter, onEndDrag, onCellTap, onInspectAnchor, size, cellSize, activeTool };
 
   const pulse = useRef(new Animated.Value(0)).current;
+  const lockBurst = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reducedMotion) {
       pulse.setValue(0.5);
@@ -107,6 +110,25 @@ export default function UnderMapBoard({
     loop.start();
     return () => loop.stop();
   }, [pulse, reducedMotion]);
+
+  // Crisp 320ms circuit-lock / rival-contained kinetic gold burst
+  useEffect(() => {
+    if (!lockedPulsePairId && !containedPulse) {
+      lockBurst.setValue(0);
+      return undefined;
+    }
+    if (reducedMotion) {
+      lockBurst.setValue(0.65);
+      return undefined;
+    }
+    lockBurst.setValue(0);
+    const anim = Animated.sequence([
+      Animated.timing(lockBurst, { toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(lockBurst, { toValue: 0, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [containedPulse, lockBurst, lockedPulsePairId, reducedMotion]);
 
   const measureBoard = useCallback(() => {
     const node = gridRef.current;
@@ -267,6 +289,12 @@ export default function UnderMapBoard({
     return set;
   }, [effectiveTelegraph, telegraphSteps]);
 
+  const dangerLandmarkKeySet = useMemo(() => {
+    const set = new Set();
+    (effectiveTelegraph?.dangerLandmarkKeys || []).forEach((k) => set.add(k));
+    return set;
+  }, [effectiveTelegraph]);
+
   const stunnedBreachCells = useMemo(() => {
     const list = [];
     for (let r = 0; r < cells.length; r += 1) {
@@ -311,6 +339,9 @@ export default function UnderMapBoard({
 
   const threatPulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0.96] });
   const targetPulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.48, 1] });
+  const lockPulseScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [1, 1.2] });
+  const lockRingScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.48] });
+  const lockRingOpacity = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0, 0.95] });
   const [boardLayoutReady, setBoardLayoutReady] = useState(false);
 
   const handleLayout = useCallback(() => {
@@ -518,6 +549,15 @@ export default function UnderMapBoard({
                         />
                       ) : null}
 
+                      {/* Secondary crimson-amber danger halo on unlinked landmarks within 2 steps of crimson ink or secondary breach */}
+                      {pair && !pairLocked && !pairClaimed && dangerLandmarkKeySet.has(k) && !pairThreatened ? (
+                        <Animated.View
+                          testID={`danger-halo-${r}-${c}`}
+                          pointerEvents="none"
+                          style={[styles.secondaryDangerRing, { opacity: threatPulseOpacity }]}
+                        />
+                      ) : null}
+
                       {/* Anchor placeholder z-index metadata stored; rendered above SVG lines below */}
                       {pairThreatened ? (
                         <Animated.View
@@ -567,21 +607,25 @@ export default function UnderMapBoard({
                 />
               ))}
 
-              {/* Locked glowing conduits */}
+              {/* Locked glowing lines (with vivid gold outer energy pulse on newly locked circuit) */}
               {Object.entries(lockedPaths).map(([pairId, pts]) => {
                 const pair = pairById[pairId];
                 if (!pair || !Array.isArray(pts) || pts.length < 2) return null;
                 const d = buildSvgPath(pts, cellSize);
+                const justLocked = lockedPulsePairId === pairId;
                 return (
                   <React.Fragment key={`lock-${pairId}`}>
-                    <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter} strokeLinecap="round" strokeLinejoin="round" opacity={0.22} />
+                    {justLocked ? (
+                      <Path d={d} fill="none" stroke="#F1C572" strokeWidth={strokeOuter * 1.35} strokeLinecap="round" strokeLinejoin="round" opacity={0.48} />
+                    ) : null}
+                    <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter} strokeLinecap="round" strokeLinejoin="round" opacity={justLocked ? 0.42 : 0.22} />
                     <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" opacity={0.96} />
-                    <Path d={d} fill="none" stroke="#FFFBF5" strokeWidth={strokeCore} strokeLinecap="round" strokeLinejoin="round" opacity={0.72} />
+                    <Path d={d} fill="none" stroke={justLocked ? '#FDE68A' : '#FFFBF5'} strokeWidth={justLocked ? strokeCore * 1.5 : strokeCore} strokeLinecap="round" strokeLinejoin="round" opacity={justLocked ? 0.95 : 0.72} />
                   </React.Fragment>
                 );
               })}
 
-              {/* Active draft preview conduit */}
+              {/* Active draft preview line */}
               {draft && Array.isArray(draft.path) && draft.path.length >= 2 ? (() => {
                 const pair = pairById[draft.pairId];
                 if (!pair) return null;
@@ -603,7 +647,7 @@ export default function UnderMapBoard({
                 );
               })() : null}
 
-              {/* Subtle bridge arch indicators over crossing conduits */}
+              {/* Subtle bridge arch indicators over crossing lines */}
               {Object.keys(bridges).map((bk) => {
                 const [br, bc] = bk.split(',').map(Number);
                 const x = bc * cellSize + 5;
@@ -634,6 +678,7 @@ export default function UnderMapBoard({
               const locked = Boolean(lockedPaths[pair.pairId]);
               const claimed = Boolean(claimedByRival[pair.pairId]);
               const drafting = draft?.pairId === pair.pairId;
+              const justLocked = lockedPulsePairId === pair.pairId;
               const unifiedIcon = pair.pairIcon || pair.aIcon || pair.bIcon || 'compass-outline';
               return [
                 { end: 'a', pos: pair.a },
@@ -643,56 +688,76 @@ export default function UnderMapBoard({
                 const cy = (pos.r + 0.5) * cellSize;
                 const rescueTarget = claimed && validTargets.has(cellKey(pos.r, pos.c));
                 return (
-                  <View
-                    key={`${pair.pairId}-${end}`}
-                    style={[
-                      styles.medallion,
-                      {
-                        width: medallionSize,
-                        height: medallionSize,
-                        borderRadius: medallionSize / 2,
-                        left: cx - medallionSize / 2,
-                        top: cy - medallionSize / 2,
-                        borderColor: rescueTarget
-                          ? '#C4B5FD'
-                          : claimed
-                            ? '#FF4D6D'
-                            : drafting
-                              ? '#FFFFFF'
-                              : pair.color,
-                        backgroundColor: rescueTarget
-                          ? '#2E1848'
-                          : claimed
-                            ? '#2A0D16'
-                            : locked
-                              ? pair.color
-                              : '#131524',
-                        shadowColor: rescueTarget ? '#A78BFA' : claimed ? '#FF4D6D' : pair.color,
-                        shadowOpacity: rescueTarget || locked || drafting ? 0.8 : 0.42,
-                        transform: [{ scale: drafting || rescueTarget ? 1.09 : 1 }],
-                      },
-                    ]}
-                  >
-                    <MaterialCommunityIcons
-                      name={claimed ? (rescueTarget ? 'fire' : 'close-thick') : unifiedIcon}
-                      size={iconSize}
-                      color={rescueTarget ? '#E9DDFF' : claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
-                    />
-                    {/* Corner pair glyph badge (always legible & colorblind friendly) */}
-                    <View
+                  <React.Fragment key={`${pair.pairId}-${end}`}>
+                    {justLocked ? (
+                      <Animated.View
+                        testID={`lock-pulse-${pair.pairId}-${end}`}
+                        style={[
+                          styles.lockBurstRing,
+                          {
+                            width: medallionSize + 10,
+                            height: medallionSize + 10,
+                            borderRadius: (medallionSize + 10) / 2,
+                            left: cx - (medallionSize + 10) / 2,
+                            top: cy - (medallionSize + 10) / 2,
+                            opacity: lockRingOpacity,
+                            transform: [{ scale: lockRingScale }],
+                          },
+                        ]}
+                      />
+                    ) : null}
+                    <Animated.View
                       style={[
-                        styles.glyphTag,
+                        styles.medallion,
                         {
-                          backgroundColor: rescueTarget ? '#A78BFA' : claimed ? '#FF4D6D' : pair.color,
-                          borderColor: '#0A0B14',
+                          width: medallionSize,
+                          height: medallionSize,
+                          borderRadius: medallionSize / 2,
+                          left: cx - medallionSize / 2,
+                          top: cy - medallionSize / 2,
+                          borderColor: justLocked
+                            ? '#F1C572'
+                            : rescueTarget
+                              ? '#C4B5FD'
+                              : claimed
+                                ? '#FF4D6D'
+                                : drafting
+                                  ? '#FFFFFF'
+                                  : pair.color,
+                          backgroundColor: rescueTarget
+                            ? '#2E1848'
+                            : claimed
+                              ? '#2A0D16'
+                              : locked
+                                ? pair.color
+                                : '#131524',
+                          shadowColor: justLocked ? '#F1C572' : rescueTarget ? '#A78BFA' : claimed ? '#FF4D6D' : pair.color,
+                          shadowOpacity: justLocked || rescueTarget || locked || drafting ? 0.85 : 0.42,
+                          transform: [{ scale: justLocked ? lockPulseScale : drafting || rescueTarget ? 1.09 : 1 }],
                         },
                       ]}
                     >
-                      <Text style={styles.glyphTagText}>
-                        {locked ? '✓' : colorBlindMode ? `${pair.glyph}${end === 'a' ? '1' : '2'}` : pair.glyph}
-                      </Text>
-                    </View>
-                  </View>
+                      <MaterialCommunityIcons
+                        name={claimed ? (rescueTarget ? 'fire' : 'close-thick') : unifiedIcon}
+                        size={iconSize}
+                        color={rescueTarget ? '#E9DDFF' : claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
+                      />
+                      {/* Corner pair glyph badge (always legible & colorblind friendly) */}
+                      <View
+                        style={[
+                          styles.glyphTag,
+                          {
+                            backgroundColor: rescueTarget ? '#A78BFA' : claimed ? '#FF4D6D' : pair.color,
+                            borderColor: '#0A0B14',
+                          },
+                        ]}
+                      >
+                        <Text style={styles.glyphTagText}>
+                          {locked ? '✓' : colorBlindMode ? `${pair.glyph}${end === 'a' ? '1' : '2'}` : pair.glyph}
+                        </Text>
+                      </View>
+                    </Animated.View>
+                  </React.Fragment>
                 );
               });
             })}
@@ -766,6 +831,14 @@ export default function UnderMapBoard({
                 </View>
               );
             })}
+
+            {/* Crisp 320ms golden shimmer pulse when RIVAL CONTAINED triggers */}
+            {containedPulse && !celebrateMastery ? (
+              <Animated.View
+                testID="board-contained-glow"
+                style={[styles.masteryGlowOverlay, { opacity: lockRingOpacity }]}
+              />
+            ) : null}
 
             {/* Full-board weathered gold highlight during 900ms Mastery win beat */}
             {celebrateMastery ? (
@@ -985,6 +1058,21 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1.5,
     borderColor: 'rgba(255, 77, 109, 0.75)',
+  },
+  secondaryDangerRing: {
+    ...StyleSheet.absoluteFill,
+    margin: 2,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(245, 158, 11, 0.86)',
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+  },
+  lockBurstRing: {
+    position: 'absolute',
+    borderWidth: 2.5,
+    borderColor: '#F1C572',
+    backgroundColor: 'rgba(241, 197, 114, 0.22)',
   },
   medallion: {
     position: 'absolute',

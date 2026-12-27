@@ -127,53 +127,58 @@ const KIND_ICON = {
   [FRAGMENT_KIND.PHENOMENON]: 'shimmer',
 };
 
+export const STORY_EDGE_LABELS = {
+  methodical: 'METHODICAL ROUTE · +1 SIGNAL RELAY',
+  bold: 'BOLD ROUTE · +1 CLEAR CHARGE',
+  observant: 'OBSERVANT ROUTE · BREACH DELAYED',
+};
+
 /**
- * Crisp dossier-note Marden noir revelations (zero Mad-Libs, zero em dashes).
- * Each template cites both labels cleanly as a case-file header so dates, names,
- * phrases, and places always read like authentic noir field notes.
+ * Pure standalone Marden noir revelations (zero bracketed prefixes, zero Mad-Libs, zero em dashes).
+ * Each pool delivers razor-sharp detective prose matched to clue kind.
  */
 export const DRIFT_REVELATION_POOLS = {
   place: [
-    (a, b) => `Survey note (${a} / ${b}): The service alley connecting these blocks vanished from the 1952 city plat, yet both keys still turn its lock.`,
-    (a, b) => `Harbor plat (${a} / ${b}): A bricked drainage cut runs between both sites in damp silver chalk that refuses to wash away.`,
-    (a, b) => `Field log (${a} / ${b}): Follow the salt draft between these addresses and the masonry yields a cellar door no resident admits exists.`,
-    (a, b) => `Transit trace (${a} / ${b}): The freight cut between these quarters was bricked over in '52, yet fresh rain tracks cross it nightly.`,
-    (a, b) => `Night watch (${a} / ${b}): Dock patrol logs show harbor fog lifts first along the unmapped seam between these two streets.`,
-    (a, b) => `Tide check (${a} / ${b}): At dead low water, the storm culverts beneath both locations echo in lockstep.`,
+    () => 'The service alley linking these blocks vanished from the 1952 city plat, yet both keys still turn its lock.',
+    () => 'A bricked drainage cut runs between both sites in damp silver chalk that refuses to wash away.',
+    () => 'Follow the salt draft between these addresses and the masonry yields a cellar door no resident admits exists.',
+    () => 'The freight cut between these quarters was bricked over in 1952, yet fresh rain tracks cross it nightly.',
+    () => 'Dock patrol logs show harbor fog lifts first along the unmapped seam between these two streets.',
+    () => 'At dead low water, the storm culverts beneath both locations echo in lockstep.',
   ],
   person: [
-    (a, b) => `Annex file (${a} / ${b}): Old clerks filed both references inside a single gray folder nobody on the current payroll can pull.`,
-    (a, b) => `Margin note (${a} / ${b}): Every penciled annotation around this witness circles back to the same missing dockside transfer.`,
-    (a, b) => `Case ledger (${a} / ${b}): Ray's carbon log links both entries to the third night the harbor signal bell rang without a ship in sight.`,
-    (a, b) => `Civic roll (${a} / ${b}): Whoever struck this name from the 1952 register pinned the matching stub to the back of the sheet.`,
-    (a, b) => `Dockside tip (${a} / ${b}): Ask along the cannery piers and the room goes quiet the instant these two leads land on the table together.`,
-    (a, b) => `Cross-reference (${a} / ${b}): Nothing in the public directory joins these entries, yet both carry the same crescent annex stamp.`,
+    () => 'Old annex clerks buried both references inside a gray folder nobody on the current payroll can pull.',
+    () => 'Every penciled annotation around this witness circles back to the same missing dockside transfer.',
+    () => 'Ray’s carbon log links both leads to the third night the harbor signal bell rang without a ship in sight.',
+    () => 'Whoever struck that name from the 1952 register pinned the matching stub to the back of the sheet.',
+    () => 'Ask along the cannery piers and the room goes quiet the instant these two leads land on the table together.',
+    () => 'Nothing in the public directory joins these entries, yet both carry the same crescent annex stamp.',
   ],
   symbol: [
-    (a, b) => `Desk lamp check (${a} / ${b}): Tilt the paper away from direct glare and both marks reveal the same salt-rimmed municipal watermark.`,
-    (a, b) => `Catalog slip (${a} / ${b}): Both exhibits were logged under a clerk's counter stamp dated three days ahead of tonight.`,
-    (a, b) => `Blotter match (${a} / ${b}): Set these side by side under amber glass and the silver ink settles into a forgotten street number.`,
-    (a, b) => `Vault stamp (${a} / ${b}): Both pieces bear the notched brass punch used on sealed waterfront transfers during the '52 audit.`,
-    (a, b) => `Redacted margin (${a} / ${b}): Align the two exhibits and the censored ink across the bottom line finishes its own sentence.`,
-    (a, b) => `Archive receipt (${a} / ${b}): Both entries cleared the harbor exchange on the same rain-soaked Tuesday nobody remembers.`,
+    () => 'Tilt the paper away from the desk lamp and both marks reveal the same salt-rimmed municipal watermark.',
+    () => 'Both exhibits cleared an annex counter stamp dated three days ahead of tonight.',
+    () => 'Set these side by side under amber glass and the silver ink settles into a forgotten street number.',
+    () => 'Both pieces bear the notched brass punch used on sealed waterfront transfers during the 1952 audit.',
+    () => 'Align the two exhibits and the censored ink across the bottom margin finishes its own sentence.',
+    () => 'Both entries cleared the harbor exchange on the same rain-soaked Tuesday nobody remembers.',
   ],
   phenomenon: [
-    (a, b) => `Anomaly log (${a} / ${b}): Whenever this disturbance rises off the bay, the harbor clock drops three full seconds without skipping a chime.`,
-    (a, b) => `Tide table (${a} / ${b}): Marden's printed harbor schedule omits the exact minute when these two signs overlap.`,
-    (a, b) => `Night report (${a} / ${b}): Ray's pocket notebook pairs both readings on every evening the cannery turbines fall silent.`,
-    (a, b) => `Blueprint check (${a} / ${b}): The brass compass stops trembling the instant this circuit locks across the wet paper.`,
-    (a, b) => `Streetlight log (${a} / ${b}): Gaslamps along the lower wharf burn cooler than the rain whenever these two leads align.`,
-    (a, b) => `Ferry log (${a} / ${b}): Night deckhands record both anomalies in the same margin column before the breakwater bell sounds.`,
+    () => 'Whenever this disturbance lifts off the bay, the harbor clock drops three full seconds without skipping a chime.',
+    () => 'Marden’s printed harbor schedule omits the exact minute when these two signs overlap.',
+    () => 'Ray’s pocket notebook pairs both readings on every evening the cannery turbines fall silent.',
+    () => 'The brass compass stops trembling the instant this line locks across the wet blueprint.',
+    () => 'Gaslamps along the lower wharf burn cooler than the rain whenever these two leads align.',
+    () => 'Night deckhands record both anomalies in the same margin column before the breakwater bell sounds.',
   ],
   general: [
-    (a, b) => `Case thread (${a} / ${b}): Both leads anchor a forgotten block of Lower Marden that civic surveyors wrote out of the books in 1952.`,
-    (a, b) => `Dossier match (${a} / ${b}): Nothing on the surface map connects these entries, which is precisely how you know the seam is real.`,
-    (a, b) => `Ledger note (${a} / ${b}): Pair these slips on the blotter and the missing harbor quarter snaps sharply back into focus.`,
-    (a, b) => `Ink trace (${a} / ${b}): The line holds steady now, pinning a stray clue back onto Marden's hidden street grid.`,
-    (a, b) => `Annex audit (${a} / ${b}): Whoever redrew the waterfront records kept these two files apart, and still missed the joint between them.`,
-    (a, b) => `Field cable (${a} / ${b}): Cross-referencing these entries makes the rival margin notes break off cleanly mid-line.`,
-    (a, b) => `Postmark check (${a} / ${b}): Once this circuit locks, the stray dead-letter dates stop drifting out of sequence.`,
-    (a, b) => `Vault index (${a} / ${b}): On the blueprint, these two leads balance like twin counterweights inside a sealed annex door.`,
+    () => 'Both leads anchor a forgotten block of Lower Marden that civic surveyors wrote out of the books in 1952.',
+    () => 'Nothing on the surface map connects these entries, which is precisely how you know the seam is real.',
+    () => 'Pair these slips on the blotter and the missing harbor quarter snaps sharply back into focus.',
+    () => 'The line holds steady now, pinning a stray clue back onto Marden’s hidden street grid.',
+    () => 'Whoever redrew the waterfront records kept these two files apart, and still missed the joint between them.',
+    () => 'Cross-referencing these entries makes the rival margin notes break off cleanly mid-line.',
+    () => 'Once this circuit locks, the stray dead-letter dates stop drifting out of sequence.',
+    () => 'On the wet blueprint, these two leads balance like twin counterweights inside a sealed annex door.',
   ],
 };
 
@@ -402,6 +407,114 @@ export const PRACTICE_PAIRS = [
     aKind: FRAGMENT_KIND.PERSON,
     bKind: FRAGMENT_KIND.PLACE,
   },
+  {
+    aLabel: 'Customs Wax Stamp',
+    bLabel: 'Sunken Berth Nine',
+    aDetail: 'Heavy brass signet engraved with a harbor crescent no living notary recognizes.',
+    bDetail: 'Flooded concrete slip where mooring ropes still tighten at midnight.',
+    revelation: 'Goods sealed with that brass crescent never entered Marden through any dock above water.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Harbor Pilot Cap',
+    bLabel: 'Fog-Bound Breakwater',
+    aDetail: 'Salt-stiffened wool cap left dry on a bench soaked by four hours of squall.',
+    bDetail: 'Granite jetty where lantern signals answer even when the lighthouse is dark.',
+    revelation: 'The harbor pilot still guides midnight launches along a channel dredged off every civic map.',
+    aKind: FRAGMENT_KIND.PERSON,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Brass Pneumatic Tube',
+    bLabel: 'Basement Sorting Cage',
+    aDetail: 'Tarnished dispatch pipe embedded behind the old telegraph counter.',
+    bDetail: 'Wire-mesh mail crib locked from the inside with a key nobody carries.',
+    revelation: 'Canisters still drop through that pipe at four in the morning, warm from a furnace two streets down.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Uncanceled Ten-Cent Stamp',
+    bLabel: 'Postmark Die Seven',
+    aDetail: 'Carmine engraving of the Marden viaduct printed six months before ground broke.',
+    bDetail: 'Steel cancelling head filed smooth on the year digit so every letter reads timeless.',
+    revelation: 'Whoever runs Die Seven decides which day an envelope arrives, not when it was mailed.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.SYMBOL,
+  },
+  {
+    aLabel: 'Night Watch Roster',
+    bLabel: 'Locked Boiler Room',
+    aDetail: 'Clipped time-card sheet signed by a guard who retired before the annex opened.',
+    bDetail: 'Sub-basement iron door vibrating with steam pressure inside a condemned block.',
+    revelation: 'The night watchman is still punching in for a boiler room that heats three phantom floors.',
+    aKind: FRAGMENT_KIND.PERSON,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Cracked Compass Glass',
+    bLabel: 'Canal Lock Four',
+    aDetail: 'Pocket brass dial whose needle settles dead east whenever rain hits brick.',
+    bDetail: 'Timber sluice gate silted shut since the cannery strike of 1951.',
+    revelation: 'Follow that stubborn eastern needle and the silted sluice hides an iron stair descending dry.',
+    aKind: FRAGMENT_KIND.PHENOMENON,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Salt-Crusted Bootprint',
+    bLabel: 'Freight Elevator Gate',
+    aDetail: 'Single damp tread left on a third-floor landing far from any open window.',
+    bDetail: 'Scissor-iron cage whose indicator needle points to a sub-level marked zero.',
+    revelation: 'Someone rode the freight cage straight up from the seawall without waking a soul on the street.',
+    aKind: FRAGMENT_KIND.PHENOMENON,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Damp Telegraph Tape',
+    bLabel: 'Cannery Clocktower',
+    aDetail: 'Perforated paper ribbon spitting three identical harbor coordinates every hour.',
+    bDetail: 'Slate-roofed bell tower whose minute hand skips from twelve to fourteen.',
+    revelation: 'Those two missing minutes are the only window when the cannery wire speaks clear.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Unclaimed Hatcheck Stub',
+    bLabel: 'Velvet Mezzanine Booth',
+    aDetail: 'Numbered pasteboard ticket folded around a silver dime from 1948.',
+    bDetail: 'Corner banquette upstairs at the Harbor Club reserved every Friday under a dead name.',
+    revelation: 'The coat never left the checkroom because its owner walked out through the back stairwell.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Notched Brass Token',
+    bLabel: 'Old Ferry Ticket Window',
+    aDetail: 'Heavy transit slug stamped for a late crossing to North Breakwater.',
+    bDetail: 'Boarded oak booth smelling of wet cedar and fresh printer’s ink.',
+    revelation: 'Slide the notched token under the boarded sill and the booth lamp flickers on for ten seconds.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Torn Harbor Chart',
+    bLabel: 'Submerged Seawall Arch',
+    aDetail: 'Linen sounding map missing a neat square right across Lower Fulton.',
+    bDetail: 'Brick culvert mouth visible only during the lowest November spring tide.',
+    revelation: 'The missing square on the linen chart is the exact span arched beneath the seawall bricks.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Silver-Backed Mirror',
+    bLabel: 'Annex Vestibule Door',
+    aDetail: 'Pocket vanity glass reflecting corridor sconces that were pulled out years ago.',
+    bDetail: 'Frosted mahogany door locked behind a brass mail slot cold as winter iron.',
+    revelation: 'Hold the mirror up to the vestibule glass and the corridor inside still burns full gaslight.',
+    aKind: FRAGMENT_KIND.PHENOMENON,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
 ];
 
 export const cellKey = (r, c) => `${r},${c}`;
@@ -530,12 +643,12 @@ export function getBoardSpec({
       return {
         size: 6,
         targetPairs: 4,
-        breachCount: 1,
+        breachCount: 2,
         relayCount: 1,
         barricadeCount: 4,
         surgeSteps: 2,
         difficulty: diff,
-        actLabel: 'ISSUE 01·B · 6×6',
+        actLabel: 'ISSUE 01·B · 6×6 · DUAL BREACH',
       };
     }
     return {
@@ -608,6 +721,16 @@ const KIND_TO_TOOL = {
   [FRAGMENT_KIND.PHENOMENON]: 'purge',
 };
 
+function fragmentMatchesCase(f, targetCaseUpper) {
+  if (!f || !targetCaseUpper) return false;
+  if (String(f.caseNumber || '').trim().toUpperCase() === targetCaseUpper) return true;
+  if (String(f.lastCaseNumber || '').trim().toUpperCase() === targetCaseUpper) return true;
+  if (Array.isArray(f.discoveredInCases)) {
+    return f.discoveredInCases.some((cn) => String(cn || '').trim().toUpperCase() === targetCaseUpper);
+  }
+  return false;
+}
+
 function filterFragmentsForCase(frags, caseNumber) {
   if (!caseNumber) return frags;
   const target = String(caseNumber).trim().toUpperCase();
@@ -623,15 +746,7 @@ function filterFragmentsForCase(frags, caseNumber) {
   ));
   if (!hasCaseMeta) return frags;
 
-  return frags.filter((f) => {
-    if (!f) return false;
-    if (String(f.caseNumber || '').trim().toUpperCase() === target) return true;
-    if (String(f.lastCaseNumber || '').trim().toUpperCase() === target) return true;
-    if (Array.isArray(f.discoveredInCases)) {
-      return f.discoveredInCases.some((cn) => String(cn || '').trim().toUpperCase() === target);
-    }
-    return false;
-  });
+  return frags.filter((f) => fragmentMatchesCase(f, target));
 }
 
 function orderDistinctFragmentsForEconomy(frags) {
@@ -665,7 +780,7 @@ function orderDistinctFragmentsForEconomy(frags) {
 /**
  * Single source of truth for per-case tactical Clue Tool economy across CaseFileScreen & UnderMapScreen.
  *
- * Returns `{ tools, rawEarned, overflowAwards, specialtyAward, floorApplied, dailyBonusTool, dailyBonusTools, caseFragmentCount, atTotalClueCap }`:
+ * Returns `{ tools, rawEarned, toolCaps, fragmentAwardsByKey, overflowAwards, specialtyAward, floorApplied, dailyBonusTool, dailyBonusTools, caseFragmentCount, atTotalClueCap }`:
  *  - Filters `map.fragments` to `caseNumber` whenever `caseNumber` is provided and fragments carry case metadata.
  *  - Grants `+1` to each clue's primary tool up to `STORY_TOOL_CLUE_CAP` (1).
  *  - Duplicate clue kinds smartly overflow `+1` into the next uncharged tool (`['bridge','clear','freeze','purge']`).
@@ -685,6 +800,7 @@ export function computeCaseToolDetails(map, {
 
   const rawEarned = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
   const overflowAwards = [];
+  const recordedAwards = [];
   let specialtyAward = null;
   let floorApplied = false;
   let caseFragmentCount = 0;
@@ -703,34 +819,59 @@ export function computeCaseToolDetails(map, {
       const primary = KIND_TO_TOOL[f.kind];
       if (!primary) continue;
 
+      let grantedToolId = null;
+      let wasOverflow = false;
+      let wasSpecialty = false;
+      let capped = false;
+      let chargeAfter = rawEarned[primary];
+
       if (rawEarned[primary] < STORY_TOOL_CLUE_CAP) {
         rawEarned[primary] += 1;
-        continue;
+        grantedToolId = primary;
+        chargeAfter = rawEarned[primary];
+      } else {
+        const overflowTarget = TOOL_IDS.find((tid) => rawEarned[tid] === 0);
+        if (overflowTarget) {
+          rawEarned[overflowTarget] += 1;
+          grantedToolId = overflowTarget;
+          wasOverflow = true;
+          chargeAfter = rawEarned[overflowTarget];
+          overflowAwards.push({
+            fragmentId: f.id || null,
+            fragmentLabel: f.label || '',
+            kind: f.kind,
+            fromTool: primary,
+            toTool: overflowTarget,
+          });
+        } else {
+          const totalEarned = rawEarned.bridge + rawEarned.clear + rawEarned.freeze + rawEarned.purge;
+          if (totalEarned < STORY_TOOL_TOTAL_CLUE_CAP && rawEarned[primary] < 2) {
+            rawEarned[primary] += 1;
+            grantedToolId = primary;
+            wasSpecialty = true;
+            chargeAfter = rawEarned[primary];
+            specialtyAward = {
+              fragmentId: f.id || null,
+              fragmentLabel: f.label || '',
+              kind: f.kind,
+              toTool: primary,
+            };
+          } else {
+            capped = true;
+            chargeAfter = rawEarned[primary];
+          }
+        }
       }
 
-      const overflowTarget = TOOL_IDS.find((tid) => rawEarned[tid] === 0);
-      if (overflowTarget) {
-        rawEarned[overflowTarget] += 1;
-        overflowAwards.push({
-          fragmentId: f.id || null,
-          fragmentLabel: f.label || '',
-          kind: f.kind,
-          fromTool: primary,
-          toTool: overflowTarget,
-        });
-        continue;
-      }
-
-      const totalEarned = rawEarned.bridge + rawEarned.clear + rawEarned.freeze + rawEarned.purge;
-      if (totalEarned < STORY_TOOL_TOTAL_CLUE_CAP && rawEarned[primary] < 2) {
-        rawEarned[primary] += 1;
-        specialtyAward = {
-          fragmentId: f.id || null,
-          fragmentLabel: f.label || '',
-          kind: f.kind,
-          toTool: primary,
-        };
-      }
+      recordedAwards.push({
+        frag: f,
+        nativeToolId: primary,
+        grantedToolId,
+        wasOverflow,
+        wasSpecialty,
+        capped,
+        chargeAfter,
+      });
     }
   }
 
@@ -755,22 +896,55 @@ export function computeCaseToolDetails(map, {
   // Daily banked bonus grants an extra tactical tool charge (preferring purge then bridge).
   const bonus = Math.max(0, Number(dailyBonus) || 0);
   const dailyBonusTools = [];
+  const dailyBonusCounts = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
   for (let i = 0; i < bonus; i += 1) {
     const tid = i % 2 === 0 ? 'purge' : 'bridge';
     tools[tid] = Math.min(STORY_TOOL_MAX_CAP, tools[tid] + 1);
+    dailyBonusCounts[tid] += 1;
     dailyBonusTools.push(tid);
+  }
+
+  const finalTools = {
+    bridge: Math.min(STORY_TOOL_MAX_CAP, tools.bridge),
+    clear: Math.min(STORY_TOOL_MAX_CAP, tools.clear),
+    freeze: Math.min(STORY_TOOL_MAX_CAP, tools.freeze),
+    purge: Math.min(STORY_TOOL_MAX_CAP, tools.purge),
+  };
+
+  // Effective per-tool caps on this chapter (1 base, 2 for specialty or +1 Daily bonus, 3 max)
+  const toolCaps = {};
+  for (const tid of TOOL_IDS) {
+    const baseClueCap = (specialtyAward?.toTool === tid || rawEarned[tid] >= 2) ? 2 : STORY_TOOL_CLUE_CAP;
+    const rawCap = Math.min(STORY_TOOL_MAX_CAP, baseClueCap + dailyBonusCounts[tid]);
+    toolCaps[tid] = Math.min(STORY_TOOL_MAX_CAP, Math.max(rawCap, finalTools[tid]));
+  }
+
+  // Map every counted fragment by lowercase label AND lowercase id to its exact tool grant
+  const fragmentAwardsByKey = {};
+  for (const rec of recordedAwards) {
+    const effectiveTool = rec.grantedToolId || rec.nativeToolId;
+    const entry = {
+      nativeToolId: rec.nativeToolId,
+      grantedToolId: rec.grantedToolId,
+      wasOverflow: rec.wasOverflow,
+      wasSpecialty: rec.wasSpecialty,
+      capped: rec.capped,
+      chargeAfter: rec.chargeAfter,
+      capForTool: toolCaps[effectiveTool] || STORY_TOOL_CLUE_CAP,
+    };
+    const labelKey = String(rec.frag.label || '').trim().toLowerCase();
+    const idKey = String(rec.frag.id || '').trim().toLowerCase();
+    if (labelKey) fragmentAwardsByKey[labelKey] = entry;
+    if (idKey) fragmentAwardsByKey[idKey] = entry;
   }
 
   const totalRawEarned = rawEarned.bridge + rawEarned.clear + rawEarned.freeze + rawEarned.purge;
 
   return {
-    tools: {
-      bridge: Math.min(STORY_TOOL_MAX_CAP, tools.bridge),
-      clear: Math.min(STORY_TOOL_MAX_CAP, tools.clear),
-      freeze: Math.min(STORY_TOOL_MAX_CAP, tools.freeze),
-      purge: Math.min(STORY_TOOL_MAX_CAP, tools.purge),
-    },
+    tools: finalTools,
     rawEarned,
+    toolCaps,
+    fragmentAwardsByKey,
     overflowAwards,
     specialtyAward,
     floorApplied,
@@ -779,6 +953,89 @@ export function computeCaseToolDetails(map, {
     caseFragmentCount,
     atTotalClueCap: totalRawEarned >= STORY_TOOL_TOTAL_CLUE_CAP,
   };
+}
+
+/**
+ * Look up the exact tool grant for a specific pinned fragment (by label, id, or fragment object).
+ * If a fragment object with `.kind` is not yet in `map.fragments`, simulates what granting it next yields.
+ */
+export function getFragmentToolGrant(map, fragLabelOrId, {
+  dailyBonus = 0,
+  caseNumber = null,
+  mode = 'story',
+  applyFloor = false,
+} = {}) {
+  const details = computeCaseToolDetails(map, { dailyBonus, mode, caseNumber, applyFloor });
+  if (!fragLabelOrId) return null;
+
+  if (typeof fragLabelOrId === 'string') {
+    const key = fragLabelOrId.trim().toLowerCase();
+    return key ? (details.fragmentAwardsByKey[key] || null) : null;
+  }
+
+  if (typeof fragLabelOrId === 'object') {
+    const labelKey = String(fragLabelOrId.label || '').trim().toLowerCase();
+    const idKey = String(fragLabelOrId.id || '').trim().toLowerCase();
+    if (labelKey && details.fragmentAwardsByKey[labelKey]) {
+      return details.fragmentAwardsByKey[labelKey];
+    }
+    if (idKey && details.fragmentAwardsByKey[idKey]) {
+      return details.fragmentAwardsByKey[idKey];
+    }
+    // Simulate granting this fragment next if not yet ingested into map.fragments
+    const primary = KIND_TO_TOOL[fragLabelOrId.kind];
+    if (!primary) return null;
+    const raw = details.rawEarned;
+    if (raw[primary] < STORY_TOOL_CLUE_CAP) {
+      const chargeAfter = raw[primary] + 1;
+      return {
+        nativeToolId: primary,
+        grantedToolId: primary,
+        wasOverflow: false,
+        wasSpecialty: false,
+        capped: false,
+        chargeAfter,
+        capForTool: Math.max(details.toolCaps[primary] || STORY_TOOL_CLUE_CAP, chargeAfter),
+      };
+    }
+    const overflowTarget = TOOL_IDS.find((tid) => raw[tid] === 0);
+    if (overflowTarget) {
+      const chargeAfter = raw[overflowTarget] + 1;
+      return {
+        nativeToolId: primary,
+        grantedToolId: overflowTarget,
+        wasOverflow: true,
+        wasSpecialty: false,
+        capped: false,
+        chargeAfter,
+        capForTool: Math.max(details.toolCaps[overflowTarget] || STORY_TOOL_CLUE_CAP, chargeAfter),
+      };
+    }
+    const totalRaw = raw.bridge + raw.clear + raw.freeze + raw.purge;
+    if (totalRaw < STORY_TOOL_TOTAL_CLUE_CAP && raw[primary] < 2) {
+      const chargeAfter = raw[primary] + 1;
+      return {
+        nativeToolId: primary,
+        grantedToolId: primary,
+        wasOverflow: false,
+        wasSpecialty: true,
+        capped: false,
+        chargeAfter,
+        capForTool: Math.min(STORY_TOOL_MAX_CAP, Math.max(details.toolCaps[primary] || 2, chargeAfter)),
+      };
+    }
+    return {
+      nativeToolId: primary,
+      grantedToolId: null,
+      wasOverflow: false,
+      wasSpecialty: false,
+      capped: true,
+      chargeAfter: raw[primary],
+      capForTool: details.toolCaps[primary] || STORY_TOOL_CLUE_CAP,
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -811,45 +1068,25 @@ export function computeToolLoadout(map, {
 }
 
 /**
- * Select a kind-appropriate pool and clean argument ordering for non-story drift truths
- * so dates/people/symbols NEVER get slotted into spatial phrases like "Beneath Margot Perrin".
+ * Select a kind-appropriate pool of standalone noir revelations (zero boilerplate prefixes, zero Mad-Libs).
  */
 function resolveDriftPoolAndArgs(aLabel, bLabel, aKind = null, bKind = null) {
   if (aKind === FRAGMENT_KIND.PLACE && bKind === FRAGMENT_KIND.PLACE) {
     return { pool: [...DRIFT_REVELATION_POOLS.place, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
   }
-  if (aKind === FRAGMENT_KIND.PERSON && bKind === FRAGMENT_KIND.PERSON) {
+  if (aKind === FRAGMENT_KIND.PERSON || bKind === FRAGMENT_KIND.PERSON) {
     return { pool: [...DRIFT_REVELATION_POOLS.person, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
   }
-  if (aKind === FRAGMENT_KIND.PERSON) {
-    return { pool: [...DRIFT_REVELATION_POOLS.person, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
-  }
-  if (bKind === FRAGMENT_KIND.PERSON) {
-    return { pool: [...DRIFT_REVELATION_POOLS.person, ...DRIFT_REVELATION_POOLS.general], first: bLabel, second: aLabel };
-  }
-  if (aKind === FRAGMENT_KIND.PHENOMENON && bKind === FRAGMENT_KIND.PHENOMENON) {
+  if (aKind === FRAGMENT_KIND.PHENOMENON || bKind === FRAGMENT_KIND.PHENOMENON) {
     return { pool: [...DRIFT_REVELATION_POOLS.phenomenon, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
   }
-  if (aKind === FRAGMENT_KIND.SYMBOL && bKind === FRAGMENT_KIND.SYMBOL) {
+  if (aKind === FRAGMENT_KIND.SYMBOL || bKind === FRAGMENT_KIND.SYMBOL) {
     return { pool: [...DRIFT_REVELATION_POOLS.symbol, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
   }
-  if (aKind === FRAGMENT_KIND.PHENOMENON) {
-    return { pool: [...DRIFT_REVELATION_POOLS.phenomenon, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
-  }
-  if (bKind === FRAGMENT_KIND.PHENOMENON) {
-    return { pool: [...DRIFT_REVELATION_POOLS.phenomenon, ...DRIFT_REVELATION_POOLS.general], first: bLabel, second: aLabel };
-  }
-  if (aKind === FRAGMENT_KIND.SYMBOL) {
-    return { pool: [...DRIFT_REVELATION_POOLS.symbol, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
-  }
-  if (bKind === FRAGMENT_KIND.SYMBOL) {
-    return { pool: [...DRIFT_REVELATION_POOLS.symbol, ...DRIFT_REVELATION_POOLS.general], first: bLabel, second: aLabel };
-  }
-  // Safe fallback for missing/unknown kinds: universal general dossier pool (never spatial!)
   return { pool: DRIFT_REVELATION_POOLS.general, first: aLabel, second: bLabel };
 }
 
-/** Deterministic category-aware atmospheric Marden noir revelation for non-story drift pairs. */
+/** Deterministic standalone Marden noir revelation for non-story drift pairs (zero prefixes, zero em dashes). */
 export function formatDriftRevelation(aLabel, bLabel, seed = '', aKind = null, bKind = null) {
   const { pool, first, second } = resolveDriftPoolAndArgs(aLabel, bLabel, aKind, bKind);
   const idx = hashSeed(`${seed}|${aLabel}|${bLabel}|${aKind || ''}|${bKind || ''}`) % pool.length;
@@ -858,19 +1095,27 @@ export function formatDriftRevelation(aLabel, bLabel, seed = '', aKind = null, b
 
 /**
  * Pick which truth pairs appear on this board:
- *  - Story / Daily mode prioritizes unmapped & foil-claimed relations from `map.relations`
- *  - If fewer than `targetPairs` real relations exist (e.g. player already mapped
- *    most of the chapter, or Practice mode), supplements with evocative Marden
- *    landmark pairs built from held fragments or atmospheric defaults.
+ *  - Story mode strictly prefers unmapped / foil-claimed story relations whose BOTH endpoints
+ *    exist in the player's actual collected `map.fragments`, prioritizing current `caseNumber`
+ *    relations first so 001B uses 100% realized-path clues and bespoke story truths!
+ *  - If fewer than `targetPairs` real relations exist (e.g. Daily / Practice mode), supplements
+ *    with standalone bespoke Marden pairs (`PRACTICE_PAIRS`) or collected fragment drift pairs.
  */
-export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = '001A' } = {}) {
+export function selectBoardPairs(map, {
+  targetPairs = 3,
+  mode = 'story',
+  seed = '001A',
+  caseNumber = null,
+} = {}) {
   const m = normalizeUnderMap(map);
   const fragById = new Map(m.fragments.map((f) => [f.id, f]));
   const connByKey = new Map(m.connections.map((c) => [relationKey(c.a, c.b), c]));
+  const targetCaseUpper = caseNumber ? String(caseNumber).trim().toUpperCase() : '';
 
   const storyCandidates = [];
   if (mode !== 'practice') {
-    for (const rel of m.relations) {
+    for (let relIdx = 0; relIdx < m.relations.length; relIdx += 1) {
+      const rel = m.relations[relIdx];
       const k = relationKey(rel.a, rel.b);
       const existing = connByKey.get(k);
       // Include unmapped relations AND foil-claimed / unresolved ones so players can reclaim them!
@@ -878,11 +1123,19 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
         const fa = fragById.get(rel.a);
         const fb = fragById.get(rel.b);
         if (fa && fb) {
+          const relCaseMatch = Boolean(
+            targetCaseUpper && (
+              String(rel.caseNumber || '').trim().toUpperCase() === targetCaseUpper
+              || (fragmentMatchesCase(fa, targetCaseUpper) && fragmentMatchesCase(fb, targetCaseUpper))
+            ),
+          );
           storyCandidates.push({
             pairId: `rel_${rel.id || k}`,
             relationId: rel.id || k,
             isStoryRelation: true,
             wasFoilClaimed: Boolean(existing?.foilClaimed),
+            _isCurrentCase: relCaseMatch,
+            _order: relIdx,
             aId: fa.id,
             bId: fb.id,
             aLabel: fa.label,
@@ -899,13 +1152,16 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
     }
   }
 
-  // Deterministic order: prioritize foil-claimed first, then unmapped newest-first.
-  storyCandidates.sort((x, y) => Number(y.wasFoilClaimed) - Number(x.wasFoilClaimed));
+  // Deterministic order: current-case realized relations first, then foil-claimed, then original order.
+  storyCandidates.sort((x, y) => (
+    (Number(y._isCurrentCase) - Number(x._isCurrentCase))
+    || (Number(y.wasFoilClaimed) - Number(x.wasFoilClaimed))
+    || (x._order - y._order)
+  ));
 
-  const picked = storyCandidates.slice(0, targetPairs);
+  const picked = storyCandidates.slice(0, targetPairs).map(({ _isCurrentCase, _order, ...rest }) => rest);
 
-  // Supplement with fragment-flavored or atmospheric Marden pairs when needed
-  // (e.g. Practice mode or Daily Stir on an already-clean map).
+  // Supplement with fragment-flavored or bespoke standalone Marden pairs when needed
   if (picked.length < targetPairs) {
     const rng = createRng(`${seed}_practice_pairs`);
     const pool = shuffled(PRACTICE_PAIRS, rng);
@@ -917,7 +1173,14 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
       usedFragLabels.add(p.bLabel);
     });
 
-    const spareFrags = m.fragments.filter((f) => f && !usedFragLabels.has(f.label));
+    // For Story mode, prioritize spare fragments from the current case first
+    const allSpareFrags = m.fragments.filter((f) => f && !usedFragLabels.has(f.label));
+    const spareFrags = targetCaseUpper
+      ? [
+          ...allSpareFrags.filter((f) => fragmentMatchesCase(f, targetCaseUpper)),
+          ...allSpareFrags.filter((f) => !fragmentMatchesCase(f, targetCaseUpper)),
+        ]
+      : allSpareFrags;
 
     let poolIdx = 0;
     while (picked.length < targetPairs) {
@@ -960,7 +1223,7 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
           scope: 'drift',
         });
       } else {
-        // Pick an unused practice pair template so landmark labels never duplicate on a board
+        // Pick an unused bespoke practice pair so landmark labels never duplicate on a board
         let template = null;
         for (let tries = 0; tries < pool.length; tries += 1) {
           const cand = pool[(poolIdx + tries) % pool.length];
@@ -1018,7 +1281,7 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
  * Returns array of paths, where each path is `[{ r, c }, ...]` of length >= 4
  * with endpoints at Manhattan distance >= 2.
  */
-function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3) {
+function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3, minInteriorOverride = null) {
   const minLen = size <= 5 ? 4 : (size === 6 && pairCount >= 4 ? 4 : 5);
   const maxLen = size <= 5
     ? 6
@@ -1026,7 +1289,9 @@ function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3) {
       ? (pairCount >= 4 ? 7 : 9)
       : (pairCount >= 5 ? 8 : 10);
   const requiredFree = Math.max(3, minFreeCells);
-  const minNeededInterior = size >= 7 ? 2 : 1;
+  const minNeededInterior = Number.isInteger(minInteriorOverride)
+    ? Math.max(1, minInteriorOverride)
+    : (size >= 7 ? 2 : 1);
   let best = null;
   let bestScore = -Infinity;
 
@@ -1268,11 +1533,62 @@ function buildBreachSourceMap(size, cells, breachCells) {
 }
 
 /**
+ * Find every unlinked, non-claimed landmark cellKey within BFS distance <= `maxDist` (2)
+ * of ANY existing `CELL.CRIMSON` tile or active unstunned `CELL.BREACH`.
+ */
+function computeDangerLandmarkKeys(size, cells, breachCells, stunnedBreaches, targetSet, wallSet, maxDist = 2) {
+  if (!targetSet || targetSet.size === 0) return [];
+  const queue = [];
+  const visited = new Set();
+
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const t = cells[r][c];
+      const k = cellKey(r, c);
+      const isActiveBreach = t === CELL.BREACH && Math.max(0, Math.floor(Number(stunnedBreaches?.[k]) || 0)) === 0;
+      if (t === CELL.CRIMSON || isActiveBreach) {
+        visited.add(k);
+        queue.push({ r, c, dist: 0 });
+      }
+    }
+  }
+
+  if (queue.length === 0) return [];
+  const dangerSet = new Set();
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head];
+    head += 1;
+    if (cur.dist >= maxDist) continue;
+    for (const d of DIRS) {
+      const nr = cur.r + d.dr;
+      const nc = cur.c + d.dc;
+      if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+      const nk = cellKey(nr, nc);
+      if (visited.has(nk)) continue;
+      if (wallSet.has(nk) && !targetSet.has(nk)) continue;
+      visited.add(nk);
+      const nextDist = cur.dist + 1;
+      if (targetSet.has(nk)) {
+        dangerSet.add(nk);
+      }
+      if (nextDist < maxDist) {
+        queue.push({ r: nr, c: nc, dist: nextDist });
+      }
+    }
+  }
+
+  return Array.from(dangerSet).sort();
+}
+
+/**
  * Compute Crimson Drift's *Into the Breach*-style telegraphed next surge for EVERY breach.
  * Returns:
  *  - `breachTelegraphs`: per-breach `{ breachKey, r, c, steps, targetPairId, distance, contained, stunned, stunnedTurns }`
  *  - `allSteps`: flattened & deduped next-step annotations across ALL active unstunned uncontained breaches
  *  - `steps`: primary (most urgent) breach's 1..`surgeSteps` steps (backwards-compatible)
+ *  - `dangerLandmarkKeys`: array of `cellKey(r, c)` for any unlinked non-claimed landmark within
+ *    BFS distance <= 2 of ANY existing `CELL.CRIMSON` tile or active unstunned `CELL.BREACH`
  *  - `contained`: strictly true ONLY when active unlinked pairs remain AND every breach is
  *    genuinely walled off (NOT merely frozen or stunned).
  */
@@ -1328,6 +1644,7 @@ export function computeRivalTelegraph(state) {
       allSteps: [],
       breachTelegraphs: makeEmptyBreachEntries(),
       targetKeys: [],
+      dangerLandmarkKeys: [],
       threatenedPairId: null,
     };
   }
@@ -1340,6 +1657,7 @@ export function computeRivalTelegraph(state) {
       allSteps: [],
       breachTelegraphs: makeEmptyBreachEntries(),
       targetKeys: [],
+      dangerLandmarkKeys: [],
       threatenedPairId: null,
     };
   }
@@ -1364,6 +1682,16 @@ export function computeRivalTelegraph(state) {
     anchorTargets.set(cellKey(p.b.r, p.b.c), p.pairId);
   });
   const targetSet = new Set(anchorTargets.keys());
+
+  const dangerLandmarkKeys = computeDangerLandmarkKeys(
+    size,
+    cells,
+    breachCells,
+    stunnedBreaches,
+    targetSet,
+    wallSet,
+    surgeSteps,
+  );
 
   const { sourceMap, orphanCrimson } = buildBreachSourceMap(size, cells, breachCells);
 
@@ -1457,6 +1785,7 @@ export function computeRivalTelegraph(state) {
         allSteps: [],
         breachTelegraphs: [],
         targetKeys: [],
+        dangerLandmarkKeys: [],
         threatenedPairId: null,
       };
     }
@@ -1469,6 +1798,7 @@ export function computeRivalTelegraph(state) {
         allSteps: [],
         breachTelegraphs: [],
         targetKeys: [],
+        dangerLandmarkKeys: [],
         threatenedPairId: null,
       };
     }
@@ -1492,6 +1822,7 @@ export function computeRivalTelegraph(state) {
       allSteps: steps,
       breachTelegraphs: [],
       targetKeys: steps.map((s) => s.key),
+      dangerLandmarkKeys,
       threatenedPairId: anchorTargets.get(cellKey(lastStep.to.r, lastStep.to.c)) || null,
       distanceToAnchor: fullPath.length,
     };
@@ -1510,6 +1841,7 @@ export function computeRivalTelegraph(state) {
       allSteps: [],
       breachTelegraphs,
       targetKeys: [],
+      dangerLandmarkKeys,
       threatenedPairId: null,
     };
   }
@@ -1536,6 +1868,7 @@ export function computeRivalTelegraph(state) {
     allSteps,
     breachTelegraphs,
     targetKeys: allSteps.map((s) => s.key),
+    dangerLandmarkKeys,
     threatenedPairId: primary.targetPairId,
     distanceToAnchor: primary.distance,
   };
@@ -1557,6 +1890,7 @@ export function computeDraftPreviewTelegraph(state) {
     allSteps: [],
     breachTelegraphs: [],
     targetKeys: [],
+    dangerLandmarkKeys: [],
     threatenedPairId: null,
   });
 
@@ -1710,10 +2044,16 @@ function countOpenNeighbors(size, cell, wallSet, breachKeySet) {
   return open;
 }
 
+function normalizeStoryEdge(storyEdge) {
+  const key = String(storyEdge || '').trim().toLowerCase();
+  return STORY_EDGE_LABELS[key] ? key : null;
+}
+
 /**
  * Build a fresh, guaranteed-solvable Under-Map grid puzzle state.
- * Accepts optional `pinnedPairs` so RETRY preserves exact canonical story pairs
- * without reshuffling or duplicating authored clue labels.
+ * Accepts optional:
+ *  - `pinnedPairs`: freezes exact canonical story pairs across RETRY
+ *  - `storyEdge`: `'methodical' | 'bold' | 'observant' | null` narrative-to-grid perk
  */
 export function buildUnderMapPuzzle({
   map,
@@ -1725,6 +2065,7 @@ export function buildUnderMapPuzzle({
   seedSalt = 0,
   dailyBonus = 0,
   pinnedPairs = null,
+  storyEdge = null,
 } = {}) {
   const m = normalizeUnderMap(map);
   const unmappedCount = m.relations.filter((rel) => {
@@ -1732,6 +2073,9 @@ export function buildUnderMapPuzzle({
     const conn = m.connections.find((c) => relationKey(c.a, c.b) === k);
     return !conn || conn.foilClaimed || conn.unresolvedReading;
   }).length;
+
+  const normalizedStoryEdge = normalizeStoryEdge(storyEdge);
+  const storyEdgeLabel = normalizedStoryEdge ? STORY_EDGE_LABELS[normalizedStoryEdge] : null;
 
   const spec = getBoardSpec({
     chapter,
@@ -1777,9 +2121,16 @@ export function buildUnderMapPuzzle({
         targetPairs: spec.targetPairs,
         mode,
         seed,
+        caseNumber: mode === 'story' ? caseNumber : null,
       });
 
-  const routes = carveDisjointRoutes(spec.size, selectedPairs.length, rng, spec.breachCount + 2);
+  const routes = carveDisjointRoutes(
+    spec.size,
+    selectedPairs.length,
+    rng,
+    spec.breachCount + 2,
+    spec.breachCount,
+  );
 
   const pairs = selectedPairs.map((pair, idx) => {
     const route = routes[idx];
@@ -1825,7 +2176,8 @@ export function buildUnderMapPuzzle({
   // Place Crimson Breaches strictly preferring:
   //  1) Interior multi-exit cells (1..size-2, NEVER a 2-exit corner when interior exists)
   //  2) NEVER within BFS distance <= 2 of TWO distinct pairs simultaneously (0-tool Pure Cartography safe!)
-  //  3) Preferring exactly 1 pair at dist 1..2 (all others >= 3) + no Turn-1 single-pair isolation trap!
+  //  3) When `storyEdge === 'observant'`, strictly prefer breaches at distance >= 2 from every landmark!
+  //  4) Preferring exactly 1 pair at dist 1..2 (all others >= 3) + no Turn-1 single-pair isolation trap!
   const breaches = [];
   const emptyWalls = new Set();
   const breachCandidates = shuffled(freeCells, rng)
@@ -1840,6 +2192,9 @@ export function buildUnderMapPuzzle({
         : (fairness.zeroToolTurn1Safe ? 60 : -360);
       const isoScore = singlePairIso === 0 ? 140 : -70 * singlePairIso;
       const d = fairness.minPairDist;
+      const observantBonus = normalizedStoryEdge === 'observant'
+        ? (d >= 2 ? 600 : -600)
+        : 0;
       const distScore = (fairness.closePairCount === 1 && d === 2)
         ? 36
         : d === 3
@@ -1849,7 +2204,7 @@ export function buildUnderMapPuzzle({
             : (fairness.closePairCount === 1 && d === 1)
               ? 18
               : 1;
-      const totalScore = posScore + fairnessScore + isoScore + distScore + rng() * 3;
+      const totalScore = posScore + fairnessScore + isoScore + observantBonus + distScore + rng() * 3;
       return { ...cell, ...fairness, interior, corner, singlePairIso, totalScore };
     })
     .sort((x, y) => y.totalScore - x.totalScore);
@@ -1918,7 +2273,8 @@ export function buildUnderMapPuzzle({
     barricadesPlaced += 1;
   }
 
-  // Place Signal Relays on interior route cells (non-anchor) so routing rewards tactical detours
+  // Place Signal Relays on interior route cells (non-anchor); 'methodical' adds +1 Signal Relay!
+  const targetRelayCount = spec.relayCount + (normalizedStoryEdge === 'methodical' ? 1 : 0);
   let relaysPlaced = 0;
   const interiorCells = [];
   pairs.forEach((p) => {
@@ -1930,7 +2286,7 @@ export function buildUnderMapPuzzle({
     }
   });
   for (const pt of shuffled(interiorCells, rng)) {
-    if (relaysPlaced >= spec.relayCount) break;
+    if (relaysPlaced >= targetRelayCount) break;
     const k = cellKey(pt.r, pt.c);
     if (usedSpecial.has(k)) continue;
     cells[pt.r][pt.c] = CELL.RELAY;
@@ -1938,7 +2294,10 @@ export function buildUnderMapPuzzle({
     relaysPlaced += 1;
   }
 
-  const tools = computeToolLoadout(m, { dailyBonus, mode, caseNumber, applyFloor: true });
+  const baseTools = computeToolLoadout(m, { dailyBonus, mode, caseNumber, applyFloor: true });
+  const tools = normalizedStoryEdge === 'bold'
+    ? { ...baseTools, clear: Math.min(STORY_TOOL_MAX_CAP, (baseTools.clear || 0) + 1) }
+    : baseTools;
   const priorDailyBonus = Math.max(0, Number(m.pendingProbeBonus) || 0);
 
   const baseState = {
@@ -1950,9 +2309,12 @@ export function buildUnderMapPuzzle({
     surgeSteps: spec.surgeSteps,
     parMoves: pairs.length,
     zeroToolBonus: false,
+    flawlessMastery: false,
     priorDailyBonus,
     bankedToolId: null,
     bankedToolLabel: null,
+    storyEdge: normalizedStoryEdge,
+    storyEdgeLabel,
     awaitingRescueDecision: false,
     cells,
     pairs,
@@ -1970,6 +2332,7 @@ export function buildUnderMapPuzzle({
     rivalFrozenTurns: 0,
     turnsTaken: 0,
     toolsUsed: 0,
+    undosUsed: 0,
     lastEvent: null,       // { type, message, pairId?, tone }
     status: 'playing',     // 'playing' | 'mastery' | 'complete' | 'scarred'
   };
@@ -2284,6 +2647,7 @@ export function undoLastMove(state) {
     rivalFrozenTurns: prev.rivalFrozenTurns || 0,
     turnsTaken: prev.turnsTaken || 0,
     toolsUsed: prev.toolsUsed || 0,
+    undosUsed: (state.undosUsed || 0) + 1,
     draft: null,
     activeTool: null,
     undoStack: remaining,
@@ -2500,7 +2864,10 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
     }
   }
 
-  const zeroToolBonus = status === 'mastery' && (state.toolsUsed || 0) === 0;
+  const toolsUsed = Math.max(0, Math.floor(Number(state.toolsUsed) || 0));
+  const undosUsed = Math.max(0, Math.floor(Number(state.undosUsed) || 0));
+  const zeroToolBonus = status === 'mastery' && toolsUsed === 0;
+  const flawlessMastery = status === 'mastery' && toolsUsed === 0 && undosUsed === 0;
   let bankedToolId = null;
   let bankedToolLabel = null;
   if (state.mode === 'daily' && (status === 'mastery' || status === 'complete')) {
@@ -2516,7 +2883,10 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
     undoStack,
     canUndo: undoStack.length > 0,
     parMoves: Number.isFinite(state.parMoves) ? state.parMoves : total,
+    toolsUsed,
+    undosUsed,
     zeroToolBonus,
+    flawlessMastery,
     bankedToolId,
     bankedToolLabel,
     awaitingRescueDecision,
@@ -3258,12 +3628,18 @@ export function serializePuzzleState(puzzle) {
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(puzzle.rivalFrozenTurns) || 0))),
     turnsTaken: Math.max(0, Math.floor(Number(puzzle.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(puzzle.toolsUsed) || 0)),
+    undosUsed: Math.max(0, Math.floor(Number(puzzle.undosUsed) || 0)),
     lastEvent: puzzle.lastEvent && typeof puzzle.lastEvent === 'object' ? { ...puzzle.lastEvent } : null,
     status: puzzle.status || 'playing',
     awaitingRescueDecision: Boolean(puzzle.awaitingRescueDecision),
     zeroToolBonus: Boolean(puzzle.zeroToolBonus),
+    flawlessMastery: Boolean(puzzle.flawlessMastery),
     bankedToolId: puzzle.bankedToolId || null,
     bankedToolLabel: puzzle.bankedToolLabel || null,
+    storyEdge: normalizeStoryEdge(puzzle.storyEdge),
+    storyEdgeLabel: normalizeStoryEdge(puzzle.storyEdge)
+      ? (puzzle.storyEdgeLabel || STORY_EDGE_LABELS[normalizeStoryEdge(puzzle.storyEdge)])
+      : null,
   };
 }
 
@@ -3420,6 +3796,7 @@ export function restorePuzzleState(saved) {
     purge: clampTool(raw.tools?.purge),
   };
 
+  const restoredStoryEdge = normalizeStoryEdge(raw.storyEdge);
   const baseRestored = {
     seed: String(raw.seed || ''),
     mode: raw.mode === 'daily' || raw.mode === 'practice' ? raw.mode : 'story',
@@ -3429,6 +3806,12 @@ export function restorePuzzleState(saved) {
     surgeSteps: Number.isFinite(raw.surgeSteps) ? Math.max(1, Math.floor(raw.surgeSteps)) : 2,
     parMoves: Number.isFinite(raw.parMoves) ? Math.max(1, Math.floor(raw.parMoves)) : pairs.length,
     priorDailyBonus: Number.isFinite(raw.priorDailyBonus) ? Math.max(0, Math.floor(raw.priorDailyBonus)) : 0,
+    storyEdge: restoredStoryEdge,
+    storyEdgeLabel: restoredStoryEdge
+      ? (typeof raw.storyEdgeLabel === 'string' && raw.storyEdgeLabel.trim()
+        ? raw.storyEdgeLabel.trim()
+        : STORY_EDGE_LABELS[restoredStoryEdge])
+      : null,
     cells,
     pairs,
     breaches,
@@ -3446,6 +3829,7 @@ export function restorePuzzleState(saved) {
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(raw.rivalFrozenTurns) || 0))),
     turnsTaken: Math.max(0, Math.floor(Number(raw.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(raw.toolsUsed) || 0)),
+    undosUsed: Math.max(0, Math.floor(Number(raw.undosUsed) || 0)),
     lastEvent: raw.lastEvent && typeof raw.lastEvent === 'object' ? { ...raw.lastEvent } : null,
     status: 'playing',
   };

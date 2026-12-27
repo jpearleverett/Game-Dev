@@ -338,8 +338,8 @@ describe('Meta Screens', () => {
       });
 
       const texts = getAllText(tree);
-      // Balanced 6-cell stat grid + full-width DAILY THREADS MAPPED bar
-      expect(texts).toContain('FRAGMENTS');
+      // Balanced 6-cell stat grid + full-width DAILY THREADS MAPPED bar once advanced arc stats are earned
+      expect(texts).toContain('CLUES');
       expect(texts).toContain('TRUTHS');
       expect(texts).toContain('MOTIFS');
       expect(texts).toContain('KEYSTONES');
@@ -347,6 +347,7 @@ describe('Meta Screens', () => {
       expect(texts).toContain('BEST STREAK');
       expect(texts).toContain('DAILY THREADS MAPPED');
       expect(texts).toContain('3 DAYS');
+      expect(texts).not.toContain('UPCOMING ARC MILESTONES');
 
       // Worldview & foil readout
       expect(texts).toContain('Clear-eyed');
@@ -1325,6 +1326,11 @@ describe('Meta Screens', () => {
         stickyHeader.findAll((n) => isButtonNode(n) && n.props?.accessibilityLabel === 'Back'),
       ).toHaveLength(1);
 
+      // Diegetic FIELD MANUAL title replaces generic MENU
+      const menuTexts = getAllText(tree);
+      expect(menuTexts).toContain('FIELD MANUAL');
+      expect(menuTexts).not.toContain('MENU');
+
       // Field Guide renders at top with core gameplay rules
       const fieldGuide = tree.root.findByProps({ testID: 'field-guide-section' });
       const guideText = fieldGuide.findAllByType(Text).map((t) => (Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children || ''))).join(' ');
@@ -1342,7 +1348,7 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('CodexScreen never displays 100% mapped / hidden world revealed in Chapter 1, shows plain-English onboarding hints for unreached terms, and clarifies Daily Threads vs Campaign Truths', () => {
+    test('CodexScreen keeps Day-1 crisp (CLUES/TRUTHS/BEST STREAK + Daily Threads) and folds 0-count advanced arc trackers into Upcoming Arc Milestones', () => {
       mockGameState = {
         ...mockGameState,
         progress: {
@@ -1369,23 +1375,39 @@ describe('Meta Screens', () => {
         tree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
       });
 
-      const joined = getAllText(tree).join(' ');
+      const texts = getAllText(tree);
+      const joined = texts.join(' ');
       expect(joined).toContain('1 truth mapped · Issue 01 of 12');
       expect(joined).not.toContain('100% mapped');
       expect(joined).not.toContain('The hidden world stands revealed');
+      expect(texts).toContain('CLUES');
+      expect(texts).toContain('TRUTHS');
+      expect(texts).toContain('BEST STREAK');
+      // 0-count advanced arc stats are folded into Upcoming Arc Milestones, NOT primary stat cells
+      expect(texts).not.toContain('MOTIFS');
+      expect(texts).not.toContain('KEYSTONES');
+      expect(texts).not.toContain('ARC TRUTHS');
+      expect(tree.root.findByProps({ testID: 'codex-upcoming-milestones' })).toBeTruthy();
+      expect(joined).toContain('UPCOMING ARC MILESTONES');
+      expect(joined).toContain('Motifs');
+      expect(joined).toContain('Keystones');
+      expect(joined).toContain('Arc Truths');
       expect(joined).toContain('Campaign truths');
       expect(joined).toContain('Optional Desk grids that bank bonus tools');
       expect(joined).toContain('Campaign truths linked from story clues across Marden.');
       expect(joined).toContain('Sealed in Part C:');
-      expect(joined).toContain('Unlocks as recurring clues appear');
-      expect(joined).toContain('Unlocks when clues span issues');
-      expect(joined).toContain('Unlocks via cross-issue links');
-      expect(joined).toContain('Clean map runs in a row');
 
       act(() => tree.unmount());
     });
 
-    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly at word boundaries (zero "...."), shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle, and banked gold bonus tool badge', () => {
+    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle, banked tool badge, and 7x7 HARD / PURE mastery pills', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage');
+      const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
+        if (key === 'undermap_hard_mastery_count_v1') return '2';
+        if (key === 'undermap_pure_mastery_count_v1') return '3';
+        return null;
+      });
+
       updateGeneratedCache('001C', 'ROOT', {
         caseNumber: '001C',
         title: 'The Ledger at Fulton',
@@ -1418,7 +1440,7 @@ describe('Meta Screens', () => {
       };
 
       let tree;
-      act(() => {
+      await act(async () => {
         tree = renderer.create(
           <DeskScreen
             activeCase={stale001B}
@@ -1430,6 +1452,8 @@ describe('Meta Screens', () => {
             onOpenStoryCampaign={jest.fn()}
           />,
         );
+        await Promise.resolve();
+        await Promise.resolve();
       });
 
       const texts = getAllText(tree);
@@ -1454,7 +1478,10 @@ describe('Meta Screens', () => {
       expect(texts).toContain('PART C · THEORY');
       expect(texts).toContain('6×6 & 7×7 · +1 bonus tool');
       expect(texts).toContain('+1 PURGE READY');
+      expect(texts).toContain('7×7 HARD ★2');
+      expect(texts).toContain('PURE ★3');
 
+      getItemSpy.mockRestore();
       act(() => tree.unmount());
     });
 

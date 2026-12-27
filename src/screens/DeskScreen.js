@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { NavigationContext } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -24,6 +26,21 @@ import {
 import { formatCountdown } from '../utils/caseFileHelpers';
 import { formatCaseNumber, getCaseByNumber, hasFullUnlock } from '../utils/gameLogic';
 import { triggerSelection } from '../utils/haptics';
+
+const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
+const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
+
+function readSyncMasteryCount(key) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const parsed = parseInt(window.localStorage.getItem(key) || '0', 10);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    }
+  } catch (_e) {
+    // Ignore restricted storage environments
+  }
+  return 0;
+}
 
 const ISSUE_PARTS = [
   { key: 'A', label: 'PART A · MAP' },
@@ -87,6 +104,7 @@ export default function DeskScreen({
   onViewEnding,
 }) {
   const insets = useSafeInsetsOptional();
+  const navigation = useContext(NavigationContext);
   const storyCacheVersion = useSyncExternalStore(
     subscribeGeneratedCache,
     getGeneratedCacheVersion,
@@ -109,6 +127,41 @@ export default function DeskScreen({
   const fullUnlockOwned = hasFullUnlock(progress);
   const nextStoryUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const [countdown, setCountdown] = useState(formatCountdown(nextStoryUnlockAt));
+  const [masteryCounts, setMasteryCounts] = useState(() => ({
+    hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
+    pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
+  }));
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadMastery = async () => {
+      let hard = readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY);
+      let pure = readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY);
+      try {
+        const [rawHard, rawPure] = await Promise.all([
+          AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
+          AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
+        ]);
+        const parsedHard = parseInt(rawHard || '0', 10);
+        const parsedPure = parseInt(rawPure || '0', 10);
+        if (Number.isFinite(parsedHard) && parsedHard > hard) hard = parsedHard;
+        if (Number.isFinite(parsedPure) && parsedPure > pure) pure = parsedPure;
+      } catch (_e) {
+        // Ignore unavailable AsyncStorage
+      }
+      if (!cancelled) {
+        setMasteryCounts((prev) => (prev.hard === hard && prev.pure === pure ? prev : { hard, pure }));
+      }
+    };
+    loadMastery();
+    const unsubscribe = typeof navigation?.addListener === 'function'
+      ? navigation.addListener('focus', loadMastery)
+      : null;
+    return () => {
+      cancelled = true;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [navigation, storyCacheVersion, truths, fragments]);
 
   useEffect(() => {
     onDrawDailyStir?.();
@@ -525,6 +578,20 @@ export default function DeskScreen({
                       ? `${truths}/${totalRelations} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
                       : `${fragments} clues pinned · practice open`}
                 </Text>
+                {(masteryCounts.hard > 0 || masteryCounts.pure > 0) ? (
+                  <View style={styles.masteryPillRow} testID="desk-mastery-pills">
+                    {masteryCounts.hard > 0 ? (
+                      <View style={styles.masteryPill} testID="desk-hard-mastery-pill">
+                        <Text style={styles.masteryPillText}>7×7 HARD ★{masteryCounts.hard}</Text>
+                      </View>
+                    ) : null}
+                    {masteryCounts.pure > 0 ? (
+                      <View style={styles.masteryPill} testID="desk-pure-mastery-pill">
+                        <Text style={styles.masteryPillText}>PURE ★{masteryCounts.pure}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
               <MaterialCommunityIcons name="chevron-right" size={22} color={COLORS.underViolet} />
             </PressableScale>
@@ -893,6 +960,27 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: COLORS.textSecondary,
     marginTop: 1,
+  },
+  masteryPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 5,
+  },
+  masteryPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(212, 168, 87, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.52)',
+  },
+  masteryPillText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    color: COLORS.amberLight,
   },
   dockRow: {
     flexDirection: 'row',

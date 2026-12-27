@@ -15,6 +15,7 @@ import {
   Text,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { NavigationContext } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
@@ -38,7 +39,7 @@ import useResponsiveLayout from "../hooks/useResponsiveLayout";
 import { createCasePalette } from "../theme/casePalette";
 import { getStoryEntry, ROOT_PATH_KEY, buildRealizedNarrative, fragmentsOnRealizedPath, getStoryEntryAsync, parseCaseNumber, computeBranchPathKey } from "../data/storyContent";
 import { confirmedNodes, pendingProbeBonus } from "../data/underMap";
-import { computeCaseToolDetails, STORY_TOOL_CLUE_CAP, TOOL_IDS, TOOL_META } from "../utils/underMapGrid";
+import { computeCaseToolDetails, getFragmentToolGrant, STORY_TOOL_CLUE_CAP, TOOL_IDS, TOOL_META } from "../utils/underMapGrid";
 import { getPuzzleActionLabel, getPuzzleMode, PUZZLE_MODE } from "../utils/puzzleMode";
 import { resolveStoryDecision, decisionOptionsFrom, decisionIntroFrom } from "../utils/storyDecision";
 import { CHAPTER_UNLOCK_DELAY_MS, EARLY_CHAPTER_UNLOCK_DELAY_MS, LONG_GATE_CHAPTER } from "../utils/storyAdvance";
@@ -54,6 +55,82 @@ import { isLayer1Partial, secondChoiceResponsesNeeded } from "../services/storyG
 
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
+
+const FIRST_CHOICE_DRAFT_KEY = "dead_letters_first_choice_drafts_v1";
+const FIRST_CHOICE_MEMORY_DRAFTS = {};
+
+function makeDraftKey(campaignStartedAt, cn) {
+  if (!cn) return null;
+  return `${campaignStartedAt || "default"}:${String(cn).toUpperCase()}`;
+}
+
+function readFirstChoiceDraftSync(draftKey) {
+  if (!draftKey) return null;
+  if (FIRST_CHOICE_MEMORY_DRAFTS[draftKey]) {
+    return FIRST_CHOICE_MEMORY_DRAFTS[draftKey];
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(FIRST_CHOICE_DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed[draftKey] === "string" && /^1[ABC]$/i.test(parsed[draftKey])) {
+          FIRST_CHOICE_MEMORY_DRAFTS[draftKey] = parsed[draftKey].toUpperCase();
+          return FIRST_CHOICE_MEMORY_DRAFTS[draftKey];
+        }
+      }
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return null;
+}
+
+function writeFirstChoiceDraft(draftKey, firstChoiceKey) {
+  const norm = String(firstChoiceKey || "").trim().toUpperCase();
+  if (!draftKey || !/^1[ABC]$/.test(norm)) return;
+  FIRST_CHOICE_MEMORY_DRAFTS[draftKey] = norm;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(FIRST_CHOICE_DRAFT_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      parsed[draftKey] = norm;
+      window.localStorage.setItem(FIRST_CHOICE_DRAFT_KEY, JSON.stringify(parsed));
+    }
+  } catch (_e) { /* ignore web storage errors */ }
+  try {
+    AsyncStorage?.getItem?.(FIRST_CHOICE_DRAFT_KEY)
+      ?.then((raw) => {
+        const parsed = raw ? JSON.parse(raw) : {};
+        parsed[draftKey] = norm;
+        return AsyncStorage?.setItem?.(FIRST_CHOICE_DRAFT_KEY, JSON.stringify(parsed));
+      })
+      ?.catch(() => {});
+  } catch (_e) { /* ignore native storage errors */ }
+}
+
+function clearFirstChoiceDraft(draftKey) {
+  if (!draftKey) return;
+  delete FIRST_CHOICE_MEMORY_DRAFTS[draftKey];
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(FIRST_CHOICE_DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        delete parsed[draftKey];
+        window.localStorage.setItem(FIRST_CHOICE_DRAFT_KEY, JSON.stringify(parsed));
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  try {
+    AsyncStorage?.getItem?.(FIRST_CHOICE_DRAFT_KEY)
+      ?.then((raw) => {
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        delete parsed[draftKey];
+        return AsyncStorage?.setItem?.(FIRST_CHOICE_DRAFT_KEY, JSON.stringify(parsed));
+      })
+      ?.catch(() => {});
+  } catch (_e) { /* ignore */ }
+}
 
 const PRE_MAP_TOOL_TIPS = {
   bridge: 'BRIDGE · Lets two traced lines cross over each other on the city grid.',
@@ -111,6 +188,8 @@ export default function CaseFileScreen({
   const [activeObservation, setActiveObservation] = useState(null);
   const [sessionPinnedFragments, setSessionPinnedFragments] = useState([]);
   const [activeToolTipId, setActiveToolTipId] = useState(null);
+  const [sealMicroMapSolved, setSealMicroMapSolved] = useState(false);
+  const [hydratedFirstChoiceDraft, setHydratedFirstChoiceDraft] = useState(null);
 
   // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
   // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
@@ -473,11 +552,42 @@ export default function CaseFileScreen({
   }, [beliefVerdict, gameProgress?.seenLessons, markLessonSeen]);
 
   // The echo banner shows the TRUTH the scene follows from (the player's mapping) —
-  // not the scene's own sentence, which they're about to read anyway. Require a
-  // nodeRef and de-dupe so we never stack the same callback twice.
+  // not the scene's own sentence, which they're about to read anyway. On Part C,
+  // live-refresh from the newest confirmed Under-Map truths (e.g., Part B mappings)
+  // so an early-prefetched Part C scene NEVER displays stale Part A truths.
   const visibleEchoes = useMemo(() => {
     const seen = new Set();
     const out = [];
+    const activeCn = String(storyMeta?.caseNumber || activeCase?.caseNumber || "").toUpperCase();
+    const isPartC = activeCn.endsWith("C");
+    const confirmed = confirmedNodes(storyCampaign?.underMap);
+
+    if (isPartC && confirmed.length > 0) {
+      const newestFirst = [...confirmed]
+        .map((node, idx) => ({
+          node,
+          idx,
+          ts: node?.at ? Date.parse(node.at) : NaN,
+        }))
+        .sort((a, b) => {
+          const aOk = Number.isFinite(a.ts);
+          const bOk = Number.isFinite(b.ts);
+          if (aOk && bOk && a.ts !== b.ts) return b.ts - a.ts;
+          return b.idx - a.idx;
+        });
+
+      for (const { node } of newestFirst) {
+        const ref = String(node?.revelation || node?.label || "").trim();
+        if (!ref) continue;
+        const key = ref.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ nodeRef: ref, line: ref });
+        if (out.length >= 2) break;
+      }
+      if (out.length > 0) return out;
+    }
+
     for (const e of sceneEchoes) {
       const ref = (e?.nodeRef || "").trim();
       if (!ref) continue;
@@ -487,8 +597,8 @@ export default function CaseFileScreen({
       out.push(e);
     }
     return out;
-  }, [sceneEchoes]);
-  const showEchoCard = showEcho && visibleEchoes.length > 0;
+  }, [sceneEchoes, storyCampaign?.underMap, storyMeta?.caseNumber, activeCase?.caseNumber]);
+  const showEchoCard = isStoryMode && hasRevealedNodes && visibleEchoes.length > 0;
 
   // VERDICT AS A MOMENT: the belief payoff stamps onto the page when the scene opens
   // (slam + haptic), so the player FEELS their reading mattered — then rests compact.
@@ -784,19 +894,61 @@ export default function CaseFileScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyDepKey]);
 
+  const firstChoiceDraftKey = useMemo(
+    () => makeDraftKey(storyCampaign?.startedAt, caseNumber),
+    [storyCampaign?.startedAt, caseNumber],
+  );
+
+  useEffect(() => {
+    setSealMicroMapSolved(false);
+    if (!firstChoiceDraftKey) {
+      setHydratedFirstChoiceDraft(null);
+      return undefined;
+    }
+    const syncVal = readFirstChoiceDraftSync(firstChoiceDraftKey);
+    setHydratedFirstChoiceDraft(syncVal);
+    if (syncVal) return undefined;
+
+    let cancelled = false;
+    try {
+      AsyncStorage?.getItem?.(FIRST_CHOICE_DRAFT_KEY)
+        ?.then((raw) => {
+          if (cancelled || !raw) return;
+          const parsed = JSON.parse(raw);
+          const stored = parsed?.[firstChoiceDraftKey];
+          if (typeof stored === 'string' && /^1[ABC]$/i.test(stored)) {
+            const norm = stored.toUpperCase();
+            FIRST_CHOICE_MEMORY_DRAFTS[firstChoiceDraftKey] = norm;
+            setHydratedFirstChoiceDraft(norm);
+          }
+        })
+        ?.catch(() => {});
+    } catch (_e) { /* ignore storage errors */ }
+    return () => { cancelled = true; };
+  }, [firstChoiceDraftKey]);
+
   const branchingChoiceSeed = useMemo(() => {
-    if (!existingBranchingChoice) return null;
-    return {
-      firstChoice: existingBranchingChoice.firstChoice,
-      secondChoice: existingBranchingChoice.secondChoice,
-    };
-  }, [existingBranchingChoice]);
+    if (existingBranchingChoice?.firstChoice) {
+      return {
+        firstChoice: existingBranchingChoice.firstChoice,
+        secondChoice: existingBranchingChoice.secondChoice || null,
+      };
+    }
+    const draftFirst = readFirstChoiceDraftSync(firstChoiceDraftKey) || hydratedFirstChoiceDraft;
+    if (draftFirst) {
+      return {
+        firstChoice: draftFirst,
+        secondChoice: null,
+      };
+    }
+    return null;
+  }, [existingBranchingChoice, firstChoiceDraftKey, hydratedFirstChoiceDraft]);
 
   const normalizeBranchingPath = useCallback((path, firstChoiceHint) => {
     const rawPath = String(path || '').trim();
     const rawFirst = typeof firstChoiceHint === 'string' ? firstChoiceHint.trim() : '';
     let normalized = rawPath;
-    if (rawPath && rawFirst && !rawPath.includes('-')) {
+    if (rawPath && rawFirst && !rawPath.includes('-') && rawPath.toUpperCase() !== rawFirst.toUpperCase()) {
       normalized = `${rawFirst}-${rawPath}`;
     } else if (!rawPath && rawFirst) {
       normalized = rawFirst;
@@ -841,9 +993,10 @@ export default function CaseFileScreen({
     // Scene 3's final clues stay uncounted until tapped (and any still-unpinned path fragments
     // backfill cleanly inside backfillRealizedFragments when descending into the Under-Map).
     if (result?.path && !branchingChoiceComplete) {
+      clearFirstChoiceDraft(firstChoiceDraftKey);
       persistBranchingChoice(result, { isComplete: true });
     }
-  }, [caseNumber, hasBranchingNarrative, persistBranchingChoice, branchingChoiceComplete]);
+  }, [caseNumber, hasBranchingNarrative, persistBranchingChoice, branchingChoiceComplete, firstChoiceDraftKey]);
 
   const backfillRealizedFragments = useCallback(() => {
     if (typeof onIngestFragments !== "function" || (!sceneFragments.length && !sceneRelations.length)) {
@@ -889,8 +1042,9 @@ export default function CaseFileScreen({
   const handleSecondChoice = useCallback((result) => {
     if (!result?.path) return;
     if (branchingChoiceComplete) return;
+    clearFirstChoiceDraft(firstChoiceDraftKey);
     persistBranchingChoice(result, { isComplete: false });
-  }, [persistBranchingChoice, branchingChoiceComplete]);
+  }, [persistBranchingChoice, branchingChoiceComplete, firstChoiceDraftKey]);
 
   useEffect(() => {
     if (!branchingProgress?.path) return;
@@ -933,6 +1087,10 @@ export default function CaseFileScreen({
   }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, branchingPathKey]);
 
   const handleFirstChoice = useCallback((firstChoiceKey) => {
+    if (firstChoiceKey && firstChoiceDraftKey) {
+      writeFirstChoiceDraft(firstChoiceDraftKey, firstChoiceKey);
+      setHydratedFirstChoiceDraft(String(firstChoiceKey).trim().toUpperCase());
+    }
     if (
       typeof onEnsureSecondChoiceResponses === 'function' &&
       caseNumber &&
@@ -942,7 +1100,7 @@ export default function CaseFileScreen({
     ) {
       runEnsureSecondChoice(firstChoiceKey);
     }
-  }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, runEnsureSecondChoice]);
+  }, [firstChoiceDraftKey, onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, runEnsureSecondChoice]);
 
   const handleRetrySecondChoice = useCallback((firstChoiceKey) => {
     if (!firstChoiceKey) return;
@@ -1457,62 +1615,36 @@ export default function CaseFileScreen({
     phenomenon: toolDetails.rawEarned?.purge || 0,
   }), [toolDetails.rawEarned]);
 
-  // Compute exact smart-overflow or cap feedback for ObservationToast via single source of truth
+  // Compute exact primary / smart-overflow / maxed grant for ObservationToast via single source of truth
   const resolveClueToolFeedback = useCallback((detail) => {
-    if (!detail?.isFragment) return { overflowTool: null, toolMaxed: false };
+    if (!detail?.isFragment) return { overflowTool: null, toolMaxed: false, capForTool: STORY_TOOL_CLUE_CAP };
     const fragLabel = detail.evidenceCard || detail.phrase || '';
-    const normLabel = String(fragLabel).trim().toLowerCase();
-
-    // If already pinned, look up whether this clue originally granted an overflow charge
-    const existingOverflow = (toolDetails.overflowAwards || []).find(
-      (a) => String(a?.fragmentLabel || '').trim().toLowerCase() === normLabel,
+    const grant = getFragmentToolGrant(
+      previewUnderMap,
+      {
+        label: fragLabel,
+        kind: detail.kind || 'phenomenon',
+        phrase: detail.phrase,
+        caseNumber: caseNumber || null,
+        lastCaseNumber: caseNumber || null,
+        discoveredInCases: caseNumber ? [caseNumber] : [],
+      },
+      {
+        dailyBonus,
+        caseNumber: caseNumber || null,
+        mode: 'story',
+        applyFloor: false,
+      },
     );
-    if (existingOverflow) {
-      return { overflowTool: existingOverflow.toTool, toolMaxed: false };
+    if (!grant) {
+      return { overflowTool: null, toolMaxed: false, capForTool: STORY_TOOL_CLUE_CAP };
     }
-    if (detail.isRevealed) {
-      return { overflowTool: null, toolMaxed: false };
-    }
-
-    // Simulate pinning this new clue against current case fragments
-    const candidateFrag = {
-      id: `preview_${normLabel}`,
-      label: fragLabel,
-      kind: detail.kind || 'phenomenon',
-      phrase: detail.phrase,
-      caseNumber: caseNumber || null,
-      lastCaseNumber: caseNumber || null,
-      discoveredInCases: caseNumber ? [caseNumber] : [],
-    };
-    const nextMap = {
-      ...previewUnderMap,
-      fragments: [...previewUnderMap.fragments, candidateFrag],
-    };
-    const nextDetails = computeCaseToolDetails(nextMap, {
-      dailyBonus: 0,
-      mode: 'story',
-      caseNumber: caseNumber || null,
-      applyFloor: false,
-    });
-    const newOverflow = (nextDetails.overflowAwards || []).find(
-      (a) => String(a?.fragmentLabel || '').trim().toLowerCase() === normLabel,
-    );
-    if (newOverflow) {
-      return { overflowTool: newOverflow.toTool, toolMaxed: false };
-    }
-    const prevBaseDetails = computeCaseToolDetails(previewUnderMap, {
-      dailyBonus: 0,
-      mode: 'story',
-      caseNumber: caseNumber || null,
-      applyFloor: false,
-    });
-    const prevSum = TOOL_IDS.reduce((acc, id) => acc + (prevBaseDetails.tools[id] || 0), 0);
-    const nextSum = TOOL_IDS.reduce((acc, id) => acc + (nextDetails.tools[id] || 0), 0);
     return {
-      overflowTool: null,
-      toolMaxed: nextSum <= prevSum && Boolean(nextDetails.atTotalClueCap),
+      overflowTool: grant.wasOverflow ? grant.grantedToolId : null,
+      toolMaxed: Boolean(grant.capped),
+      capForTool: grant.capForTool || STORY_TOOL_CLUE_CAP,
     };
-  }, [toolDetails.overflowAwards, previewUnderMap, caseNumber]);
+  }, [previewUnderMap, dailyBonus, caseNumber]);
 
   const casePinnedCount = toolDetails.caseFragmentCount || 0;
   const chargedToolsCount = useMemo(
@@ -1538,10 +1670,21 @@ export default function CaseFileScreen({
   const allScene1Pinned = Boolean(
     anomalyProgress.openingTotal > 0 && anomalyProgress.openingFound >= anomalyProgress.openingTotal,
   );
+  const showFirstPinContext = Boolean(
+    showUnderMapStrip
+    && showToolPills
+    && !activeToolTipId
+    && !hasEnteredUnderMap
+    && !sealMicroMapSolved
+    && casePinnedCount >= 1
+    && !narrativeComplete
+    && !branchingChoiceComplete,
+  );
   const showToolTeaser = Boolean(
     showUnderMapStrip
     && showToolPills
     && !activeToolTipId
+    && !showFirstPinContext
     && !narrativeComplete
     && !branchingChoiceComplete
     && (allScene1Pinned || anomalyProgress.firstChoiceMade),
@@ -1609,6 +1752,7 @@ export default function CaseFileScreen({
                 {TOOL_IDS.map((toolId) => {
                   const meta = TOOL_META[toolId];
                   const count = previewLoadout[toolId] || 0;
+                  const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
                   const active = count > 0;
                   const selected = activeToolTipId === toolId;
                   return (
@@ -1617,7 +1761,7 @@ export default function CaseFileScreen({
                       testID={`tool-pill-${toolId}`}
                       onPress={() => handleToggleToolTip(toolId)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${meta.label} tool ${active ? `charged (${count})` : 'uncharged'}`}
+                      accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}`}
                       accessibilityState={{ selected }}
                       style={({ pressed }) => [
                         styles.underMapToolChip,
@@ -1634,7 +1778,7 @@ export default function CaseFileScreen({
                     >
                       <MaterialCommunityIcons
                         name={meta.icon}
-                        size={13}
+                        size={12}
                         color={active ? meta.color : COLORS.textMuted}
                         style={!active && styles.underMapToolIconDim}
                       />
@@ -1647,11 +1791,17 @@ export default function CaseFileScreen({
                       >
                         {meta.label}
                       </Text>
-                      {active ? (
-                        <Text style={[styles.underMapToolCount, { color: meta.color }]}>
+                      <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
+                        <Text
+                          style={[
+                            styles.underMapToolCount,
+                            active ? { color: meta.color } : styles.underMapToolCountDim,
+                          ]}
+                        >
                           {count}
                         </Text>
-                      ) : null}
+                        <Text style={styles.underMapToolCap}>/{cap}</Text>
+                      </Text>
                     </Pressable>
                   );
                 })}
@@ -1675,6 +1825,10 @@ export default function CaseFileScreen({
                 {activeTooltipCopy}
               </Text>
             </View>
+          ) : showFirstPinContext ? (
+            <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={2}>
+              Clue tools charge for Marden's city grid ahead. Tap any pill to preview.
+            </Text>
           ) : showToolTeaser ? (
             <Text style={styles.underMapTeaserText} numberOfLines={2}>
               {chargedToolsCount > 0
@@ -1817,6 +1971,8 @@ export default function CaseFileScreen({
               toolClueCap={STORY_TOOL_CLUE_CAP}
               resolveClueToolFeedback={resolveClueToolFeedback}
               hideInitialCueStrip={!showToolPills}
+              onSealMicroMapComplete={() => setSealMicroMapSolved(true)}
+              mappedEchoTruths={visibleEchoes}
               history={caseHistory}
             />
           </View>
@@ -2039,16 +2195,16 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   underMapToolChip: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2.5,
     minHeight: 40,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
@@ -2060,14 +2216,28 @@ const styles = StyleSheet.create({
   },
   underMapToolText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 8.5,
-    letterSpacing: 0.4,
+    fontSize: 8,
+    letterSpacing: 0.25,
     color: COLORS.textMuted,
+  },
+  underMapToolCountWrap: {
+    flexDirection: 'row',
+    flexShrink: 0,
   },
   underMapToolCount: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 0.2,
+    fontSize: 9,
+    letterSpacing: 0,
+  },
+  underMapToolCountDim: {
+    color: COLORS.textMuted,
+    opacity: 0.72,
+  },
+  underMapToolCap: {
+    fontFamily: FONTS.mono,
+    fontSize: 8,
+    color: COLORS.textMuted,
+    opacity: 0.65,
   },
   underMapTooltipBox: {
     paddingHorizontal: 10,
@@ -2083,6 +2253,13 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     letterSpacing: 0.25,
     color: '#F4F0FF',
+  },
+  underMapFirstPinText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 0.25,
+    color: COLORS.textSecondary,
   },
   underMapTeaserText: {
     fontFamily: FONTS.mono,

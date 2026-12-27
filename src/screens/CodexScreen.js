@@ -191,50 +191,65 @@ export default function CodexScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Stat strip: balanced 2x3 grid with plain-English onboarding hints for unreached advanced terms */}
-        <View style={styles.statStrip}>
-          {[
-            [map.fragments.length, 'FRAGMENTS', 'Pinned clues', false],
-            [nodes.length, 'TRUTHS', 'Campaign truths', false],
-            [
-              motifCount(map),
-              'MOTIFS',
-              motifCount(map) > 0 ? 'Clues seen 2+ times' : 'Unlocks as recurring clues appear',
-              motifCount(map) === 0,
-            ],
-            [
-              keystoneCount(map),
-              'KEYSTONES',
-              keystoneCount(map) > 0 ? 'Motifs across issues' : 'Unlocks when clues span issues',
-              keystoneCount(map) === 0,
-            ],
-            [
-              arcNodeCount(map),
-              'ARC TRUTHS',
-              arcNodeCount(map) > 0 ? 'Cross-issue truths' : 'Unlocks via cross-issue links',
-              arcNodeCount(map) === 0,
-            ],
-            [
-              bestFlawlessStreak(map),
-              'BEST STREAK',
-              bestFlawlessStreak(map) > 0 ? 'Flawless map runs' : 'Clean map runs in a row',
-              false,
-            ],
-          ].map(([n, l, def, muted]) => (
-            <View key={l} style={[styles.stat, muted && styles.statMuted]}>
-              <Text style={styles.statNum}>{n}</Text>
-              <Text style={styles.statLabel}>{l}</Text>
-              <Text style={styles.statDef}>{def}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={styles.daysMappedBar}>
-          <View style={styles.daysMappedCopy}>
-            <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
-            <Text style={styles.daysMappedHint}>Optional Desk grids that bank bonus tools</Text>
-          </View>
-          <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
-        </View>
+        {/* Stat strip: crisp 1x3 Day-1 row + folded Upcoming Arc Milestones until first arc milestone is earned, then balanced 2x3 grid */}
+        {(() => {
+          const motifsVal = motifCount(map);
+          const keystonesVal = keystoneCount(map);
+          const arcVal = arcNodeCount(map);
+          const streakVal = bestFlawlessStreak(map);
+          const hasArcProgress = motifsVal > 0 || keystonesVal > 0 || arcVal > 0;
+          const activeStats = hasArcProgress
+            ? [
+              [map.fragments.length, 'CLUES', 'Pinned anomalies'],
+              [nodes.length, 'TRUTHS', 'Campaign truths'],
+              [motifsVal, 'MOTIFS', 'Clues seen 2+ times'],
+              [keystonesVal, 'KEYSTONES', 'Motifs across issues'],
+              [arcVal, 'ARC TRUTHS', 'Cross-issue truths'],
+              [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
+            ]
+            : [
+              [map.fragments.length, 'CLUES', 'Pinned anomalies'],
+              [nodes.length, 'TRUTHS', 'Campaign truths'],
+              [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
+            ];
+
+          return (
+            <>
+              <View style={styles.statStrip}>
+                {activeStats.map(([n, l, def]) => (
+                  <View key={l} style={styles.stat}>
+                    <Text style={styles.statNum}>{n}</Text>
+                    <Text style={styles.statLabel}>{l}</Text>
+                    <Text style={styles.statDef}>{def}</Text>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.daysMappedBar}>
+                <View style={styles.daysMappedCopy}>
+                  <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
+                  <Text style={styles.daysMappedHint}>Optional Desk grids that bank bonus tools</Text>
+                </View>
+                <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
+              </View>
+              {!hasArcProgress ? (
+                <View style={styles.milestonesBox} testID="codex-upcoming-milestones">
+                  <Text style={styles.milestonesKicker}>UPCOMING ARC MILESTONES</Text>
+                  <View style={styles.milestonesRow}>
+                    <View style={styles.milestonePill}>
+                      <Text style={styles.milestonePillText}>◇ Motifs · clues seen 2+ times</Text>
+                    </View>
+                    <View style={styles.milestonePill}>
+                      <Text style={styles.milestonePillText}>◇ Keystones · clues spanning issues</Text>
+                    </View>
+                    <View style={styles.milestonePill}>
+                      <Text style={styles.milestonePillText}>◇ Arc Truths · cross-issue links</Text>
+                    </View>
+                  </View>
+                </View>
+              ) : null}
+            </>
+          );
+        })()}
 
         {/* Beliefs sealed */}
         {theories.length > 0 ? (
@@ -399,6 +414,27 @@ const styles = StyleSheet.create({
   daysMappedLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textMuted },
   daysMappedHint: { fontFamily: FONTS.primary, fontSize: 11.5, color: COLORS.textSecondary },
   daysMappedVal: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 1, color: COLORS.underCyan },
+  milestonesBox: {
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.22)',
+    backgroundColor: 'rgba(18, 15, 24, 0.45)',
+    gap: 8,
+  },
+  milestonesKicker: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1.5, color: COLORS.textMuted },
+  milestonesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  milestonePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.26)',
+    backgroundColor: 'rgba(167, 139, 250, 0.08)',
+  },
+  milestonePillText: { fontFamily: FONTS.primary, fontSize: 11, color: COLORS.textSecondary },
 
   section: { marginTop: 26 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },

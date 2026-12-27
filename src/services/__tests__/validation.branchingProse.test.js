@@ -304,4 +304,54 @@ describe('branching narrative prose cleaning', () => {
     expect(out.opening.text).toContain('"Ray walks past here every night," Tully said.');
     expect(out.opening.text).toContain('Ray checked the lock and opened the trunk.');
   });
+
+  test('repairs missing periods right after inline clue chips and ensures every paragraph ends with terminal punctuation', () => {
+    const out = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'He traced a thin dusting of dry chalk dust Ray pinched it between his fingers\n\nDown the alley the streetlights buzzed,',
+        details: [{ phrase: 'dry chalk dust', note: 'Fresh chalk.', kind: 'phenomenon', evidenceCard: 'Dry Chalk Dust' }],
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+
+    expect(out.opening.text).toContain('a thin dusting of dry chalk dust. Ray pinched it between his fingers.');
+    expect(out.opening.text).toContain('Down the alley the streetlights buzzed.');
+    // Clue phrase remains 100% verbatim without forced period inside phrase
+    expect(out.opening.details[0].phrase).toBe('dry chalk dust');
+    expect(out.opening.text).toContain(out.opening.details[0].phrase);
+  });
+
+  test('filters unseen phantom/boilerplate relations and guarantees 4 bespoke chapter-themed relations from valid opening fragments', () => {
+    const content = {
+      title: 'The Ledger at Fulton',
+      branchingNarrative: {
+        opening: {
+          text: 'Ray found the brass tally mark beside Pier Four Gate while Margot Perrin watched the salt fog rise.',
+          details: [
+            { phrase: 'brass tally mark', note: 'Four strokes', evidenceCard: 'Brass Tally Mark', kind: 'symbol' },
+            { phrase: 'Pier Four Gate', note: 'Warm iron', evidenceCard: 'Pier Four Gate', kind: 'place' },
+            { phrase: 'Margot Perrin', note: 'Watching quietly', evidenceCard: 'Margot Perrin', kind: 'person' },
+            { phrase: 'salt fog rise', note: 'Cold haze', evidenceCard: 'Salt Fog', kind: 'phenomenon' },
+          ],
+        },
+        firstChoice: { options: [] },
+        secondChoices: [],
+      },
+      relations: [
+        { aLabel: 'Bone-Dry Interior Sill', bLabel: 'Brass Tally Mark', revelation: 'Unseen branch phantom.' },
+        { aLabel: 'Field cable', bLabel: 'Vault index', revelation: 'Boilerplate pair.' },
+        { aLabel: 'Brass Tally Mark', bLabel: 'Pier Four Gate', revelation: 'The tally mark claims Pier Four Gate.' },
+      ],
+    };
+
+    const out = validationMethods._parseGeneratedContent(content, false);
+    expect(out.relations.length).toBeGreaterThanOrEqual(4);
+    expect(out.relations.some((r) => /Bone-Dry Interior Sill|Field cable|Vault index/i.test(`${r.aLabel} ${r.bLabel}`))).toBe(false);
+    // Synthesized relations cite the chapter title cleanly with zero em dashes
+    out.relations.forEach((r) => {
+      expect(r.revelation).not.toContain('—');
+    });
+    expect(out.relations.some((r) => r.revelation.includes('The Ledger at Fulton'))).toBe(true);
+  });
 });

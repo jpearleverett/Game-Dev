@@ -235,5 +235,65 @@ describe('StoryGenerationService path-scoped context', () => {
     expect(instantAfterReload.isLive).toBe(true);
     expect(instantAfterReload.source.uri).toBe(liveUri);
   });
+
+  test('prewarmOpeningPanel eagerly generates and persists opening comic panel art for dynamic subchapters', async () => {
+    const entry = {
+      caseNumber: '001B',
+      pathKey: 'ROOT',
+      chapter: 1,
+      title: 'The Ledger at Fulton',
+      generatedAt: '2026-12-27T11:00:00.000Z',
+      branchingNarrative: {
+        opening: {
+          text: 'Ray stepped into the archive.',
+          visualBeat: {
+            locationKey: 'civic_archive',
+            camera: 'medium_shot',
+            subject: 'Ray in archive',
+            action: 'Pulling ledger',
+            lighting: 'amber lamp',
+            anomalyLevel: 'subtle',
+            characters: ['protagonist'],
+            caption: '7:12 PM, CIVIC ARCHIVE',
+          },
+        },
+      },
+    };
+    __mockEntries.set('001B_ROOT', entry);
+
+    const panelUri = 'data:image/jpeg;base64,PREWARMED001B';
+    const panelService = {
+      getOrGeneratePanel: jest.fn(async () => ({
+        source: { uri: panelUri },
+        isBundled: false,
+        isLive: true,
+        isFallback: false,
+      })),
+    };
+
+    const ok = await storyGenerationService.prewarmOpeningPanel(entry, {
+      foilPresence: 1,
+      panelServiceOverride: panelService,
+    });
+    expect(ok).toBe(true);
+    expect(panelService.getOrGeneratePanel).toHaveBeenCalledTimes(1);
+    expect(panelService.getOrGeneratePanel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caseNumber: '001B',
+        pathKey: 'ROOT',
+        nodeKey: 'opening',
+        allowGeneration: true,
+      }),
+    );
+    expect(__mockEntries.get('001B_ROOT').sceneImages.opening).toBe(panelUri);
+
+    // Calling again skips because opening panel is already persisted
+    const second = await storyGenerationService.prewarmOpeningPanel(entry, {
+      foilPresence: 1,
+      panelServiceOverride: panelService,
+    });
+    expect(second).toBe(true);
+    expect(panelService.getOrGeneratePanel).toHaveBeenCalledTimes(1);
+  });
 });
 

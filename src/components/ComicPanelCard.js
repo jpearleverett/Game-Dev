@@ -320,10 +320,10 @@ export default function ComicPanelCard({
     setFallbackError(false);
   }, [fallbackKey]);
 
-  // Cap the INKING PANEL... pill at 10s so it can never linger indefinitely if image
+  // Cap the INKING PANEL... pill at 8s so it can never linger indefinitely if image
   // generation stalls or fails silently in offline/web environments.
   useEffect(() => {
-    if (!isInking || hasCompletedGeneratedUri) {
+    if (!isInking || isFallbackArt || hasCompletedGeneratedUri) {
       setInkingTimedOut(false);
       return undefined;
     }
@@ -333,9 +333,11 @@ export default function ComicPanelCard({
       setInkingTimedOut(true);
     }, timeoutMs);
     return () => clearTimeout(timer);
-  }, [isInking, hasCompletedGeneratedUri, sourceKey, inkingTimeoutMs]);
+  }, [isInking, isFallbackArt, hasCompletedGeneratedUri, sourceKey, inkingTimeoutMs]);
 
-  const effectiveInking = Boolean(isInking && !inkingTimedOut && !hasCompletedGeneratedUri);
+  // NEVER display an INKING PANEL... pill over curated location-matched fallback illustrations;
+  // custom generated panels cross-fade in silently once ready.
+  const effectiveInking = Boolean(isInking && !isFallbackArt && !inkingTimedOut && !hasCompletedGeneratedUri);
 
   useEffect(() => {
     if (!effectiveInking || reducedMotion) {
@@ -389,7 +391,7 @@ export default function ComicPanelCard({
             source={activeSource}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
-            transition={reducedMotion ? 0 : 320}
+            transition={reducedMotion ? 0 : 380}
             cachePolicy="memory-disk"
             onError={handleImageError}
           />
