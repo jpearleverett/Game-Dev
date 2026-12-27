@@ -106,6 +106,14 @@ export function GameProvider({
     analytics.logEvent('notification_open', { kind });
   }), []);
 
+  useEffect(() => {
+    try {
+      storyGenerationService.installPanelPersistenceBridge?.();
+    } catch (_e) {
+      // Non-fatal in isolated test environments without ComicPanelService
+    }
+  }, []);
+
   const {
     gameState,
     activeCase,
@@ -1339,6 +1347,32 @@ export function GameProvider({
     clearAutoRetry: storyClearAutoRetry,
   } = story;
 
+  // EARLY BACKGROUND PREFETCH: when Choice 2 records `isComplete: true` during
+  // CaseFile reading (even if CaseFile defers fragment backfill until puzzle entry),
+  // attach the current Under-Map snapshot so StoryContext triggers background
+  // prefetch of the next subchapter (001B / 001C) immediately instead of stalling
+  // until the player locks a pair on the Under-Map.
+  const saveBranchingChoice = useCallback((caseNumber, firstChoice, secondChoice, options = {}) => {
+    const isComplete = options?.isComplete !== false;
+    let forwardedOptions = options;
+    if (isComplete && !options?.underMapSnapshot) {
+      const currentCampaign = normalizeStoryCampaignShape(progressRef.current?.storyCampaign);
+      if (currentCampaign?.underMap) {
+        forwardedOptions = {
+          ...options,
+          underMapSnapshot: currentCampaign.underMap,
+        };
+      }
+    }
+    return storySaveBranchingChoice?.(caseNumber, firstChoice, secondChoice, forwardedOptions);
+  }, [storySaveBranchingChoice]);
+
+  const persistScenePanelImage = useCallback(
+    (caseNumber, pathKey, nodeKey, imageUri) =>
+      storyGenerationService.persistScenePanelImage?.(caseNumber, pathKey, nodeKey, imageUri),
+    [],
+  );
+
   const dispatchValue = useMemo(() => ({
     toggleWordSelection,
     submitGuess,
@@ -1361,7 +1395,8 @@ export function GameProvider({
     selectDecisionBeforePuzzle: storySelectDecisionBeforePuzzle,
     prefetchTheoryBranches: storyPrefetchTheoryBranches,
     prefetchAfterUnderMapReveal: storyPrefetchAfterUnderMapReveal,
-    saveBranchingChoice: storySaveBranchingChoice,
+    saveBranchingChoice,
+    persistScenePanelImage,
     purchaseBribe,
     purchaseFullUnlock,
     configureLLM: storyConfigureLLM,
@@ -1424,7 +1459,8 @@ export function GameProvider({
     storySelectDecisionBeforePuzzle,
     storyPrefetchTheoryBranches,
     storyPrefetchAfterUnderMapReveal,
-    storySaveBranchingChoice,
+    saveBranchingChoice,
+    persistScenePanelImage,
     purchaseBribe,
     purchaseFullUnlock,
     storyConfigureLLM,

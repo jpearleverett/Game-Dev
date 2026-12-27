@@ -524,7 +524,7 @@ describe('CaseFileScreen', () => {
     expect(mockCreateAudioPlayer).not.toHaveBeenCalled();
   });
 
-  test('renders UNDER-MAP READY status strip, lights up tool chips as clues are pinned, and displays Scene 1 / Choice 1 teaser', () => {
+  test('hides tool jargon pills on fresh 001A until Clue 1, then renders 1:1 computeToolLoadout tappable pills without UNDER-MAP READY prefix, plus inline tooltips and Daily bonus parity', () => {
     const { tree } = mountCaseFile({
       activeCase: makeCase({
         storyMeta: {
@@ -541,12 +541,16 @@ describe('CaseFileScreen', () => {
       }),
     });
 
+    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): shows atmospheric starter hint, NO dimmed jargon pills or UNDER-MAP READY text
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('UNDER-MAP READY');
+    expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
+    expect(getAllText(tree)).toContain('Tap glowing clues in the prose to charge Under-Map tools');
+    expect(getAllText(tree)).not.toContain('UNDER-MAP READY');
+    expect(tree.root.findAllByProps({ testID: 'tool-pill-bridge' })).toHaveLength(0);
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
 
-    // Pin a symbol fragment -> BRIDGE tool chip lights up immediately
+    // Pin Clue 1 (symbol) -> reveals compass + 4 tappable pills matching computeToolLoadout 1:1
     act(() => {
       reader.props.onExamineFragment({
         label: 'Cold wax seal',
@@ -554,13 +558,21 @@ describe('CaseFileScreen', () => {
         phrase: 'black envelope',
       });
     });
-    const chargedBridgeChips = tree.root
-      .findAllByType(View)
-      .filter((n) => n.props?.accessibilityLabel === 'BRIDGE tool charged (1)');
-    expect(chargedBridgeChips.length).toBeGreaterThanOrEqual(1);
+    expect(tree.root.findAllByProps({ testID: 'undermap-starter-hint' })).toHaveLength(0);
+    expect(getAllText(tree)).not.toContain('UNDER-MAP READY');
+    const bridgePill = tree.root.findByProps({ testID: 'tool-pill-bridge' });
+    expect(bridgePill.props.accessibilityLabel).toBe('BRIDGE tool charged (1)');
 
-    // Completing Scene 1 clues reveals the Under-Map teaser
+    // Tapping a pill opens a crisp 1-line inline tooltip with Max 2 from clues
     act(() => {
+      tree.root.findByProps({ testID: 'tool-pill-purge' }).props.onPress();
+    });
+    const tooltipText = getAllText(tree).find((t) => t.includes('PURGE:') && t.includes('Max 2 from clues'));
+    expect(tooltipText).toBeTruthy();
+
+    // Tapping same pill closes tooltip; completing Scene 1 clues reveals Under-Map teaser
+    act(() => {
+      tree.root.findByProps({ testID: 'tool-pill-purge' }).props.onPress();
       reader.props.onAnomalyProgress({
         found: 2,
         total: 2,
@@ -574,20 +586,127 @@ describe('CaseFileScreen', () => {
     ).toBe(true);
 
     act(() => tree.unmount());
+
+    // Daily Drift banked bonus (+1) reflects 1:1 in preview pills right on CaseFileScreen
+    const withBonus = mountCaseFile({
+      storyCampaign: makeStoryCampaign({
+        underMap: {
+          fragments: [
+            { id: 'f1', label: 'Seal', kind: 'symbol' },
+            { id: 'f2', label: 'Exchange', kind: 'place' },
+          ],
+          nodes: [],
+          theories: [],
+          foil: { presence: 0 },
+          pendingProbeBonus: 1,
+        },
+      }),
+    });
+    expect(
+      withBonus.tree.root.findByProps({ testID: 'tool-pill-purge' }).props.accessibilityLabel,
+    ).toBe('PURGE tool charged (1)');
+    act(() => withBonus.tree.unmount());
   });
 
-  test('docks non-blocking ObservationToast with tool-charge badges, swaps immediately on new clue, distinguishes Detective Notes, and dismisses cleanly', () => {
+  test('does NOT pre-credit Scene 3 unpinned clues on handleBranchingComplete and backfills only on Descend into the Under-Map', () => {
+    const { tree, handlers } = mountCaseFile({
+      activeCase: makeCase({
+        storyMeta: {
+          caseNumber: '001A',
+          chapter: 1,
+          subchapter: 1,
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [
+            { label: 'Cold wax seal', kind: 'symbol', phrase: 'black envelope' },
+            { label: 'Cannery rain', kind: 'phenomenon', phrase: 'Rain sheets off the canneries' },
+          ],
+          relations: [],
+        },
+      }),
+    });
+
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
+
+    // Choice 2 reveals Scene 3 -> onComplete fires, but MUST NOT backfill unpinned Scene 3 fragments yet
+    act(() => {
+      reader.props.onComplete({
+        firstChoice: '1A',
+        secondChoice: '1A-2A',
+        path: '1A-2A',
+        evidence: [],
+      });
+    });
+    expect(handlers.onIngestFragments).not.toHaveBeenCalled();
+
+    // Pressing "Descend into the Under-Map" performs the path backfill right before navigation
+    act(() => {
+      findButton(tree, 'Descend into the Under-Map').props.onPress();
+    });
+    expect(handlers.onIngestFragments).toHaveBeenCalledTimes(1);
+    expect(handlers.onProceedToPuzzle).toHaveBeenCalledTimes(1);
+
+    act(() => tree.unmount());
+  });
+
+  test('forwards persisted mid-case pinned labels and removes 2-line clipping on FOLLOWS FROM WHAT YOU MAPPED quotes', () => {
+    const longTruth = 'The cold compass-and-eye seal matches an inked draftsman boundary mark from Sheet Nineteen of Marden 1953 survey, eleven acres quietly removed from the civic index.';
+    const { tree } = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001B',
+        storyMeta: {
+          caseNumber: '001B',
+          chapter: 1,
+          subchapter: 2,
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [],
+          relations: [],
+          echoes: [{ nodeRef: longTruth, line: 'It follows.' }],
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        chapter: 1,
+        subchapter: 2,
+        activeCaseNumber: '001B',
+        underMap: {
+          fragments: [
+            { id: 'f1', label: 'Ledger Gap', kind: 'symbol', phrase: 'ledger gap', lastCaseNumber: '001B' },
+            { id: 'f2', label: 'Old Clue', kind: 'place', phrase: 'old clue', lastCaseNumber: '001A' },
+          ],
+          nodes: [{ id: 'n1', revelation: longTruth }],
+          theories: [],
+          foil: { presence: 0 },
+        },
+      }),
+    });
+
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    // Persisted 001B pinned clues flow through initialPinnedLabels without pre-checking prior-case motifs
+    expect(reader.props.initialPinnedLabels).toContain('Ledger Gap');
+    expect(reader.props.initialPinnedLabels).not.toContain('Old Clue');
+
+    // Echo quote renders in full with zero numberOfLines clipping
+    const echoTextNode = tree.root.findAllByType(Text).find((n) => {
+      const ch = Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children || '');
+      return ch.includes(longTruth);
+    });
+    expect(echoTextNode).toBeTruthy();
+    expect(echoTextNode.props.numberOfLines).toBeUndefined();
+
+    act(() => tree.unmount());
+  });
+
+  test('docks non-blocking ObservationToast with tool-charge and MAXED (2/2) badges, distinguishes Detective Notes, and dismisses cleanly', () => {
     const { tree } = mountCaseFile();
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
 
     const kindExpectations = [
-      ['symbol', 'SYMBOL · +1 BRIDGE TOOL'],
-      ['place', 'PLACE · +1 CLEAR TOOL'],
-      ['person', 'PERSON · +1 FREEZE TOOL'],
-      ['phenomenon', 'PHENOMENON · +1 PURGE TOOL'],
+      ['symbol', 'SYMBOL · +1 BRIDGE TOOL', 'SYMBOL · BRIDGE MAXED (2/2)'],
+      ['place', 'PLACE · +1 CLEAR TOOL', 'PLACE · CLEAR MAXED (2/2)'],
+      ['person', 'PERSON · +1 FREEZE TOOL', 'PERSON · FREEZE MAXED (2/2)'],
+      ['phenomenon', 'PHENOMENON · +1 PURGE TOOL', 'PHENOMENON · PURGE MAXED (2/2)'],
     ];
 
-    for (const [kind, expectedBadge] of kindExpectations) {
+    for (const [kind, expectedBadge, expectedMaxedBadge] of kindExpectations) {
       act(() => {
         reader.props.onObservationChange({
           phrase: `phrase-${kind}`,
@@ -595,10 +714,22 @@ describe('CaseFileScreen', () => {
           note: `Detail for ${kind}.`,
           kind,
           isFragment: true,
+          toolMaxed: false,
         });
       });
-      const texts = getAllText(tree);
-      expect(texts).toContain(expectedBadge);
+      expect(getAllText(tree)).toContain(expectedBadge);
+
+      act(() => {
+        reader.props.onObservationChange({
+          phrase: `phrase-${kind}-max`,
+          evidenceCard: `Clue ${kind} Max`,
+          note: `Capped detail for ${kind}.`,
+          kind,
+          isFragment: true,
+          toolMaxed: true,
+        });
+      });
+      expect(getAllText(tree)).toContain(expectedMaxedBadge);
     }
 
     // Swapping to an optional Detective Note distinguishes it clearly from Under-Map clues
@@ -643,9 +774,10 @@ describe('CaseFileScreen', () => {
     expect(formatted.join(' ')).toContain('"Where did Benny go?" he asked aloud');
   });
 
-  test('ComicPanelCard caps INKING PANEL... at 18s timeout and picks varied location-aware fallback art', () => {
+  test('ComicPanelCard caps INKING PANEL... at 10s, suppresses inking for live/completed generated URIs, and strictly varies fallback art across 3 scenes', () => {
     jest.useFakeTimers();
 
+    expect(INKING_TIMEOUT_MS).toBe(10000);
     expect(pickLocationKeyFromContext({ caption: 'CIVIC ARCHIVE LEDGER VAULT' })).toBe('civic_archive');
     expect(pickLocationKeyFromContext({ caption: 'WHISKEY AT TULLY\'S BAR' })).toBe('tullys_bar');
     expect(pickLocationKeyFromContext({ caption: 'MARGOT PERRIN PENTHOUSE' })).toBe('perrin_penthouse');
@@ -655,21 +787,27 @@ describe('CaseFileScreen', () => {
       ['threshold_rain', 'underbridge_market'],
     ).toContain(pickLocationKeyFromContext({ caption: 'RAIN-SLICK ALLEY DOOR AND DOCK HINGE' }));
 
-    // Consecutive scenes exclude prior keys so generated chapters never repeat Fulton Exchange
-    const scene1 = pickLocationKeyFromContext({ sceneText: 'Outside Fulton Exchange in the fog.', sceneIndex: 0 });
+    // Strictly non-repeating even when ALL 3 scenes heavily mention the Civic Archive
+    const scene1 = pickLocationKeyFromContext({
+      caption: 'CIVIC ARCHIVE VAULT',
+      sceneText: 'Civic archive ledger vault records survey plat filing.',
+      sceneIndex: 0,
+    });
     const scene2 = pickLocationKeyFromContext({
-      sceneText: 'Still near Fulton Exchange, water pooling along the alley hinge.',
+      caption: 'CIVIC ARCHIVE VAULT',
+      sceneText: 'Civic archive ledger vault records survey plat filing.',
       sceneIndex: 1,
       excludeLocationKeys: [scene1],
     });
     const scene3 = pickLocationKeyFromContext({
-      sceneText: 'Back past Fulton Exchange toward the docks and rain.',
+      caption: 'CIVIC ARCHIVE VAULT',
+      sceneText: 'Civic archive ledger vault records survey plat filing.',
       sceneIndex: 2,
       excludeLocationKeys: [scene1, scene2],
     });
     expect(new Set([scene1, scene2, scene3]).size).toBe(3);
 
-    // 18s timeout clears INKING PANEL... cleanly
+    // 10s timeout clears INKING PANEL... cleanly
     let cardTree;
     act(() => {
       cardTree = renderer.create(
@@ -687,10 +825,26 @@ describe('CaseFileScreen', () => {
     });
     expect(getAllText(cardTree)).not.toContain('INKING PANEL...');
     act(() => cardTree.unmount());
+
+    // Already-inked completed panel URI never re-triggers INKING PANEL...
+    let cachedTree;
+    act(() => {
+      cachedTree = renderer.create(
+        <ComicPanelCard
+          source={{ uri: 'data:image/jpeg;base64,AAAA' }}
+          issueTag="ISSUE 01 · PART B · SCENE I"
+          isInking
+          reducedMotion
+        />,
+      );
+    });
+    expect(getAllText(cachedTree)).not.toContain('INKING PANEL...');
+    act(() => cachedTree.unmount());
+
     jest.useRealTimers();
   });
 
-  test('AchievementToast docks below CaseFile top header with highest zIndex/elevation', () => {
+  test('AchievementToast docks at bottom with pointerEvents="none", highest zIndex, and zero interactive button role', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
@@ -704,10 +858,15 @@ describe('CaseFileScreen', () => {
 
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
-    // Mocked safe area top inset is 24 -> toast docks at top >= 80 (insets.top + 56+)
-    expect(wrapStyle.top).toBeGreaterThanOrEqual(80);
+    expect(rootJson.props.pointerEvents).toBe('none');
+    expect(wrapStyle.top).toBeUndefined();
+    expect(wrapStyle.bottom).toBeGreaterThanOrEqual(28);
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(9000);
     expect(wrapStyle.elevation).toBeGreaterThanOrEqual(50);
+    // Must not inject a role="button" that shifts DOM button indices when auto-dismissing
+    expect(
+      toastTree.root.findAll((n) => n.props?.accessibilityRole === 'button'),
+    ).toHaveLength(0);
 
     act(() => toastTree.unmount());
   });

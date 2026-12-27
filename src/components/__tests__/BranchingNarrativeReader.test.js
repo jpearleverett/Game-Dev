@@ -258,6 +258,42 @@ describe('BranchingNarrativeReader', () => {
     expect(joined).toContain('The Silver Staircase');
     unmountClean(tree);
   });
+
+  test('hydrates initialPinnedLabels with checkmarks and anomalyProgress immediately on reload', () => {
+    const onAnomalyProgress = jest.fn();
+    const tree = mount({
+      initialPinnedLabels: ['Silver Staircase'],
+      onAnomalyProgress,
+    });
+
+    const examineTexts = tree.root.findAllByType(Text).filter(
+      (t) => String(t.props.accessibilityLabel || '').includes('The Silver Staircase'),
+    );
+    expect(examineTexts.length).toBeGreaterThanOrEqual(1);
+    expect(examineTexts[0].props.children.join('')).toContain('✓ ');
+    expect(onAnomalyProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ found: 1, total: 1 }),
+    );
+    unmountClean(tree);
+  });
+
+  test('hydrates persisted panelImageUrl immediately without re-triggering INKING PANEL generation', () => {
+    const base = narrative(para('ending', 30));
+    base.opening.panelImageUrl = 'https://cdn.example.com/panels/001b-opening.jpg';
+
+    const tree = mount({
+      caseNumber: '001B',
+      branchingNarrative: base,
+    });
+
+    expect(mockGetOrGeneratePanel).not.toHaveBeenCalled();
+    const allTexts = tree.root.findAllByType(Text).map((n) => {
+      const c = n.props.children;
+      return Array.isArray(c) ? c.join('') : String(c ?? '');
+    });
+    expect(allTexts).not.toContain('INKING PANEL...');
+    unmountClean(tree);
+  });
 });
 
 describe('TypewriterText tap-skip safety', () => {

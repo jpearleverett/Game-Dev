@@ -156,6 +156,11 @@ export default function SettingsScreen({
 
   return (
     <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>
+      <View style={styles.stickyHeader} testID="settings-sticky-header">
+        <SecondaryButton label="Back" arrow size="compact" onPress={onBack} />
+        <Text style={styles.stickyHeaderTitle} numberOfLines={1}>SETTINGS</Text>
+        <View style={styles.stickyHeaderSpacer} />
+      </View>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -163,7 +168,6 @@ export default function SettingsScreen({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.container}>
-          <SecondaryButton label="Back" arrow onPress={onBack} />
           <View style={styles.titleBlock}>
             <Text style={styles.eyebrow}>CASE DESK</Text>
             <Text style={styles.title}>Settings</Text>
@@ -482,13 +486,36 @@ function SettingToggle({ label, subtitle = null, value, onToggle, disabled = fal
 const styles = StyleSheet.create({
   surface: {
     paddingHorizontal: SPACING.xs,
+    paddingTop: 0,
+  },
+  stickyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(245, 230, 205, 0.12)',
+    backgroundColor: 'rgba(13, 11, 10, 0.88)',
+    zIndex: 10,
+  },
+  stickyHeaderTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.monoBold,
+    fontSize: FONT_SIZES.xs,
+    letterSpacing: 3,
+    color: COLORS.accentSecondary,
+  },
+  stickyHeaderSpacer: {
+    width: 68,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     paddingHorizontal: SPACING.sm,
-    paddingTop: SPACING.xl,
+    paddingTop: SPACING.lg,
     paddingBottom: SPACING.xxl,
   },
   container: {

@@ -69,28 +69,62 @@ export const KIND_TOOL_BADGE = {
   symbol: {
     tool: 'BRIDGE',
     badgeText: 'SYMBOL · +1 BRIDGE TOOL',
+    maxedBadgeText: 'SYMBOL · BRIDGE MAXED (2/2)',
     icon: 'bridge',
     color: '#F4C97A',
   },
   place: {
     tool: 'CLEAR',
     badgeText: 'PLACE · +1 CLEAR TOOL',
+    maxedBadgeText: 'PLACE · CLEAR MAXED (2/2)',
     icon: 'pickaxe',
     color: '#7AD9E8',
   },
   person: {
     tool: 'FREEZE',
     badgeText: 'PERSON · +1 FREEZE TOOL',
+    maxedBadgeText: 'PERSON · FREEZE MAXED (2/2)',
     icon: 'snowflake',
     color: '#F08A7C',
   },
   phenomenon: {
     tool: 'PURGE',
     badgeText: 'PHENOMENON · +1 PURGE TOOL',
+    maxedBadgeText: 'PHENOMENON · PURGE MAXED (2/2)',
     icon: 'fire',
     color: '#C2A6FF',
   },
 };
+
+function normalizeUriSource(val) {
+  if (!val) return null;
+  if (typeof val === 'string' && val.trim().length > 0) {
+    return { uri: val.trim() };
+  }
+  if (typeof val === 'object' && typeof val.uri === 'string' && val.uri.trim().length > 0) {
+    return { uri: val.uri.trim() };
+  }
+  return null;
+}
+
+function extractPersistedPanelSource(segmentObj, narrativeObj, segmentId, nodeKey) {
+  const sceneImages = narrativeObj?.sceneImages || null;
+  const candidates = [
+    segmentObj?.panelImageUrl,
+    segmentObj?.panelImage,
+    segmentObj?.imageUri,
+    segmentObj?.visualBeat?.panelImageUrl,
+    segmentObj?.visualBeat?.panelImage,
+    segmentObj?.visualBeat?.imageUri,
+    sceneImages?.[nodeKey],
+    sceneImages?.[segmentId],
+  ];
+  for (const c of candidates) {
+    const normalized = normalizeUriSource(c);
+    if (normalized) return normalized;
+  }
+  return null;
+}
 
 const CHOICE_ACCENTS = [COLORS.amberLight, COLORS.underCyan, COLORS.coralBright];
 
@@ -377,7 +411,7 @@ const ProseBeat = React.memo(function ProseBeat({
 
 const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 12)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 14)).current;
 
   useEffect(() => {
     if (reducedMotion) {
@@ -385,16 +419,18 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
       translateY.setValue(0);
       return undefined;
     }
+    opacity.setValue(0);
+    translateY.setValue(14);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 280,
+        duration: 240,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 280,
+        duration: 240,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -533,6 +569,9 @@ export const ObservationToast = React.memo(function ObservationToast({
     ? (KIND_TOOL_BADGE[detail.kind] || KIND_TOOL_BADGE.phenomenon)
     : null;
   const accent = isUnderMapClue ? toolMeta.color : '#CBD5E1';
+  const toolPillLabel = isUnderMapClue
+    ? (detail.toolMaxed ? toolMeta.maxedBadgeText : toolMeta.badgeText)
+    : 'DETECTIVE NOTE · OPTIONAL';
 
   return (
     <Animated.View
@@ -574,7 +613,7 @@ export const ObservationToast = React.memo(function ObservationToast({
               color={accent}
             />
             <Text style={[styles.obsKicker, { color: accent }]} numberOfLines={1}>
-              {isUnderMapClue ? toolMeta.badgeText : 'DETECTIVE NOTE · OPTIONAL'}
+              {toolPillLabel}
             </Text>
           </View>
 
@@ -627,6 +666,9 @@ export default function BranchingNarrativeReader({
   onObservationChange,
   onBeatRevealed,
   initialChoice,
+  initialPinnedLabels = [],
+  clueKindCounts = null,
+  toolClueCap = 2,
   style,
   secondChoiceLoading = false,
   secondChoiceError = null,
@@ -649,6 +691,8 @@ export default function BranchingNarrativeReader({
   const [lightboxPanel, setLightboxPanel] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  const localPinnedKindCountsRef = useRef({ symbol: 0, place: 0, person: 0, phenomenon: 0 });
+
   // Live comic panels keyed by segment ('opening' | 'middle' | 'ending')
   const [segmentPanels, setSegmentPanels] = useState({});
   // Hydrated disk-cached panels for read-back history entries
@@ -658,6 +702,47 @@ export default function BranchingNarrativeReader({
     setActivePopup(detail);
     onObservationChange?.(detail);
   }, [onObservationChange]);
+
+  // Hydrate previously pinned Under-Map clues from persisted campaign fragments so
+  // reloading mid-case preserves checkmarks and X/Y clue progress immediately.
+  const initialPinnedSig = Array.isArray(initialPinnedLabels)
+    ? initialPinnedLabels.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean).sort().join('|')
+    : '';
+
+  const hydratedPinnedPhrases = useMemo(() => {
+    const out = new Set();
+    if (!initialPinnedSig || !branchingNarrative) return out;
+    const pinnedLookup = new Set(initialPinnedSig.split('|'));
+    const allDetails = [
+      ...(Array.isArray(branchingNarrative.opening?.details) ? branchingNarrative.opening.details : []),
+      ...(Array.isArray(branchingNarrative.firstChoice?.options)
+        ? branchingNarrative.firstChoice.options.flatMap((o) => (Array.isArray(o?.details) ? o.details : []))
+        : []),
+      ...(Array.isArray(branchingNarrative.secondChoices)
+        ? branchingNarrative.secondChoices.flatMap((sc) =>
+          (Array.isArray(sc?.options)
+            ? sc.options.flatMap((o) => (Array.isArray(o?.details) ? o.details : []))
+            : []),
+        )
+        : []),
+    ];
+    for (const d of allDetails) {
+      if (!d?.__fragment || !d?.phrase) continue;
+      const cardKey = String(d.evidenceCard || '').trim().toLowerCase();
+      const phraseKey = String(d.phrase || '').trim().toLowerCase();
+      if ((cardKey && pinnedLookup.has(cardKey)) || (phraseKey && pinnedLookup.has(phraseKey))) {
+        out.add(d.phrase);
+      }
+    }
+    return out;
+  }, [initialPinnedSig, branchingNarrative]);
+
+  const effectiveRevealedDetails = useMemo(() => {
+    if (hydratedPinnedPhrases.size === 0) return revealedDetails;
+    const merged = new Set(revealedDetails);
+    hydratedPinnedPhrases.forEach((p) => merged.add(p));
+    return merged;
+  }, [revealedDetails, hydratedPinnedPhrases]);
 
   const normalizePathKey = useCallback((firstKey, secondKey) => {
     const fk = String(firstKey || '').trim();
@@ -702,10 +787,28 @@ export default function BranchingNarrativeReader({
     typeof currentEndingSegment?.response === 'string' && currentEndingSegment.response.trim().length > 0,
   );
 
-  // Just-in-time panel resolver (instant bundled/fallback -> live Nano Banana 3)
+  // Just-in-time panel resolver (persisted cached art -> bundled/memory -> live Nano Banana 3)
   const resolveSegmentPanel = useCallback((segmentId, nodeKey, segmentObj) => {
     const visualBeat = normalizeVisualBeat(segmentObj?.visualBeat);
     const panelKey = segmentObj?.panelKey || null;
+
+    // 1. Check persisted completed chapter artwork first so reloads never re-trigger INKING PANEL...
+    const persistedSource = extractPersistedPanelSource(segmentObj, branchingNarrative, segmentId, nodeKey);
+    if (persistedSource) {
+      setSegmentPanels((prev) => ({
+        ...prev,
+        [segmentId]: {
+          source: persistedSource,
+          visualBeat,
+          isInking: false,
+          isBundled: false,
+          isLive: true,
+          nodeKey,
+        },
+      }));
+      return () => {};
+    }
+
     const instant = comicPanelService.getInstantPanel({
       caseNumber,
       pathKey,
@@ -794,7 +897,7 @@ export default function BranchingNarrativeReader({
       cancelled = true;
       clearTimeout(inkingGuardTimer);
     };
-  }, [caseNumber, pathKey, chapter, foilPresence]);
+  }, [branchingNarrative, caseNumber, pathKey, chapter, foilPresence]);
 
   useEffect(() => {
     if (!branchingNarrative?.opening) return undefined;
@@ -885,7 +988,7 @@ export default function BranchingNarrativeReader({
     }
     let openingFound = 0;
     openingPhrases.forEach((p) => {
-      if (revealedDetails.has(p)) openingFound += 1;
+      if (effectiveRevealedDetails.has(p)) openingFound += 1;
     });
 
     const uniquePhrases = new Set();
@@ -899,7 +1002,7 @@ export default function BranchingNarrativeReader({
     }
     let found = 0;
     uniquePhrases.forEach((p) => {
-      if (revealedDetails.has(p)) found += 1;
+      if (effectiveRevealedDetails.has(p)) found += 1;
     });
     return {
       found,
@@ -913,7 +1016,7 @@ export default function BranchingNarrativeReader({
     currentMiddleSegment,
     currentEndingSegment,
     hasRealEnding,
-    revealedDetails,
+    effectiveRevealedDetails,
     firstChoiceMade,
   ]);
 
@@ -954,7 +1057,7 @@ export default function BranchingNarrativeReader({
   const endingBeat = endingPanel.visualBeat || normalizeVisualBeat(currentEndingSegment?.visualBeat);
 
   // Location-aware smart fallback art for dynamic chapters (001B, 001C, ...) so
-  // consecutive scenes always display varied, keyword-matched noir illustrations.
+  // consecutive scenes always display strictly distinct, keyword-matched noir illustrations.
   const openingIsFallback = Boolean(!openingPanel.isBundled && !openingPanel.isLive);
   const openingSmartArt = useMemo(() => {
     if (!openingIsFallback) return null;
@@ -974,10 +1077,10 @@ export default function BranchingNarrativeReader({
     branchingNarrative?.opening?.text,
   ]);
 
-  const middleExcludeKeys = useMemo(
-    () => (openingSmartArt?.locationKey ? [openingSmartArt.locationKey] : []),
-    [openingSmartArt?.locationKey],
-  );
+  const middleExcludeKeys = useMemo(() => {
+    const used = openingSmartArt?.locationKey || (!openingPanel.isBundled ? openingBeat.locationKey : null);
+    return used ? [used] : [];
+  }, [openingSmartArt?.locationKey, openingPanel.isBundled, openingBeat.locationKey]);
   const middleIsFallback = Boolean(!middlePanel.isBundled && !middlePanel.isLive);
   const middleSmartArt = useMemo(() => {
     if (!currentMiddleSegment || !middleIsFallback) return null;
@@ -1000,9 +1103,10 @@ export default function BranchingNarrativeReader({
 
   const endingExcludeKeys = useMemo(() => {
     const keys = [...middleExcludeKeys];
-    if (middleSmartArt?.locationKey) keys.push(middleSmartArt.locationKey);
+    const midKey = middleSmartArt?.locationKey || (!middlePanel.isBundled ? middleBeat.locationKey : null);
+    if (midKey && !keys.includes(midKey)) keys.push(midKey);
     return keys;
-  }, [middleExcludeKeys, middleSmartArt?.locationKey]);
+  }, [middleExcludeKeys, middleSmartArt?.locationKey, middlePanel.isBundled, middleBeat.locationKey]);
   const endingIsFallback = Boolean(!endingPanel.isBundled && !endingPanel.isLive);
   const endingSmartArt = useMemo(() => {
     if (!currentEndingSegment || !hasRealEnding || !endingIsFallback) return null;
@@ -1025,10 +1129,19 @@ export default function BranchingNarrativeReader({
   ]);
 
   const handleDetailTap = useCallback((detail) => {
-    emitObservation(detail);
+    const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
+    const priorKindCount = clueKindCounts && typeof clueKindCounts[kindKey] === 'number'
+      ? clueKindCounts[kindKey]
+      : (localPinnedKindCountsRef.current[kindKey] || 0);
+    const toolMaxed = Boolean(detail.isFragment && priorKindCount >= toolClueCap);
+
+    emitObservation({ ...detail, toolMaxed });
     if (!detail.isRevealed) {
       setRevealedDetails((prev) => new Set(prev).add(detail.phrase));
       if (detail.isFragment) {
+        if (Object.prototype.hasOwnProperty.call(localPinnedKindCountsRef.current, kindKey)) {
+          localPinnedKindCountsRef.current[kindKey] += 1;
+        }
         hapticSuccess();
         audio?.playSelect?.();
         onExamineFragment?.({
@@ -1044,7 +1157,7 @@ export default function BranchingNarrativeReader({
         onEvidenceCollected?.(newEvidence);
       }
     }
-  }, [emitObservation, onEvidenceCollected, onExamineFragment, audio]);
+  }, [clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
 
   const handleFirstChoice = useCallback((option) => {
     audio?.playPageFlip?.();
@@ -1178,6 +1291,7 @@ export default function BranchingNarrativeReader({
         locationHint={openingBeat.locationKey}
         sceneIndex={0}
         isFallbackArt={openingIsFallback}
+        isLivePanel={Boolean(openingPanel.isLive || openingPanel.isBundled)}
         anomalyLevel={openingBeat.anomalyLevel}
         isInking={Boolean(openingPanel.isInking)}
         reducedMotion={reducedMotion}
@@ -1204,7 +1318,7 @@ export default function BranchingNarrativeReader({
       <ProseBeat
         text={branchingNarrative.opening?.text}
         details={branchingNarrative.opening?.details}
-        revealedDetails={revealedDetails}
+        revealedDetails={effectiveRevealedDetails}
         onDetailTap={handleDetailTap}
         dropCap
         colorBlindMode={colorBlindMode}
@@ -1225,7 +1339,7 @@ export default function BranchingNarrativeReader({
 
       {/* BEAT 2: MIDDLE PANEL + PROSE */}
       {currentMiddleSegment ? (
-        <BeatFadeIn reducedMotion={reducedMotion}>
+        <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
           <ComicPanelCard
             source={middlePanel.source}
             caption={middleBeat.caption}
@@ -1235,6 +1349,7 @@ export default function BranchingNarrativeReader({
             sceneIndex={1}
             excludeLocationKeys={middleExcludeKeys}
             isFallbackArt={middleIsFallback}
+            isLivePanel={Boolean(middlePanel.isLive || middlePanel.isBundled)}
             anomalyLevel={middleBeat.anomalyLevel}
             isInking={Boolean(middlePanel.isInking)}
             reducedMotion={reducedMotion}
@@ -1247,7 +1362,7 @@ export default function BranchingNarrativeReader({
           <ProseBeat
             text={currentMiddleSegment.response}
             details={currentMiddleSegment.details}
-            revealedDetails={revealedDetails}
+            revealedDetails={effectiveRevealedDetails}
             onDetailTap={handleDetailTap}
             colorBlindMode={colorBlindMode}
             highContrast={highContrast}
@@ -1270,7 +1385,7 @@ export default function BranchingNarrativeReader({
       {/* BEAT 3: ENDING PANEL + PROSE (or Lazy Layer-2 Loading/Retry) */}
       {secondChoiceMade ? (
         hasRealEnding ? (
-          <BeatFadeIn reducedMotion={reducedMotion}>
+          <BeatFadeIn key={`end-${secondChoiceMade}`} reducedMotion={reducedMotion}>
             <ComicPanelCard
               source={endingPanel.source}
               caption={endingBeat.caption}
@@ -1280,6 +1395,7 @@ export default function BranchingNarrativeReader({
               sceneIndex={2}
               excludeLocationKeys={endingExcludeKeys}
               isFallbackArt={endingIsFallback}
+              isLivePanel={Boolean(endingPanel.isLive || endingPanel.isBundled)}
               anomalyLevel={endingBeat.anomalyLevel}
               isInking={Boolean(endingPanel.isInking)}
               reducedMotion={reducedMotion}
@@ -1292,7 +1408,7 @@ export default function BranchingNarrativeReader({
             <ProseBeat
               text={currentEndingSegment.response}
               details={currentEndingSegment.details}
-              revealedDetails={revealedDetails}
+              revealedDetails={effectiveRevealedDetails}
               onDetailTap={handleDetailTap}
               colorBlindMode={colorBlindMode}
               highContrast={highContrast}
@@ -1424,7 +1540,7 @@ const styles = StyleSheet.create({
   },
   cueStrip: {
     paddingHorizontal: 22,
-    paddingTop: 14,
+    paddingTop: 11,
     paddingBottom: 2,
   },
   cueText: {
@@ -1438,25 +1554,25 @@ const styles = StyleSheet.create({
   },
   proseWrap: {
     paddingHorizontal: 22,
-    paddingTop: 18,
-    paddingBottom: 24,
-    gap: 16,
+    paddingTop: 14,
+    paddingBottom: 18,
+    gap: 13,
   },
   proseParagraph: {
     fontFamily: FONTS.primary,
-    fontSize: 17,
-    lineHeight: 28,
+    fontSize: 16.5,
+    lineHeight: 26,
     color: '#EFE6D8',
   },
   proseParagraphHighContrast: {
     color: '#FFFFFF',
-    fontSize: 18,
-    lineHeight: 30,
+    fontSize: 17.5,
+    lineHeight: 28,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 32,
-    lineHeight: 34,
+    fontSize: 31,
+    lineHeight: 32,
     color: COLORS.amberLight,
   },
   inlinePhrase: {
@@ -1477,14 +1593,14 @@ const styles = StyleSheet.create({
   },
   decisionWrap: {
     paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 28,
+    paddingTop: 4,
+    paddingBottom: 22,
   },
   decisionRuleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   decisionRule: {
     flex: 1,
@@ -1499,21 +1615,21 @@ const styles = StyleSheet.create({
   },
   decisionPrompt: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 21,
-    lineHeight: 27,
+    fontSize: 20.5,
+    lineHeight: 26,
     color: COLORS.offWhite,
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   decisionList: {
-    gap: 10,
+    gap: 9,
   },
   choiceCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 58,
-    paddingVertical: 14,
+    minHeight: 56,
+    paddingVertical: 13,
     paddingHorizontal: 14,
     borderRadius: 12,
     backgroundColor: '#181411',
@@ -1547,7 +1663,7 @@ const styles = StyleSheet.create({
   },
   chosenWrap: {
     paddingHorizontal: 20,
-    paddingBottom: 18,
+    paddingBottom: 14,
   },
   chosenPill: {
     flexDirection: 'row',

@@ -168,5 +168,10 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/Physical location continuity/i);
     expect(sys).toMatch(/US English noir spelling/i);
     expect(sys).toMatch(/2-3 sentence paragraphs/i);
+    expect(sys).toMatch(/Branch-aware character continuity/i);
+    expect(sys).toMatch(/never merge two speakers into one paragraph/i);
+    expect(sys).toMatch(/Clue-span grammar/i);
+    expect(sys).toMatch(/MOST RECENTLY MAPPED truths/i);
+    expect(sys).toMatch(/Setting match:/i);
   });
 });

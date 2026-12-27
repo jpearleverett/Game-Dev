@@ -70,8 +70,8 @@ const styles = StyleSheet.create({
   body: { fontFamily: FONTS.primary, fontSize: 14.5, lineHeight: 23, color: COLORS.textSecondary },
   btn: {
     marginTop: 8, minHeight: 44, justifyContent: 'center', paddingVertical: 14, borderRadius: 12, alignItems: 'center',
-    backgroundColor: COLORS.underViolet,
+    backgroundColor: '#D4A857',
   },
-  btnText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#15101f' },
+  btnText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#12101A' },
   hint: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1, color: COLORS.textSubtle, textAlign: 'center' },
 });

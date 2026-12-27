@@ -105,23 +105,25 @@ export default function ScreenSurface({
           },
         ]}
       >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.lightSweep,
-            {
-              opacity: sweepOpacity,
-              transform: [{ translateX: sweepTranslate }, { rotate: '10deg' }],
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={['transparent', highlightColor, 'transparent']}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
+        <View pointerEvents="none" style={styles.lightSweepClip}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.lightSweep,
+              {
+                opacity: sweepOpacity,
+                transform: [{ translateX: sweepTranslate }, { rotate: '10deg' }],
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={['transparent', highlightColor, 'transparent']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
+        </View>
         <View
           style={[
             styles.inner,
@@ -137,24 +139,30 @@ export default function ScreenSurface({
   );
 }
 
+const CLIP_OVERFLOW = Platform.OS === 'web' ? 'clip' : 'hidden';
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.ink,
-    overflow: 'hidden',
+    overflow: CLIP_OVERFLOW,
   },
   frame: {
     flex: 1,
     justifyContent: 'flex-start',
-    overflow: 'hidden',
+    overflow: CLIP_OVERFLOW,
   },
   inner: {
     flex: 1,
   },
+  lightSweepClip: {
+    ...StyleSheet.absoluteFill,
+    overflow: CLIP_OVERFLOW,
+  },
   lightSweep: {
     position: 'absolute',
-    top: '-40%',
-    bottom: '-40%',
+    top: 0,
+    bottom: 0,
     width: 240,
     opacity: 0,
   },

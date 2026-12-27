@@ -1280,16 +1280,18 @@ describe('Meta Screens', () => {
     });
   });
 
-  describe('Panel 1 Hub, Codex, Menu & Settings Regressions', () => {
+  describe('Panel 1 & Wave 2 Hub, Codex, Menu & Settings Regressions', () => {
     const DeskScreen = require('../DeskScreen').default;
     const SettingsScreen = require('../SettingsScreen').default;
     const { updateGeneratedCache, clearGeneratedCache } = require('../../data/storyContent');
 
     afterEach(() => {
-      clearGeneratedCache();
+      act(() => {
+        clearGeneratedCache();
+      });
     });
 
-    test('MenuScreen unlocks Chapter Select as soon as the player completes 1 scene/subchapter', () => {
+    test('MenuScreen pins sticky Back header outside ScrollView, includes Field Guide at top, and unlocks Chapter Select after 1 scene', () => {
       const onOpenChapterSelect = jest.fn();
       mockGameState = {
         ...mockGameState,
@@ -1316,6 +1318,21 @@ describe('Meta Screens', () => {
         );
       });
 
+      // Sticky header exists outside ScrollView and contains Back button
+      const stickyHeader = tree.root.findByProps({ testID: 'menu-sticky-header' });
+      expect(stickyHeader).toBeTruthy();
+      expect(
+        stickyHeader.findAll((n) => isButtonNode(n) && n.props?.accessibilityLabel === 'Back'),
+      ).toHaveLength(1);
+
+      // Field Guide renders at top with core gameplay rules
+      const fieldGuide = tree.root.findByProps({ testID: 'field-guide-section' });
+      const guideText = fieldGuide.findAllByType(Text).map((t) => (Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children || ''))).join(' ');
+      expect(guideText).toContain('Field Guide');
+      expect(guideText).toContain('Symbol = Bridge');
+      expect(guideText).toContain('Crimson Drift');
+      expect(guideText).toContain('Parts A and B');
+
       const chapterBtn = findPressableByLabel(tree, 'Chapter Select');
       expect(chapterBtn.props.disabled).toBe(false);
       act(() => {
@@ -1325,7 +1342,7 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('CodexScreen never displays 100% mapped / hidden world revealed in Chapter 1 and explains every stat term inline', () => {
+    test('CodexScreen never displays 100% mapped / hidden world revealed in Chapter 1, explains every stat term inline, and clarifies Daily Threads vs Campaign Truths', () => {
       mockGameState = {
         ...mockGameState,
         progress: {
@@ -1356,6 +1373,9 @@ describe('Meta Screens', () => {
       expect(joined).toContain('1 truth mapped · Issue 01 of 12');
       expect(joined).not.toContain('100% mapped');
       expect(joined).not.toContain('The hidden world stands revealed');
+      expect(joined).toContain('Campaign truths');
+      expect(joined).toContain('Optional Desk grids that bank bonus tools');
+      expect(joined).toContain('Campaign truths linked from story clues across Marden.');
       expect(joined).toContain('Clues seen 2+ times');
       expect(joined).toContain('Motifs across issues');
       expect(joined).toContain('Cross-issue truths');
@@ -1364,7 +1384,7 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('DeskScreen advances cleanly to OPEN 001C even if activeCase lags on completed 001B, pulls cached generated title, and uses non-clipping Daily subtitle', () => {
+    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, renders dynamic noir recap, PART A/B/C arc, Daily 6x6 & 7x7 subtitle, and banked gold bonus tool badge', () => {
       updateGeneratedCache('001C', 'ROOT', {
         caseNumber: '001C',
         title: 'The Ledger at Fulton',
@@ -1387,8 +1407,9 @@ describe('Meta Screens', () => {
           underMap: {
             fragments: [{ id: 'frag_symbol_wax', label: 'Wax Seal', kind: 'symbol', seen: 1 }],
             relations: [],
-            nodes: [],
+            nodes: [{ id: 'node_r1', revelation: 'The Fulton Exchange seal matches the 1953 archive plat.' }],
             theories: [],
+            pendingProbeBonus: 1,
             dailyStir: { date: '2026-12-27', fragmentId: 'frag_symbol_wax', resolved: false },
           },
         },
@@ -1417,12 +1438,18 @@ describe('Meta Screens', () => {
       expect(texts).not.toContain('The Paper Trail Breaks');
       expect(texts).toContain('Open case file');
       expect(texts).not.toContain('Review the case file');
-      expect(texts).toContain('6×6 drift ready · +1 bonus tool');
+      expect(texts.some((t) => t.includes('The Fulton Exchange seal matches the 1953 archive plat'))).toBe(true);
+      expect(texts).not.toContain('Tap glowing clues as you read. Your choices shape where the night goes.');
+      expect(texts).toContain('PART A · MAP');
+      expect(texts).toContain('PART B · MAP');
+      expect(texts).toContain('PART C · THEORY');
+      expect(texts).toContain('6×6 & 7×7 · +1 bonus tool');
+      expect(texts).toContain('+1 PURGE READY');
 
       act(() => tree.unmount());
     });
 
-    test('SettingsScreen explains locked Hints Enabled inline and pitches Full Season Key without contradicting default-OFF Daily Noir Pacing', () => {
+    test('SettingsScreen pins sticky Back header outside ScrollView, explains locked Hints inline, and pitches Full Season Key cleanly', () => {
       let tree;
       act(() => {
         tree = renderer.create(
@@ -1449,6 +1476,12 @@ describe('Meta Screens', () => {
           />,
         );
       });
+
+      const stickyHeader = tree.root.findByProps({ testID: 'settings-sticky-header' });
+      expect(stickyHeader).toBeTruthy();
+      expect(
+        stickyHeader.findAll((n) => isButtonNode(n) && n.props?.accessibilityLabel === 'Back'),
+      ).toHaveLength(1);
 
       const joined = getAllText(tree).join(' ');
       expect(joined).toContain('Unlock via Full Season Key below');

@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import PrimaryButton from '../components/PrimaryButton';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
@@ -123,12 +122,25 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
 
       {/* Direct action straight into Issue 01 */}
       <Animated.View style={[styles.footer, { paddingBottom: bottomPad, opacity: ctaAnim }]}>
-        <PrimaryButton
-          label="Begin Investigation"
+        <Pressable
           onPress={onBegin}
-          fullWidth
-          icon={<MaterialCommunityIcons name="arrow-right" size={20} color="#2a120c" />}
-        />
+          accessibilityRole="button"
+          accessibilityLabel="Begin Investigation"
+          style={({ pressed }) => [styles.brassCtaWrap, pressed && styles.brassCtaPressed]}
+        >
+          {({ pressed }) => (
+            <LinearGradient
+              colors={pressed ? ['#C49849', '#A87D32'] : ['#E3B96A', '#D4A857', '#BA8D3C']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.brassCtaGrad}
+            >
+              <View style={styles.brassCtaGloss} pointerEvents="none" />
+              <Text style={styles.brassCtaText} numberOfLines={1}>BEGIN INVESTIGATION</Text>
+              <MaterialCommunityIcons name="arrow-right" size={19} color="#12101A" />
+            </LinearGradient>
+          )}
+        </Pressable>
       </Animated.View>
     </View>
   );
@@ -192,5 +204,46 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 24,
     paddingTop: SPACING.md,
+  },
+  brassCtaWrap: {
+    width: '100%',
+    minHeight: 52,
+    borderRadius: 14,
+    backgroundColor: '#D4A857',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 232, 184, 0.45)',
+    shadowColor: 'rgba(212, 168, 87, 0.4)',
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  brassCtaPressed: {
+    transform: [{ translateY: 1 }],
+    opacity: 0.95,
+  },
+  brassCtaGrad: {
+    minHeight: 52,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  brassCtaGloss: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 10,
+    backgroundColor: 'rgba(255, 245, 224, 0.22)',
+  },
+  brassCtaText: {
+    fontFamily: FONTS.primaryBold,
+    fontSize: 15,
+    letterSpacing: 1.1,
+    color: '#12101A',
   },
 });

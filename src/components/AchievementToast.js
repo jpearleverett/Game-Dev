@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
@@ -18,7 +18,7 @@ function useSafeInsetsOptional() {
 
 export default function AchievementToast({ toast, onDismiss, reducedMotion = false }) {
   const insets = useSafeInsetsOptional();
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -40)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 28)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       translateY.setValue(0);
       opacity.setValue(1);
     } else {
-      translateY.setValue(-40);
+      translateY.setValue(28);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
         Animated.timing(translateY, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
@@ -47,7 +47,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
         return;
       }
       exitAnim = Animated.parallel([
-        Animated.timing(translateY, { toValue: -24, duration: 180, useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: 20, duration: 180, useNativeDriver: true }),
         Animated.timing(opacity, { toValue: 0, duration: 160, useNativeDriver: true }),
       ]);
       exitAnim.start(({ finished }) => {
@@ -69,22 +69,21 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
-  const topOffset = Math.max((insets?.top || 0) + 60, 74);
+  const bottomOffset = Math.max((insets?.bottom || 0) + 18, 28);
   const iconName = getAchievementIconName(achievement, false);
 
   return (
     <Animated.View
-      pointerEvents="box-none"
+      pointerEvents="none"
+      accessibilityLiveRegion="polite"
       style={[
         styles.wrap,
-        { top: topOffset, opacity, transform: [{ translateY }] },
+        { bottom: bottomOffset, opacity, transform: [{ translateY }] },
       ]}
     >
-      <Pressable
-        onPress={onDismiss}
+      <View
         style={styles.card}
-        accessibilityRole="button"
-        accessibilityLabel={`Achievement unlocked: ${achievement.title}. Tap to dismiss.`}
+        accessibilityLabel={`Achievement unlocked: ${achievement.title}`}
       >
         <View style={styles.iconWrap}>
           <MaterialCommunityIcons name={iconName} size={18} color={COLORS.amberLight} />
@@ -93,8 +92,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
           <Text style={styles.kicker}>ACHIEVEMENT UNLOCKED{count > 1 ? ` +${count - 1}` : ''}</Text>
           <Text style={styles.title} numberOfLines={1}>{achievement.title}</Text>
         </View>
-        <MaterialCommunityIcons name="chevron-up" size={16} color={COLORS.textMuted} />
-      </Pressable>
+      </View>
     </Animated.View>
   );
 }

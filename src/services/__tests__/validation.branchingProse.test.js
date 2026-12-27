@@ -106,4 +106,85 @@ describe('branching narrative prose cleaning', () => {
     expect(out.fragments[0].phrase).toBe('around the tires');
     expect(out.fragments[0].detail).toBe('Gray mud');
   });
+
+  test('repairs broken sentences around clue spans, normalizes dialogue quotes, and splits merged multi-speaker dialogue', () => {
+    const input = {
+      opening: {
+        text: 'Ray pulled the missing 1953 survey sheet In its slot sat a dry wax seal.\n\n\u201cYou checked the vault?\u201d Ray asked. \u201cTwice,\u201d Tully said.\n\n\'Nobody signed that drawer,\' the clerk muttered.',
+        details: [{ phrase: 'the missing 1953 survey sheet', note: 'Missing plat.' }],
+      },
+      firstChoice: {
+        options: [
+          {
+            key: '1A',
+            response: '"Stay inside," Ray said. "Not a chance," Mona replied.\n\nHe still recalled The Letter He Never Wrote from that afternoon.',
+          },
+        ],
+      },
+      secondChoices: [],
+    };
+
+    const out = validationMethods._normalizeBranchingNarrative(input);
+    expect(out.opening.text).toContain('the missing 1953 survey sheet. In its slot sat a dry wax seal.');
+    // Exact clue phrase stays verbatim inside repaired prose
+    expect(out.opening.text).toContain(out.opening.details[0].phrase);
+    // Curly & single dialogue quotes normalized to standard straight double quotes
+    expect(out.opening.text).toContain('"You checked the vault?" Ray asked.\n\n"Twice," Tully said.');
+    expect(out.opening.text).toContain('"Nobody signed that drawer," the clerk muttered.');
+    // Two distinct speakers split onto separate paragraphs while title-cased titles stay untouched
+    expect(out.firstChoice.options[0].response).toContain('"Stay inside," Ray said.\n\n"Not a chance," Mona replied.');
+    expect(out.firstChoice.options[0].response).toContain('The Letter He Never Wrote');
+  });
+
+  test('aligns mismatched visualBeat locationKey and caption header with opening paragraph physical setting', () => {
+    const input = {
+      opening: {
+        text: 'Ray stepped into the Marden Civic Archive basement and pulled the 1953 plat drawer. A yellowed slip mentioned Fulton Exchange in faded ink.',
+        visualBeat: {
+          locationKey: 'fulton_exchange',
+          camera: 'medium_shot',
+          subject: 'Ray at the cabinet',
+          action: 'Examining survey drawer',
+          lighting: 'fluorescent hum',
+          anomalyLevel: 'subtle',
+          characters: ['protagonist'],
+          caption: '8:14 PM, FULTON EXCHANGE',
+        },
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    };
+
+    const out = validationMethods._normalizeBranchingNarrative(input);
+    expect(out.opening.visualBeat.locationKey).toBe('civic_archive');
+    expect(out.opening.visualBeat.caption).toBe('8:14 PM, MARDEN CIVIC ARCHIVE');
+  });
+
+  test('_normalizeEchoes prioritizes newest mapped truths (Part B over Part A) when requestUnderMap is supplied', () => {
+    const underMap = {
+      fragments: [
+        { id: 'fa1', label: 'Wax Seal', caseNumber: '001A' },
+        { id: 'fa2', label: 'Envelope', caseNumber: '001A' },
+        { id: 'fb1', label: 'Vault Ledger', caseNumber: '001B' },
+        { id: 'fb2', label: 'Civic Archive', caseNumber: '001B' },
+      ],
+      connections: [
+        { a: 'fa1', b: 'fa2', relationId: 'ra', at: '2026-12-27T10:00:00Z' },
+        { a: 'fb1', b: 'fb2', relationId: 'rb', at: '2026-12-27T10:05:00Z' },
+      ],
+      nodes: [
+        { id: 'node_ra', revelation: 'The cold wax seal came from no Marden stationer.' },
+        { id: 'node_rb', revelation: 'The vault ledger erased Pier Four from the Civic Archive.' },
+      ],
+    };
+
+    const rawEchoes = [
+      { nodeRef: 'The cold wax seal came from no Marden stationer.', line: 'Old Part A callback.' },
+      { nodeRef: 'The vault ledger erased Pier Four from the Civic Archive.', line: 'Fresh Part B callback.' },
+    ];
+
+    const out = validationMethods._normalizeEchoes(rawEchoes, underMap);
+    expect(out).toHaveLength(2);
+    expect(out[0].nodeRef).toBe('The vault ledger erased Pier Four from the Civic Archive.');
+  });
 });

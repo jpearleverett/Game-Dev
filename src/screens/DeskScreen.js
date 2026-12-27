@@ -11,7 +11,7 @@ import Stagger from '../components/motion/Stagger';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
-import { mapDepth, foilPresence, dailyStirFragment, dailyStreak } from '../data/underMap';
+import { mapDepth, foilPresence, dailyStirFragment, dailyStreak, pendingProbeBonus } from '../data/underMap';
 import {
   getStoryEntry,
   getStoryEntryAsync,
@@ -25,7 +25,11 @@ import { formatCountdown } from '../utils/caseFileHelpers';
 import { formatCaseNumber, getCaseByNumber, hasFullUnlock } from '../utils/gameLogic';
 import { triggerSelection } from '../utils/haptics';
 
-const STAGES = ['Read', 'Connect', 'Theory'];
+const ISSUE_PARTS = [
+  { key: 'A', label: 'PART A · MAP' },
+  { key: 'B', label: 'PART B · MAP' },
+  { key: 'C', label: 'PART C · THEORY' },
+];
 
 function validTitle(value) {
   return typeof value === 'string' && value.trim() && value.trim() !== 'Untitled' ? value.trim() : null;
@@ -194,24 +198,58 @@ export default function DeskScreen({
     };
   }, [caseNumber, pathKey, previousBranchingPath, cachedStoryEntry?.title]);
 
-  // Clean 3-stage rhythm: Read -> Connect (A/B) or Theory (C)
-  const activeStageIndex = caseCompleted
-    ? 2
-    : !caseRead
-      ? 0
-      : letter.toUpperCase() === 'C'
-        ? 2
-        : 1;
+  // Crisp 3-part Issue arc: PART A · MAP -> PART B · MAP -> PART C · THEORY
+  const upperLetter = letter.toUpperCase();
+  const activePartIndex = campaignDone
+    ? 3
+    : upperLetter === 'C'
+      ? 2
+      : upperLetter === 'B'
+        ? 1
+        : 0;
 
   const solved = caseCompleted;
   const latestTheory = Array.isArray(underMap?.theories) && underMap.theories.length ? underMap.theories[0] : null;
+  const latestConfirmedNode = useMemo(() => {
+    const nodes = Array.isArray(underMap?.nodes) ? underMap.nodes : [];
+    return nodes.find((n) => n && (n.revelation || n.label) && !n.unresolvedReading && !n.foilClaimed) || null;
+  }, [underMap?.nodes]);
+  const latestChoiceEntry = useMemo(() => {
+    const history = Array.isArray(storyCampaign?.choiceHistory) ? storyCampaign.choiceHistory : [];
+    return history.length > 0 ? history[history.length - 1] : null;
+  }, [storyCampaign?.choiceHistory]);
+  const latestFragmentLabel = useMemo(() => {
+    const frags = Array.isArray(underMap?.fragments) ? underMap.fragments : [];
+    return frags[0]?.label || null;
+  }, [underMap?.fragments]);
+
+  const returningRecap = useMemo(() => {
+    if (latestConfirmedNode) {
+      const raw = String(latestConfirmedNode.revelation || latestConfirmedNode.label).trim().replace(/[.!?]+$/, '');
+      const clipped = raw.length > 96 ? `${raw.slice(0, 93).trimEnd()}...` : raw;
+      return `Mapped: “${clipped}.” Follow where the trail breaks next.`;
+    }
+    if (latestChoiceEntry?.optionTitle) {
+      return `After “${latestChoiceEntry.optionTitle}”, Marden shifts around your next lead.`;
+    }
+    if (latestFragmentLabel) {
+      const extraCount = Math.max(0, fragments - 1);
+      return extraCount > 0
+        ? `Pinned “${latestFragmentLabel}” and ${extraCount} other ${extraCount === 1 ? 'clue' : 'clues'}. Open the dossier to follow the lead.`
+        : `Pinned “${latestFragmentLabel}” to the board. Open the dossier to see where it leads.`;
+    }
+    return null;
+  }, [latestConfirmedNode, latestChoiceEntry, latestFragmentLabel, fragments]);
+
   const teaser = campaignDone
     ? 'Twelve chapters mapped. The file is closed, yet Marden keeps what you read into it.'
     : storyLocked && latestTheory?.interpretation
       ? `Sealed: “${latestTheory.interpretation}”. When the lock lifts, Marden answers.`
       : !caseRead
-        ? 'Tap glowing clues as you read. Your choices shape where the night goes.'
-        : letter.toUpperCase() === 'C'
+        ? ((fragments > 0 || truths > 0) && returningRecap
+          ? returningRecap
+          : 'Tap glowing clues as you read. Your choices shape where the night goes.')
+        : upperLetter === 'C'
           ? 'The signs are on the table. Commit the theory Marden must answer next.'
           : 'You pulled clues from the scene. Link them on the Under-Map to uncover what hides beneath.';
 
@@ -223,7 +261,7 @@ export default function DeskScreen({
         ? 'Review the case file'
         : !caseRead
           ? 'Open case file'
-          : letter.toUpperCase() === 'C'
+          : upperLetter === 'C'
             ? 'Seal your theory'
             : 'Open the Under-Map';
 
@@ -275,6 +313,12 @@ export default function DeskScreen({
     || 'Untitled Case File';
   const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
   const hasDailyStir = Boolean(stirFragment && !stir?.resolved);
+  const bankedBonusCount = pendingProbeBonus(underMap);
+  const bankedToolBadge = bankedBonusCount <= 0
+    ? null
+    : bankedBonusCount % 2 === 1
+      ? '+1 PURGE READY'
+      : '+1 BRIDGE READY';
   const topInset = Math.max(insets?.top || 0, 14);
   const bottomInset = Math.max(insets?.bottom || 0, 20);
 
@@ -349,13 +393,13 @@ export default function DeskScreen({
               <Text style={styles.issueTitle}>{dossierTitle}</Text>
               <Text style={styles.issueTeaser}>{teaser}</Text>
 
-              {/* Quiet 3-step chapter rhythm */}
+              {/* Crystal-clear 3-part Issue rhythm (Part A Map -> Part B Map -> Part C Theory) */}
               <View style={styles.stageRow}>
-                {STAGES.map((stage, idx) => {
-                  const isDone = idx < activeStageIndex;
-                  const isActive = idx === activeStageIndex;
+                {ISSUE_PARTS.map((part, idx) => {
+                  const isDone = idx < activePartIndex || (idx === activePartIndex && caseCompleted);
+                  const isActive = !campaignDone && idx === activePartIndex && !caseCompleted;
                   return (
-                    <View key={stage} style={styles.stageItem}>
+                    <View key={part.key} style={styles.stageItem}>
                       <View
                         style={[
                           styles.stageBar,
@@ -369,8 +413,10 @@ export default function DeskScreen({
                           isDone && styles.stageLabelDone,
                           isActive && styles.stageLabelActive,
                         ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
                       >
-                        {stage.toUpperCase()}
+                        {part.label}
                       </Text>
                     </View>
                   );
@@ -447,13 +493,20 @@ export default function DeskScreen({
                 </Svg>
               </View>
               <View style={styles.underMapCopy}>
-                <Text style={[styles.underMapKicker, hasDailyStir && { color: COLORS.underCyan }]}>
-                  {hasDailyStir ? '◆ DAILY MARDEN DRIFT' : 'LEY-LINE GRID'}
-                </Text>
+                <View style={styles.underMapKickerRow}>
+                  <Text style={[styles.underMapKicker, hasDailyStir && { color: COLORS.underCyan }]} numberOfLines={1}>
+                    {hasDailyStir ? '◆ DAILY MARDEN DRIFT' : 'LEY-LINE GRID'}
+                  </Text>
+                  {bankedToolBadge ? (
+                    <View style={styles.bankedToolBadge} testID="desk-banked-tool-badge">
+                      <Text style={styles.bankedToolBadgeText}>{bankedToolBadge}</Text>
+                    </View>
+                  ) : null}
+                </View>
                 <Text style={styles.underMapTitle}>The Under-Map</Text>
                 <Text style={styles.underMapSub} numberOfLines={1}>
                   {hasDailyStir
-                    ? '6×6 drift ready · +1 bonus tool'
+                    ? '6×6 & 7×7 · +1 bonus tool'
                     : totalRelations > 0
                       ? `${truths}/${totalRelations} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
                       : `${fragments} clues pinned · practice open`}
@@ -678,8 +731,8 @@ const styles = StyleSheet.create({
   },
   stageLabel: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    fontSize: 9,
+    letterSpacing: 0.6,
     color: COLORS.textMuted,
   },
   stageLabelDone: {
@@ -790,11 +843,31 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  underMapKickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
   underMapKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
-    letterSpacing: 2,
+    letterSpacing: 1.6,
     color: COLORS.underViolet,
+  },
+  bankedToolBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(212, 168, 87, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.6)',
+  },
+  bankedToolBadgeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.9,
+    color: COLORS.amberLight,
   },
   underMapTitle: {
     fontFamily: FONTS.secondaryBold,

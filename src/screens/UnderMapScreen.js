@@ -16,6 +16,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Modal,
   Platform,
   Pressable,
@@ -41,7 +43,6 @@ import { getCaseByNumber } from '../utils/gameLogic';
 import { parseCaseNumber, formatCaseNumber } from '../data/storyContent';
 import {
   normalizeUnderMap,
-  mapDepth,
   undiscoveredRelationCount,
   pendingProbeBonus,
 } from '../data/underMap';
@@ -53,24 +54,28 @@ import {
   buildUnderMapPuzzle,
   cancelDraft,
   cellKey,
+  detectDeadlock,
   extendDraftTo,
   getBankedToolForDailyBonus,
   handleCellTap,
-  isBoardStalled,
   restorePuzzleState,
   serializePuzzleState,
   startDraftAt,
+  undoLastMove,
 } from '../utils/underMapGrid';
 import { FIELD_NOTES } from '../data/fieldNotes';
 import { analytics } from '../services/AnalyticsService';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const HOLD_LINES = [
-  'The ley-lines settle beneath the harbor…',
-  'Marden is answering the route you drew.',
-  'Ink is drying on the next dossier…',
-  'Something under the streets shifted.',
+const BRASS_BG = '#D4A857';
+const BRASS_INK = '#12101A';
+
+const HOLD_STEPS = [
+  'Cross-referencing mapped truths...',
+  'Inking next dossier...',
+  'Developing harbor evidence...',
+  'Unsealing the next file...',
 ];
 
 const PRIMER_ROWS = [
@@ -162,24 +167,82 @@ function deriveRevealedTruths(puz) {
   return list;
 }
 
-function DescentHold({ active, reducedMotion }) {
+function DescentHold({ active, reducedMotion, onReturnToDesk }) {
   const [idx, setIdx] = useState(0);
+  const spin = useRef(new Animated.Value(0)).current;
+  const glow = useRef(new Animated.Value(0.6)).current;
+
   useEffect(() => {
     if (!active) return undefined;
     setIdx(0);
     const t = setInterval(
-      () => setIdx((n) => (n + 1) % HOLD_LINES.length),
-      reducedMotion ? 5200 : 3200,
+      () => setIdx((n) => (n + 1) % HOLD_STEPS.length),
+      reducedMotion ? 4400 : 2600,
     );
     return () => clearInterval(t);
   }, [active, reducedMotion]);
+
+  useEffect(() => {
+    if (!active || reducedMotion) {
+      spin.setValue(0);
+      glow.setValue(0.85);
+      return undefined;
+    }
+    const spinLoop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 4200,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 1, duration: 950, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0.45, duration: 950, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    spinLoop.start();
+    glowLoop.start();
+    return () => {
+      spinLoop.stop();
+      glowLoop.stop();
+    };
+  }, [active, glow, reducedMotion, spin]);
+
   if (!active) return null;
+
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+
   return (
-    <View style={styles.holdOverlay} pointerEvents="auto">
+    <View testID="descent-hold-overlay" style={styles.holdOverlay} pointerEvents="auto">
       <View style={styles.holdCard}>
-        <MaterialCommunityIcons name="compass-outline" size={26} color={COLORS.underCyan} />
-        <Text style={styles.holdKicker}>UNSEALING NEXT SCENE</Text>
-        <Text style={styles.holdLine}>{HOLD_LINES[idx]}</Text>
+        <View style={styles.holdTopBar} />
+        <Animated.View style={[styles.holdIconWrap, { opacity: glow, transform: [{ rotate }] }]}>
+          <MaterialCommunityIcons name="compass-outline" size={30} color={BRASS_BG} />
+        </Animated.View>
+        <Text style={styles.holdKicker}>DARKROOM · DEVELOPING SCENE</Text>
+        <Text style={styles.holdLine}>{HOLD_STEPS[idx]}</Text>
+        <View style={styles.holdStepDots}>
+          {HOLD_STEPS.map((step, i) => (
+            <View
+              key={step}
+              style={[
+                styles.holdDot,
+                i === idx && styles.holdDotActive,
+              ]}
+            />
+          ))}
+        </View>
+        <Pressable
+          testID="hold-return-desk-btn"
+          onPress={onReturnToDesk}
+          style={({ pressed }) => [styles.holdDeskBtn, pressed && { opacity: 0.78 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Return to Desk while developing"
+        >
+          <Text style={styles.holdDeskBtnText}>Return to Desk while developing</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -210,12 +273,22 @@ export default function UnderMapScreen({ navigation, route }) {
     ?? progress?.storyCampaign?.chapter
     ?? 1;
   const beatLetter = (gateCaseNumber || '001A').slice(3, 4) || 'A';
+  const isCase001A = asPuzzle && String(gateCaseNumber || '').toUpperCase() === '001A';
+  const rivalDisplayName = isCase001A ? 'Crimson Drift' : 'The Other Reader';
+
+  const formatRivalMessage = useCallback((msg) => {
+    if (!msg) return '';
+    let out = String(msg).replace(/\bconduits\b/gi, 'lines').replace(/\bconduit\b/gi, 'line');
+    if (isCase001A) {
+      out = out.replace(/The Other Reader/g, 'Crimson Drift');
+    }
+    return out;
+  }, [isCase001A]);
 
   const map = useMemo(
     () => normalizeUnderMap(progress?.storyCampaign?.underMap),
     [progress?.storyCampaign?.underMap],
   );
-  const depth = useMemo(() => mapDepth(map), [map]);
   const remainingStoryRelations = useMemo(() => undiscoveredRelationCount(map), [map]);
   const dailyBonus = useMemo(() => pendingProbeBonus(map), [map]);
   const todayKey = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -225,7 +298,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
   // Desk mode starts on today's Daily Grid (or Practice Grid if stir already settled)
   const [deskMode, setDeskMode] = useState(() => (hasUnresolvedDailyStir ? 'daily' : 'practice'));
-  const [practiceDifficulty, setPracticeDifficulty] = useState('standard');
+  const [gridDifficulty, setGridDifficulty] = useState('standard');
   const [practiceSalt, setPracticeSalt] = useState(0);
   const boardMode = asPuzzle ? 'story' : deskMode;
   const activeBoardStorageKey = `undermap_active_${boardMode}_${gateCaseNumber}`;
@@ -245,7 +318,7 @@ export default function UnderMapScreen({ navigation, route }) {
       chapter: currentChapter,
       caseNumber: boardMode === 'daily' ? todayKey : gateCaseNumber,
       mode: boardMode,
-      difficulty: practiceDifficulty,
+      difficulty: gridDifficulty,
       seedSalt: 0,
       dailyBonus: asPuzzle ? dailyBonus : 0,
     });
@@ -264,7 +337,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [fieldNote, setFieldNote] = useState(null);
   const [primerDismissed, setPrimerDismissed] = useState(false);
   const [legendVisible, setLegendVisible] = useState(false);
-  const [retryArmed, setRetryArmed] = useState(false);
+  const [retryConfirmVisible, setRetryConfirmVisible] = useState(false);
   const [feedNotice, setFeedNotice] = useState(null);
   const [finishBanner, setFinishBanner] = useState(null);
 
@@ -274,18 +347,17 @@ export default function UnderMapScreen({ navigation, route }) {
     initialRestoredRef.current ? Object.keys(initialRestoredRef.current.lockedPaths || {}) : [],
   ));
   const descentRecordedRef = useRef(false);
+  const cancelledHoldRef = useRef(false);
   const userActedRef = useRef(false);
   const storageKeyRef = useRef(activeBoardStorageKey);
   storageKeyRef.current = activeBoardStorageKey;
   const puzzleRef = useRef(puzzle);
   puzzleRef.current = puzzle;
   const summaryTimerRef = useRef(null);
-  const retryTimerRef = useRef(null);
   const feedTimerRef = useRef(null);
 
   useEffect(() => () => {
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
   }, []);
 
@@ -305,7 +377,7 @@ export default function UnderMapScreen({ navigation, route }) {
   useEffect(() => {
     if (initialRestoredRef.current) {
       if (initialRestoredRef.current.difficulty === 'hard' && !asPuzzle) {
-        setPracticeDifficulty('hard');
+        setGridDifficulty('hard');
       }
       return undefined;
     }
@@ -318,7 +390,7 @@ export default function UnderMapScreen({ navigation, route }) {
       setRevealedTruths(deriveRevealedTruths(restored));
       Object.keys(restored.lockedPaths || {}).forEach((pid) => lockedRecordedRef.current.add(pid));
       if (restored.difficulty === 'hard' && !asPuzzle) {
-        setPracticeDifficulty('hard');
+        setGridDifficulty('hard');
       }
     });
     return () => {
@@ -364,17 +436,19 @@ export default function UnderMapScreen({ navigation, route }) {
     puzzleRef.current = next;
     setPuzzle(next);
     writeSavedBoard(storageKeyRef.current, next);
+    setRetryConfirmVisible(false);
 
-    // Disarm 2-tap retry confirmation whenever the player makes a move
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-    setRetryArmed(false);
-
-    const prevLockedKeys = Object.keys(prev.lockedPaths);
-    const nextLockedKeys = Object.keys(next.lockedPaths);
+    const prevLockedKeys = Object.keys(prev.lockedPaths || {});
+    const nextLockedKeys = Object.keys(next.lockedPaths || {});
     const newlyLocked = nextLockedKeys.filter((id) => !prevLockedKeys.includes(id));
+
+    const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
+    const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
+
+    // Trigger "Their Ink on Your Map" Field Note immediately upon first rival claim
+    if (nextRivalCount > prevRivalCount) {
+      maybeNote('incursion');
+    }
 
     if (newlyLocked.length > 0) {
       triggerSuccess();
@@ -413,12 +487,25 @@ export default function UnderMapScreen({ navigation, route }) {
       });
     } else if (next.lastEvent && next.lastEvent !== prev.lastEvent) {
       const ev = next.lastEvent;
-      if (ev.type === 'rival_claimed') {
+      if (ev.type === 'rescue' || nextRivalCount < prevRivalCount) {
+        triggerSuccess();
+        audio?.playReveal?.();
+        const rescuedPair = next.pairs.find((p) => p.pairId === ev.pairId);
+        const glyph = rescuedPair?.glyph || '';
+        flashFeedNotice({
+          kicker: '✦ LANDMARK RESCUED',
+          body: glyph
+            ? `✦ LANDMARK RESCUED · Pair ${glyph} is open again!`
+            : formatRivalMessage(ev.message || 'Landmark rescued!'),
+          color: COLORS.underViolet,
+          icon: 'fire',
+        }, 3800);
+      } else if (ev.type === 'rival_claimed') {
         triggerMedium();
         audio?.playFailure?.();
         flashFeedNotice({
           kicker: 'RIVAL INCURSION',
-          body: ev.message,
+          body: formatRivalMessage(ev.message),
           color: '#FF6B85',
           icon: 'alert-outline',
         }, 3600);
@@ -430,7 +517,7 @@ export default function UnderMapScreen({ navigation, route }) {
           const meta = TOOL_META[toolKey];
           flashFeedNotice({
             kicker: meta ? `${meta.label} TRIGGERED` : 'CLUE TOOL',
-            body: ev.message,
+            body: formatRivalMessage(ev.message),
             color: meta?.color || COLORS.amberLight,
             icon: meta?.icon || 'toolbox-outline',
           }, 3200);
@@ -440,14 +527,13 @@ export default function UnderMapScreen({ navigation, route }) {
       triggerSelection();
     }
 
-    // Trigger 650ms Celebration / Impact Beat before Descent Summary opens!
+    // Trigger 900ms Celebration / Impact Beat before Descent Summary opens!
     if (prev.status === 'playing' && next.status !== 'playing') {
-      const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
       if (next.status === 'mastery') {
         audio?.playVictory?.();
         setFinishBanner({
           tone: 'mastery',
-          text: '✦ CLEAN MASTERY · EVERY THREAD HELD!',
+          text: '✦ ALL THREADS LOCKED',
         });
       } else if (nextRivalCount > 0) {
         setFinishBanner({
@@ -467,22 +553,19 @@ export default function UnderMapScreen({ navigation, route }) {
         const firstStory = next.pairs.find((p) => p.isStoryRelation && next.lockedPaths[p.pairId]);
         if (firstStory) {
           resolveUnderMapReading?.(firstStory.aId, firstStory.bId, null, { settlesDailyStir: !asPuzzle });
-          if (hasUnresolvedDailyStir) {
+          if (hasUnresolvedDailyStir || next.mode === 'daily') {
             setDailySettledBanner(true);
             setBankedToolLabel(expectedBanked);
           }
-        } else if (settleUnderMapDailyStir?.({ dayKey: todayKey })) {
+        } else if (settleUnderMapDailyStir?.({ dayKey: todayKey }) || next.mode === 'daily') {
           setDailySettledBanner(true);
           setBankedToolLabel(expectedBanked);
         }
       }
-      if (next.status === 'complete' || next.status === 'scarred') {
-        maybeNote('incursion');
-      }
       if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
       summaryTimerRef.current = setTimeout(
         () => setSummaryVisible(true),
-        reducedMotion ? 120 : 650,
+        reducedMotion ? 150 : 900,
       );
     }
     return true;
@@ -492,6 +575,7 @@ export default function UnderMapScreen({ navigation, route }) {
     boardMode,
     dailyBonus,
     flashFeedNotice,
+    formatRivalMessage,
     hasUnresolvedDailyStir,
     maybeNote,
     reducedMotion,
@@ -560,14 +644,34 @@ export default function UnderMapScreen({ navigation, route }) {
     setInspectedAnchor(anchorInfo);
   }, []);
 
+  const handleUndoMove = useCallback(() => {
+    const prev = puzzleRef.current;
+    if (prev.status !== 'playing' || !prev.canUndo) return;
+    triggerSelection();
+    const next = undoLastMove(prev);
+    if (next === prev) return;
+    userActedRef.current = true;
+    puzzleRef.current = next;
+    setPuzzle(next);
+    writeSavedBoard(storageKeyRef.current, next);
+    setRetryConfirmVisible(false);
+    setInspectedAnchor(null);
+    setRevealedTruths(deriveRevealedTruths(next));
+    flashFeedNotice({
+      kicker: 'MOVE UNDONE',
+      body: 'Rewound your last move.',
+      color: COLORS.underCyan,
+      icon: 'undo-variant',
+    }, 2400);
+  }, [flashFeedNotice]);
+
   const executeRetryBoard = useCallback(() => {
     triggerSelection();
     userActedRef.current = true;
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
-    setRetryArmed(false);
+    setRetryConfirmVisible(false);
     setSummaryVisible(false);
     setFinishBanner(null);
     setFeedNotice(null);
@@ -579,39 +683,36 @@ export default function UnderMapScreen({ navigation, route }) {
       chapter: currentChapter,
       caseNumber: boardMode === 'daily' ? todayKey : gateCaseNumber,
       mode: boardMode,
-      difficulty: boardMode === 'practice' ? practiceDifficulty : 'standard',
+      difficulty: asPuzzle ? 'standard' : gridDifficulty,
       seedSalt: practiceSalt,
       dailyBonus: asPuzzle ? dailyBonus : 0,
     });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
-  }, [asPuzzle, boardMode, currentChapter, dailyBonus, gateCaseNumber, practiceDifficulty, practiceSalt, todayKey]);
+  }, [asPuzzle, boardMode, currentChapter, dailyBonus, gateCaseNumber, gridDifficulty, practiceSalt, todayKey]);
 
   const handleHeaderRetryPress = useCallback(() => {
     const currentLockedCount = Object.keys(puzzleRef.current.lockedPaths || {}).length;
     const needsConfirm = currentLockedCount >= 1 && puzzleRef.current.status === 'playing';
-    if (needsConfirm && !retryArmed) {
+    if (needsConfirm) {
       triggerSelection();
-      setRetryArmed(true);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = setTimeout(() => setRetryArmed(false), 3000);
+      setRetryConfirmVisible((vis) => !vis);
       return;
     }
     executeRetryBoard();
-  }, [executeRetryBoard, retryArmed]);
+  }, [executeRetryBoard]);
 
   const handleNewPracticeGrid = useCallback(() => {
     triggerSelection();
     userActedRef.current = true;
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
     removeSavedBoard(`undermap_active_practice_${gateCaseNumber}`);
     const nextSalt = practiceSalt + 1;
     setDeskMode('practice');
     setPracticeSalt(nextSalt);
-    setRetryArmed(false);
+    setRetryConfirmVisible(false);
     setSummaryVisible(false);
     setFinishBanner(null);
     setFeedNotice(null);
@@ -624,26 +725,23 @@ export default function UnderMapScreen({ navigation, route }) {
       chapter: currentChapter,
       caseNumber: gateCaseNumber,
       mode: 'practice',
-      difficulty: practiceDifficulty,
+      difficulty: gridDifficulty,
       seedSalt: nextSalt,
       dailyBonus: 0,
     });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
-  }, [currentChapter, gateCaseNumber, map, practiceDifficulty, practiceSalt]);
+  }, [currentChapter, gateCaseNumber, gridDifficulty, map, practiceSalt]);
 
   const handleSelectDifficulty = useCallback((nextDiff) => {
-    if (asPuzzle || (nextDiff === practiceDifficulty && deskMode === 'practice')) return;
+    if (asPuzzle || nextDiff === gridDifficulty) return;
     triggerSelection();
     userActedRef.current = true;
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     if (feedTimerRef.current) clearTimeout(feedTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
-    removeSavedBoard(`undermap_active_practice_${gateCaseNumber}`);
-    setDeskMode('practice');
-    setPracticeDifficulty(nextDiff);
-    setRetryArmed(false);
+    setGridDifficulty(nextDiff);
+    setRetryConfirmVisible(false);
     setSummaryVisible(false);
     setFinishBanner(null);
     setFeedNotice(null);
@@ -651,21 +749,35 @@ export default function UnderMapScreen({ navigation, route }) {
     setBankedToolLabel(null);
     setInspectedAnchor(null);
     setRevealedTruths([]);
+    const targetMode = deskMode;
     const fresh = buildUnderMapPuzzle({
-      map,
+      map: targetMode === 'daily' ? initialMapRef.current : map,
       chapter: currentChapter,
-      caseNumber: gateCaseNumber,
-      mode: 'practice',
+      caseNumber: targetMode === 'daily' ? todayKey : gateCaseNumber,
+      mode: targetMode,
       difficulty: nextDiff,
-      seedSalt: practiceSalt,
+      seedSalt: targetMode === 'daily' ? 0 : practiceSalt,
       dailyBonus: 0,
     });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
-  }, [asPuzzle, currentChapter, deskMode, gateCaseNumber, map, practiceDifficulty, practiceSalt]);
+  }, [asPuzzle, currentChapter, deskMode, gateCaseNumber, gridDifficulty, map, practiceSalt, todayKey]);
+
+  const handleReturnToDeskFromHold = useCallback(() => {
+    triggerSelection();
+    cancelledHoldRef.current = true;
+    setContinuing(false);
+    if (typeof navigation.navigate === 'function') {
+      navigation.navigate('Desk');
+    } else {
+      navigation.goBack?.();
+    }
+  }, [navigation]);
 
   const handleContinueStory = useCallback(async () => {
     if (continuing || !asPuzzle || !gateCaseNumber) return;
+    cancelledHoldRef.current = false;
+    setSummaryVisible(false);
     setContinuing(true);
     setGenError(null);
 
@@ -691,32 +803,36 @@ export default function UnderMapScreen({ navigation, route }) {
         });
       }
     } catch (_e) {
+      if (cancelledHoldRef.current) return;
       setContinuing(false);
       setGenError('The descent stalled before the next scene took shape. Tap to try again.');
+      setSummaryVisible(true);
       return;
     }
+    if (cancelledHoldRef.current) return;
     if (ensured && ensured.ok === false) {
       setContinuing(false);
       setGenError('The descent stalled before the next scene took shape. Tap to try again.');
+      setSummaryVisible(true);
       return;
     }
 
     const hadRivalLoss = claimedPairIds.length > 0;
-    const lockedCount = Object.keys(puzzle.lockedPaths || {}).length;
+    const lockedCountNow = Object.keys(puzzle.lockedPaths || {}).length;
     if (!descentRecordedRef.current) {
       descentRecordedRef.current = true;
       recordUnderMapDescent?.({
         caseNumber: gateCaseNumber,
         hadMisstep: hadRivalLoss,
-        used: lockedCount > 0 || hadRivalLoss,
+        used: lockedCountNow > 0 || hadRivalLoss,
       });
     }
     analytics.logEvent('descent_complete', {
       caseNumber: gateCaseNumber,
-      reveals: lockedCount,
+      reveals: lockedCountNow,
       rivalClaims: claimedPairIds.length,
       toolsUsed: puzzle.toolsUsed,
-      flawless: !hadRivalLoss && lockedCount >= puzzle.pairs.length,
+      flawless: !hadRivalLoss && lockedCountNow >= puzzle.pairs.length,
     });
     analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
 
@@ -745,7 +861,9 @@ export default function UnderMapScreen({ navigation, route }) {
   const lockedCount = Object.keys(puzzle.lockedPaths).length;
   const rivalCount = Object.keys(puzzle.claimedByRival).length;
   const totalPairs = puzzle.pairs.length;
-  const stalled = useMemo(() => isBoardStalled(puzzle), [puzzle]);
+  const canUndo = Boolean(puzzle.canUndo) && puzzle.status === 'playing';
+  const deadlock = useMemo(() => detectDeadlock(puzzle), [puzzle]);
+  const isDeadlocked = Boolean(deadlock?.deadlocked) && puzzle.status === 'playing';
   const canContinueNow = asPuzzle && (lockedCount > 0 || puzzle.status !== 'playing' || remainingStoryRelations === 0);
 
   // Size board cleanly within 100% viewport height with room for left/right coordinate rails & footer
@@ -753,7 +871,7 @@ export default function UnderMapScreen({ navigation, route }) {
     228,
     Math.min(
       Math.floor(width - 44),
-      Math.floor(height - 340),
+      Math.floor(height - 348),
       Math.floor(height * 0.43),
       364,
     ),
@@ -776,6 +894,19 @@ export default function UnderMapScreen({ navigation, route }) {
     if (puzzle.rivalFrozenTurns > 0) {
       return { label: 'RIVAL FROZEN', icon: 'snowflake', color: COLORS.underCyan, bg: 'rgba(103,232,249,0.14)', border: 'rgba(103,232,249,0.45)' };
     }
+    const breachEntries = puzzle.telegraph?.breachTelegraphs || [];
+    const stunnedEntries = breachEntries.filter((bt) => bt && bt.stunned);
+    const activeEntries = breachEntries.filter((bt) => bt && !bt.stunned && !bt.contained && bt.steps?.length > 0);
+    if (stunnedEntries.length > 0 && activeEntries.length === 0 && puzzle.status === 'playing') {
+      const maxStun = Math.max(...stunnedEntries.map((bt) => bt.stunnedTurns || 0));
+      return {
+        label: `BREACH STUNNED (${maxStun})`,
+        icon: 'flash-off',
+        color: COLORS.underViolet,
+        bg: 'rgba(167,139,250,0.16)',
+        border: 'rgba(167,139,250,0.48)',
+      };
+    }
     if (puzzle.telegraph?.contained && rivalCount === 0 && puzzle.status === 'playing') {
       return { label: 'RIVAL CONTAINED', icon: 'shield-check-outline', color: COLORS.amberLight, bg: 'rgba(241,197,114,0.14)', border: 'rgba(241,197,114,0.42)' };
     }
@@ -790,7 +921,7 @@ export default function UnderMapScreen({ navigation, route }) {
     }
     const dist = puzzle.telegraph?.distanceToAnchor;
     if (dist != null && dist <= puzzle.surgeSteps) {
-      return { label: 'ANCHOR IN RANGE', icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
+      return { label: 'LANDMARK IN RANGE', icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
     }
     const away = dist != null ? dist : puzzle.surgeSteps;
     return {
@@ -804,7 +935,16 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const latestTruth = revealedTruths[0] || null;
   const activeToolMeta = puzzle.activeTool ? TOOL_META[puzzle.activeTool] : null;
-  const summaryScrollMaxH = Math.min(320, Math.max(240, Math.floor(height * 0.36)));
+  const summaryScrollMaxH = Math.min(320, Math.max(230, Math.floor(height * 0.34)));
+  const legendScrollMaxH = Math.min(540, Math.max(320, Math.floor(height * 0.66)));
+  const showDailyBonusCard = Boolean(
+    !asPuzzle
+    && puzzle.status !== 'scarred'
+    && (dailySettledBanner || puzzle.mode === 'daily'),
+  );
+  const resolvedDailyBankedLabel = bankedToolLabel
+    || puzzle.bankedToolLabel
+    || getBankedToolForDailyBonus(dailyBonus).label;
 
   return (
     <ScreenSurface
@@ -848,23 +988,45 @@ export default function UnderMapScreen({ navigation, route }) {
               <Text style={styles.helpIconText}>?</Text>
             </Pressable>
             <Pressable
+              testID="header-undo-btn"
+              onPress={handleUndoMove}
+              disabled={!canUndo}
+              style={({ pressed }) => [
+                styles.iconPillBtn,
+                !canUndo && styles.iconPillBtnDisabled,
+                pressed && canUndo && { opacity: 0.72 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Undo last move"
+              accessibilityState={{ disabled: !canUndo }}
+            >
+              <MaterialCommunityIcons
+                name="undo-variant"
+                size={14}
+                color={canUndo ? COLORS.underCyan : COLORS.textMuted}
+              />
+              <Text style={[styles.iconPillText, { color: canUndo ? COLORS.underCyan : COLORS.textMuted }]}>
+                UNDO
+              </Text>
+            </Pressable>
+            <Pressable
               testID="header-retry-btn"
               onPress={handleHeaderRetryPress}
               style={({ pressed }) => [
                 styles.iconPillBtn,
-                retryArmed && styles.iconPillBtnConfirm,
+                retryConfirmVisible && styles.iconPillBtnConfirm,
                 pressed && { opacity: 0.72 },
               ]}
               accessibilityRole="button"
-              accessibilityLabel={retryArmed ? 'Confirm retry board' : 'Retry board'}
+              accessibilityLabel="Retry board"
             >
               <MaterialCommunityIcons
-                name={retryArmed ? 'alert-outline' : 'refresh'}
-                size={15}
-                color={retryArmed ? COLORS.amberLight : COLORS.textSecondary}
+                name="refresh"
+                size={14}
+                color={retryConfirmVisible ? COLORS.amberLight : COLORS.textSecondary}
               />
-              <Text style={[styles.iconPillText, retryArmed && { color: COLORS.amberLight }]}>
-                {retryArmed ? 'CONFIRM?' : 'RETRY'}
+              <Text style={[styles.iconPillText, retryConfirmVisible && { color: COLORS.amberLight }]}>
+                RETRY
               </Text>
             </Pressable>
             {!asPuzzle ? (
@@ -874,14 +1036,14 @@ export default function UnderMapScreen({ navigation, route }) {
                 accessibilityRole="button"
                 accessibilityLabel="New practice grid"
               >
-                <MaterialCommunityIcons name="shuffle-variant" size={15} color={COLORS.underCyan} />
+                <MaterialCommunityIcons name="shuffle-variant" size={14} color={COLORS.underCyan} />
                 <Text style={[styles.iconPillText, { color: COLORS.underCyan }]}>NEW</Text>
               </Pressable>
             ) : null}
           </View>
         </View>
 
-        {/* Compact Mode Badge + Desk Practice 6x6 STD / 7x7 HARD Toggle */}
+        {/* Compact Mode Badge + Desk Daily/Practice 6x6 STD / 7x7 HARD Toggle */}
         <View style={styles.modeRow}>
           <View style={styles.modeChip}>
             <Text style={styles.modeChipText}>
@@ -896,16 +1058,16 @@ export default function UnderMapScreen({ navigation, route }) {
                 onPress={() => handleSelectDifficulty('standard')}
                 accessibilityRole="button"
                 accessibilityLabel="Standard 6 by 6 grid"
-                accessibilityState={{ selected: practiceDifficulty === 'standard' }}
+                accessibilityState={{ selected: gridDifficulty === 'standard' }}
                 style={[
                   styles.diffPillBtn,
-                  practiceDifficulty === 'standard' && styles.diffPillBtnActive,
+                  gridDifficulty === 'standard' && styles.diffPillBtnActive,
                 ]}
               >
                 <Text
                   style={[
                     styles.diffPillText,
-                    practiceDifficulty === 'standard' && styles.diffPillTextActive,
+                    gridDifficulty === 'standard' && styles.diffPillTextActive,
                   ]}
                 >
                   6×6 STD
@@ -916,16 +1078,16 @@ export default function UnderMapScreen({ navigation, route }) {
                 onPress={() => handleSelectDifficulty('hard')}
                 accessibilityRole="button"
                 accessibilityLabel="Hard 7 by 7 grid"
-                accessibilityState={{ selected: practiceDifficulty === 'hard' }}
+                accessibilityState={{ selected: gridDifficulty === 'hard' }}
                 style={[
                   styles.diffPillBtn,
-                  practiceDifficulty === 'hard' && styles.diffPillBtnHardActive,
+                  gridDifficulty === 'hard' && styles.diffPillBtnHardActive,
                 ]}
               >
                 <Text
                   style={[
                     styles.diffPillText,
-                    practiceDifficulty === 'hard' && styles.diffPillTextHardActive,
+                    gridDifficulty === 'hard' && styles.diffPillTextHardActive,
                   ]}
                 >
                   7×7 HARD
@@ -975,6 +1137,34 @@ export default function UnderMapScreen({ navigation, route }) {
             </Text>
           </View>
         </View>
+
+        {/* Non-Expiring Inline Board Reset Confirmation Bar */}
+        {retryConfirmVisible ? (
+          <View testID="retry-confirm-bar" style={styles.retryConfirmBar}>
+            <Text style={styles.retryConfirmText}>Reset this board?</Text>
+            <View style={styles.retryConfirmActions}>
+              <Pressable
+                onPress={() => {
+                  triggerSelection();
+                  setRetryConfirmVisible(false);
+                }}
+                style={styles.retryCancelBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel board reset"
+              >
+                <Text style={styles.retryCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={executeRetryBoard}
+                style={styles.retryExecuteBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Reset Board"
+              >
+                <Text style={styles.retryExecuteText}>Reset Board</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
       </View>
 
       {/* Center Stage: Illuminated Noir Blueprint Grid */}
@@ -1015,6 +1205,7 @@ export default function UnderMapScreen({ navigation, route }) {
           boardSize={boardSize}
           colorBlindMode={colorBlindMode}
           reducedMotion={reducedMotion}
+          celebrateMastery={finishBanner?.tone === 'mastery' && !summaryVisible}
           onStartDrag={handleStartDrag}
           onDragEnter={handleDragEnter}
           onEndDrag={handleEndDrag}
@@ -1039,7 +1230,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 onPress={() => handleToolPress(tid)}
                 disabled={disabled}
                 accessibilityRole="button"
-                accessibilityLabel={`${meta.label} tool, ${charges} charges remaining. ${meta.shortDesc}`}
+                accessibilityLabel={`${meta.label} tool, ${charges} charges remaining. ${formatRivalMessage(meta.shortDesc)}`}
                 accessibilityState={{ disabled, selected: armed }}
                 style={({ pressed }) => [
                   styles.toolBtn,
@@ -1068,7 +1259,7 @@ export default function UnderMapScreen({ navigation, route }) {
           })}
         </View>
 
-        {/* Non-Blocking Live Truth, Tool & Tactical Feedback Strip */}
+        {/* Non-Blocking Live Truth, Tool, Deadlock & Tactical Feedback Strip */}
         {activeToolMeta ? (
           <View style={[styles.feedStrip, { borderColor: `${activeToolMeta.color}66` }]}>
             <View style={styles.feedHead}>
@@ -1077,23 +1268,39 @@ export default function UnderMapScreen({ navigation, route }) {
                 {activeToolMeta.label} ARMED · TAP HIGHLIGHTED TILE
               </Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>{activeToolMeta.shortDesc}</Text>
+            <Text style={styles.feedBody} numberOfLines={2}>{formatRivalMessage(activeToolMeta.shortDesc)}</Text>
           </View>
-        ) : stalled ? (
-          <Pressable
-            onPress={executeRetryBoard}
-            style={[styles.feedStrip, { borderColor: 'rgba(255,77,109,0.55)', backgroundColor: 'rgba(42,14,22,0.72)' }]}
-            accessibilityRole="button"
-            accessibilityLabel="Corridor sealed. Tap to retry board"
+        ) : isDeadlocked ? (
+          <View
+            testID="undermap-deadlock-card"
+            style={[styles.feedStrip, { borderColor: 'rgba(255,77,109,0.58)', backgroundColor: 'rgba(42,14,22,0.78)' }]}
           >
             <View style={styles.feedHead}>
               <MaterialCommunityIcons name="alert-circle-outline" size={14} color="#FF6B85" />
-              <Text style={[styles.feedKicker, { color: '#FF6B85' }]}>CORRIDOR SEALED · TAP TO RETRY</Text>
+              <Text style={[styles.feedKicker, { color: '#FF6B85' }]}>ROUTE BLOCKED</Text>
+              {canUndo ? (
+                <Pressable
+                  onPress={handleUndoMove}
+                  style={styles.deadlockActionBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo blocking move"
+                >
+                  <Text style={styles.deadlockActionText}>UNDO</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={executeRetryBoard}
+                style={styles.deadlockActionBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Retry blocked board"
+              >
+                <Text style={styles.deadlockActionText}>RETRY</Text>
+              </Pressable>
             </View>
             <Text style={styles.feedBody} numberOfLines={2}>
-              Your routes trapped the remaining landmark. Retry cleanly to keep your streak.
+              ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY
             </Text>
-          </Pressable>
+          </View>
         ) : feedNotice ? (
           <View
             testID="undermap-feed-notice"
@@ -1162,7 +1369,7 @@ export default function UnderMapScreen({ navigation, route }) {
               accessibilityRole="button"
               accessibilityLabel="View descent summary"
             >
-              <MaterialCommunityIcons name="card-text-outline" size={16} color="#120E1E" />
+              <MaterialCommunityIcons name="card-text-outline" size={16} color={BRASS_INK} />
               <Text style={styles.summaryPillText}>View Descent Summary</Text>
             </Pressable>
           ) : null}
@@ -1175,7 +1382,7 @@ export default function UnderMapScreen({ navigation, route }) {
               accessibilityLabel={asPuzzle ? 'Re-read the scene' : 'Close Under-Map'}
             >
               <Text style={styles.backLinkText}>
-                {asPuzzle ? '‹ Re-read the scene' : `‹ Back to Desk · ${Math.round(depth.ratio * 100)}% mapped`}
+                {asPuzzle ? '‹ Re-read the scene' : `‹ Back to Desk · ${lockedCount}/${totalPairs} pairs`}
               </Text>
             </Pressable>
 
@@ -1231,7 +1438,7 @@ export default function UnderMapScreen({ navigation, route }) {
         </View>
       ) : null}
 
-      {/* Compact Tactical Legend Modal (? button) */}
+      {/* Compact Unclipped Tactical Legend Modal (? button) */}
       <Modal
         visible={legendVisible}
         transparent
@@ -1256,7 +1463,7 @@ export default function UnderMapScreen({ navigation, route }) {
             </View>
 
             <ScrollView
-              style={styles.legendScroll}
+              style={[styles.legendScroll, { maxHeight: legendScrollMaxH }]}
               contentContainerStyle={styles.legendScrollContent}
               showsVerticalScrollIndicator
               persistentScrollbar
@@ -1265,11 +1472,11 @@ export default function UnderMapScreen({ navigation, route }) {
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(255,77,109,0.5)', backgroundColor: 'rgba(140,22,52,0.45)' }]}>
-                  <MaterialCommunityIcons name="flare" size={16} color="#FF5A79" />
+                  <MaterialCommunityIcons name="flare" size={15} color="#FF5A79" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Crimson Breach</Text>
-                  <Text style={styles.legendItemDesc}>Origin fissure where The Other Reader spreads crimson ink.</Text>
+                  <Text style={styles.legendItemDesc}>Crimson Drift (The Other Reader) spreads from here.</Text>
                 </View>
               </View>
 
@@ -1285,50 +1492,53 @@ export default function UnderMapScreen({ navigation, route }) {
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(148,163,184,0.4)', backgroundColor: 'rgba(26,28,40,0.9)' }]}>
-                  <MaterialCommunityIcons name="wall" size={16} color="#94A3B8" />
+                  <MaterialCommunityIcons name="wall" size={15} color="#94A3B8" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Barricade</Text>
-                  <Text style={styles.legendItemDesc}>Blocked alley that walls off both conduits and crimson.</Text>
+                  <Text style={styles.legendItemDesc}>Blocked alley walling off both lines and crimson.</Text>
                 </View>
               </View>
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.55)', backgroundColor: 'rgba(103,232,249,0.16)' }]}>
-                  <MaterialCommunityIcons name="lightning-bolt" size={16} color={COLORS.underCyan} />
+                  <MaterialCommunityIcons name="lightning-bolt" size={15} color={COLORS.underCyan} />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
-                  <Text style={styles.legendItemDesc}>Route any line through this tile to recharge +1 Clue Tool.</Text>
+                  <Text style={styles.legendItemDesc}>Route any line through to recharge +1 Clue Tool.</Text>
                 </View>
               </View>
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.55)', backgroundColor: 'rgba(241,197,114,0.16)' }]}>
-                  <MaterialCommunityIcons name="bridge" size={16} color={COLORS.amberLight} />
+                  <MaterialCommunityIcons name="bridge" size={15} color={COLORS.amberLight} />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Bridge Overpass</Text>
-                  <Text style={styles.legendItemDesc}>Lets two conduits cross perpendicularly on one street.</Text>
+                  <Text style={styles.legendItemDesc}>Lets two lines cross perpendicularly on one street.</Text>
                 </View>
               </View>
 
-              <Text style={[styles.legendSectionLabel, { marginTop: 8 }]}>CLUE TOOLS</Text>
+              <Text style={[styles.legendSectionLabel, { marginTop: 4 }]}>CLUE TOOLS</Text>
 
-              {TOOL_IDS.map((tid) => {
-                const meta = TOOL_META[tid];
-                return (
-                  <View key={tid} style={styles.legendRow}>
-                    <View style={[styles.legendIconBox, { borderColor: `${meta.color}55`, backgroundColor: `${meta.color}18` }]}>
-                      <MaterialCommunityIcons name={meta.icon} size={16} color={meta.color} />
+              <View style={styles.legendToolGrid}>
+                {TOOL_IDS.map((tid) => {
+                  const meta = TOOL_META[tid];
+                  return (
+                    <View
+                      key={tid}
+                      style={[styles.legendToolCard, { borderColor: `${meta.color}44` }]}
+                    >
+                      <View style={styles.legendToolHead}>
+                        <MaterialCommunityIcons name={meta.icon} size={14} color={meta.color} />
+                        <Text style={[styles.legendToolName, { color: meta.color }]}>{meta.label}</Text>
+                      </View>
+                      <Text style={styles.legendToolDesc}>{formatRivalMessage(meta.shortDesc)}</Text>
                     </View>
-                    <View style={styles.legendRowText}>
-                      <Text style={[styles.legendItemTitle, { color: meta.color }]}>{meta.label}</Text>
-                      <Text style={styles.legendItemDesc}>{meta.shortDesc}</Text>
-                    </View>
-                  </View>
-                );
-              })}
+                  );
+                })}
+              </View>
             </ScrollView>
 
             <Pressable
@@ -1436,24 +1646,26 @@ export default function UnderMapScreen({ navigation, route }) {
               {puzzle.status === 'mastery'
                 ? 'Every thread in this district held.'
                 : rivalCount > 0 && lockedCount > 0
-                  ? `${lockedCount} truth${lockedCount === 1 ? '' : 's'} secured. The Other Reader claimed ${rivalCount}.`
-                  : 'The Other Reader reached the landmarks first.'}
+                  ? `${lockedCount} truth${lockedCount === 1 ? '' : 's'} secured. ${rivalDisplayName} claimed ${rivalCount}.`
+                  : `${rivalDisplayName} reached the landmarks first.`}
             </Text>
 
-            {dailySettledBanner ? (
-              <View style={styles.dailyBonusPill}>
+            {showDailyBonusCard ? (
+              <View testID="daily-drift-bonus-card" style={styles.dailyBonusPill}>
                 <MaterialCommunityIcons name="calendar-star" size={14} color={COLORS.amberLight} />
                 <Text style={styles.dailyBonusText}>
-                  {`DAILY DRIFT SETTLED · ${bankedToolLabel || puzzle.bankedToolLabel || getBankedToolForDailyBonus(dailyBonus).label} BANKED`}
+                  {`DAILY DRIFT BONUS · ${resolvedDailyBankedLabel} BANKED FOR NEXT CASE`}
                 </Text>
               </View>
             ) : null}
 
-            {puzzle.zeroToolBonus ? (
+            {puzzle.status === 'mastery' ? (
               <View style={styles.dailyBonusPill}>
                 <MaterialCommunityIcons name="star-four-points-outline" size={14} color={COLORS.underCyan} />
                 <Text style={[styles.dailyBonusText, { color: COLORS.underCyan }]}>
-                  PURE CARTOGRAPHY · 0 CLUE TOOLS USED
+                  {puzzle.toolsUsed === 0
+                    ? 'PURE CARTOGRAPHY · 0 CLUE TOOLS USED'
+                    : `TACTICAL MASTERY · ${puzzle.toolsUsed} CLUE TOOL${puzzle.toolsUsed === 1 ? '' : 'S'} USED`}
                 </Text>
               </View>
             ) : null}
@@ -1475,18 +1687,30 @@ export default function UnderMapScreen({ navigation, route }) {
                       claimed && styles.summaryTruthRowScarred,
                     ]}
                   >
-                    <View style={styles.summaryTruthTop}>
-                      <View style={[styles.kdot, styles.summaryKdot, { backgroundColor: claimed ? '#FF4D6D' : pair.color }]} />
-                      <Text style={[styles.summaryTruthPair, { color: claimed ? '#FF6B85' : pair.color }]} numberOfLines={2}>
-                        {pair.aLabel} ↔ {pair.bLabel}
-                      </Text>
-                      <Text style={[styles.summaryTruthTag, { color: claimed ? '#FF6B85' : COLORS.underCyan }]}>
-                        {locked ? 'MAPPED' : claimed ? 'RIVAL CLAIMED' : 'OPEN'}
-                      </Text>
+                    <View style={styles.summaryTruthMetaRow}>
+                      <View style={styles.summaryPairLabelWrap}>
+                        <View style={[styles.kdot, { backgroundColor: claimed ? '#FF4D6D' : pair.color }]} />
+                        <Text style={[styles.summaryPairGlyph, { color: claimed ? '#FF6B85' : pair.color }]}>
+                          PAIR {pair.glyph}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.summaryStatusPill,
+                          claimed ? styles.summaryStatusPillScarred : styles.summaryStatusPillMapped,
+                        ]}
+                      >
+                        <Text style={[styles.summaryTruthTag, { color: claimed ? '#FF6B85' : COLORS.underCyan }]}>
+                          {locked ? 'MAPPED' : claimed ? 'RIVAL CLAIMED' : 'OPEN'}
+                        </Text>
+                      </View>
                     </View>
+                    <Text style={[styles.summaryTruthPair, { color: claimed ? '#FFB3C1' : '#F3EEFF' }]} numberOfLines={2}>
+                      {pair.aLabel} ↔ {pair.bLabel}
+                    </Text>
                     <Text style={styles.summaryTruthBody}>
                       {claimed
-                        ? 'Accepting this board lets The Other Reader gain ground in Marden. Retry cleanly to reclaim it.'
+                        ? `Accepting this board lets ${rivalDisplayName} gain ground in Marden. Retry cleanly to reclaim it.`
                         : pair.revelation}
                     </Text>
                   </View>
@@ -1572,7 +1796,11 @@ export default function UnderMapScreen({ navigation, route }) {
         </View>
       </Modal>
 
-      <DescentHold active={continuing} reducedMotion={reducedMotion} />
+      <DescentHold
+        active={continuing}
+        reducedMotion={reducedMotion}
+        onReturnToDesk={handleReturnToDeskFromHold}
+      />
       <FieldNoteCard
         note={fieldNote}
         visible={Boolean(fieldNote)}
@@ -1613,8 +1841,8 @@ const styles = StyleSheet.create({
     overflow: 'visible',
     flexShrink: 1,
     fontFamily: FONTS.secondaryBold,
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 18.5,
+    lineHeight: 22,
     color: '#F3EEFF',
     textShadowColor: COLORS.underGlow,
     textShadowRadius: 16,
@@ -1677,12 +1905,12 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   helpIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+    width: 30,
+    height: 32,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(167,139,250,0.36)',
     backgroundColor: 'rgba(167,139,250,0.12)',
@@ -1691,20 +1919,24 @@ const styles = StyleSheet.create({
   },
   helpIconText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 14,
+    fontSize: 13.5,
     color: '#E9DDFF',
   },
   iconPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    minHeight: 34,
-    borderRadius: 9,
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    minHeight: 32,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(245,230,205,0.2)',
     backgroundColor: 'rgba(16,18,32,0.86)',
+  },
+  iconPillBtnDisabled: {
+    opacity: 0.38,
+    borderColor: 'rgba(148,163,184,0.16)',
   },
   iconPillBtnConfirm: {
     borderColor: 'rgba(241,197,114,0.65)',
@@ -1716,9 +1948,57 @@ const styles = StyleSheet.create({
   },
   iconPillText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1,
+    fontSize: 9.5,
+    letterSpacing: 0.8,
     color: COLORS.textSecondary,
+  },
+  retryConfirmBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(212,168,87,0.55)',
+    backgroundColor: 'rgba(34,24,14,0.92)',
+  },
+  retryConfirmText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 0.6,
+    color: COLORS.amberLight,
+  },
+  retryConfirmActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  retryCancelBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(245,230,205,0.24)',
+    backgroundColor: 'rgba(16,18,32,0.8)',
+  },
+  retryCancelText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    color: COLORS.textSecondary,
+  },
+  retryExecuteBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 7,
+    backgroundColor: BRASS_BG,
+  },
+  retryExecuteText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    color: BRASS_INK,
   },
   statusRow: {
     flexDirection: 'row',
@@ -1884,13 +2164,24 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: COLORS.textSecondary,
   },
+  deadlockActionBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,107,133,0.55)',
+    backgroundColor: 'rgba(255,77,109,0.18)',
+  },
+  deadlockActionText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    color: '#FFE4E8',
+  },
   kdot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-  },
-  summaryKdot: {
-    marginTop: 4,
   },
   bottomActions: {
     gap: 4,
@@ -1900,12 +2191,12 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 44,
     borderRadius: 12,
-    backgroundColor: COLORS.underViolet,
+    backgroundColor: BRASS_BG,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    shadowColor: COLORS.underViolet,
+    shadowColor: BRASS_BG,
     shadowOpacity: 0.35,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
@@ -1913,7 +2204,7 @@ const styles = StyleSheet.create({
   summaryPillText: {
     fontFamily: FONTS.primaryBold,
     fontSize: 14,
-    color: '#120E1E',
+    color: BRASS_INK,
     letterSpacing: 0.5,
   },
   backLink: {
@@ -1966,13 +2257,13 @@ const styles = StyleSheet.create({
     maxWidth: 372,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(103,232,249,0.42)',
+    borderColor: 'rgba(212,168,87,0.42)',
     backgroundColor: '#131124',
     padding: 20,
     gap: 14,
     overflow: 'hidden',
-    shadowColor: COLORS.underCyan,
-    shadowOpacity: 0.25,
+    shadowColor: BRASS_BG,
+    shadowOpacity: 0.22,
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 10 },
     elevation: 18,
@@ -1983,7 +2274,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 2,
-    backgroundColor: 'rgba(103,232,249,0.72)',
+    backgroundColor: 'rgba(212,168,87,0.75)',
   },
   primerTitle: {
     fontFamily: FONTS.secondaryBold,
@@ -2028,7 +2319,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(6,5,14,0.84)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 18,
+    padding: 16,
   },
   modalCard: {
     width: '100%',
@@ -2036,7 +2327,7 @@ const styles = StyleSheet.create({
     maxHeight: '90%',
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.42)',
+    borderColor: 'rgba(212,168,87,0.38)',
     backgroundColor: '#131122',
     padding: 18,
     gap: 10,
@@ -2049,13 +2340,13 @@ const styles = StyleSheet.create({
   legendCard: {
     width: '100%',
     maxWidth: 384,
-    maxHeight: '86%',
+    maxHeight: '92%',
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.42)',
+    borderColor: 'rgba(212,168,87,0.38)',
     backgroundColor: '#131122',
-    padding: 18,
-    gap: 12,
+    padding: 15,
+    gap: 9,
     shadowColor: '#000',
     shadowOpacity: 0.6,
     shadowRadius: 24,
@@ -2064,40 +2355,40 @@ const styles = StyleSheet.create({
   },
   legendTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 18,
-    lineHeight: 23,
+    fontSize: 17,
+    lineHeight: 21,
     color: '#F6F2FF',
-    marginTop: 2,
+    marginTop: 1,
   },
   legendScroll: {
-    maxHeight: 380,
+    maxHeight: 500,
   },
   legendScrollContent: {
-    gap: 9,
-    paddingBottom: 6,
+    gap: 6,
+    paddingBottom: 4,
   },
   legendSectionLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
+    fontSize: 9,
     letterSpacing: 1.8,
     color: COLORS.textMuted,
   },
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
   },
   legendIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   legendStepGlyph: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
+    fontSize: 9,
     color: '#FFE4E8',
   },
   legendRowText: {
@@ -2106,20 +2397,51 @@ const styles = StyleSheet.create({
   },
   legendItemTitle: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
+    fontSize: 10.5,
     color: '#F5F0FF',
   },
   legendItemDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 12,
-    lineHeight: 16.5,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: COLORS.textSecondary,
+  },
+  legendToolGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  legendToolCard: {
+    width: '48.5%',
+    borderRadius: 10,
+    borderWidth: 1,
+    backgroundColor: 'rgba(18,20,34,0.88)',
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    gap: 3,
+  },
+  legendToolHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendToolName: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+  },
+  legendToolDesc: {
+    fontFamily: FONTS.primary,
+    fontSize: 11,
+    lineHeight: 14.5,
     color: COLORS.textSecondary,
   },
   modalKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 2.2,
-    color: COLORS.underCyan,
+    fontSize: 10,
+    letterSpacing: 2.1,
+    color: COLORS.amberLight,
   },
   modalTitle: {
     fontFamily: FONTS.secondaryBold,
@@ -2243,22 +2565,45 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,77,109,0.38)',
     backgroundColor: 'rgba(42,14,24,0.55)',
   },
-  summaryTruthTop: {
+  summaryTruthMetaRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  summaryPairLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
-  summaryTruthPair: {
-    flex: 1,
+  summaryPairGlyph: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    lineHeight: 15,
+    fontSize: 9.5,
+    letterSpacing: 1,
+  },
+  summaryStatusPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  summaryStatusPillMapped: {
+    borderColor: 'rgba(103,232,249,0.36)',
+    backgroundColor: 'rgba(103,232,249,0.1)',
+  },
+  summaryStatusPillScarred: {
+    borderColor: 'rgba(255,77,109,0.45)',
+    backgroundColor: 'rgba(255,77,109,0.16)',
+  },
+  summaryTruthPair: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    lineHeight: 16,
   },
   summaryTruthTag: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
+    fontSize: 9,
     letterSpacing: 0.9,
-    marginTop: 2,
   },
   summaryTruthBody: {
     fontFamily: FONTS.primary,
@@ -2273,15 +2618,19 @@ const styles = StyleSheet.create({
   modalPrimaryBtn: {
     minHeight: 46,
     borderRadius: 12,
-    backgroundColor: COLORS.underViolet,
+    backgroundColor: BRASS_BG,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
+    shadowColor: BRASS_BG,
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
   },
   modalPrimaryBtnText: {
     fontFamily: FONTS.primaryBold,
     fontSize: 14.5,
-    color: '#120E1E',
+    color: BRASS_INK,
   },
   modalGhostBtn: {
     minHeight: 42,
@@ -2300,27 +2649,91 @@ const styles = StyleSheet.create({
   holdOverlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 90,
-    backgroundColor: 'rgba(6,5,14,0.88)',
+    backgroundColor: 'rgba(6,5,14,0.92)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   holdCard: {
+    width: '100%',
+    maxWidth: 332,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(212,168,87,0.4)',
+    backgroundColor: '#131122',
+    padding: 24,
     alignItems: 'center',
-    gap: 10,
-    maxWidth: 300,
+    gap: 12,
+    overflow: 'hidden',
+    shadowColor: BRASS_BG,
+    shadowOpacity: 0.22,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 18,
+  },
+  holdTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 2,
+    backgroundColor: BRASS_BG,
+  },
+  holdIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: 'rgba(212,168,87,0.45)',
+    backgroundColor: 'rgba(212,168,87,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   holdKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 2.6,
-    color: COLORS.underCyan,
+    fontSize: 10.5,
+    letterSpacing: 2.2,
+    color: COLORS.amberLight,
   },
   holdLine: {
     fontFamily: FONTS.secondaryItalic || FONTS.primary,
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15.5,
+    lineHeight: 22,
     color: COLORS.textPrimary,
     textAlign: 'center',
+  },
+  holdStepDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  holdDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(245,230,205,0.22)',
+  },
+  holdDotActive: {
+    width: 18,
+    backgroundColor: BRASS_BG,
+  },
+  holdDeskBtn: {
+    marginTop: 6,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(245,230,205,0.26)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  holdDeskBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 0.6,
+    color: COLORS.textSecondary,
   },
 });

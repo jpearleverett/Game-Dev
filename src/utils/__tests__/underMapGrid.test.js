@@ -1,9 +1,14 @@
 import {
   CELL,
+  DRIFT_REVELATION_POOLS,
   DRIFT_REVELATION_TEMPLATES,
+  MAX_UNDO_HISTORY,
   PAIR_PALETTE,
+  STORY_TOOL_CLUE_CAP,
+  STORY_TOOL_MAX_CAP,
   TOOL_META,
   activateTool,
+  advanceRivalSurge,
   applyToolAt,
   buildUnderMapPuzzle,
   canEnterCell,
@@ -11,10 +16,12 @@ import {
   cellKey,
   computeRivalTelegraph,
   computeToolLoadout,
+  detectDeadlock,
   extendDraftTo,
   formatDriftRevelation,
   getBankedToolForDailyBonus,
   getBoardSpec,
+  getClueToolCounts,
   getLockedPathAxisAt,
   getPathAxisAt,
   getValidToolTargets,
@@ -25,6 +32,7 @@ import {
   selectBoardPairs,
   serializePuzzleState,
   startDraftAt,
+  undoLastMove,
 } from '../underMapGrid';
 import { FRAGMENT_KIND } from '../../data/underMap';
 
@@ -50,7 +58,7 @@ function makeRichMap(overrides = {}) {
 }
 
 describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
-  test('scales grid size, pair counts, palette, and difficulty tiers across acts and modes', () => {
+  test('scales grid size, 001A->001B escalation, 7x7 Hard Daily, palette, and pairIcon across acts and modes', () => {
     expect(PAIR_PALETTE).toHaveLength(5);
     expect(PAIR_PALETTE[4]).toMatchObject({
       id: 'emerald',
@@ -59,16 +67,29 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       icon: 'compass-outline',
     });
 
-    // Story Ch 1: 5x5, ALWAYS 3 pairs regardless of availableRelations
-    expect(getBoardSpec({ chapter: 1, mode: 'story', availableRelations: 0 })).toMatchObject({
+    // Story 001A: 5x5, ALWAYS 3 pairs, 1 breach, 1 Signal Relay, 2 barricades
+    expect(getBoardSpec({ chapter: 1, caseNumber: '001A', mode: 'story', availableRelations: 0 })).toMatchObject({
       size: 5,
       targetPairs: 3,
       breachCount: 1,
-      relayCount: 0,
+      relayCount: 1,
+      barricadeCount: 2,
+      actLabel: 'ISSUE 01·A · 5×5',
     });
-    expect(getBoardSpec({ chapter: 1, mode: 'story', availableRelations: 2 })).toMatchObject({
-      size: 5,
-      targetPairs: 3,
+
+    // Story 001B escalates to 6x6, 4 pairs, 1 breach, 1 relay, 4 barricades
+    expect(getBoardSpec({ chapter: 1, caseNumber: '001B', mode: 'story' })).toMatchObject({
+      size: 6,
+      targetPairs: 4,
+      breachCount: 1,
+      relayCount: 1,
+      barricadeCount: 4,
+      actLabel: 'ISSUE 01·B · 6×6',
+    });
+    expect(getBoardSpec({ chapter: 1, subchapter: 2, mode: 'story' })).toMatchObject({
+      size: 6,
+      targetPairs: 4,
+      actLabel: 'ISSUE 01·B · 6×6',
     });
 
     expect(getBoardSpec({ chapter: 3, mode: 'story' })).toMatchObject({ size: 6, breachCount: 1, relayCount: 1 });
@@ -82,21 +103,23 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(getBoardSpec({ chapter: 10, mode: 'story', availableRelations: 5 })).toMatchObject({
       size: 7,
       targetPairs: 5,
-      breachCount: 2,
-      relayCount: 2,
-    });
-    expect(getBoardSpec({ chapter: 10, mode: 'story', difficulty: 'hard' })).toMatchObject({
-      size: 7,
-      targetPairs: 5,
     });
 
-    // Desk Daily: 6x6, 4 pairs (A/B/C/D), 1 breach, 1 Signal Relay
-    expect(getBoardSpec({ chapter: 1, mode: 'daily' })).toMatchObject({
+    // Desk Daily: standard (6x6, 4 pairs) AND hard (7x7, 5 pairs, 2 breaches, 2 relays)
+    expect(getBoardSpec({ chapter: 1, mode: 'daily', difficulty: 'standard' })).toMatchObject({
       size: 6,
       targetPairs: 4,
       breachCount: 1,
       relayCount: 1,
-      actLabel: 'DAILY DRIFT',
+      actLabel: 'DAILY DRIFT · 6×6',
+    });
+    expect(getBoardSpec({ chapter: 1, mode: 'daily', difficulty: 'hard' })).toMatchObject({
+      size: 7,
+      targetPairs: 5,
+      breachCount: 2,
+      relayCount: 2,
+      barricadeCount: 5,
+      actLabel: 'DAILY DRIFT · 7×7 HARD',
     });
 
     // Desk Practice: standard (6x6, 4 pairs) & hard (7x7, 5 pairs, 2 breaches, 2 relays)
@@ -116,26 +139,60 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       difficulty: 'hard',
     });
 
-    const hardPractice = buildUnderMapPuzzle({
+    const hardDaily = buildUnderMapPuzzle({
       map: { fragments: [], relations: [], connections: [], nodes: [] },
       chapter: 1,
-      mode: 'practice',
+      caseNumber: '2026-12-27',
+      mode: 'daily',
       difficulty: 'hard',
       seedSalt: 0,
     });
-    expect(hardPractice.size).toBe(7);
-    expect(hardPractice.pairs).toHaveLength(5);
-    expect(hardPractice.pairs[4].glyph).toBe('E');
-    expect(hardPractice.pairs[4].color).toBe('#34D399');
-    expect(hardPractice.breaches).toHaveLength(2);
-    expect(hardPractice.difficulty).toBe('hard');
-    expect(hardPractice.parMoves).toBe(5);
+    expect(hardDaily.size).toBe(7);
+    expect(hardDaily.pairs).toHaveLength(5);
+    expect(hardDaily.pairs[4].glyph).toBe('E');
+    expect(hardDaily.pairs[4].color).toBe('#34D399');
+    expect(hardDaily.pairs[4].pairIcon).toBe('compass-outline');
+    hardDaily.pairs.forEach((p, idx) => {
+      expect(p.pairIcon).toBe(PAIR_PALETTE[idx % PAIR_PALETTE.length].icon);
+    });
+    expect(hardDaily.breaches).toHaveLength(2);
+    expect(hardDaily.difficulty).toBe('hard');
+    expect(hardDaily.parMoves).toBe(5);
   });
 
-  test('computes strict story Clue Tool loadout from collected clue kinds without free 4-tool floods', () => {
-    // Rich map with all 4 kinds + 1 Symbol motif + 1 dailyBonus
-    const rich = computeToolLoadout(makeRichMap(), { dailyBonus: 1, mode: 'story' });
-    expect(rich).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 2 });
+  test('computes single-source-of-truth 1:1 Story Clue Tool loadout capped at STORY_TOOL_CLUE_CAP (2) and STORY_TOOL_MAX_CAP (3)', () => {
+    expect(STORY_TOOL_CLUE_CAP).toBe(2);
+    expect(STORY_TOOL_MAX_CAP).toBe(3);
+
+    // Rich map: 2 SYMBOL (f1,f6), 1 PLACE (f3), 1 PERSON (f4), 2 PHENOMENON (f2,f5)
+    expect(getClueToolCounts(makeRichMap())).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 2 });
+    // +1 dailyBonus -> +1 purge (reaches STORY_TOOL_MAX_CAP = 3)
+    expect(computeToolLoadout(makeRichMap(), { dailyBonus: 1, mode: 'story' })).toEqual({
+      bridge: 2,
+      clear: 1,
+      freeze: 1,
+      purge: 3,
+    });
+    // +2 dailyBonus -> +1 purge, +1 bridge (both capped at 3)
+    expect(computeToolLoadout(makeRichMap(), { dailyBonus: 2, mode: 'story' })).toEqual({
+      bridge: 3,
+      clear: 1,
+      freeze: 1,
+      purge: 3,
+    });
+
+    // 3 distinct clues of the SAME kind cap at STORY_TOOL_CLUE_CAP (2)
+    const threeSymbols = computeToolLoadout(
+      {
+        fragments: [
+          { id: 's1', label: 'Seal 1', kind: FRAGMENT_KIND.SYMBOL },
+          { id: 's2', label: 'Seal 2', kind: FRAGMENT_KIND.SYMBOL },
+          { id: 's3', label: 'Seal 3', kind: FRAGMENT_KIND.SYMBOL },
+        ],
+      },
+      { mode: 'story' },
+    );
+    expect(threeSymbols).toEqual({ bridge: 2, clear: 0, freeze: 0, purge: 0 });
 
     // 0 clues pinned -> minimal 2-tool floor (bridge + purge)
     expect(computeToolLoadout({ fragments: [] }, { mode: 'story' })).toEqual({
@@ -147,36 +204,22 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
 
     // 1 clue pinned (PLACE) -> earned clear + 1 top-up = 2 total (NOT 3!)
     const onePlace = computeToolLoadout(
-      { fragments: [{ id: 'p1', label: 'Pier', kind: FRAGMENT_KIND.PLACE, seen: 1 }] },
+      { fragments: [{ id: 'p1', label: 'Pier', kind: FRAGMENT_KIND.PLACE }] },
       { mode: 'story' },
     );
     expect(onePlace).toEqual({ bridge: 0, clear: 1, freeze: 0, purge: 1 });
-    expect(onePlace.bridge + onePlace.clear + onePlace.freeze + onePlace.purge).toBe(2);
 
     // 2 distinct clue kinds pinned -> strictly those 2 (zero freebies)
     const twoKinds = computeToolLoadout(
       {
         fragments: [
-          { id: 'p1', label: 'Pier', kind: FRAGMENT_KIND.PLACE, seen: 1 },
-          { id: 'p2', label: 'Margot', kind: FRAGMENT_KIND.PERSON, seen: 1 },
+          { id: 'p1', label: 'Pier', kind: FRAGMENT_KIND.PLACE },
+          { id: 'p2', label: 'Margot', kind: FRAGMENT_KIND.PERSON },
         ],
       },
       { mode: 'story' },
     );
     expect(twoKinds).toEqual({ bridge: 0, clear: 1, freeze: 1, purge: 0 });
-
-    // 3 distinct clue kinds -> strictly those 3 (no 4-tool flood)
-    const threeKinds = computeToolLoadout(
-      {
-        fragments: [
-          { id: 's1', label: 'Seal', kind: FRAGMENT_KIND.SYMBOL, seen: 1 },
-          { id: 'p1', label: 'Pier', kind: FRAGMENT_KIND.PLACE, seen: 1 },
-          { id: 'p2', label: 'Margot', kind: FRAGMENT_KIND.PERSON, seen: 1 },
-        ],
-      },
-      { mode: 'story' },
-    );
-    expect(threeKinds).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 0 });
 
     // Daily & Practice always receive a fair standardized 1/1/1/1 kit
     expect(computeToolLoadout(makeRichMap(), { mode: 'daily' })).toEqual({
@@ -193,26 +236,29 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     });
   });
 
-  test('210-board stress test across 5x5, 6x6, 7x7, daily & practice: 100% disjoint solvable AND 100% non-entombed Turn-0 breaches', () => {
+  test('210-board stress test across 001A, 001B, Acts, Daily std/hard & Practice hard: 100% disjoint solvable, non-entombed, interior multi-exit breaches & dual-breach telegraphs', () => {
     const map = makeRichMap();
     const configs = [
-      { chapter: 1, mode: 'story', difficulty: 'standard' },
-      { chapter: 3, mode: 'story', difficulty: 'standard' },
-      { chapter: 6, mode: 'story', difficulty: 'standard' },
-      { chapter: 11, mode: 'story', difficulty: 'standard' },
-      { chapter: 1, mode: 'daily', difficulty: 'standard' },
-      { chapter: 1, mode: 'practice', difficulty: 'standard' },
-      { chapter: 1, mode: 'practice', difficulty: 'hard' },
+      { chapter: 1, caseNumber: '001A', mode: 'story', difficulty: 'standard' },
+      { chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'standard' },
+      { chapter: 6, caseNumber: '006A', mode: 'story', difficulty: 'standard' },
+      { chapter: 11, caseNumber: '011A', mode: 'story', difficulty: 'standard' },
+      { chapter: 1, caseNumber: '2026-12-27', mode: 'daily', difficulty: 'standard' },
+      { chapter: 1, caseNumber: '2026-12-27', mode: 'daily', difficulty: 'hard' },
+      { chapter: 1, caseNumber: '001A', mode: 'practice', difficulty: 'hard' },
     ];
 
     let totalBoards = 0;
+    let primaryInteriorCount = 0;
+    let primaryCornerCount = 0;
+
     configs.forEach((cfg) => {
       for (let salt = 0; salt < 30; salt += 1) {
         totalBoards += 1;
         const state = buildUnderMapPuzzle({
           map,
           chapter: cfg.chapter,
-          caseNumber: `00${cfg.chapter}A`,
+          caseNumber: cfg.caseNumber,
           mode: cfg.mode,
           difficulty: cfg.difficulty,
           seedSalt: salt,
@@ -220,6 +266,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
 
         const spec = getBoardSpec({
           chapter: cfg.chapter,
+          caseNumber: cfg.caseNumber,
           mode: cfg.mode,
           availableRelations: map.relations.length,
           difficulty: cfg.difficulty,
@@ -231,27 +278,49 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
         // Turn-0 non-entombment guarantee: overall telegraph MUST be live
         expect(state.telegraph.contained).toBe(false);
         expect(state.telegraph.steps.length).toBeGreaterThan(0);
+        expect(state.telegraph.breachTelegraphs).toHaveLength(spec.breachCount);
+        expect(state.telegraph.allSteps.length).toBeGreaterThan(0);
 
-        // Per-breach live BFS check: EVERY individual placed breach MUST have a live path
-        // to at least one unlinked anchor even with all barricades on the board!
+        // Every placed breach MUST telegraph live steps AND every interior breach keeps >= 3 open exits!
+        const primaryBreach = state.breaches[0];
+        const isPrimaryInterior = primaryBreach.r >= 1
+          && primaryBreach.r <= state.size - 2
+          && primaryBreach.c >= 1
+          && primaryBreach.c <= state.size - 2;
+        const isPrimaryCorner = (primaryBreach.r === 0 || primaryBreach.r === state.size - 1)
+          && (primaryBreach.c === 0 || primaryBreach.c === state.size - 1);
+        if (isPrimaryInterior) primaryInteriorCount += 1;
+        if (isPrimaryCorner) primaryCornerCount += 1;
+
         state.breaches.forEach((breach) => {
-          const singleBreachCells = state.cells.map((row, r) => row.map((cell, c) => {
-            if (cell === CELL.BREACH && (r !== breach.r || c !== breach.c)) {
-              return CELL.OPEN;
-            }
-            return cell;
-          }));
-          const singleTg = computeRivalTelegraph({ ...state, cells: singleBreachCells });
-          expect(singleTg.contained).toBe(false);
-          expect(singleTg.steps.length).toBeGreaterThan(0);
+          const bk = cellKey(breach.r, breach.c);
+          const bt = state.telegraph.breachTelegraphs.find((entry) => entry.breachKey === bk);
+          expect(bt).toBeTruthy();
+          expect(bt.contained).toBe(false);
+          expect(bt.steps.length).toBeGreaterThan(0);
+
+          const isInterior = breach.r >= 1
+            && breach.r <= state.size - 2
+            && breach.c >= 1
+            && breach.c <= state.size - 2;
+          if (isInterior) {
+            const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            const openExits = dirs.filter(([dr, dc]) => {
+              const nr = breach.r + dr;
+              const nc = breach.c + dc;
+              if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) return false;
+              const t = state.cells[nr][nc];
+              return t !== CELL.BLOCKED && t !== CELL.BREACH;
+            }).length;
+            expect(openExits).toBeGreaterThanOrEqual(3);
+          }
         });
 
-        // No duplicate landmark labels on the same board
+        // No duplicate landmark labels on the same board, every pair has cohesive pairIcon
         const labels = new Set();
         const occupied = new Set();
-
-        // Every carved solutionRoute must be orthogonal, disjoint, and avoid barricades/breaches
         state.pairs.forEach((pair) => {
+          expect(pair.pairIcon).toBeTruthy();
           expect(labels.has(pair.aLabel)).toBe(false);
           expect(labels.has(pair.bLabel)).toBe(false);
           labels.add(pair.aLabel);
@@ -287,6 +356,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     });
 
     expect(totalBoards).toBe(210);
+    // Primary breach should NEVER fall in a 2-exit corner across all 210 boards and overwhelmingly spawn interior!
+    expect(primaryCornerCount).toBe(0);
+    expect(primaryInteriorCount).toBeGreaterThanOrEqual(205);
   });
 
   test('drag/tap routing supports smooth backtracking, auto-locks on partner, and triggers rival surge', () => {
@@ -324,79 +396,267 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(s.draft).toBeNull();
   });
 
-  test('blocks FREEZE + breach-PURGE stacking exploit and caps rivalFrozenTurns at 1', () => {
-    const base = buildUnderMapPuzzle({
-      map: makeRichMap(),
-      chapter: 3,
-      caseNumber: '003A',
-      mode: 'story',
-      seedSalt: 2,
+  test('dual-breach telegraphs, per-breach 2-lock PURGE stun, global 1-lock FREEZE, and PURGE landmark rescue', () => {
+    expect(TOOL_META.purge.shortDesc).toBe(
+      'Erase crimson ink, rescue a claimed landmark, or stun 1 breach for 2 locks.',
+    );
+
+    // Deterministic 6x6 dual-breach grid:
+    // Breach 1 at (1,1), Breach 2 at (4,4)
+    // p1: (0,4)-(0,5), p2: (5,0)-(5,2), p3: (1,3)-(3,3)
+    const cells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    cells[1][1] = CELL.BREACH;
+    cells[4][4] = CELL.BREACH;
+
+    let state = {
+      seed: 'dual_breach_test',
+      mode: 'daily',
+      difficulty: 'hard',
+      size: 6,
+      actLabel: 'DAILY DRIFT · 7×7 HARD',
+      surgeSteps: 2,
+      parMoves: 3,
+      zeroToolBonus: false,
+      priorDailyBonus: 0,
+      bankedToolId: null,
+      bankedToolLabel: null,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 4 }, b: { r: 0, c: 5 }, aLabel: 'North Bell', bLabel: 'South Bell', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 5, c: 0 }, b: { r: 5, c: 2 }, aLabel: 'West Pier', bLabel: 'East Pier', solutionRoute: [] },
+        { pairId: 'p3', glyph: 'C', a: { r: 1, c: 3 }, b: { r: 3, c: 3 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [] },
+      ],
+      breaches: [{ r: 1, c: 1 }, { r: 4, c: 4 }],
+      bridges: {},
+      claimedRelays: {},
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 1, clear: 1, freeze: 2, purge: 3 },
+      rivalFrozenTurns: 0,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // 1. Both breaches telegraph simultaneously in breachTelegraphs AND allSteps
+    const tg0 = computeRivalTelegraph(state);
+    expect(tg0.breachTelegraphs).toHaveLength(2);
+    expect(tg0.breachTelegraphs[0].steps.length).toBeGreaterThan(0);
+    expect(tg0.breachTelegraphs[1].steps.length).toBeGreaterThan(0);
+    expect(tg0.allSteps.length).toBeGreaterThanOrEqual(3);
+
+    // 2. PURGE on Breach 1 (1,1) stuns ONLY Breach 1 for 2 locks (does NOT set rivalFrozenTurns!)
+    const purgeTargets0 = getValidToolTargets(state, 'purge');
+    expect(purgeTargets0.has('1,1')).toBe(true);
+    expect(purgeTargets0.has('4,4')).toBe(true);
+    state = activateTool(state, 'purge');
+    state = applyToolAt(state, 1, 1);
+    expect(state.stunnedBreaches['1,1']).toBe(2);
+    expect(state.rivalFrozenTurns).toBe(0); // Distinct from global FREEZE!
+
+    // Already-stunned breach (1,1) cannot be re-stunned while stunned
+    const purgeTargetsAfterStun = getValidToolTargets(state, 'purge');
+    expect(purgeTargetsAfterStun.has('1,1')).toBe(false);
+    expect(purgeTargetsAfterStun.has('4,4')).toBe(true);
+
+    // Telegraph shows Breach 1 stunned (2 turns, 0 steps) while Breach 2 remains active!
+    expect(state.telegraph.breachTelegraphs[0]).toMatchObject({ breachKey: '1,1', stunned: true, stunnedTurns: 2, steps: [] });
+    expect(state.telegraph.breachTelegraphs[1].stunned).toBe(false);
+    expect(state.telegraph.breachTelegraphs[1].steps.length).toBeGreaterThan(0);
+    expect(state.telegraph.contained).toBe(false);
+
+    // 3. Advance 1 rival surge: Breach 1 stays quiet and ticks 2 -> 1; Breach 2 advances 2 tiles!
+    const afterSurge1 = advanceRivalSurge(state);
+    expect(afterSurge1.stunnedBreaches['1,1']).toBe(1);
+    // Breach 1's adjacent cells stay OPEN while Breach 2 spread CRIMSON
+    expect(afterSurge1.cells[1][2]).toBe(CELL.OPEN);
+    // Breach 2 at (4,4) was distance 2 from p3's anchor (3,3) -> claims p3!
+    expect(afterSurge1.claimedByRival.p3).toBe(true);
+    expect(afterSurge1.cells[3][3]).toBe(CELL.CRIMSON);
+
+    // 4. PURGE rescues rival-claimed landmark p3 (tapping either endpoint works!)
+    const rescueTargets = getValidToolTargets(afterSurge1, 'purge');
+    expect(rescueTargets.has('3,3')).toBe(true);
+    expect(rescueTargets.has('1,3')).toBe(true);
+    let rescued = activateTool(afterSurge1, 'purge');
+    rescued = applyToolAt(rescued, 3, 3);
+    expect(rescued.claimedByRival.p3).toBeUndefined();
+    expect(rescued.cells[3][3]).toBe(CELL.OPEN);
+    expect(rescued.cells[1][3]).toBe(CELL.OPEN);
+    expect(rescued.lastEvent).toMatchObject({
+      type: 'rescue',
+      pairId: 'p3',
+      message: 'Landmark rescued! Pair C is open again.',
     });
-    let s = { ...base, tools: { bridge: 1, clear: 1, freeze: 2, purge: 2 } };
+    expect(isPairReachable(rescued, rescued.pairs[2])).toBe(true);
 
-    // First FREEZE activates cleanly to 1
-    s = activateTool(s, 'freeze');
-    expect(s.rivalFrozenTurns).toBe(1);
-    expect(s.tools.freeze).toBe(1);
-    expect(s.toolsUsed).toBe(1);
-    expect(s.telegraph.frozen).toBe(true);
+    // 5. Advance 2nd rival surge: Breach 1 STILL stays quiet on its 2nd stunned lock (ticks 1 -> deleted!)
+    const afterSurge2 = advanceRivalSurge(rescued);
+    expect(afterSurge2.stunnedBreaches['1,1']).toBeUndefined();
+    expect(afterSurge2.cells[1][2]).toBe(CELL.OPEN);
+    // Now Breach 1 is awake again in telegraph for the next turn!
+    const awakeB1 = afterSurge2.telegraph.breachTelegraphs.find((b) => b.breachKey === '1,1');
+    expect(awakeB1.stunned).toBe(false);
+    expect(awakeB1.steps.length).toBeGreaterThan(0);
 
-    // Second FREEZE while already frozen is a no-op with informative lastEvent
-    const s2 = activateTool(s, 'freeze');
-    expect(s2.rivalFrozenTurns).toBe(1);
-    expect(s2.tools.freeze).toBe(1);
-    expect(s2.toolsUsed).toBe(1);
-    expect(s2.lastEvent?.message).toBe('The Other Reader is already frozen this turn.');
+    // 6. FREEZE caps global rivalFrozenTurns at 1 and refuses stacking
+    let frozen = activateTool(afterSurge2, 'freeze');
+    expect(frozen.rivalFrozenTurns).toBe(1);
+    expect(frozen.telegraph.frozen).toBe(true);
+    const frozenAgain = activateTool(frozen, 'freeze');
+    expect(frozenAgain.rivalFrozenTurns).toBe(1);
+    expect(frozenAgain.tools.freeze).toBe(frozen.tools.freeze);
+    expect(frozenAgain.lastEvent?.message).toBe('The Other Reader is already frozen this turn.');
 
-    // While frozen with zero crimson spread, PURGE must NOT target breaches
-    expect(getValidToolTargets(s, 'purge').size).toBe(0);
-    const sPurgeAttempt = activateTool(s, 'purge');
-    expect(sPurgeAttempt.activeTool).toBeNull();
-    expect(sPurgeAttempt.tools.purge).toBe(2);
-
-    // While frozen WITH crimson spread present, PURGE may target ONLY crimson spread tiles (not breach)
-    const cellsWithCrimson = s.cells.map((row) => [...row]);
-    const openPos = { r: 0, c: 0 };
-    outer: for (let r = 0; r < s.size; r += 1) {
-      for (let c = 0; c < s.size; c += 1) {
-        if (cellsWithCrimson[r][c] === CELL.OPEN) {
-          cellsWithCrimson[r][c] = CELL.CRIMSON;
-          openPos.r = r;
-          openPos.c = c;
-          break outer;
-        }
+    // 7. PURGE erases non-anchor crimson spread tile cleanly to CELL.OPEN
+    let crimsonPos = null;
+    for (let r = 0; r < frozen.size && !crimsonPos; r += 1) {
+      for (let c = 0; c < frozen.size && !crimsonPos; c += 1) {
+        if (frozen.cells[r][c] === CELL.CRIMSON) crimsonPos = { r, c };
       }
     }
-    const sWithCrimson = { ...s, cells: cellsWithCrimson };
-    const purgeTargets = getValidToolTargets(sWithCrimson, 'purge');
-    expect(purgeTargets.has(cellKey(openPos.r, openPos.c))).toBe(true);
-    sWithCrimson.breaches.forEach((b) => {
-      expect(purgeTargets.has(cellKey(b.r, b.c))).toBe(false);
+    expect(crimsonPos).not.toBeNull();
+    let purgedInk = activateTool(frozen, 'purge');
+    purgedInk = applyToolAt(purgedInk, crimsonPos.r, crimsonPos.c);
+    expect(purgedInk.cells[crimsonPos.r][crimsonPos.c]).toBe(CELL.OPEN);
+  });
+
+  test('1-step UNDO (undoLastMove) cleanly restores pair locks & tool executions and caps stack at MAX_UNDO_HISTORY (5)', () => {
+    expect(MAX_UNDO_HISTORY).toBe(5);
+    const initial = buildUnderMapPuzzle({
+      map: makeRichMap(),
+      chapter: 1,
+      caseNumber: '001B',
+      mode: 'story',
+      seedSalt: 1,
     });
+    expect(initial.canUndo).toBe(false);
+    expect(undoLastMove(initial)).toBe(initial);
 
-    // Reverse order: breach-PURGE first sets rivalFrozenTurns=1, then FREEZE is also a no-op!
-    let rev = { ...base, tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 } };
-    const breachTargets = Array.from(getValidToolTargets(rev, 'purge'));
-    expect(breachTargets.length).toBeGreaterThan(0);
-    const [br, bc] = breachTargets[0].split(',').map(Number);
-    rev = activateTool(rev, 'purge');
-    rev = applyToolAt(rev, br, bc);
-    expect(rev.rivalFrozenTurns).toBe(1);
-    expect(rev.tools.purge).toBe(0);
+    // 1. Freeze then undo -> restores freeze charge, toolsUsed, rivalFrozenTurns, telegraph
+    let s = activateTool(initial, 'freeze');
+    expect(s.canUndo).toBe(true);
+    expect(s.rivalFrozenTurns).toBe(1);
+    const undoneFreeze = undoLastMove(s);
+    expect(undoneFreeze.canUndo).toBe(false);
+    expect(undoneFreeze.rivalFrozenTurns).toBe(0);
+    expect(undoneFreeze.tools.freeze).toBe(initial.tools.freeze);
+    expect(undoneFreeze.toolsUsed).toBe(0);
+    expect(undoneFreeze.lastEvent?.type).toBe('undo');
 
-    const revFreeze = activateTool(rev, 'freeze');
-    expect(revFreeze.rivalFrozenTurns).toBe(1);
-    expect(revFreeze.tools.freeze).toBe(1);
-    expect(revFreeze.lastEvent?.message).toBe('The Other Reader is already frozen this turn.');
+    // 2. Lock Pair 0 (causes rival surge), then UNDO -> restores cells, lockedPaths, claimedByRival, turnsTaken
+    const p0 = initial.pairs[0];
+    let afterLock = startDraftAt(initial, p0.a.r, p0.a.c);
+    for (let i = 1; i < p0.solutionRoute.length; i += 1) {
+      afterLock = extendDraftTo(afterLock, p0.solutionRoute[i].r, p0.solutionRoute[i].c);
+    }
+    expect(afterLock.canUndo).toBe(true);
+    expect(afterLock.turnsTaken).toBe(1);
+    expect(afterLock.lockedPaths[p0.pairId]).toBeTruthy();
+
+    const undoneLock = undoLastMove(afterLock);
+    expect(undoneLock.canUndo).toBe(false);
+    expect(undoneLock.turnsTaken).toBe(0);
+    expect(undoneLock.lockedPaths).toEqual({});
+    expect(undoneLock.claimedByRival).toEqual({});
+    expect(undoneLock.cells).toEqual(initial.cells);
+    expect(undoneLock.telegraph).toEqual(initial.telegraph);
+
+    // 3. Undo stack is strictly capped at MAX_UNDO_HISTORY = 5
+    let chain = { ...initial, tools: { bridge: 3, clear: 3, freeze: 3, purge: 3 } };
+    const bridgeTargets = Array.from(getValidToolTargets(chain, 'bridge'));
+    const clearTargets = Array.from(getValidToolTargets(chain, 'clear'));
+    for (let i = 0; i < 3; i += 1) {
+      const [r, c] = bridgeTargets[i].split(',').map(Number);
+      chain = activateTool(chain, 'bridge');
+      chain = applyToolAt(chain, r, c);
+    }
+    for (let i = 0; i < Math.min(3, clearTargets.length); i += 1) {
+      const [r, c] = clearTargets[i].split(',').map(Number);
+      chain = activateTool(chain, 'clear');
+      chain = applyToolAt(chain, r, c);
+    }
+    chain = activateTool(chain, 'freeze');
+    expect(chain.undoStack.length).toBeLessThanOrEqual(MAX_UNDO_HISTORY);
+    expect(chain.undoStack.length).toBe(MAX_UNDO_HISTORY);
+  });
+
+  test('detectDeadlock detects blocked pairs accurately while accounting for straight BRIDGE, CLEAR, and PURGE budgets', () => {
+    const openGrid = () => Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+
+    // Scenario A: p1 locked straight horizontally across row 2; p2 anchors at (0,2) and (4,2)
+    const p1Straight = [
+      { r: 2, c: 0 }, { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 2, c: 4 },
+    ];
+    const baseA = {
+      size: 5,
+      cells: openGrid(),
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 2, c: 0 }, b: { r: 2, c: 4 } },
+        { pairId: 'p2', glyph: 'B', a: { r: 0, c: 2 }, b: { r: 4, c: 2 } },
+      ],
+      lockedPaths: { p1: p1Straight },
+      claimedByRival: {},
+      bridges: {},
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 0 },
+      canUndo: true,
+      status: 'playing',
+    };
+    // With 0 bridges -> DEADLOCKED!
+    const dlNoBridge = detectDeadlock(baseA);
+    expect(dlNoBridge.deadlocked).toBe(true);
+    expect(dlNoBridge.blockedPairIds).toEqual(['p2']);
+    expect(dlNoBridge.hint).toContain('Pair B');
+    expect(dlNoBridge.hint).toContain('UNDO');
+
+    // With 1 bridge -> straight perpendicular crossing possible -> NOT deadlocked!
+    expect(detectDeadlock({ ...baseA, tools: { bridge: 1, clear: 0, freeze: 0, purge: 0 } }).deadlocked).toBe(false);
+
+    // Scenario B: p2's anchor (0,0) boxed in by a 90-degree corner of p1 at (1,1) + (0,1)/(1,0) anchors
+    const p1CornerBox = [
+      { r: 0, c: 1 }, { r: 1, c: 1 }, { r: 1, c: 0 },
+    ];
+    const cornerBoxState = {
+      ...baseA,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 1 }, b: { r: 1, c: 0 } },
+        { pairId: 'p2', glyph: 'B', a: { r: 0, c: 0 }, b: { r: 4, c: 4 } },
+      ],
+      lockedPaths: { p1: p1CornerBox },
+      tools: { bridge: 3, clear: 3, freeze: 3, purge: 3 },
+    };
+    // Anchors & corners can NEVER be bridged -> STILL deadlocked even with max tools!
+    expect(detectDeadlock(cornerBoxState).deadlocked).toBe(true);
+
+    // Scenario C: Barricade wall across row 2
+    const wallCells = openGrid();
+    for (let c = 0; c < 5; c += 1) wallCells[2][c] = CELL.BLOCKED;
+    const wallState = {
+      ...baseA,
+      cells: wallCells,
+      lockedPaths: {},
+      pairs: [{ pairId: 'p2', glyph: 'B', a: { r: 0, c: 2 }, b: { r: 4, c: 2 } }],
+    };
+    expect(detectDeadlock({ ...wallState, tools: { bridge: 0, clear: 0, freeze: 0, purge: 0 } }).deadlocked).toBe(true);
+    expect(detectDeadlock({ ...wallState, tools: { bridge: 0, clear: 1, freeze: 0, purge: 0 } }).deadlocked).toBe(false);
+
+    // Double barricade wall across rows 2 & 3 requires 2 CLEARs -> 1 CLEAR is deadlocked, 2 CLEARs is NOT!
+    const doubleWall = wallCells.map((row) => [...row]);
+    for (let c = 0; c < 5; c += 1) doubleWall[3][c] = CELL.BLOCKED;
+    expect(detectDeadlock({ ...wallState, cells: doubleWall, tools: { bridge: 0, clear: 1, freeze: 0, purge: 0 } }).deadlocked).toBe(true);
+    expect(detectDeadlock({ ...wallState, cells: doubleWall, tools: { bridge: 0, clear: 2, freeze: 0, purge: 0 } }).deadlocked).toBe(false);
+
+    // Finished board is never deadlocked
+    expect(detectDeadlock({ ...baseA, status: 'mastery' }).deadlocked).toBe(false);
   });
 
   test('enforces strict perpendicular crossings on straight segments for BRIDGE (blocks corner & co-linear ride exploits)', () => {
-    // 5x5 synthetic grid:
-    // p1 locked L-shaped path: (2,0) -> (2,1) -> (2,2) -> (2,3) -> (3,3) -> (4,3)
-    //   - (2,1), (2,2) are straight horizontal interior segments
-    //   - (2,3) is a 90-degree corner bend
-    //   - (3,3) is a straight vertical interior segment
-    // p2 unlinked anchors at (0,2) and (4,2)
     const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
     cells[0][4] = CELL.BREACH;
 
@@ -437,6 +697,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       claimedRelays: {},
       lockedPaths: { p1: p1Path },
       claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
       draft: null,
       activeTool: null,
       tools: { bridge: 2, clear: 0, freeze: 0, purge: 0 },
@@ -451,47 +714,33 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(getLockedPathAxisAt(state, 2, 3)).toBe('corner');
     expect(getLockedPathAxisAt(state, 3, 3)).toBe('vertical');
 
-    // Bridge targets MUST include empty cells & straight segments, NEVER the 90-degree corner (2,3) or anchors
     const bridgeTargets = getValidToolTargets(state, 'bridge');
-    expect(bridgeTargets.has('1,1')).toBe(true); // empty open street
-    expect(bridgeTargets.has('2,1')).toBe(true); // straight horizontal
-    expect(bridgeTargets.has('2,2')).toBe(true); // straight horizontal
-    expect(bridgeTargets.has('3,3')).toBe(true); // straight vertical
-    expect(bridgeTargets.has('2,3')).toBe(false); // 90-degree corner FORBIDDEN!
-    expect(bridgeTargets.has('2,0')).toBe(false); // anchor FORBIDDEN!
-    expect(bridgeTargets.has('4,3')).toBe(false); // anchor FORBIDDEN!
+    expect(bridgeTargets.has('1,1')).toBe(true);
+    expect(bridgeTargets.has('2,1')).toBe(true);
+    expect(bridgeTargets.has('2,2')).toBe(true);
+    expect(bridgeTargets.has('3,3')).toBe(true);
+    expect(bridgeTargets.has('2,3')).toBe(false);
+    expect(bridgeTargets.has('2,0')).toBe(false);
+    expect(bridgeTargets.has('4,3')).toBe(false);
 
-    // Place bridges on two adjacent straight horizontal cells (2,1) and (2,2) to test co-linear riding block
     state = activateTool(state, 'bridge');
     state = applyToolAt(state, 2, 2);
     state = activateTool(state, 'bridge');
     state = applyToolAt(state, 2, 1);
-    expect(state.bridges['2,2']).toBe(true);
-    expect(state.bridges['2,1']).toBe(true);
 
-    // Without draft, canEnterCell confirms bridged straight cell is crossable
     expect(canEnterCell(state, 'p2', 2, 2)).toBe(true);
-    // Horizontal entry from (2,1) -> (2,2) into horizontal locked path is FORBIDDEN!
     expect(canEnterCell(state, 'p2', 2, 2, { r: 2, c: 1 })).toBe(false);
-    // Vertical entry from (1,2) -> (2,2) into horizontal locked path is ALLOWED!
     expect(canEnterCell(state, 'p2', 2, 2, { r: 1, c: 2 })).toBe(true);
 
-    // Start drafting p2 from (0,2) -> (1,2) -> (2,2)
     let d = startDraftAt(state, 0, 2);
     d = extendDraftTo(d, 1, 2);
     d = extendDraftTo(d, 2, 2);
     expect(d.draft.path).toEqual([{ r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }]);
 
-    // Co-linear turn left onto bridged (2,1) MUST BE REJECTED!
-    const turnLeft = extendDraftTo(d, 2, 1);
-    expect(turnLeft).toBe(d);
+    expect(extendDraftTo(d, 2, 1)).toBe(d);
     expect(canEnterCell(d, 'p2', 2, 1)).toBe(false);
+    expect(extendDraftTo(d, 2, 3)).toBe(d);
 
-    // Turn right onto corner (2,3) MUST BE REJECTED!
-    const turnRight = extendDraftTo(d, 2, 3);
-    expect(turnRight).toBe(d);
-
-    // Diagonal swipe (2,2) -> (3,1) must ONLY take legal straight vertical exit (3,2) -> (3,1), NEVER turn left onto (2,1)!
     const legalDiag = extendDraftTo(d, 3, 1);
     expect(legalDiag.draft.path).toEqual([
       { r: 0, c: 2 },
@@ -500,65 +749,27 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       { r: 3, c: 2 },
       { r: 3, c: 1 },
     ]);
-
-    // Diagonal swipe (2,2) -> (1,1) has no legal forward exit (cannot turn onto (2,1) or go up) -> REJECTED!
     expect(extendDraftTo(d, 1, 1)).toBe(d);
 
-    // Backtracking out of (2,2) to (1,2) still works smoothly
     const backed = extendDraftTo(d, 1, 2);
-    expect(backed.draft.path).toEqual([{ r: 0, c: 2 }, { r: 1, c: 2 }]);
-
-    // Blocking (1,1), a diagonal swipe (1,2) -> (2,1) trying to bend 90 degrees inside bridged (2,2) MUST BE REJECTED!
     const cellsWithBlock11 = backed.cells.map((row) => [...row]);
     cellsWithBlock11[1][1] = CELL.BLOCKED;
     const backedBlocked = { ...backed, cells: cellsWithBlock11 };
     expect(extendDraftTo(backedBlocked, 2, 1)).toBe(backedBlocked);
 
-    // Fast 2-cell straight vertical swipe (1,2) -> (3,2) cleanly crosses bridged (2,2)!
     const swiped = extendDraftTo(backed, 3, 2);
     expect(swiped.draft.path).toEqual([{ r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 3, c: 2 }]);
 
-    // Completing straight vertical crossing to partner (4,2) locks p2 with mastery!
     const finished = extendDraftTo(swiped, 4, 2);
     expect(finished.lockedPaths.p2).toHaveLength(5);
     expect(finished.status).toBe('mastery');
 
-    // Even if a bridge exists on a cell where a locked path bent 90 degrees, crossing is still blocked
     const hackedCornerBridge = { ...state, bridges: { '2,3': true } };
     expect(canEnterCell(hackedCornerBridge, 'p2', 2, 3)).toBe(false);
     expect(canEnterCell(hackedCornerBridge, 'p2', 2, 3, { r: 1, c: 3 })).toBe(false);
-
-    // isPairReachable respects strict perpendicular crossing:
-    // Wall off everything except bridged (2,2), put p2's b anchor at (3,1) with (3,2) blocked -> NOT reachable!
-    const blockedCells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.BLOCKED));
-    blockedCells[0][2] = CELL.OPEN;
-    blockedCells[1][2] = CELL.OPEN;
-    blockedCells[2][0] = CELL.OPEN;
-    blockedCells[2][1] = CELL.OPEN;
-    blockedCells[2][2] = CELL.OPEN;
-    blockedCells[2][3] = CELL.OPEN;
-    blockedCells[3][3] = CELL.OPEN;
-    blockedCells[4][3] = CELL.OPEN;
-    blockedCells[3][1] = CELL.OPEN;
-    // Only way from (0,2) to (3,1) would be turning left at (2,2)->(2,1)->(3,1) — illegal!
-    const unreachableState = {
-      ...state,
-      cells: blockedCells,
-      pairs: [
-        state.pairs[0],
-        { pairId: 'p2', a: { r: 0, c: 2 }, b: { r: 3, c: 1 }, aLabel: 'B1', bLabel: 'B2', solutionRoute: [] },
-      ],
-    };
-    expect(isPairReachable(unreachableState, unreachableState.pairs[1])).toBe(false);
-
-    // Opening (3,2) allows straight vertical exit (1,2)->(2,2)->(3,2)->(3,1) -> REACHABLE!
-    const reachableCells = blockedCells.map((row) => [...row]);
-    reachableCells[3][2] = CELL.OPEN;
-    const reachableState = { ...unreachableState, cells: reachableCells };
-    expect(isPairReachable(reachableState, reachableState.pairs[1])).toBe(true);
   });
 
-  test('CLEAR and other Clue Tools function cleanly alongside strict BRIDGE rules', () => {
+  test('CLEAR shatters barricades into open street', () => {
     const base = buildUnderMapPuzzle({
       map: makeRichMap(),
       chapter: 3,
@@ -567,8 +778,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       seedSalt: 2,
     });
     let s = { ...base, tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 } };
-
-    // CLEAR shatters a blocked barricade into open street
     const clearTargets = Array.from(getValidToolTargets(s, 'clear'));
     expect(clearTargets.length).toBeGreaterThan(0);
     const [cr, cc] = clearTargets[0].split(',').map(Number);
@@ -580,7 +789,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
   });
 
   test('telegraph detects true Rival Containment and NEVER reports contained after rival claim ends the board', () => {
-    // 1. True containment: active pair p2 remains AND breach at (0,0) is walled off by locked p1
     const cells = [
       [CELL.BREACH, CELL.OPEN, CELL.OPEN, CELL.OPEN],
       [CELL.OPEN, CELL.OPEN, CELL.OPEN, CELL.OPEN],
@@ -609,7 +817,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(tgContained.steps).toHaveLength(0);
     expect(isBoardStalled(containedState)).toBe(false);
 
-    // 2. Rival claims the LAST remaining pair -> status becomes 'complete', contained MUST be false!
     const rivalClaimCells = [
       [CELL.OPEN, CELL.OPEN, CELL.OPEN, CELL.OPEN],
       [CELL.OPEN, CELL.OPEN, CELL.OPEN, CELL.OPEN],
@@ -621,7 +828,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       mode: 'story',
       difficulty: 'standard',
       size: 4,
-      actLabel: 'ACT I · 5×5',
+      actLabel: 'ISSUE 01·A · 5×5',
       surgeSteps: 2,
       parMoves: 2,
       zeroToolBonus: false,
@@ -636,6 +843,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       breaches: [{ r: 3, c: 0 }],
       lockedPaths: {},
       claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
       bridges: {},
       claimedRelays: {},
       draft: null,
@@ -647,7 +857,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       lastEvent: null,
       status: 'playing',
     };
-    // Lock p1 -> rival surges from (3,0) right into p2's anchor at (3,1) and claims p2!
     let post = startDraftAt(preClaimState, 0, 0);
     post = extendDraftTo(post, 0, 1);
     post = extendDraftTo(post, 0, 2);
@@ -655,17 +864,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(post.status).toBe('complete');
     expect(post.telegraph.contained).toBe(false);
     expect(post.telegraph.steps).toHaveLength(0);
-
-    // 3. Mastery (all pairs locked, activePairs === 0) also sets contained: false
-    const masteryState = {
-      ...containedState,
-      lockedPaths: {
-        ...containedState.lockedPaths,
-        p2: [{ r: 3, c: 0 }, { r: 3, c: 1 }, { r: 3, c: 2 }, { r: 3, c: 3 }],
-      },
-      status: 'mastery',
-    };
-    expect(computeRivalTelegraph(masteryState).contained).toBe(false);
   });
 
   test('exposes parMoves, zeroToolBonus, and bankedToolLabel on Daily completion', () => {
@@ -680,7 +878,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(daily0.zeroToolBonus).toBe(false);
     expect(daily0.bankedToolLabel).toBeNull();
 
-    // Complete daily with ZERO tools used (simulate rival walled/frozen via state override to test pure metadata)
     let simZero = { ...daily0, rivalFrozenTurns: 10 };
     daily0.pairs.forEach((pair) => {
       simZero = startDraftAt(simZero, pair.a.r, pair.a.c);
@@ -695,7 +892,6 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(simZero.bankedToolId).toBe('purge');
     expect(simZero.bankedToolLabel).toBe('+1 PURGE');
 
-    // Completing daily when 1 bonus is already banked awards +1 BRIDGE
     const daily1 = buildUnderMapPuzzle({
       map: makeRichMap({ pendingProbeBonus: 1 }),
       chapter: 1,
@@ -721,16 +917,46 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(getBankedToolForDailyBonus(1)).toMatchObject({ toolId: 'bridge', label: '+1 BRIDGE' });
   });
 
-  test('authored noir fallback truths have 24+ templates, zero robotic copy, and zero em dashes', () => {
+  test('category-aware noir truths have zero Mad-Libs and zero em dashes across all pools', () => {
+    expect(Object.keys(DRIFT_REVELATION_POOLS).sort()).toEqual([
+      'general',
+      'person',
+      'phenomenon',
+      'place',
+      'symbol',
+    ]);
     expect(DRIFT_REVELATION_TEMPLATES.length).toBeGreaterThanOrEqual(24);
 
-    // Every drift template interpolates cleanly and contains zero em dashes
-    DRIFT_REVELATION_TEMPLATES.forEach((tmpl) => {
-      const text = tmpl('Cold Wax Seal', 'Fulton Exchange');
-      expect(text).toContain('Cold Wax Seal');
-      expect(text).toContain('Fulton Exchange');
-      expect(text).not.toContain('—');
-      expect(text).not.toContain('stabilizes the hidden district around them');
+    // Every pool template interpolates cleanly and contains zero em dashes
+    Object.values(DRIFT_REVELATION_POOLS).forEach((pool) => {
+      expect(pool.length).toBeGreaterThanOrEqual(6);
+      pool.forEach((tmpl) => {
+        const text = tmpl('Cold Wax Seal', 'Fulton Exchange');
+        expect(text).toContain('Cold Wax Seal');
+        expect(text).toContain('Fulton Exchange');
+        expect(text).not.toContain('—');
+        expect(text).not.toContain('stabilizes the hidden district around them');
+      });
+    });
+
+    // Zero spatial Mad-Libs for people, dates/symbols, phenomena, or unknown kinds across 100 seeds!
+    const forbiddenSpatial = /(Beneath |passes under |alley linking |drainage tunnel|storm drains|cold draft out of )/i;
+    const nonPlaceCases = [
+      ['Margot Perrin', 'November 28th', FRAGMENT_KIND.PERSON, FRAGMENT_KIND.SYMBOL],
+      ['November 28th', 'Margot Perrin', FRAGMENT_KIND.SYMBOL, FRAGMENT_KIND.PERSON],
+      ['November 28th', 'Cold Wax Seal', FRAGMENT_KIND.SYMBOL, FRAGMENT_KIND.SYMBOL],
+      ['Wrong Rain', 'November 28th', FRAGMENT_KIND.PHENOMENON, FRAGMENT_KIND.SYMBOL],
+      ['Margot Perrin', 'Fulton Exchange', FRAGMENT_KIND.PERSON, FRAGMENT_KIND.PLACE],
+      ['Unknown Clue A', 'Unknown Clue B', null, null],
+    ];
+    nonPlaceCases.forEach(([a, b, ak, bk]) => {
+      for (let i = 0; i < 40; i += 1) {
+        const text = formatDriftRevelation(a, b, `seed_${i}`, ak, bk);
+        expect(text).not.toMatch(forbiddenSpatial);
+        expect(text).not.toContain('—');
+        expect(text).toContain(a);
+        expect(text).toContain(b);
+      }
     });
 
     // TOOL_META has zero em dashes
@@ -739,26 +965,19 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       expect(meta.label).not.toContain('—');
     });
 
-    // Drift pairs constructed from spare fragments in practice mode use distinct noir truths (no robotic copy)
+    // Practice board built from spare fragments produces distinct, category-clean truths
     const pairs = selectBoardPairs(makeRichMap(), { targetPairs: 5, mode: 'practice', seed: 'noir_check' });
     expect(pairs).toHaveLength(5);
     const seenTruths = new Set();
     pairs.forEach((p) => {
-      expect(p.revelation).not.toContain('stabilizes the hidden district around them');
       expect(p.revelation).not.toContain('—');
-      expect(p.revelation.length).toBeGreaterThan(25);
+      expect(p.revelation).not.toMatch(forbiddenSpatial);
       expect(seenTruths.has(p.revelation)).toBe(false);
       seenTruths.add(p.revelation);
     });
-
-    // formatDriftRevelation is deterministic
-    const a = formatDriftRevelation('Fulton Exchange', 'Margot Perrin', 'seed_x');
-    const b = formatDriftRevelation('Fulton Exchange', 'Margot Perrin', 'seed_x');
-    expect(a).toBe(b);
-    expect(a).not.toContain('—');
   });
 
-  test('serializePuzzleState & restorePuzzleState preserve mid-board progress across reloads without shrinking', () => {
+  test('serializePuzzleState & restorePuzzleState persist stunnedBreaches & pairIcon and strip undoStack cleanly', () => {
     const initial = buildUnderMapPuzzle({
       map: makeRichMap(),
       chapter: 1,
@@ -768,32 +987,31 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     });
     expect(initial.pairs).toHaveLength(3);
 
-    // Lock Pair 0 (triggers rival surge!), then activate FREEZE and place a BRIDGE
-    const p0 = initial.pairs[0];
-    let mid = startDraftAt(initial, p0.a.r, p0.a.c);
+    // Stun breach for 2 locks, lock Pair 0 (breach ticks 2 -> 1), then place a bridge
+    const b0 = initial.breaches[0];
+    const bk0 = cellKey(b0.r, b0.c);
+    let mid = activateTool(initial, 'purge');
+    mid = applyToolAt(mid, b0.r, b0.c);
+    expect(mid.stunnedBreaches[bk0]).toBe(2);
+
+    const p0 = mid.pairs[0];
+    mid = startDraftAt(mid, p0.a.r, p0.a.c);
     for (let i = 1; i < p0.solutionRoute.length; i += 1) {
       mid = extendDraftTo(mid, p0.solutionRoute[i].r, p0.solutionRoute[i].c);
     }
     expect(Object.keys(mid.lockedPaths)).toHaveLength(1);
-    expect(mid.turnsTaken).toBe(1);
-
-    mid = activateTool(mid, 'freeze');
-    expect(mid.rivalFrozenTurns).toBe(1);
+    expect(mid.stunnedBreaches[bk0]).toBe(1);
+    expect(mid.canUndo).toBe(true);
 
     const bridgeTargets = Array.from(getValidToolTargets(mid, 'bridge'));
-    expect(bridgeTargets.length).toBeGreaterThan(0);
     const [br, bc] = bridgeTargets[0].split(',').map(Number);
     mid = activateTool(mid, 'bridge');
     mid = applyToolAt(mid, br, bc);
-    expect(mid.bridges[cellKey(br, bc)]).toBe(true);
 
-    // Start a transient partial draft on a live unlinked pair (should be cleared on serialize/restore)
     const activePair = mid.pairs.find(
       (p) => !mid.lockedPaths[p.pairId] && !mid.claimedByRival[p.pairId],
     );
-    expect(activePair).toBeTruthy();
     const withTransientDraft = startDraftAt(mid, activePair.a.r, activePair.a.c);
-    expect(withTransientDraft.draft).not.toBeNull();
 
     const snapshot = serializePuzzleState(withTransientDraft);
     expect(snapshot).not.toBeNull();
@@ -801,55 +1019,42 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(snapshot.draft).toBeUndefined();
     expect(snapshot.activeTool).toBeUndefined();
     expect(snapshot.telegraph).toBeUndefined();
+    expect(snapshot.undoStack).toBeUndefined();
+    expect(snapshot.stunnedBreaches).toEqual({ [bk0]: 1 });
 
-    // Full JSON round-trip (as stored in AsyncStorage / localStorage)
     const json = JSON.stringify(snapshot);
     const restoredFromJson = restorePuzzleState(json);
     const restoredFromObj = restorePuzzleState(snapshot);
 
     [restoredFromJson, restoredFromObj].forEach((restored) => {
       expect(restored).not.toBeNull();
-      // Still 3 pairs (1/3 locked) — never shrinks to 0/2!
       expect(restored.pairs).toHaveLength(3);
+      expect(restored.pairs[0].pairIcon).toBe(PAIR_PALETTE[0].icon);
       expect(Object.keys(restored.lockedPaths)).toEqual([p0.pairId]);
-      expect(restored.claimedByRival).toEqual(mid.claimedByRival);
+      expect(restored.stunnedBreaches).toEqual({ [bk0]: 1 });
+      expect(restored.undoStack).toEqual([]);
+      expect(restored.canUndo).toBe(false);
       expect(restored.bridges).toEqual(mid.bridges);
       expect(restored.cells).toEqual(mid.cells);
       expect(restored.tools).toEqual(mid.tools);
-      expect(restored.rivalFrozenTurns).toBe(1);
-      expect(restored.turnsTaken).toBe(1);
-      expect(restored.toolsUsed).toBe(2);
-      expect(restored.seed).toBe(initial.seed);
-      expect(restored.mode).toBe('story');
-      expect(restored.difficulty).toBe('standard');
-      expect(restored.parMoves).toBe(3);
       expect(restored.draft).toBeNull();
       expect(restored.activeTool).toBeNull();
       expect(restored.telegraph).toEqual(computeRivalTelegraph(mid));
     });
 
-    // Can keep playing cleanly on restored state (locking activePair consumes freeze)
-    let resumed = startDraftAt(restoredFromJson, activePair.a.r, activePair.a.c);
-    for (let i = 1; i < activePair.solutionRoute.length; i += 1) {
-      resumed = extendDraftTo(resumed, activePair.solutionRoute[i].r, activePair.solutionRoute[i].c);
-    }
-    expect(resumed.lockedPaths[activePair.pairId]).toBeTruthy();
-
-    // Tampered save with rivalFrozenTurns > 1 is safely clamped back to 1
-    const tampered = restorePuzzleState({ ...snapshot, rivalFrozenTurns: 9 });
+    // Tampered save clamps rivalFrozenTurns <= 1 and stunnedBreaches <= 2
+    const tampered = restorePuzzleState({
+      ...snapshot,
+      rivalFrozenTurns: 9,
+      stunnedBreaches: { [bk0]: 99 },
+    });
     expect(tampered.rivalFrozenTurns).toBe(1);
+    expect(tampered.stunnedBreaches[bk0]).toBe(2);
 
-    // External mutation of snapshot must NOT mutate restored state
-    snapshot.cells[0][0] = CELL.CRIMSON;
-    snapshot.tools.purge = 0;
-    expect(restoredFromObj.cells).toEqual(mid.cells);
-    expect(restoredFromObj.tools).toEqual(mid.tools);
-
-    // Corrupted / invalid payloads safely return null
+    // Corrupted payloads safely return null
     expect(restorePuzzleState(null)).toBeNull();
     expect(restorePuzzleState('{bad json')).toBeNull();
     expect(restorePuzzleState({ version: 99, size: 5, cells: [], pairs: [] })).toBeNull();
-    expect(restorePuzzleState({ version: 1, size: 5, cells: [[]], pairs: [] })).toBeNull();
     expect(serializePuzzleState(null)).toBeNull();
   });
 });

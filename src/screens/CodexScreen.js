@@ -190,7 +190,7 @@ export default function CodexScreen({ navigation }) {
         <View style={styles.statStrip}>
           {[
             [map.fragments.length, 'FRAGMENTS', 'Pinned clues'],
-            [nodes.length, 'TRUTHS', 'Linked pairs'],
+            [nodes.length, 'TRUTHS', 'Campaign truths'],
             [motifCount(map), 'MOTIFS', 'Clues seen 2+ times'],
             [keystoneCount(map), 'KEYSTONES', 'Motifs across issues'],
             [arcNodeCount(map), 'ARC TRUTHS', 'Cross-issue truths'],
@@ -204,7 +204,10 @@ export default function CodexScreen({ navigation }) {
           ))}
         </View>
         <View style={styles.daysMappedBar}>
-          <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
+          <View style={styles.daysMappedCopy}>
+            <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
+            <Text style={styles.daysMappedHint}>Optional Desk grids that bank bonus tools</Text>
+          </View>
           <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
         </View>
 
@@ -235,6 +238,7 @@ export default function CodexScreen({ navigation }) {
         {/* Truths revealed */}
         {nodes.length > 0 ? (
           <Section title="Truths you have surfaced" count={nodes.length}>
+            <Text style={styles.sectionSub}>Campaign truths linked from story clues across Marden.</Text>
             {nodes.map((n, i) => (
               <View key={i} style={styles.truth}>
                 <Text style={[styles.truthMark, n.scope === 'arc' && styles.truthMarkArc]}>{n.scope === 'arc' ? '◆' : '•'}</Text>
@@ -362,14 +366,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
+  daysMappedCopy: { flex: 1, gap: 2 },
   daysMappedLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textMuted },
+  daysMappedHint: { fontFamily: FONTS.primary, fontSize: 11.5, color: COLORS.textSecondary },
   daysMappedVal: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 1, color: COLORS.underCyan },
 
   section: { marginTop: 26 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
   sectionTitle: { fontFamily: FONTS.secondaryBold, fontSize: 17, color: '#e9e2ff' },
   sectionCount: { fontFamily: FONTS.mono, fontSize: 11, color: COLORS.textMuted },
+  sectionSub: { fontFamily: FONTS.primary, fontSize: 12.5, lineHeight: 18, color: COLORS.textSecondary, marginTop: -4, marginBottom: 12 },
 
   belief: { borderLeftWidth: 2, borderLeftColor: 'rgba(167,139,250,0.4)', paddingLeft: 12, marginBottom: 14 },
   beliefHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },

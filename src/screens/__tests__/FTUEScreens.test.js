@@ -238,9 +238,12 @@ describe('FTUE Screens', () => {
         revealBtn.props.onPress();
       });
 
-      // Begin Investigation primary button has accessible label and fires onBegin
+      // Begin Investigation brass-gold CTA button has accessible label, palette harmony, and fires onBegin
       const beginBtn = findButton(tree, 'Begin Investigation');
       expect(beginBtn.props.accessibilityRole).toBe('button');
+      expect(flattenStyle(beginBtn.props.style).backgroundColor).toBe('#D4A857');
+      const beginLabelNode = beginBtn.findAllByType(Text).find((n) => n.props.children === 'BEGIN INVESTIGATION');
+      expect(flattenStyle(beginLabelNode.props.style).color).toBe('#12101A');
       act(() => {
         beginBtn.props.onPress();
       });

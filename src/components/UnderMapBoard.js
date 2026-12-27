@@ -58,13 +58,27 @@ export default function UnderMapBoard({
   boardSize = 340,
   colorBlindMode = false,
   reducedMotion = false,
+  celebrateMastery = false,
   onStartDrag,
   onDragEnter,
   onEndDrag,
   onCellTap,
   onInspectAnchor,
 }) {
-  const { size, cells, pairs, lockedPaths, claimedByRival, bridges, claimedRelays, draft, activeTool, telegraph, rivalFrozenTurns } = puzzle;
+  const {
+    size,
+    cells,
+    pairs,
+    lockedPaths,
+    claimedByRival,
+    bridges,
+    claimedRelays,
+    draft,
+    activeTool,
+    telegraph,
+    rivalFrozenTurns,
+    stunnedBreaches = {},
+  } = puzzle;
   const cellSize = boardSize / Math.max(1, size);
 
   const gridRef = useRef(null);
@@ -193,18 +207,77 @@ export default function UnderMapBoard({
     return map;
   }, [pairs]);
 
-  const telegraphSteps = useMemo(
-    () => (telegraph?.steps || []).map((s, idx) => ({ ...s, order: idx + 1 })),
-    [telegraph],
-  );
+  // Telegraph steps across EVERY active uncontained breach (supports single & dual-breach boards)
+  const telegraphSteps = useMemo(() => {
+    if (Array.isArray(telegraph?.breachTelegraphs) && telegraph.breachTelegraphs.length > 0) {
+      const combined = [];
+      telegraph.breachTelegraphs.forEach((bt) => {
+        if (!bt || bt.stunned || !Array.isArray(bt.steps)) return;
+        bt.steps.forEach((s, idx) => {
+          combined.push({
+            ...s,
+            order: s.order || idx + 1,
+            breachKey: bt.breachKey || cellKey(bt.r, bt.c),
+          });
+        });
+      });
+      return combined;
+    }
+    if (Array.isArray(telegraph?.allSteps) && telegraph.allSteps.length > 0) {
+      return telegraph.allSteps.map((s, idx) => ({ ...s, order: s.order || idx + 1 }));
+    }
+    return (telegraph?.steps || []).map((s, idx) => ({ ...s, order: s.order || idx + 1 }));
+  }, [telegraph]);
 
   const telegraphStepByKey = useMemo(() => {
     const map = {};
     telegraphSteps.forEach((s) => {
-      map[s.key] = s;
+      const existing = map[s.key];
+      if (!existing) {
+        map[s.key] = s;
+      } else if (
+        (s.willClaimPairId && !existing.willClaimPairId)
+        || (Boolean(s.willClaimPairId) === Boolean(existing.willClaimPairId) && s.order < existing.order)
+      ) {
+        map[s.key] = s;
+      }
     });
     return map;
   }, [telegraphSteps]);
+
+  const uniqueTelegraphSteps = useMemo(
+    () => Object.values(telegraphStepByKey),
+    [telegraphStepByKey],
+  );
+
+  const threatenedPairIds = useMemo(() => {
+    const set = new Set();
+    if (telegraph?.threatenedPairId) set.add(telegraph.threatenedPairId);
+    (telegraph?.breachTelegraphs || []).forEach((bt) => {
+      if (bt && !bt.stunned && bt.targetPairId) set.add(bt.targetPairId);
+    });
+    telegraphSteps.forEach((s) => {
+      if (s.willClaimPairId) set.add(s.willClaimPairId);
+    });
+    return set;
+  }, [telegraph, telegraphSteps]);
+
+  const stunnedBreachCells = useMemo(() => {
+    const list = [];
+    for (let r = 0; r < cells.length; r += 1) {
+      const row = cells[r];
+      for (let c = 0; c < row.length; c += 1) {
+        if (row[c] === CELL.BREACH) {
+          const k = cellKey(r, c);
+          const turns = Number(stunnedBreaches?.[k] || 0);
+          if (turns > 0) {
+            list.push({ r, c, key: k, turns });
+          }
+        }
+      }
+    }
+    return list;
+  }, [cells, stunnedBreaches]);
 
   const relayCells = useMemo(() => {
     const list = [];
@@ -274,7 +347,11 @@ export default function UnderMapBoard({
         <View
           ref={gridRef}
           onLayout={handleLayout}
-          style={[styles.boardOuter, { width: boardSize, height: boardSize }]}
+          style={[
+            styles.boardOuter,
+            celebrateMastery && styles.boardOuterMastery,
+            { width: boardSize, height: boardSize },
+          ]}
           {...panResponder.panHandlers}
         >
           {/* Layer 1: Architectural Street Tiles + Interactive Cells */}
@@ -290,22 +367,24 @@ export default function UnderMapBoard({
                   const isBlocked = cellType === CELL.BLOCKED;
                   const isBreach = cellType === CELL.BREACH;
                   const isCrimson = cellType === CELL.CRIMSON;
-                const teleStep = telegraphStepByKey[k] || null;
-                const isToolTarget = validTargets.has(k);
-                const isInDraft = draftCellSet.has(k);
+                  const stunTurns = isBreach ? Number(stunnedBreaches?.[k] || 0) : 0;
+                  const isStunned = stunTurns > 0;
+                  const teleStep = telegraphStepByKey[k] || null;
+                  const isToolTarget = validTargets.has(k);
+                  const isInDraft = draftCellSet.has(k);
 
-                const pair = anchorInfo?.pair || null;
-                const pairLocked = pair ? Boolean(lockedPaths[pair.pairId]) : false;
-                const pairClaimed = pair ? Boolean(claimedByRival[pair.pairId]) : false;
-                const pairDrafting = pair && draft?.pairId === pair.pairId;
-                const pairThreatened = pair && !pairLocked && !pairClaimed && telegraph?.threatenedPairId === pair.pairId;
+                  const pair = anchorInfo?.pair || null;
+                  const pairLocked = pair ? Boolean(lockedPaths[pair.pairId]) : false;
+                  const pairClaimed = pair ? Boolean(claimedByRival[pair.pairId]) : false;
+                  const pairDrafting = pair && draft?.pairId === pair.pairId;
+                  const pairThreatened = pair && !pairLocked && !pairClaimed && threatenedPairIds.has(pair.pairId);
 
                   const a11yBase = anchorInfo
                     ? `Landmark ${pair.glyph}: ${anchorInfo.end === 'a' ? pair.aLabel : pair.bLabel}${pairLocked ? ', connected' : pairClaimed ? ', claimed by rival' : ''}`
                     : isBlocked
                       ? `Barricaded alley row ${r + 1} col ${c + 1}`
                       : isBreach
-                        ? `Crimson breach row ${r + 1} col ${c + 1}`
+                        ? `Crimson breach row ${r + 1} col ${c + 1}${isStunned ? `, stunned ${stunTurns} locks` : ''}`
                         : isCrimson
                           ? `Crimson ink row ${r + 1} col ${c + 1}`
                           : isRelay
@@ -356,7 +435,7 @@ export default function UnderMapBoard({
                         </View>
                       ) : null}
 
-                      {/* Signal Relay subtle floor ring (crisp corner badge sits in Layer 3 above conduits) */}
+                      {/* Signal Relay subtle floor ring (crisp corner badge sits in Layer 3 above lines) */}
                       {isRelay ? (
                         <View
                           pointerEvents="none"
@@ -376,20 +455,24 @@ export default function UnderMapBoard({
                         </View>
                       ) : null}
 
-                      {/* Crimson Breach fissure */}
+                      {/* Crimson Breach fissure (supports global FREEZE and per-breach PURGE stun) */}
                       {isBreach ? (
                         <View style={styles.breachCore} pointerEvents="none">
                           <Animated.View
                             style={[
                               styles.breachHalo,
-                              rivalFrozenTurns > 0 ? styles.breachHaloFrozen : null,
+                              rivalFrozenTurns > 0
+                                ? styles.breachHaloFrozen
+                                : isStunned
+                                  ? styles.breachHaloStunned
+                                  : null,
                               { opacity: threatPulseOpacity },
                             ]}
                           />
                           <MaterialCommunityIcons
-                            name={rivalFrozenTurns > 0 ? 'snowflake' : 'flare'}
+                            name={rivalFrozenTurns > 0 ? 'snowflake' : isStunned ? 'flash-off' : 'flare'}
                             size={Math.max(16, Math.round(cellSize * 0.36))}
-                            color={rivalFrozenTurns > 0 ? COLORS.underCyan : '#FF5A79'}
+                            color={rivalFrozenTurns > 0 ? COLORS.underCyan : isStunned ? '#C4B5FD' : '#FF5A79'}
                           />
                         </View>
                       ) : null}
@@ -538,18 +621,20 @@ export default function UnderMapBoard({
             </Svg>
           </View>
 
-          {/* Layer 3: Crisp Landmark Medallions & Corner Badges sitting cleanly above conduits */}
+          {/* Layer 3: Crisp Landmark Medallions & Corner Badges sitting cleanly above lines */}
           <View style={StyleSheet.absoluteFill} pointerEvents="none">
             {pairs.map((pair) => {
               const locked = Boolean(lockedPaths[pair.pairId]);
               const claimed = Boolean(claimedByRival[pair.pairId]);
               const drafting = draft?.pairId === pair.pairId;
+              const unifiedIcon = pair.pairIcon || pair.aIcon || pair.bIcon || 'compass-outline';
               return [
-                { end: 'a', pos: pair.a, icon: pair.aIcon },
-                { end: 'b', pos: pair.b, icon: pair.bIcon },
-              ].map(({ end, pos, icon }) => {
+                { end: 'a', pos: pair.a },
+                { end: 'b', pos: pair.b },
+              ].map(({ end, pos }) => {
                 const cx = (pos.c + 0.5) * cellSize;
                 const cy = (pos.r + 0.5) * cellSize;
+                const rescueTarget = claimed && validTargets.has(cellKey(pos.r, pos.c));
                 return (
                   <View
                     key={`${pair.pairId}-${end}`}
@@ -561,29 +646,37 @@ export default function UnderMapBoard({
                         borderRadius: medallionSize / 2,
                         left: cx - medallionSize / 2,
                         top: cy - medallionSize / 2,
-                        borderColor: claimed ? '#FF4D6D' : drafting ? '#FFFFFF' : pair.color,
-                        backgroundColor: claimed
-                          ? '#2A0D16'
-                          : locked
-                            ? pair.color
-                            : '#131524',
-                        shadowColor: claimed ? '#FF4D6D' : pair.color,
-                        shadowOpacity: locked || drafting ? 0.72 : 0.42,
-                        transform: [{ scale: drafting ? 1.09 : 1 }],
+                        borderColor: rescueTarget
+                          ? '#C4B5FD'
+                          : claimed
+                            ? '#FF4D6D'
+                            : drafting
+                              ? '#FFFFFF'
+                              : pair.color,
+                        backgroundColor: rescueTarget
+                          ? '#2E1848'
+                          : claimed
+                            ? '#2A0D16'
+                            : locked
+                              ? pair.color
+                              : '#131524',
+                        shadowColor: rescueTarget ? '#A78BFA' : claimed ? '#FF4D6D' : pair.color,
+                        shadowOpacity: rescueTarget || locked || drafting ? 0.8 : 0.42,
+                        transform: [{ scale: drafting || rescueTarget ? 1.09 : 1 }],
                       },
                     ]}
                   >
                     <MaterialCommunityIcons
-                      name={claimed ? 'close-thick' : icon}
+                      name={claimed ? (rescueTarget ? 'fire' : 'close-thick') : unifiedIcon}
                       size={iconSize}
-                      color={claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
+                      color={rescueTarget ? '#E9DDFF' : claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
                     />
                     {/* Corner pair glyph badge (always legible & colorblind friendly) */}
                     <View
                       style={[
                         styles.glyphTag,
                         {
-                          backgroundColor: claimed ? '#FF4D6D' : pair.color,
+                          backgroundColor: rescueTarget ? '#A78BFA' : claimed ? '#FF4D6D' : pair.color,
                           borderColor: '#0A0B14',
                         },
                       ]}
@@ -612,7 +705,7 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Layer 3 Signal Relay corner badges (bottom-left so locked conduits never hide the bolt) */}
+            {/* Layer 3 Signal Relay corner badges (bottom-left so locked lines never hide the bolt) */}
             {relayCells.map((rc) => {
               const relayClaimed = Boolean(claimedRelays[rc.key]);
               const x = rc.c * cellSize + 3;
@@ -632,8 +725,23 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Layer 3 Numbered 1 / 2 Crimson Telegraph Step Badges (top-left, always crisp) */}
-            {telegraphSteps.map((st) => {
+            {/* Layer 3 Individually Stunned Breach Badges (violet 2 / 1 counter) */}
+            {stunnedBreachCells.map((sb) => {
+              const x = sb.c * cellSize + cellSize - 19;
+              const y = sb.r * cellSize + 3;
+              return (
+                <View
+                  key={`stun-tag-${sb.key}`}
+                  testID={`breach-stun-${sb.r}-${sb.c}`}
+                  style={[styles.stunCornerTag, { left: x, top: y }]}
+                >
+                  <Text style={styles.stunCornerText}>{sb.turns}</Text>
+                </View>
+              );
+            })}
+
+            {/* Layer 3 Numbered 1 / 2 Crimson Telegraph Step Badges across ALL active breaches */}
+            {uniqueTelegraphSteps.map((st) => {
               const x = st.to.c * cellSize + 3;
               const y = st.to.r * cellSize + 3;
               return (
@@ -650,6 +758,11 @@ export default function UnderMapBoard({
                 </View>
               );
             })}
+
+            {/* Full-board weathered gold highlight during 900ms Mastery win beat */}
+            {celebrateMastery ? (
+              <View testID="board-mastery-glow" style={styles.masteryGlowOverlay} />
+            ) : null}
           </View>
         </View>
 
@@ -713,6 +826,13 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 10 },
     elevation: 12,
+  },
+  boardOuterMastery: {
+    borderWidth: 2,
+    borderColor: '#F1C572',
+    shadowColor: '#F1C572',
+    shadowOpacity: 0.85,
+    shadowRadius: 24,
   },
   cellsLayer: {
     flex: 1,
@@ -811,6 +931,10 @@ const styles = StyleSheet.create({
     borderColor: '#67E8F9',
     backgroundColor: 'rgba(103, 232, 249, 0.18)',
   },
+  breachHaloStunned: {
+    borderColor: '#A78BFA',
+    backgroundColor: 'rgba(167, 139, 250, 0.22)',
+  },
   crimsonDot: {
     width: 10,
     height: 10,
@@ -901,6 +1025,24 @@ const styles = StyleSheet.create({
   relayCornerTagClaimed: {
     backgroundColor: COLORS.amberLight,
   },
+  stunCornerTag: {
+    position: 'absolute',
+    minWidth: 16,
+    height: 16,
+    borderRadius: 5,
+    paddingHorizontal: 3,
+    backgroundColor: '#8B5CF6',
+    borderWidth: 1,
+    borderColor: '#E9DDFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stunCornerText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    lineHeight: 11,
+    color: '#FFFBF5',
+  },
   telegraphStepTag: {
     position: 'absolute',
     minWidth: 16,
@@ -922,5 +1064,12 @@ const styles = StyleSheet.create({
     fontSize: 9,
     lineHeight: 11,
     color: '#FFFBF5',
+  },
+  masteryGlowOverlay: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 14,
+    borderWidth: 3,
+    borderColor: 'rgba(241, 197, 114, 0.72)',
+    backgroundColor: 'rgba(241, 197, 114, 0.09)',
   },
 });

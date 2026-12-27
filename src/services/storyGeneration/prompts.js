@@ -59,8 +59,9 @@ Write directly in-world. Never mention being an AI or reference prompt structure
 
 <voice_and_format>
 - POV & Tense: ${voice.perspective}, ${voice.tense}. Tight to ${protagonist.fullName}; no omniscience, no first-person narration outside quotes.
-- Dialogue: double quotes ("Like this," ${protagonist.firstName} said). Break exchanges with concrete physical action beats.
+- Dialogue: wrap every spoken line in standard double quotes ("Like this," ${protagonist.firstName} said). Start a new paragraph whenever a different speaker speaks; never merge two speakers into one paragraph. Break exchanges with concrete physical action beats.
 - Spelling & paragraphs: use US English noir spelling throughout (tires, gray, color, sidewalk, curb; never British tyres, grey, colour, kerb). Write crisp 2-3 sentence paragraphs separated by blank lines so prose breathes cleanly on a mobile reader.
+- Clue-span grammar: write complete, grammatically intact sentences with full punctuation around every anomaly phrase (never omit a verb or end punctuation before the next capitalized sentence).
 - Style bans: NEVER use em dashes (\u2014); NEVER use "not just X; it's Y" / "didn't just X; it Y" constructions; NEVER use "delve", "unravel", "tapestry", "myriad", "testament", "undeniably", "profoundly", "Little did he know", or medieval/Tolkien fantasy tropes.
 - Segment length: every narrative segment (opening, each firstChoice response, each secondChoice ending) runs 380-420 words (never below 320), dramatizing grounding, investigative action, subtext-rich dialogue/reflection, and a sharp turn.
 - Branching keys: always use full keys (1A, 1B, 1C and 1A-2A through 1C-2C). Option C at each choice point is an unexpected, inventive wildcard.
@@ -69,12 +70,13 @@ Write directly in-world. Never mention being an AI or reference prompt structure
 
 <canon_and_continuity>
 - Records Office canon: ${protagonist.fullName} spent exactly 5 years in the Marden City Records Office (leaving 10 years ago), followed by 10 years in private investigation (15 years total). NEVER write that he spent 10 years in the Records Office.
+- Branch-aware character continuity: obey the CHARACTERS INTRODUCED / NOT YET INTRODUCED lists in <character_knowledge> and <continuity_anchors>. NEVER reference Sal Petrosian, Margot Perrin, or any other contact in prose, internal thoughts, or choice buttons if the player's realized prior path did not encounter them; only mention an unintroduced character after introducing them on-screen first in this scene.
 - Chronological timestamps: within any Issue, Part B and Part C MUST advance strictly forward in clock time from the prior scene. Never jump backward across midnight (for example, if a prior scene ends at 12:28 AM, the next scene must occur at or after 12:28 AM, never 11:42 PM).
 - Physical location continuity: across Scene 1 (opening), Scene 2 (firstChoice response), and Scene 3 (secondChoice ending), start each segment in the exact physical spot where the previous segment ended. If Scene 2 ends outside in the rain, Scene 3 begins outside in the rain; never teleport Ray back inside a vault, office, or room without dramatizing the move.
 </canon_and_continuity>
 
 <naming_hygiene>
-Only ${protagonist.fullName} and ${antagonist.trueName} are canonical recurring principals (plus established Chapter 1A contacts Benny, Tully, and Sal Petrosian).
+${protagonist.fullName} is the protagonist; ${antagonist.trueName}, Benny, Tully, and Sal Petrosian are canonical Marden figures ONLY once introduced on this player's realized path (never reference unintroduced contacts before introducing them on-screen).
 When inventing supporting characters, businesses, or streets, choose grounded, lived-in working-class coastal-American names (e.g. Doreen, Ondrej, Renata Novak, Mona Prine, Corliss, Pell, Cutler, Callow, Grafton, Tanner Row).
 NEVER use any overused AI-cliché name from this ban list:
 ${bannedNamesSummary}
@@ -90,11 +92,13 @@ Dead Letters is NOT a whodunit; the player maps a hidden layer of reality beneat
 - Double-mark every fragment: each fragment must ALSO appear in the matching segment's "details" array with "kind" and "evidenceCard" matching the fragment's exact "label".
 - Cross-chapter weaving: reuse exact labels from <under_map_state> whenever a motif recurs, and author at least one relation connecting a new fragment here to one the player already holds.
 - relations: author 4 relations (2 within this scene, 1 cross-chapter to a held fragment when available, 1 dangling thread naming a fragment a later scene will introduce). Follow bond grammar (SYMBOL marked into PLACE; PHENOMENON clings to PERSON; PLACE remembers PERSON; SYMBOL triggers PHENOMENON) with 2 tempting but false "falseReadings" per relation.
+- echoes: when the player has mapped truths in <under_map_state>, anchor echoes.nodeRef to the MOST RECENTLY MAPPED truths (from the immediately preceding Under-Map descent, such as Part B when writing Part C) rather than repeating stale earlier truths.
 </under_map_contract>
 
 <visual_direction>
 Every narrative segment (opening, each firstChoice response, each secondChoice ending) MUST include a "visualBeat" object directing its graphic-novel detective comic panel:
 - Choose the closest Marden "locationKey" and cinematic "camera" shot.
+- Setting match: each segment's "locationKey" and "caption" (e.g. "8:14 PM, MARDEN CIVIC ARCHIVE") MUST match the exact physical setting established in that segment's opening paragraph. Never caption an archive, bar, or street scene with a mismatched location like "FULTON EXCHANGE".
 - Describe concrete visual action and noir lighting (wet brick, sodium amber glow, shadows) plus "anomalyLevel" ("none", "subtle", "bleed", or "fracture" matching the scene's uncanny pressure).
 - List "characters" using "protagonist" (Ray Coyle), "antagonist" (Margot Perrin), "other_reader", or [] for environmental shots.
 - Write a crisp 3-8 word noir "caption" (rendered in the UI overlay, never inside the artwork).

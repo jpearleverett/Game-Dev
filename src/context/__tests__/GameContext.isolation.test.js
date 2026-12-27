@@ -46,6 +46,7 @@ jest.mock('../../storage/generatedStoryStorage', () => ({
   flushPendingWrites: jest.fn(async () => true),
   clearGeneratedStory: jest.fn(async () => true),
   loadGeneratedStory: jest.fn(async () => null),
+  getGeneratedEntry: jest.fn(async () => null),
   getGeneratedChapter: jest.fn(async () => null),
 }));
 
@@ -756,5 +757,42 @@ describe('GameContext & Story/Daily isolation + Wave 1 fixes', () => {
     errSpy.mockRestore();
     warnSpy.mockRestore();
     jest.useRealTimers();
+  });
+
+  test('[Wave 2] saveBranchingChoice(isComplete: true) triggers early background prefetch for next subchapter even without explicit underMapSnapshot', async () => {
+    const { clearGeneratedCache } = require('../../data/storyContent');
+    clearGeneratedCache();
+    mockIsConfigured.mockReturnValue(true);
+    mockGenerateSubchapter.mockResolvedValue({
+      caseNumber: '001B',
+      pathKey: 'ROOT',
+      title: 'The Ledger at Fulton',
+      narrative: 'Ray walked to the archive.',
+    });
+
+    const renderer = await mountApp();
+
+    await act(async () => {
+      capturedGame.saveBranchingChoice('001A', '1A', '1A-2A', { isComplete: true });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    expect(mockGenerateSubchapter).toHaveBeenCalledWith(
+      1,
+      2,
+      'ROOT',
+      expect.any(Array),
+      expect.objectContaining({
+        branchingChoices: expect.arrayContaining([
+          expect.objectContaining({ caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2A' }),
+        ]),
+      }),
+    );
+
+    mockIsConfigured.mockReturnValue(false);
+    await act(async () => {
+      renderer.unmount();
+    });
+    clearGeneratedCache();
   });
 });

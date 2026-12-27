@@ -137,8 +137,8 @@ class ValidationMethods {
         // connect to reveal the hidden world.
         fragments: this._normalizeFragments(parsed.fragments),
         relations: this._normalizeRelations(parsed.relations),
-        // UNDER-MAP ECHO: callbacks to truths the player already revealed.
-        echoes: this._normalizeEchoes(parsed.echoes),
+        // UNDER-MAP ECHO: callbacks to truths the player already revealed (newest-first when available).
+        echoes: this._normalizeEchoes(parsed.echoes, requestUnderMap),
         // BELIEF RESOLUTION: did a sealed belief bear out here? (drives Clarity)
         beliefResolution: this._normalizeBeliefResolution(parsed.beliefResolution, requestUnderMap),
         // THE OTHER READER: the name the model gave the foil, if any.
@@ -274,14 +274,19 @@ class ValidationMethods {
     const cleanDetails = (details) => (Array.isArray(details)
       ? details.map((d) => (d && typeof d.phrase === 'string' ? { ...d, phrase: clean(d.phrase) } : d))
       : details);
-    const cleanBeat = (vb) => (vb && typeof vb === 'object' ? normalizeVisualBeat(vb) : undefined);
+    const cleanBeat = (vb, prose) => (
+      vb && typeof vb === 'object'
+        ? this._alignVisualBeatWithProse(normalizeVisualBeat(vb), prose)
+        : undefined
+    );
 
     // Clean the shared opening prose (preserving paragraph structure) and visualBeat.
-    const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat);
+    const openingText = clean(branchingNarrative.opening?.text);
+    const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat, openingText);
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
       ? {
         ...branchingNarrative.opening,
-        text: clean(branchingNarrative.opening.text),
+        text: openingText,
         details: cleanDetails(branchingNarrative.opening.details),
         ...(openingBeat ? { visualBeat: openingBeat } : {}),
       }
@@ -290,11 +295,12 @@ class ValidationMethods {
     const firstChoice = branchingNarrative.firstChoice || {};
     const firstOptions = Array.isArray(firstChoice.options) ? firstChoice.options : [];
     const normalizedFirstOptions = firstOptions.map((opt, idx) => {
-      const optBeat = cleanBeat(opt?.visualBeat);
+      const cleanedResp = typeof opt?.response === 'string' ? clean(opt.response) : undefined;
+      const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
       return {
         ...opt,
         key: normalizeFirstKey(opt?.key, idx),
-        ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
+        ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
         ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
         ...(optBeat ? { visualBeat: optBeat } : {}),
       };
@@ -305,11 +311,12 @@ class ValidationMethods {
       const afterChoice = normalizeFirstKey(sc?.afterChoice, scIdx);
       const options = Array.isArray(sc?.options) ? sc.options : [];
       const normalizedOptions = options.map((opt, optIdx) => {
-        const optBeat = cleanBeat(opt?.visualBeat);
+        const cleanedResp = typeof opt?.response === 'string' ? clean(opt.response) : undefined;
+        const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
         return {
           ...opt,
           key: normalizeSecondKey(afterChoice, opt?.key, optIdx),
-          ...(typeof opt?.response === 'string' ? { response: clean(opt.response) } : {}),
+          ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
           ...(Array.isArray(opt?.details) ? { details: cleanDetails(opt.details) } : {}),
           ...(optBeat ? { visualBeat: optBeat } : {}),
         };
@@ -658,9 +665,9 @@ class ValidationMethods {
   }
 
   /** UNDER-MAP ECHO: normalize callbacks to truths the player already revealed. */
-  _normalizeEchoes(raw) {
+  _normalizeEchoes(raw, requestUnderMap = null) {
     if (!Array.isArray(raw)) return [];
-    const out = [];
+    const candidates = [];
     for (const e of raw) {
       if (!e) continue;
       const line = String(e.line || '').trim();
@@ -672,10 +679,55 @@ class ValidationMethods {
         console.warn(`[StoryGen] echo dropped — no nodeRef to anchor it: "${line.slice(0, 60)}"`);
         continue;
       }
-      out.push({ nodeRef, line });
-      if (out.length >= 2) break;
+      candidates.push({ nodeRef, line });
     }
-    return out;
+
+    if (candidates.length > 1 && requestUnderMap && Array.isArray(requestUnderMap.nodes)) {
+      const confirmed = requestUnderMap.nodes.filter(
+        (n) => n && (n.revelation || n.label) && !n.unresolvedReading && !n.foilClaimed,
+      );
+      if (confirmed.length > 0) {
+        const fragments = Array.isArray(requestUnderMap.fragments) ? requestUnderMap.fragments : [];
+        const connections = Array.isArray(requestUnderMap.connections) ? requestUnderMap.connections : [];
+        const fragById = new Map(fragments.map((f) => [f.id, f]));
+        const connByNodeId = new Map();
+        connections.forEach((c) => {
+          if (c?.relationId && !connByNodeId.has(`node_${c.relationId}`)) {
+            connByNodeId.set(`node_${c.relationId}`, c);
+          }
+        });
+        const caseScore = (cn) => {
+          if (!cn) return 0;
+          const s = String(cn).trim().toUpperCase();
+          return (parseInt(s.slice(0, 3), 10) || 0) * 10 + (({ A: 1, B: 2, C: 3 }[s.slice(3, 4)]) || 0);
+        };
+        const rankedNodes = confirmed
+          .map((n, idx) => {
+            const conn = connByNodeId.get(n.id);
+            const fa = conn?.a ? fragById.get(conn.a) : null;
+            const fb = conn?.b ? fragById.get(conn.b) : null;
+            return {
+              text: String(n.revelation || n.label).trim().toLowerCase(),
+              cs: Math.max(caseScore(n.caseNumber), caseScore(fa?.lastCaseNumber || fa?.caseNumber), caseScore(fb?.lastCaseNumber || fb?.caseNumber)),
+              ts: Date.parse(n.at || conn?.at || '') || 0,
+              idx,
+            };
+          })
+          .sort((a, b) => (b.cs - a.cs) || (b.ts - a.ts) || (a.idx - b.idx));
+
+        const rankOfRef = (ref) => {
+          const norm = String(ref || '').trim().toLowerCase();
+          const i = rankedNodes.findIndex(
+            (rn) => rn.text === norm || rn.text.includes(norm) || norm.includes(rn.text),
+          );
+          return i >= 0 ? i : rankedNodes.length + 1;
+        };
+
+        candidates.sort((a, b) => rankOfRef(a.nodeRef) - rankOfRef(b.nodeRef));
+      }
+    }
+
+    return candidates.slice(0, 2);
   }
 
   /** BELIEF RESOLUTION: normalize the signal that a sealed belief was borne out. */
@@ -982,24 +1034,152 @@ class ValidationMethods {
   /**
    * Paragraph-safe prose cleaner for the branching narrative the player reads.
    * Unlike _cleanNarrative, this preserves paragraph breaks (blank lines) so
-   * multi-paragraph subchapter responses stay readable, while still stripping
-   * the mechanical AI tells the Story Bible forbids (em dashes) and tidying
-   * stray horizontal whitespace.
+   * multi-paragraph subchapter responses stay readable, while stripping em dashes,
+   * repairing broken clue-span sentence boundaries, normalizing dialogue quotes,
+   * and splitting merged multi-speaker dialogue onto separate paragraphs.
    */
   _cleanBranchingProse(text) {
     if (typeof text !== 'string' || !text) return text;
-    return text
+
+    let cleaned = text
       // Em dashes -> comma (Story Bible forbids em dashes in narrative).
       // Restrict to horizontal whitespace so paragraph breaks are never consumed.
       .replace(/[^\S\n]*—[^\S\n]*/g, ', ')
+      // Normalize curly double quotes to standard straight dialogue quotes.
+      .replace(/[\u201C\u201D]/g, '"')
       // Collapse runs of spaces/tabs but keep newlines intact.
       .replace(/[^\S\n]{2,}/g, ' ')
       // Tidy whitespace hugging line breaks.
       .replace(/[^\S\n]+\n/g, '\n')
-      .replace(/\n[^\S\n]+/g, '\n')
+      .replace(/\n[^\S\n]+/g, '\n');
+
+    // Convert single-quoted spoken dialogue lines (e.g. 'Stay back,' she said.) to standard double quotes.
+    const speechVerbs = 'said|asked|replied|answered|muttered|whispered|snapped|called|told|added|murmured|grunted|growled|sighed|warned|offered|admitted|insisted';
+    cleaned = cleaned.replace(
+      new RegExp(`(^|\\n\\n)['\u2018]([^'\\n]{2,180}[.,?!])['\u2019](?=\\s+(?:he|she|they|[A-Z][a-z]+|the\\s+[a-z]+)\\s+(?:${speechVerbs})\\b|\\s*$|\\n)`, 'gm'),
+      '$1"$2"',
+    );
+
+    // Repair missing sentence-ending period before unambiguous capitalized sentence starters
+    // (e.g. "The missing 1953 survey sheet In its slot..." -> "The missing 1953 survey sheet. In its slot...").
+    const nonSentenceEndWords = new Set([
+      'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'without',
+      'and', 'or', 'but', 'nor', 'as', 'if', 'so', 'yet', 'than', 'that', 'this', 'these', 'those',
+      'is', 'was', 'were', 'be', 'been', 'being', 'are', 'am', 'had', 'has', 'have',
+      'into', 'onto', 'over', 'under', 'through', 'near', 'past', 'above', 'below', 'between', 'across', 'behind', 'beside', 'around', 'toward', 'towards', 'against', 'within', 'beyond',
+      'called', 'named', 'read', 'reads', 'said', 'says', 'wrote', 'marked', 'labeled', 'titled', 'signed', 'stamped', 'printed',
+      'check', 'checked', 'checks', 'checking', 'sign', 'signed', 'log', 'logged', 'walk', 'walked', 'step', 'stepped', 'look', 'looked', 'came', 'come', 'went', 'go', 'sat', 'sit', 'stand', 'stood', 'fell', 'fall', 'turn', 'turned', 'lean', 'leaned', 'pull', 'pulled', 'push', 'pushed', 'break', 'broke', 'fill', 'filled', 'sink', 'sank', 'let', 'get', 'got', 'set',
+      'mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'no', 'sgt', 'det', 'lt', 'capt', 'prof', 'ave', 'rd', 'blvd', 'de', 'la', 'van', 'von',
+    ]);
+    cleaned = cleaned.replace(
+      /\b([a-z]{2,}) (In|He|She|They|It|There|Then|Here|Outside|Inside|Beneath|Nobody|Nothing|Someone) ([a-z]{2,})\b/g,
+      (full, prev, starter, nextWord) => {
+        if (nonSentenceEndWords.has(prev.toLowerCase())) return full;
+        return `${prev}. ${starter} ${nextWord}`;
+      },
+    );
+
+    // Split merged multi-speaker dialogue onto separate paragraphs.
+    // 1) Direct back-to-back closing quote followed by opening quote with no beat between them.
+    cleaned = cleaned.replace(/([.?!]") +("[A-Z])/g, '$1\n\n$2');
+
+    // 2) Question with speaker tag immediately followed by another speaker's quoted reply.
+    cleaned = cleaned.replace(
+      new RegExp(`(\\?") +((?:[A-Z][a-z]+|he|she|they|the\\s+[a-z]+)\\s+(?:${speechVerbs})[^"\\n]{0,80}[.?!]) +("[A-Z])`, 'g'),
+      '$1 $2\n\n$3',
+    );
+
+    // 3) Two distinct attributed speakers merged inside the same paragraph.
+    cleaned = cleaned.replace(
+      new RegExp(
+        `("[^"\\n]+") +((?:[A-Z][a-z]+|he|she|they|the\\s+[a-z]+)) +((?:${speechVerbs})[^"\\n]{0,80}[.?!]) +("[^"\\n]+") +((?:[A-Z][a-z]+|he|she|they|the\\s+[a-z]+)) +((?:${speechVerbs})\\b)`,
+        'g',
+      ),
+      (full, q1, sp1, rest1, q2, sp2, v2) => {
+        if (sp1.toLowerCase() === sp2.toLowerCase()) return full;
+        return `${q1} ${sp1} ${rest1}\n\n${q2} ${sp2} ${v2}`;
+      },
+    );
+
+    return cleaned
       // Normalize 3+ blank lines down to a single paragraph break.
       .replace(/\n{3,}/g, '\n\n')
       .trim();
+  }
+
+  /**
+   * Align a segment's visualBeat locationKey and caption header (e.g. "8:14 PM, FULTON EXCHANGE")
+   * with the physical setting established in that segment's opening paragraph so mismatched
+   * location headers cannot ship.
+   */
+  _alignVisualBeatWithProse(visualBeat, prose) {
+    if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+    if (typeof prose !== 'string' || !prose.trim()) return visualBeat;
+
+    const openingSlice = prose.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 560);
+    if (!openingSlice) return visualBeat;
+
+    const SETTING_SPECS = [
+      {
+        key: 'civic_archive',
+        display: 'MARDEN CIVIC ARCHIVE',
+        proseRe: /\b(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office|archive\s+vault|microfilm\s+room|plat\s+room|survey\s+drawer|municipal\s+archive)\b/i,
+        captionRe: /\b(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office|archive(?:\s+vault)?)\b/i,
+      },
+      {
+        key: 'tullys_bar',
+        display: "TULLY'S BAR",
+        proseRe: /\b(?:inside\s+tully(?:'s|\u2019s)?|tully(?:'s|\u2019s)?\s+bar|barstool\s+at\s+tully|downstairs\s+at\s+tully|behind\s+the\s+bar\s+at\s+tully|tully\s+poured|tully\s+wiped)\b/i,
+        captionRe: /\btully(?:'s|\u2019s)?(?:\s+bar)?\b/i,
+      },
+      {
+        key: 'office',
+        display: "RAY'S OFFICE",
+        proseRe: /\b(?:ray(?:'s|\u2019s)?\s+office|his\s+third-floor\s+office|his\s+office\s+above\s+tully|his\s+scarred\s+desk|desk\s+lamp\s+in\s+his\s+office)\b/i,
+        captionRe: /\b(?:ray(?:'s|\u2019s)?\s+office|coyle(?:'s|\u2019s)?\s+office|third-floor\s+office)\b/i,
+      },
+      {
+        key: 'underbridge_market',
+        display: 'UNDERBRIDGE MARKET',
+        proseRe: /\b(?:underbridge\s+market|beneath\s+the\s+elevated\s+tracks|stalls\s+under\s+the\s+tracks|night\s+market\s+under\s+the\s+viaduct)\b/i,
+        captionRe: /\bunderbridge(?:\s+market)?\b/i,
+      },
+      {
+        key: 'perrin_penthouse',
+        display: "PERRIN'S PENTHOUSE",
+        proseRe: /\b(?:perrin(?:'s|\u2019s)?\s+penthouse|margot(?:'s|\u2019s)?\s+penthouse|harbor\s+penthouse|glass-and-steel\s+penthouse|twelfth-floor\s+suite)\b/i,
+        captionRe: /\b(?:perrin(?:'s|\u2019s)?\s+)?penthouse\b/i,
+      },
+      {
+        key: 'fulton_exchange',
+        display: 'FULTON EXCHANGE',
+        proseRe: /\b(?:at\s+fulton\s+exchange|inside\s+fulton\s+exchange|outside\s+fulton\s+exchange|steps\s+of\s+fulton\s+exchange|padlocked\s+doors\s+of\s+fulton\s+exchange|front\s+of\s+fulton\s+exchange|arrived\s+at\s+fulton\s+exchange|reached\s+fulton\s+exchange|entered\s+fulton\s+exchange|fulton\s+exchange(?:'s|\u2019s)?\s+(?:doors?|lobby|steps|windows?|brick|limestone|archway|threshold))\b/i,
+        captionRe: /\bfulton(?:\s+exchange)?\b/i,
+      },
+    ];
+
+    const matchedProseSpecs = SETTING_SPECS.filter((s) => s.proseRe.test(openingSlice));
+    if (matchedProseSpecs.length !== 1) return visualBeat;
+
+    const actualSetting = matchedProseSpecs[0];
+    const caption = String(visualBeat.caption || '').trim();
+    const captionMatchedSpec = SETTING_SPECS.find((s) => s.captionRe.test(caption)) || null;
+
+    const locationMismatched = visualBeat.locationKey && visualBeat.locationKey !== actualSetting.key;
+    const captionMismatched = captionMatchedSpec && captionMatchedSpec.key !== actualSetting.key;
+
+    if (!locationMismatched && !captionMismatched) return visualBeat;
+
+    let nextCaption = caption;
+    if (captionMismatched && captionMatchedSpec) {
+      nextCaption = caption.replace(captionMatchedSpec.captionRe, actualSetting.display);
+    }
+
+    return {
+      ...visualBeat,
+      locationKey: actualSetting.key,
+      caption: nextCaption,
+    };
   }
 
   /**

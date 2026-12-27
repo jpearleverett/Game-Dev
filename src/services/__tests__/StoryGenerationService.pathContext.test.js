@@ -18,12 +18,21 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   removeItem: jest.fn(async () => null),
 }));
 
-jest.mock('../../storage/generatedStoryStorage', () => ({
-  loadGeneratedStory: jest.fn(async () => ({ chapters: {} })),
-  saveGeneratedChapter: jest.fn(async () => true),
-  getStoryContext: jest.fn(async () => ({})),
-  saveStoryContext: jest.fn(async () => true),
-}));
+jest.mock('../../storage/generatedStoryStorage', () => {
+  const entries = new Map();
+  return {
+    __mockEntries: entries,
+    loadGeneratedStory: jest.fn(async () => ({ chapters: Object.fromEntries(entries) })),
+    getGeneratedEntry: jest.fn(async (caseNumber, pathKey) => entries.get(`${caseNumber}_${pathKey}`) || null),
+    saveGeneratedChapter: jest.fn(async (caseNumber, pathKey, entry) => {
+      entries.set(`${caseNumber}_${pathKey}`, entry);
+      return true;
+    }),
+    flushPendingWrites: jest.fn(async () => true),
+    getStoryContext: jest.fn(async () => ({})),
+    saveStoryContext: jest.fn(async () => true),
+  };
+});
 
 // Avoid pulling in react-native / NetInfo via the real LLMService during unit tests.
 jest.mock('../LLMService', () => ({
@@ -34,9 +43,20 @@ jest.mock('../LLMService', () => ({
   },
 }));
 
-import { storyGenerationService } from '../StoryGenerationService';
+import {
+  storyGenerationService,
+  extractIntroducedCharacters,
+  selectNewestMappedTruths,
+} from '../StoryGenerationService';
+import { __mockEntries, saveGeneratedChapter, flushPendingWrites } from '../../storage/generatedStoryStorage';
+import { clearGeneratedCache } from '../../data/storyContent';
 
 describe('StoryGenerationService path-scoped context', () => {
+  afterEach(() => {
+    __mockEntries.clear();
+    clearGeneratedCache();
+  });
+
   // NOTE: `_generateMinimalFallback` was removed when fallback narratives were
   // dropped from the pipeline (generation now throws and the UI offers retry).
   // The obsolete test for it was deleted.
@@ -79,6 +99,141 @@ describe('StoryGenerationService path-scoped context', () => {
 
     const active = storyGenerationService._extractNarrativeThreads(chapters);
     expect(active.find(t => t.type === 'appointment' && /silas/i.test(t.description))).toBeFalsy();
+  });
+
+  test('extractIntroducedCharacters and prompt builders forbid unintroduced contacts on Choice C path', () => {
+    const previousChapters = [
+      {
+        chapter: 1,
+        subchapter: 1,
+        narrative: 'Benny dropped the black envelope on Ray Coyle\'s desk and walked downstairs. Ray left straight for the rain.',
+      },
+    ];
+
+    const { introduced, unintroduced } = extractIntroducedCharacters(previousChapters);
+    expect(introduced).toEqual(['Ray Coyle', 'Benny']);
+    expect(unintroduced).toEqual(expect.arrayContaining(['Sal Petrosian', 'Margot Perrin']));
+
+    const context = { previousChapters, currentPosition: { chapter: 1, subchapter: 2 } };
+    const knowledge = storyGenerationService._buildKnowledgeSection(context, 1);
+    expect(knowledge).toContain('CHARACTERS INTRODUCED ON THIS PLAYER\'S PATH: Ray Coyle, Benny');
+    expect(knowledge).toContain('CHARACTERS NOT YET INTRODUCED ON THIS PATH:');
+    expect(knowledge).toContain('Sal Petrosian');
+    expect(knowledge).toContain('Margot Perrin');
+
+    const anchors = storyGenerationService._buildContinuityAnchorSection(context, 1);
+    expect(anchors).toContain('Branch cast boundary');
+    expect(anchors).toContain('Sal Petrosian');
+    expect(anchors).toContain('Margot Perrin');
+  });
+
+  test('selectNewestMappedTruths and _buildPlayerTheorySection prioritize Part B truths ahead of stale Part A truths for Part C echoes', () => {
+    const underMap = {
+      fragments: [
+        { id: 'f_b1', label: 'Archive Ledger', kind: 'symbol', caseNumber: '001B' },
+        { id: 'f_b2', label: 'Vault Door', kind: 'place', caseNumber: '001B' },
+        { id: 'f_a1', label: 'Wax Seal', kind: 'symbol', caseNumber: '001A' },
+        { id: 'f_a2', label: 'Black Envelope', kind: 'phenomenon', caseNumber: '001A' },
+      ],
+      connections: [
+        { a: 'f_a1', b: 'f_a2', relationId: 'r_a', at: '2026-12-27T10:00:00Z' },
+        { a: 'f_b1', b: 'f_b2', relationId: 'r_b', at: '2026-12-27T10:05:00Z' },
+      ],
+      nodes: [
+        { id: 'node_r_a', revelation: 'Part A truth: the cold wax seal refused the desk lamp.', at: '2026-12-27T10:00:00Z' },
+        { id: 'node_r_b', revelation: 'Part B truth: the archive ledger matches the sealed vault.', at: '2026-12-27T10:05:00Z' },
+      ],
+      theories: [],
+    };
+
+    const newest = selectNewestMappedTruths(underMap, 2);
+    expect(newest[0].id).toBe('node_r_b');
+
+    const section = storyGenerationService._buildPlayerTheorySection(underMap, 1);
+    expect(section).toContain('MOST RECENTLY MAPPED TRUTHS');
+    const idxB = section.indexOf('Part B truth: the archive ledger matches the sealed vault.');
+    const idxA = section.indexOf('Part A truth: the cold wax seal refused the desk lamp.');
+    const recentBlockStart = section.indexOf('MOST RECENTLY MAPPED TRUTHS');
+    expect(section.indexOf('Part B truth:', recentBlockStart)).toBeLessThan(section.indexOf('Part A truth:', recentBlockStart));
+    expect(idxB).toBeGreaterThan(-1);
+    expect(idxA).toBeGreaterThan(-1);
+  });
+
+  test('persistScenePanelImage and installPanelPersistenceBridge persist inked panels in storage and hydrate across reload without re-inking', async () => {
+    __mockEntries.set('001B_ROOT', {
+      caseNumber: '001B',
+      pathKey: 'ROOT',
+      title: 'The Ledger at Fulton',
+      generatedAt: '2026-12-27T10:00:00.000Z',
+      branchingNarrative: {
+        opening: { text: 'Ray pushed through the wet door.' },
+        firstChoice: { options: [{ key: '1A', response: 'He opened the ledger.' }] },
+        secondChoices: [],
+      },
+    });
+
+    const liveUri = 'data:image/jpeg;base64,INKEDPANEL001B';
+    let liveGenerateCalls = 0;
+    const mockPanelService = {
+      getInstantPanel: jest.fn(() => ({
+        source: 'fallback_art',
+        isBundled: false,
+        isLive: false,
+        isFallback: true,
+      })),
+      getOrGeneratePanel: jest.fn(async () => {
+        liveGenerateCalls += 1;
+        return {
+          source: { uri: liveUri },
+          isBundled: false,
+          isLive: true,
+          isFallback: false,
+        };
+      }),
+    };
+
+    expect(storyGenerationService.installPanelPersistenceBridge(mockPanelService)).toBe(true);
+
+    // 1. First load generates live panel and persists it into detective_portrait_generated_story_v1
+    const first = await mockPanelService.getOrGeneratePanel({
+      caseNumber: '001B',
+      pathKey: 'ROOT',
+      nodeKey: 'opening',
+    });
+    expect(first.isLive).toBe(true);
+    expect(first.source.uri).toBe(liveUri);
+    expect(liveGenerateCalls).toBe(1);
+
+    // Let background persistence flush
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(saveGeneratedChapter).toHaveBeenCalled();
+    expect(flushPendingWrites).toHaveBeenCalled();
+    const persisted = __mockEntries.get('001B_ROOT');
+    expect(persisted.sceneImages.opening).toBe(liveUri);
+    expect(persisted.panelImage).toBe(liveUri);
+    expect(persisted.branchingNarrative.opening.panelImageUrl).toBe(liveUri);
+
+    // 2. Simulate reload: in-memory story cache cleared, panel memory cache empty
+    clearGeneratedCache();
+    const afterReload = await mockPanelService.getOrGeneratePanel({
+      caseNumber: '001B',
+      pathKey: 'ROOT',
+      nodeKey: 'opening',
+    });
+    expect(afterReload.isLive).toBe(true);
+    expect(afterReload.source.uri).toBe(liveUri);
+    // Crucial: did NOT call live image generation a second time!
+    expect(liveGenerateCalls).toBe(1);
+
+    // And instant check now hits the hydrated cache immediately (no INKING PANEL!)
+    const instantAfterReload = mockPanelService.getInstantPanel({
+      caseNumber: '001B',
+      pathKey: 'ROOT',
+      nodeKey: 'opening',
+    });
+    expect(instantAfterReload.isLive).toBe(true);
+    expect(instantAfterReload.source.uri).toBe(liveUri);
   });
 });
 

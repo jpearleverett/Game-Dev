@@ -13,7 +13,7 @@ import { COMIC_LOCATIONS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 
-export const INKING_TIMEOUT_MS = 18000;
+export const INKING_TIMEOUT_MS = 10000;
 
 const LOCATION_ROTATION = [
   'civic_archive',
@@ -82,7 +82,7 @@ function stableTextHash(input) {
 
 /**
  * Pick the most atmospheric bundled Marden location key from heading/caption/prose
- * keywords while avoiding repeating locations already shown in prior scenes.
+ * keywords while strictly avoiding repeating locations already shown in prior scenes.
  */
 export function pickLocationKeyFromContext({
   caption = '',
@@ -99,10 +99,13 @@ export function pickLocationKeyFromContext({
   const proseSlice = String(sceneText || '').slice(0, 1200);
   const normalizedHint = String(locationHint || '').trim().toLowerCase();
 
+  const eligibleRules = LOCATION_KEYWORD_RULES.filter((rule) => !excluded.has(rule.key));
+  const candidateRules = eligibleRules.length > 0 ? eligibleRules : LOCATION_KEYWORD_RULES;
+
   let bestKey = null;
   let bestScore = -Infinity;
 
-  for (const rule of LOCATION_KEYWORD_RULES) {
+  for (const rule of candidateRules) {
     // Keep fulton_exchange slightly lower-weighted on incidental mentions so specific
     // rooms/streets inside Fulton-adjacent scenes earn distinct noir panels.
     const isGenericFulton = rule.key === 'fulton_exchange';
@@ -121,17 +124,13 @@ export function pickLocationKeyFromContext({
       score += isGenericFulton ? 0.8 : 1.5;
     }
 
-    if (excluded.has(rule.key)) {
-      score -= 8;
-    }
-
     if (score > bestScore) {
       bestScore = score;
       bestKey = rule.key;
     }
   }
 
-  // If no strong keyword differentiated from already-excluded locations, pick a varied
+  // If no strong keyword differentiated among non-excluded locations, pick a varied
   // unused location deterministically from the scene context + index.
   if (!bestKey || bestScore <= 0) {
     const seed = stableTextHash(`${headingText}|${proseSlice.slice(0, 120)}|${sceneIndex}`);
@@ -217,6 +216,7 @@ export default function ComicPanelCard({
   sceneIndex = 0,
   excludeLocationKeys = null,
   isFallbackArt = false,
+  isLivePanel = false,
   inkingTimeoutMs = INKING_TIMEOUT_MS,
   anomalyLevel = 'none',
   aspectRatio = 3 / 4,
@@ -278,6 +278,15 @@ export default function ComicPanelCard({
     ? effectiveFallbackSource.uri
     : effectiveFallbackSource;
 
+  const hasCompletedGeneratedUri = Boolean(
+    isLivePanel
+    || (
+      !isFallbackArt
+      && typeof sourceKey === 'string'
+      && /^data:image\//i.test(sourceKey)
+    ),
+  );
+
   useEffect(() => {
     setPrimaryError(false);
   }, [sourceKey]);
@@ -286,10 +295,10 @@ export default function ComicPanelCard({
     setFallbackError(false);
   }, [fallbackKey]);
 
-  // Cap the INKING PANEL... badge so it can never linger indefinitely if image
+  // Cap the INKING PANEL... pill at 10s so it can never linger indefinitely if image
   // generation stalls or fails silently in offline/web environments.
   useEffect(() => {
-    if (!isInking) {
+    if (!isInking || hasCompletedGeneratedUri) {
       setInkingTimedOut(false);
       return undefined;
     }
@@ -299,9 +308,9 @@ export default function ComicPanelCard({
       setInkingTimedOut(true);
     }, timeoutMs);
     return () => clearTimeout(timer);
-  }, [isInking, sourceKey, inkingTimeoutMs]);
+  }, [isInking, hasCompletedGeneratedUri, sourceKey, inkingTimeoutMs]);
 
-  const effectiveInking = Boolean(isInking && !inkingTimedOut);
+  const effectiveInking = Boolean(isInking && !inkingTimedOut && !hasCompletedGeneratedUri);
 
   useEffect(() => {
     if (!effectiveInking || reducedMotion) {
@@ -344,7 +353,7 @@ export default function ComicPanelCard({
     ? [fullBleed ? styles.viewportBleed : styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
     : [fullBleed ? styles.viewportBleed : styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
 
-  const hasRightBadge = Boolean(effectiveInking || (showInspectHint && onPress));
+  const hasRightBadge = Boolean(showInspectHint && onPress);
   const showTopRow = !compact && Boolean((!fullBleed && issueTag) || hasRightBadge);
 
   const content = (
@@ -394,14 +403,7 @@ export default function ComicPanelCard({
               <View style={styles.topRowSpacer} />
             )}
 
-            {effectiveInking ? (
-              <Animated.View style={[styles.inkingBadge, { opacity: pulse, borderColor: theme.badgeAccent }]}>
-                <View style={[styles.inkingDot, { backgroundColor: theme.badgeAccent }]} />
-                <Text style={[styles.inkingText, { color: theme.badgeAccent }]} numberOfLines={1}>
-                  INKING PANEL...
-                </Text>
-              </Animated.View>
-            ) : showInspectHint && onPress ? (
+            {showInspectHint && onPress ? (
               <View style={fullBleed ? styles.zoomChip : styles.inspectHint}>
                 <Text style={styles.inspectHintText} numberOfLines={1}>
                   {fullBleed ? '⤢ ZOOM' : 'TAP TO INSPECT'}
@@ -409,6 +411,22 @@ export default function ComicPanelCard({
               </View>
             ) : null}
           </View>
+        ) : null}
+
+        {effectiveInking && !compact ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.inkingCornerPill,
+              caption ? styles.inkingCornerPillAboveCaption : styles.inkingCornerPillBottom,
+              { opacity: pulse, borderColor: `${theme.badgeAccent}88` },
+            ]}
+          >
+            <View style={[styles.inkingDot, { backgroundColor: theme.badgeAccent }]} />
+            <Text style={[styles.inkingText, { color: theme.badgeAccent }]} numberOfLines={1}>
+              INKING PANEL...
+            </Text>
+          </Animated.View>
         ) : null}
 
         {caption && !compact ? (
@@ -516,16 +534,23 @@ const styles = StyleSheet.create({
     color: COLORS.amberLight,
     textTransform: 'uppercase',
   },
-  inkingBadge: {
-    flexShrink: 0,
+  inkingCornerPill: {
+    position: 'absolute',
+    right: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(12, 10, 8, 0.88)',
-    paddingHorizontal: 9,
+    backgroundColor: 'rgba(12, 10, 8, 0.84)',
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
-    borderRadius: 2,
+    borderRadius: 999,
+  },
+  inkingCornerPillBottom: {
+    bottom: 10,
+  },
+  inkingCornerPillAboveCaption: {
+    bottom: 58,
   },
   inkingDot: {
     width: 6,
@@ -534,8 +559,8 @@ const styles = StyleSheet.create({
   },
   inkingText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1.1,
+    fontSize: 9.5,
+    letterSpacing: 1,
   },
   inspectHint: {
     flexShrink: 0,

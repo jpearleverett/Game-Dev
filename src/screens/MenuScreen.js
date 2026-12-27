@@ -64,13 +64,56 @@ export default function MenuScreen({
 
   return (
     <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>
-      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-        <SecondaryButton label="Back" arrow onPress={onBack} />
+      <View style={styles.stickyHeader} testID="menu-sticky-header">
+        <SecondaryButton label="Back" arrow size="compact" onPress={onBack} />
+        <Text style={styles.stickyHeaderTitle} numberOfLines={1}>FIELD MANUAL</Text>
+        <View style={styles.stickyHeaderSpacer} />
+      </View>
 
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+      >
         <Stagger reducedMotion={reducedMotion} distance={14}>
         <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>FIELD MANUAL</Text>
+          <Text style={styles.eyebrow}>MARDEN FIELD MANUAL</Text>
           <Text style={styles.title}>MENU</Text>
+        </View>
+
+        <View style={styles.section} testID="field-guide-section">
+          <Text style={styles.sectionTitle}>
+            <MaterialCommunityIcons name="compass-outline" size={16} color={COLORS.amberLight} /> Field Guide · How to Play
+          </Text>
+          <View style={styles.guideList}>
+            <View style={styles.guideRow}>
+              <MaterialCommunityIcons name="gesture-tap" size={18} color={COLORS.underCyan} style={styles.guideIcon} />
+              <View style={styles.guideTextWrap}>
+                <Text style={styles.guideHeading}>Clues charge Under-Map Tools</Text>
+                <Text style={styles.guideCopy}>
+                  Tap glowing anomalies as you read to pin clues and charge tactical tools: Symbol = Bridge, Place = Clear, Person = Freeze, Phenomenon = Purge.
+                </Text>
+              </View>
+            </View>
+            <View style={styles.guideRow}>
+              <MaterialCommunityIcons name="vector-polyline" size={18} color={COLORS.amberLight} style={styles.guideIcon} />
+              <View style={styles.guideTextWrap}>
+                <Text style={styles.guideHeading}>Lines vs. Crimson Drift</Text>
+                <Text style={styles.guideCopy}>
+                  Trace non-crossing ley-lines between matching landmarks before crimson surges reach them. Locked lines wall off breaches, and relays recharge a tool.
+                </Text>
+              </View>
+            </View>
+            <View style={styles.guideRow}>
+              <MaterialCommunityIcons name="scale-balance" size={18} color={COLORS.underViolet} style={styles.guideIcon} />
+              <View style={styles.guideTextWrap}>
+                <Text style={styles.guideHeading}>Issue Parts A, B, and C Theory</Text>
+                <Text style={styles.guideCopy}>
+                  Parts A and B close with an Under-Map descent. Part C ends at the Theory board, where you seal a belief Marden will test next issue.
+                </Text>
+              </View>
+            </View>
+          </View>
         </View>
 
         <View style={styles.section}>
@@ -162,15 +205,42 @@ export default function MenuScreen({
 }
 
 const styles = StyleSheet.create({
-    surface: {
-      paddingHorizontal: SPACING.sm,
-    },
-    container: {
-      flexGrow: 1,
-      paddingHorizontal: SPACING.sm,
-      paddingVertical: SPACING.xl,
-      gap: SPACING.xl,
-    },
+  surface: {
+    paddingHorizontal: SPACING.sm,
+    paddingTop: 0,
+  },
+  stickyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(245, 230, 205, 0.12)',
+    backgroundColor: 'rgba(13, 11, 10, 0.88)',
+    zIndex: 10,
+  },
+  stickyHeaderTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.monoBold,
+    fontSize: FONT_SIZES.xs,
+    letterSpacing: 3,
+    color: COLORS.accentSecondary,
+  },
+  stickyHeaderSpacer: {
+    width: 68,
+  },
+  scroll: {
+    flex: 1,
+  },
+  container: {
+    flexGrow: 1,
+    paddingHorizontal: SPACING.sm,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.xxl,
+    gap: SPACING.xl,
+  },
   titleBlock: { gap: 2 },
   eyebrow: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZES.xs, letterSpacing: 4, color: COLORS.accentSecondary, textTransform: 'uppercase' },
   title: {
@@ -196,6 +266,33 @@ const styles = StyleSheet.create({
     color: COLORS.accentSecondary,
     letterSpacing: 2.5,
     textTransform: 'uppercase',
+  },
+  guideList: {
+    gap: SPACING.md,
+    marginTop: SPACING.xs,
+  },
+  guideRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+  },
+  guideIcon: {
+    marginTop: 2,
+  },
+  guideTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  guideHeading: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.offWhite,
+  },
+  guideCopy: {
+    fontFamily: FONTS.primary,
+    fontSize: FONT_SIZES.sm,
+    lineHeight: LINE_HEIGHTS.normal,
+    color: COLORS.textSecondary,
   },
   body: {
     fontFamily: FONTS.primary,

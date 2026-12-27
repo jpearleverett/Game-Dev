@@ -14,7 +14,7 @@
  * Pure JS, zero React Native dependencies, 100% deterministic for a given seed.
  */
 
-import { FRAGMENT_KIND, isMotif, normalizeUnderMap } from '../data/underMap';
+import { FRAGMENT_KIND, normalizeUnderMap } from '../data/underMap';
 
 const relationKey = (a, b) => {
   const sa = String(a || '');
@@ -29,6 +29,10 @@ export const CELL = {
   BREACH: 'breach',
   CRIMSON: 'crimson',
 };
+
+export const STORY_TOOL_CLUE_CAP = 2;
+export const STORY_TOOL_MAX_CAP = 3;
+export const MAX_UNDO_HISTORY = 5;
 
 export const TOOL_IDS = ['bridge', 'clear', 'freeze', 'purge'];
 
@@ -57,7 +61,7 @@ export const TOOL_META = {
     icon: 'snowflake',
     kind: FRAGMENT_KIND.PERSON,
     color: '#F48A78',
-    shortDesc: 'Stall The Other Reader on your next lock.',
+    shortDesc: 'Stall all crimson breaches on your next lock.',
     needsTarget: false,
   },
   purge: {
@@ -66,7 +70,7 @@ export const TOOL_META = {
     icon: 'fire',
     kind: FRAGMENT_KIND.PHENOMENON,
     color: '#A78BFA',
-    shortDesc: 'Burn away 1 crimson tile or stun an active breach.',
+    shortDesc: 'Erase crimson ink, rescue a claimed landmark, or stun 1 breach for 2 locks.',
     needsTarget: true,
   },
 };
@@ -121,35 +125,62 @@ const KIND_ICON = {
   [FRAGMENT_KIND.PHENOMENON]: 'shimmer',
 };
 
+/**
+ * Category-aware Marden noir micro-revelation pools (zero em dashes, zero Mad-Libs).
+ * Spatial prepositions ("Beneath", "alley linking") appear ONLY in the `place` pool
+ * when BOTH landmarks are physical places.
+ */
+export const DRIFT_REVELATION_POOLS = {
+  place: [
+    (a, b) => `The alley linking "${a}" to "${b}" never appears on the city plat, yet both keys fit its lock.`,
+    (a, b) => `Beneath "${a}", a bricked drainage tunnel runs straight toward "${b}" in damp silver chalk.`,
+    (a, b) => `Follow the cold draft out of "${a}" toward "${b}" and the masonry yields a doorway nobody remembers.`,
+    (a, b) => `The courier route between "${a}" and "${b}" was sealed in 1952, yet fresh rain tracks cross it nightly.`,
+    (a, b) => `Night watchmen swear the harbor fog lifts first along the street joining "${a}" and "${b}".`,
+    (a, b) => `At low tide, the storm drains under "${a}" echo every footstep crossing "${b}".`,
+  ],
+  person: [
+    (person, item) => `Old annex clerks filed "${person}" alongside "${item}" in a folder nobody was meant to open.`,
+    (person, item) => `Every margin note naming "${person}" circles back to "${item}" in ink that refuses to fade.`,
+    (person, item) => `Ray's ledger ties "${person}" directly to "${item}", three nights before the harbor bell failed.`,
+    (person, item) => `Whoever crossed "${person}" off the 1952 roll left "${item}" pinned to the back of the sheet.`,
+    (person, item) => `Mention "${person}" near the docks and the room goes quiet the instant "${item}" comes up.`,
+    (person, item) => `Nothing in the city register connects "${person}" to "${item}", yet both carry the same annex mark.`,
+  ],
+  symbol: [
+    (a, b) => `Under a tilted desk lamp, "${a}" and "${b}" reveal the same salt-rimmed municipal watermark.`,
+    (a, b) => `Catalog slips pair "${a}" with "${b}" under a clerk's stamp dated a week ahead of tonight.`,
+    (a, b) => `Set "${a}" beside "${b}" on the blotter and the silver ink settles into a forgotten street grid.`,
+    (a, b) => `Both "${a}" and "${b}" bear the crescent punch used on sealed 1952 waterfront transfers.`,
+    (a, b) => `Line up "${a}" against "${b}" and the censored margin note finishes its own sentence.`,
+    (a, b) => `Archive receipts tie "${a}" directly to "${b}", though neither entry survived the civic audit.`,
+  ],
+  phenomenon: [
+    (a, b) => `Whenever "${a}" surfaces in the harbor fog, "${b}" answers three seconds out of step with the clock.`,
+    (a, b) => `Marden's tide tables skip the exact minute when "${a}" coincides with "${b}".`,
+    (a, b) => `Ray's field notes log "${a}" beside "${b}" every night the cannery turbines go quiet.`,
+    (a, b) => `The compass needle stops trembling the instant "${a}" aligns with "${b}" on the wet blueprint.`,
+    (a, b) => `Across the waterfront, gaslamps burn cooler whenever "${a}" overlaps with "${b}".`,
+    (a, b) => `Witnesses on the night ferry never mention "${a}" without recalling "${b}" in the same breath.`,
+  ],
+  general: [
+    (a, b) => `Case notes link "${a}" with "${b}" along a thread the civic archive tried to bury in 1952.`,
+    (a, b) => `Nothing on the surface map connects "${a}" to "${b}", which is precisely how you know the link holds.`,
+    (a, b) => `Pair "${a}" with "${b}" in the ledger and the missing quarter of Lower Marden snaps into focus.`,
+    (a, b) => `The ink joining "${a}" and "${b}" holds steady now, locking a stray fragment back into the record.`,
+    (a, b) => `Whoever redrew Marden's books kept "${a}" apart from "${b}", and still missed the seam between them.`,
+    (a, b) => `Cross-referencing "${a}" with "${b}" makes the margin notes break off mid-sentence.`,
+    (a, b) => `Once "${a}" locks into "${b}", the stray postmarks stop drifting out of sequence.`,
+    (a, b) => `On the blueprint, "${a}" and "${b}" balance each other like twin counterweights in an erased vault.`,
+  ],
+};
+
 export const DRIFT_REVELATION_TEMPLATES = [
-  (a, b) => `Between "${a}" and "${b}", the rain falls three seconds out of step with the harbor clock.`,
-  (a, b) => `Trace "${a}" back to "${b}" and the 1952 surveyor line refuses to stay erased.`,
-  (a, b) => `The street linking "${a}" to "${b}" never appears on the city plat, yet both keys fit its lock.`,
-  (a, b) => `Beneath "${a}", the drainage channel runs straight toward "${b}" in ink that will not dry.`,
-  (a, b) => `Every dead letter stamped near "${a}" passes under "${b}" before the morning ferry docks.`,
-  (a, b) => `Whatever Marden buried around "${a}" answers like a tuning fork whenever "${b}" is disturbed.`,
-  (a, b) => `Old harbor ledgers pair "${a}" with "${b}" under a clerk's signature dated a week from tonight.`,
-  (a, b) => `Follow the cold draft from "${a}" to "${b}" and the brick wall yields a doorway no resident remembers.`,
-  (a, b) => `At low tide, the conduit connecting "${a}" and "${b}" hums louder than the cannery turbines.`,
-  (a, b) => `Someone crossed "${a}" off the annex register the exact night "${b}" first surfaced in the fog.`,
-  (a, b) => `Lay "${a}" beside "${b}" under lamplight and the silver watermark finally settles into a street name.`,
-  (a, b) => `Night watchmen swear the fog clears first along the alley joining "${a}" and "${b}".`,
-  (a, b) => `Both "${a}" and "${b}" carry the same salt-rimmed watermark used on sealed municipal transfers.`,
-  (a, b) => `When "${a}" locks into "${b}", the compass needle stops trembling and points straight into the masonry.`,
-  (a, b) => `The courier route between "${a}" and "${b}" was bricked over in '52, yet fresh footprints still cross it.`,
-  (a, b) => `Set "${a}" opposite "${b}" and the missing block of Lower Marden snaps back into alignment.`,
-  (a, b) => `Ray's field notes put "${a}" miles from "${b}", yet under the cobbles they share a single threshold.`,
-  (a, b) => `A whisper runs clean from "${a}" to "${b}" whenever the harbor bell strikes an hour not on the dial.`,
-  (a, b) => `Nothing in the civic archive ties "${a}" to "${b}", which is precisely how you know the link is real.`,
-  (a, b) => `Tilt the blueprint from "${a}" toward "${b}" and the erased basement corridor gleams pale gold.`,
-  (a, b) => `Whoever redrew Marden's waterfront tried to keep "${a}" apart from "${b}", and failed by half a block.`,
-  (a, b) => `From "${a}" to "${b}", every gaslamp along the seam burns cooler than the rain hitting its glass.`,
-  (a, b) => `The ink between "${a}" and "${b}" holds steady now, pinning a forgotten quarter back onto the map.`,
-  (a, b) => `Pair "${a}" with "${b}" and the stray postmarks stop drifting out of sequence.`,
-  (a, b) => `Under the storm grates, the copper wire running out of "${a}" terminates directly beneath "${b}".`,
-  (a, b) => `Marden's tide tables skip the minute when "${a}" aligns with "${b}", as if the city holds its breath.`,
-  (a, b) => `Pinning "${a}" to "${b}" forces the wet concrete beneath the docks to remember its older blueprint.`,
-  (a, b) => `Between "${a}" and "${b}", the Other Reader's margin notes break off mid-sentence.`,
+  ...DRIFT_REVELATION_POOLS.general,
+  ...DRIFT_REVELATION_POOLS.symbol,
+  ...DRIFT_REVELATION_POOLS.phenomenon,
+  ...DRIFT_REVELATION_POOLS.person,
+  ...DRIFT_REVELATION_POOLS.place,
 ];
 
 const PRACTICE_PAIRS = [
@@ -302,17 +333,35 @@ function shuffled(arr, rng) {
   return copy;
 }
 
-/** Board spec scaling cleanly across Acts 1-4 and Desk Daily/Practice modes. */
+/** Board spec scaling cleanly across Acts 1-4 (incl. 001A -> 001B escalation) and Desk Daily/Practice modes. */
 export function getBoardSpec({
   chapter = 1,
+  caseNumber = '',
+  subchapter = null,
   mode = 'story',
   availableRelations = 3,
   difficulty = 'standard',
 } = {}) {
   const ch = Number.isFinite(Number(chapter)) ? Math.max(1, Number(chapter)) : 1;
   const diff = difficulty === 'hard' ? 'hard' : 'standard';
+  const cn = String(caseNumber || '').trim().toUpperCase();
+  const parsedSub = Number.isFinite(Number(subchapter)) && subchapter !== null && subchapter !== ''
+    ? Number(subchapter)
+    : (cn.endsWith('C') ? 3 : cn.endsWith('B') ? 2 : 1);
 
   if (mode === 'daily') {
+    if (diff === 'hard') {
+      return {
+        size: 7,
+        targetPairs: 5,
+        breachCount: 2,
+        relayCount: 2,
+        barricadeCount: 5,
+        surgeSteps: 2,
+        difficulty: 'hard',
+        actLabel: 'DAILY DRIFT · 7×7 HARD',
+      };
+    }
     return {
       size: 6,
       targetPairs: 4,
@@ -320,8 +369,8 @@ export function getBoardSpec({
       relayCount: 1,
       barricadeCount: 4,
       surgeSteps: 2,
-      difficulty: diff,
-      actLabel: 'DAILY DRIFT',
+      difficulty: 'standard',
+      actLabel: 'DAILY DRIFT · 6×6',
     };
   }
   if (mode === 'practice') {
@@ -349,15 +398,27 @@ export function getBoardSpec({
     };
   }
   if (ch <= 1) {
+    if (cn.endsWith('B') || parsedSub >= 2) {
+      return {
+        size: 6,
+        targetPairs: 4,
+        breachCount: 1,
+        relayCount: 1,
+        barricadeCount: 4,
+        surgeSteps: 2,
+        difficulty: diff,
+        actLabel: 'ISSUE 01·B · 6×6',
+      };
+    }
     return {
       size: 5,
       targetPairs: 3,
       breachCount: 1,
-      relayCount: 0,
+      relayCount: 1,
       barricadeCount: 2,
       surgeSteps: 2,
       difficulty: diff,
-      actLabel: 'ACT I · 5×5',
+      actLabel: 'ISSUE 01·A · 5×5',
     };
   }
   if (ch <= 4) {
@@ -413,16 +474,45 @@ export function getBankedToolForDailyBonus(priorBonusCount = 0) {
 }
 
 /**
- * Derive tactical Clue Tool charges directly from the story fragments & motifs
- * Ray Coyle collected while reading (plus any banked daily bonus charge).
- *
- * Story mode is strictly earned from collected clue kinds, with a minimal
- * top-up to 2 total tools ONLY when 0-1 tools were earned (never a free 4-tool flood).
+ * Raw clue-earned tool counts (1 per distinct fragment of that kind, capped at
+ * `STORY_TOOL_CLUE_CAP = 2`), BEFORE minimal floor or daily banked bonuses.
  */
-export function computeToolLoadout(map, { dailyBonus = 0, mode = 'story' } = {}) {
+export function getClueToolCounts(map) {
   const m = normalizeUnderMap(map);
   const frags = Array.isArray(m.fragments) ? m.fragments : [];
 
+  const countKind = (kind) => {
+    const seen = new Set();
+    let count = 0;
+    for (const f of frags) {
+      if (!f || f.kind !== kind) continue;
+      const key = f.id || f.label || `idx_${count}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      count += 1;
+    }
+    return Math.min(STORY_TOOL_CLUE_CAP, count);
+  };
+
+  return {
+    bridge: countKind(FRAGMENT_KIND.SYMBOL),
+    clear: countKind(FRAGMENT_KIND.PLACE),
+    freeze: countKind(FRAGMENT_KIND.PERSON),
+    purge: countKind(FRAGMENT_KIND.PHENOMENON),
+  };
+}
+
+/**
+ * Single source of truth for tactical Clue Tool charges across CaseFileScreen & UnderMapScreen.
+ *
+ * For `mode === 'story'`:
+ *  - Grants 1 charge per distinct fragment of that kind in `map.fragments`,
+ *    capped at `STORY_TOOL_CLUE_CAP` (2) from clues.
+ *  - Applies a minimal floor of 2 total tools (`1 purge, 1 bridge`) ONLY when
+ *    total clue-earned tools < 2.
+ *  - Adds Daily banked bonus (`+1` alternating `purge` / `bridge`), capped at `STORY_TOOL_MAX_CAP` (3).
+ */
+export function computeToolLoadout(map, { dailyBonus = 0, mode = 'story' } = {}) {
   let bridge = 0;
   let clear = 0;
   let freeze = 0;
@@ -435,20 +525,13 @@ export function computeToolLoadout(map, { dailyBonus = 0, mode = 'story' } = {})
     freeze = 1;
     purge = 1;
   } else {
-    const countKind = (kind) => frags.filter((f) => f && f.kind === kind).length;
-    const motifKind = (kind) => frags.filter((f) => f && f.kind === kind && isMotif(f)).length;
+    const earned = getClueToolCounts(map);
+    bridge = earned.bridge;
+    clear = earned.clear;
+    freeze = earned.freeze;
+    purge = earned.purge;
 
-    bridge = countKind(FRAGMENT_KIND.SYMBOL) > 0 ? 1 : 0;
-    clear = countKind(FRAGMENT_KIND.PLACE) > 0 ? 1 : 0;
-    freeze = countKind(FRAGMENT_KIND.PERSON) > 0 ? 1 : 0;
-    purge = countKind(FRAGMENT_KIND.PHENOMENON) > 0 ? 1 : 0;
-
-    if (motifKind(FRAGMENT_KIND.SYMBOL) > 0) bridge += 1;
-    if (motifKind(FRAGMENT_KIND.PLACE) > 0) clear += 1;
-    if (motifKind(FRAGMENT_KIND.PERSON) > 0) freeze += 1;
-    if (motifKind(FRAGMENT_KIND.PHENOMENON) > 0) purge += 1;
-
-    // Minimal floor of 2 total tools ONLY when player pinned 0-1 tool-bearing clues.
+    // Minimal floor of 2 total tools ONLY when total clue-earned tools < 2.
     let total = bridge + clear + freeze + purge;
     if (total < 2 && purge === 0) {
       purge = 1;
@@ -468,17 +551,57 @@ export function computeToolLoadout(map, { dailyBonus = 0, mode = 'story' } = {})
   }
 
   return {
-    bridge: Math.min(3, bridge),
-    clear: Math.min(3, clear),
-    freeze: Math.min(3, freeze),
-    purge: Math.min(3, purge),
+    bridge: Math.min(STORY_TOOL_MAX_CAP, bridge),
+    clear: Math.min(STORY_TOOL_MAX_CAP, clear),
+    freeze: Math.min(STORY_TOOL_MAX_CAP, freeze),
+    purge: Math.min(STORY_TOOL_MAX_CAP, purge),
   };
 }
 
-/** Deterministic atmospheric Marden noir revelation for non-story drift pairs. */
-export function formatDriftRevelation(aLabel, bLabel, seed = '') {
-  const idx = hashSeed(`${seed}|${aLabel}|${bLabel}`) % DRIFT_REVELATION_TEMPLATES.length;
-  return DRIFT_REVELATION_TEMPLATES[idx](aLabel, bLabel);
+/**
+ * Select a kind-appropriate pool and clean argument ordering for non-story drift truths
+ * so dates/people/symbols NEVER get slotted into spatial phrases like "Beneath Margot Perrin".
+ */
+function resolveDriftPoolAndArgs(aLabel, bLabel, aKind = null, bKind = null) {
+  if (aKind === FRAGMENT_KIND.PLACE && bKind === FRAGMENT_KIND.PLACE) {
+    return { pool: [...DRIFT_REVELATION_POOLS.place, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (aKind === FRAGMENT_KIND.PERSON && bKind === FRAGMENT_KIND.PERSON) {
+    return { pool: [...DRIFT_REVELATION_POOLS.person, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (aKind === FRAGMENT_KIND.PERSON) {
+    return { pool: [...DRIFT_REVELATION_POOLS.person, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (bKind === FRAGMENT_KIND.PERSON) {
+    return { pool: [...DRIFT_REVELATION_POOLS.person, ...DRIFT_REVELATION_POOLS.general], first: bLabel, second: aLabel };
+  }
+  if (aKind === FRAGMENT_KIND.PHENOMENON && bKind === FRAGMENT_KIND.PHENOMENON) {
+    return { pool: [...DRIFT_REVELATION_POOLS.phenomenon, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (aKind === FRAGMENT_KIND.SYMBOL && bKind === FRAGMENT_KIND.SYMBOL) {
+    return { pool: [...DRIFT_REVELATION_POOLS.symbol, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (aKind === FRAGMENT_KIND.PHENOMENON) {
+    return { pool: [...DRIFT_REVELATION_POOLS.phenomenon, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (bKind === FRAGMENT_KIND.PHENOMENON) {
+    return { pool: [...DRIFT_REVELATION_POOLS.phenomenon, ...DRIFT_REVELATION_POOLS.general], first: bLabel, second: aLabel };
+  }
+  if (aKind === FRAGMENT_KIND.SYMBOL) {
+    return { pool: [...DRIFT_REVELATION_POOLS.symbol, ...DRIFT_REVELATION_POOLS.general], first: aLabel, second: bLabel };
+  }
+  if (bKind === FRAGMENT_KIND.SYMBOL) {
+    return { pool: [...DRIFT_REVELATION_POOLS.symbol, ...DRIFT_REVELATION_POOLS.general], first: bLabel, second: aLabel };
+  }
+  // Safe fallback for missing/unknown kinds: universal general dossier pool (never spatial!)
+  return { pool: DRIFT_REVELATION_POOLS.general, first: aLabel, second: bLabel };
+}
+
+/** Deterministic category-aware atmospheric Marden noir revelation for non-story drift pairs. */
+export function formatDriftRevelation(aLabel, bLabel, seed = '', aKind = null, bKind = null) {
+  const { pool, first, second } = resolveDriftPoolAndArgs(aLabel, bLabel, aKind, bKind);
+  const idx = hashSeed(`${seed}|${aLabel}|${bLabel}|${aKind || ''}|${bKind || ''}`) % pool.length;
+  return pool[idx](first, second);
 }
 
 /**
@@ -534,8 +657,7 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
   if (picked.length < targetPairs) {
     const rng = createRng(`${seed}_practice_pairs`);
     const pool = shuffled(PRACTICE_PAIRS, rng);
-    const driftTemplates = shuffled(DRIFT_REVELATION_TEMPLATES, rng);
-    let driftIdx = 0;
+    const usedTruths = new Set(picked.map((p) => p.revelation));
 
     const usedFragLabels = new Set();
     picked.forEach((p) => {
@@ -553,8 +675,22 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
         const fb = spareFrags.shift();
         usedFragLabels.add(fa.label);
         usedFragLabels.add(fb.label);
-        const tmpl = driftTemplates[driftIdx % driftTemplates.length];
-        driftIdx += 1;
+        const { pool: kindPool, first, second } = resolveDriftPoolAndArgs(
+          fa.label,
+          fb.label,
+          fa.kind,
+          fb.kind,
+        );
+        const startIdx = hashSeed(`${seed}|${idx}|${fa.label}|${fb.label}`) % kindPool.length;
+        let revelation = kindPool[startIdx](first, second);
+        for (let step = 0; step < kindPool.length; step += 1) {
+          const cand = kindPool[(startIdx + step) % kindPool.length](first, second);
+          if (!usedTruths.has(cand)) {
+            revelation = cand;
+            break;
+          }
+        }
+        usedTruths.add(revelation);
         picked.push({
           pairId: `drift_${idx}_${fa.id}`,
           relationId: null,
@@ -568,7 +704,7 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
           bDetail: fb.detail || 'A drifting echo on the Under-Map.',
           aKind: fa.kind,
           bKind: fb.kind,
-          revelation: tmpl(fa.label, fb.label),
+          revelation,
           scope: 'drift',
         });
       } else {
@@ -588,6 +724,7 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
         }
         usedFragLabels.add(template.aLabel);
         usedFragLabels.add(template.bLabel);
+        usedTruths.add(template.revelation);
         picked.push({
           pairId: `synth_${idx}_${poolIdx}`,
           relationId: null,
@@ -616,6 +753,7 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
       glow: palette.glow,
       bg: palette.bg,
       glyph: palette.glyph,
+      pairIcon: palette.icon,
       aIcon: KIND_ICON[pair.aKind] || palette.icon,
       bIcon: KIND_ICON[pair.bKind] || palette.icon,
     };
@@ -624,8 +762,9 @@ export function selectBoardPairs(map, { targetPairs = 3, mode = 'story', seed = 
 
 /**
  * Carve `pairCount` guaranteed disjoint, non-crossing twisting solution paths
- * on a `size x size` grid. Returns array of paths, where each path is
- * `[{ r, c }, ...]` of length >= 4 with endpoints at Manhattan distance >= 2.
+ * on a `size x size` grid while preserving interior free cells for multi-exit breaches.
+ * Returns array of paths, where each path is `[{ r, c }, ...]` of length >= 4
+ * with endpoints at Manhattan distance >= 2.
  */
 function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3) {
   const minLen = size <= 5 ? 4 : (size === 6 && pairCount >= 4 ? 4 : 5);
@@ -635,8 +774,9 @@ function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3) {
       ? (pairCount >= 4 ? 7 : 9)
       : (pairCount >= 5 ? 8 : 10);
   const requiredFree = Math.max(3, minFreeCells);
+  const minNeededInterior = size >= 7 ? 2 : 1;
   let best = null;
-  let bestScore = -1;
+  let bestScore = -Infinity;
 
   const allCells = [];
   for (let r = 0; r < size; r += 1) {
@@ -645,7 +785,7 @@ function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3) {
     }
   }
 
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 96; attempt += 1) {
     const used = new Set();
     const routes = [];
     let ok = true;
@@ -720,11 +860,24 @@ function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3) {
     const freeCount = size * size - used.size;
     if (freeCount < requiredFree) continue;
 
+    // Count free interior cells so Crimson Breach(es) can spawn on >= 3-exit interior streets
+    let interiorFreeCount = 0;
+    for (let r = 1; r <= size - 2; r += 1) {
+      for (let c = 1; c <= size - 2; c += 1) {
+        if (!used.has(cellKey(r, c))) interiorFreeCount += 1;
+      }
+    }
+
     const minDist = Math.min(...routes.map((rt) => rt.dist));
     const totalTurns = routes.reduce((acc, rt) => acc + rt.turns, 0);
     const idealFree = Math.round(size * size * 0.3);
     const freeScore = Math.max(0, 12 - Math.abs(freeCount - idealFree));
-    const score = minDist * 6 + totalTurns * 3 + freeScore;
+    const interiorBonus = interiorFreeCount >= minNeededInterior
+      ? 60 + Math.min(4, interiorFreeCount) * 8
+      : interiorFreeCount > 0
+        ? 30
+        : -120;
+    const score = minDist * 6 + totalTurns * 3 + freeScore + interiorBonus;
 
     if (score > bestScore) {
       bestScore = score;
@@ -801,47 +954,136 @@ function bfsShortestPath(size, startCells, targetSet, wallSet) {
 }
 
 /**
- * Compute The Other Reader's *Into the Breach*-style telegraphed next surge.
- * Shows the exact 1..`surgeSteps` cells the crimson ink will claim next unless
- * blocked by a locked conduit, frozen, or purged.
- *
- * `contained` is strictly true ONLY when active unlinked pairs remain (`activePairs.length > 0`)
- * AND every breach / crimson tile is genuinely walled off from all remaining unlinked anchors.
+ * Assign each `CELL.CRIMSON` tile to its nearest `CELL.BREACH` via multi-source BFS
+ * through crimson cells so dual-breach boards attribute spread accurately even when
+ * one breach is stunned.
+ */
+function buildBreachSourceMap(size, cells, breachCells) {
+  const sourceMap = new Map();
+  const ownerByKey = new Map();
+  const queue = [];
+
+  for (const b of breachCells) {
+    const bk = cellKey(b.r, b.c);
+    sourceMap.set(bk, [{ r: b.r, c: b.c }]);
+    ownerByKey.set(bk, bk);
+    queue.push({ r: b.r, c: b.c, owner: bk });
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head];
+    head += 1;
+    for (const d of DIRS) {
+      const nr = cur.r + d.dr;
+      const nc = cur.c + d.dc;
+      if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+      if (cells[nr][nc] !== CELL.CRIMSON) continue;
+      const nk = cellKey(nr, nc);
+      if (ownerByKey.has(nk)) continue;
+      ownerByKey.set(nk, cur.owner);
+      sourceMap.get(cur.owner).push({ r: nr, c: nc });
+      queue.push({ r: nr, c: nc, owner: cur.owner });
+    }
+  }
+
+  // Assign any disconnected orphan crimson cells (e.g., severed by PURGE) to closest breach
+  const orphanCrimson = [];
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      if (cells[r][c] !== CELL.CRIMSON) continue;
+      const k = cellKey(r, c);
+      if (!ownerByKey.has(k)) orphanCrimson.push({ r, c });
+    }
+  }
+
+  return { sourceMap, orphanCrimson };
+}
+
+/**
+ * Compute Crimson Drift's *Into the Breach*-style telegraphed next surge for EVERY breach.
+ * Returns:
+ *  - `breachTelegraphs`: per-breach `{ breachKey, r, c, steps, targetPairId, distance, contained, stunned, stunnedTurns }`
+ *  - `allSteps`: flattened & deduped next-step annotations across ALL active unstunned uncontained breaches
+ *  - `steps`: primary (most urgent) breach's 1..`surgeSteps` steps (backwards-compatible)
+ *  - `contained`: strictly true ONLY when active unlinked pairs remain AND every breach is
+ *    genuinely walled off (NOT merely frozen or stunned).
  */
 export function computeRivalTelegraph(state) {
-  const { size, cells, pairs, lockedPaths, claimedByRival, rivalFrozenTurns, surgeSteps = 2 } = state;
+  const {
+    size,
+    cells,
+    pairs,
+    lockedPaths = {},
+    claimedByRival = {},
+    rivalFrozenTurns = 0,
+    stunnedBreaches = {},
+    surgeSteps = 2,
+  } = state;
 
-  const activePairs = pairs.filter((p) => !lockedPaths[p.pairId] && !claimedByRival[p.pairId]);
-  if (activePairs.length === 0 || (state.status && state.status !== 'playing')) {
-    return { frozen: false, contained: false, steps: [], targetKeys: [], threatenedPairId: null };
-  }
-
-  if (rivalFrozenTurns > 0) {
-    return { frozen: true, contained: false, steps: [], targetKeys: [], threatenedPairId: null };
-  }
-
-  const crimsonSources = [];
+  const breachCells = [];
   const wallSet = new Set();
 
   for (let r = 0; r < size; r += 1) {
     for (let c = 0; c < size; c += 1) {
       const t = cells[r][c];
       const k = cellKey(r, c);
-      if (t === CELL.BREACH || t === CELL.CRIMSON) {
-        crimsonSources.push({ r, c });
+      if (t === CELL.BREACH) {
+        breachCells.push({ r, c });
       } else if (t === CELL.BLOCKED) {
         wallSet.add(k);
       }
     }
   }
 
-  // All locked conduit cells act as glowing walls against The Other Reader!
+  const makeEmptyBreachEntries = () => breachCells.map((b) => {
+    const bk = cellKey(b.r, b.c);
+    const stunnedTurns = Math.max(0, Math.floor(Number(stunnedBreaches?.[bk]) || 0));
+    return {
+      breachKey: bk,
+      r: b.r,
+      c: b.c,
+      steps: [],
+      targetPairId: null,
+      distance: null,
+      contained: false,
+      stunned: stunnedTurns > 0,
+      stunnedTurns,
+    };
+  });
+
+  const activePairs = pairs.filter((p) => !lockedPaths[p.pairId] && !claimedByRival[p.pairId]);
+  if (activePairs.length === 0 || (state.status && state.status !== 'playing')) {
+    return {
+      frozen: false,
+      contained: false,
+      steps: [],
+      allSteps: [],
+      breachTelegraphs: makeEmptyBreachEntries(),
+      targetKeys: [],
+      threatenedPairId: null,
+    };
+  }
+
+  if (rivalFrozenTurns > 0) {
+    return {
+      frozen: true,
+      contained: false,
+      steps: [],
+      allSteps: [],
+      breachTelegraphs: makeEmptyBreachEntries(),
+      targetKeys: [],
+      threatenedPairId: null,
+    };
+  }
+
+  // All locked conduit cells act as glowing walls against Crimson Drift!
   Object.values(lockedPaths).forEach((path) => {
     if (!Array.isArray(path)) return;
     path.forEach((pt) => wallSet.add(cellKey(pt.r, pt.c)));
   });
 
-  // Already-claimed anchor endpoints also act as static walls
+  // Already-claimed or locked anchor endpoints also act as static walls
   pairs.forEach((p) => {
     if (claimedByRival[p.pairId] || lockedPaths[p.pairId]) {
       wallSet.add(cellKey(p.a.r, p.a.c));
@@ -849,45 +1091,225 @@ export function computeRivalTelegraph(state) {
     }
   });
 
-  if (crimsonSources.length === 0) {
-    return { frozen: false, contained: true, steps: [], targetKeys: [], threatenedPairId: null };
-  }
-
   const anchorTargets = new Map();
   activePairs.forEach((p) => {
     anchorTargets.set(cellKey(p.a.r, p.a.c), p.pairId);
     anchorTargets.set(cellKey(p.b.r, p.b.c), p.pairId);
   });
-
   const targetSet = new Set(anchorTargets.keys());
-  const fullPath = bfsShortestPath(size, crimsonSources, targetSet, wallSet);
-  if (!fullPath || fullPath.length === 0) {
-    return { frozen: false, contained: true, steps: [], targetKeys: [], threatenedPairId: null };
+
+  const { sourceMap, orphanCrimson } = buildBreachSourceMap(size, cells, breachCells);
+
+  // Attach orphan crimson tiles to nearest unstunned breach (if any)
+  const unstunnedBreaches = breachCells.filter(
+    (b) => Math.max(0, Math.floor(Number(stunnedBreaches?.[cellKey(b.r, b.c)]) || 0)) === 0,
+  );
+  if (orphanCrimson.length > 0 && unstunnedBreaches.length > 0) {
+    for (const oc of orphanCrimson) {
+      let closest = unstunnedBreaches[0];
+      let bestDist = Infinity;
+      for (const ub of unstunnedBreaches) {
+        const d = Math.abs(ub.r - oc.r) + Math.abs(ub.c - oc.c);
+        if (d < bestDist) {
+          bestDist = d;
+          closest = ub;
+        }
+      }
+      sourceMap.get(cellKey(closest.r, closest.c)).push(oc);
+    }
   }
 
-  const steps = fullPath.slice(0, surgeSteps).map((seg) => {
-    const tk = cellKey(seg.to.r, seg.to.c);
+  const breachTelegraphs = breachCells.map((b) => {
+    const bk = cellKey(b.r, b.c);
+    const stunnedTurns = Math.max(0, Math.floor(Number(stunnedBreaches?.[bk]) || 0));
+    if (stunnedTurns > 0) {
+      return {
+        breachKey: bk,
+        r: b.r,
+        c: b.c,
+        steps: [],
+        targetPairId: null,
+        distance: null,
+        contained: false,
+        stunned: true,
+        stunnedTurns,
+      };
+    }
+
+    const sources = sourceMap.get(bk) || [{ r: b.r, c: b.c }];
+    const fullPath = bfsShortestPath(size, sources, targetSet, wallSet);
+    if (!fullPath || fullPath.length === 0) {
+      return {
+        breachKey: bk,
+        r: b.r,
+        c: b.c,
+        steps: [],
+        targetPairId: null,
+        distance: null,
+        contained: true,
+        stunned: false,
+        stunnedTurns: 0,
+      };
+    }
+
+    const steps = fullPath.slice(0, surgeSteps).map((seg, idx) => {
+      const tk = cellKey(seg.to.r, seg.to.c);
+      return {
+        from: seg.from,
+        to: seg.to,
+        key: tk,
+        dir: directionBetween(seg.from, seg.to),
+        order: idx + 1,
+        breachKey: bk,
+        willClaimPairId: anchorTargets.get(tk) || null,
+      };
+    });
+    const lastStep = fullPath[fullPath.length - 1];
+    const targetPairId = anchorTargets.get(cellKey(lastStep.to.r, lastStep.to.c)) || null;
+
     return {
-      from: seg.from,
-      to: seg.to,
-      key: tk,
-      dir: directionBetween(seg.from, seg.to),
-      willClaimPairId: anchorTargets.get(tk) || null,
+      breachKey: bk,
+      r: b.r,
+      c: b.c,
+      steps,
+      targetPairId,
+      distance: fullPath.length,
+      contained: false,
+      stunned: false,
+      stunnedTurns: 0,
     };
   });
 
-  const targetKeys = steps.map((s) => s.key);
-  const lastStep = fullPath[fullPath.length - 1];
-  const threatenedPairId = anchorTargets.get(cellKey(lastStep.to.r, lastStep.to.c)) || null;
+  // Fallback for synthetic crimson-only grids without CELL.BREACH cells
+  if (breachCells.length === 0) {
+    if (orphanCrimson.length === 0) {
+      return {
+        frozen: false,
+        contained: true,
+        steps: [],
+        allSteps: [],
+        breachTelegraphs: [],
+        targetKeys: [],
+        threatenedPairId: null,
+      };
+    }
+    const fullPath = bfsShortestPath(size, orphanCrimson, targetSet, wallSet);
+    if (!fullPath || fullPath.length === 0) {
+      return {
+        frozen: false,
+        contained: true,
+        steps: [],
+        allSteps: [],
+        breachTelegraphs: [],
+        targetKeys: [],
+        threatenedPairId: null,
+      };
+    }
+    const steps = fullPath.slice(0, surgeSteps).map((seg, idx) => {
+      const tk = cellKey(seg.to.r, seg.to.c);
+      return {
+        from: seg.from,
+        to: seg.to,
+        key: tk,
+        dir: directionBetween(seg.from, seg.to),
+        order: idx + 1,
+        breachKey: null,
+        willClaimPairId: anchorTargets.get(tk) || null,
+      };
+    });
+    const lastStep = fullPath[fullPath.length - 1];
+    return {
+      frozen: false,
+      contained: false,
+      steps,
+      allSteps: steps,
+      breachTelegraphs: [],
+      targetKeys: steps.map((s) => s.key),
+      threatenedPairId: anchorTargets.get(cellKey(lastStep.to.r, lastStep.to.c)) || null,
+      distanceToAnchor: fullPath.length,
+    };
+  }
 
+  const activeTelegraphs = breachTelegraphs
+    .filter((bt) => !bt.stunned && !bt.contained && bt.steps.length > 0)
+    .sort((a, b) => (a.distance - b.distance) || a.breachKey.localeCompare(b.breachKey));
+
+  const anyStunned = breachTelegraphs.some((bt) => bt.stunned);
+  if (activeTelegraphs.length === 0) {
+    return {
+      frozen: false,
+      contained: !anyStunned,
+      steps: [],
+      allSteps: [],
+      breachTelegraphs,
+      targetKeys: [],
+      threatenedPairId: null,
+    };
+  }
+
+  // Dedupe allSteps by target cellKey, preserving lowest step order (1 beats 2)
+  const stepByKey = new Map();
+  for (const bt of activeTelegraphs) {
+    for (const step of bt.steps) {
+      const existing = stepByKey.get(step.key);
+      if (!existing || step.order < existing.order) {
+        stepByKey.set(step.key, step);
+      }
+    }
+  }
+  const allSteps = Array.from(stepByKey.values()).sort(
+    (a, b) => (a.order - b.order) || a.key.localeCompare(b.key),
+  );
+
+  const primary = activeTelegraphs[0];
   return {
     frozen: false,
     contained: false,
-    steps,
-    targetKeys,
-    threatenedPairId,
-    distanceToAnchor: fullPath.length,
+    steps: primary.steps,
+    allSteps,
+    breachTelegraphs,
+    targetKeys: allSteps.map((s) => s.key),
+    threatenedPairId: primary.targetPairId,
+    distanceToAnchor: primary.distance,
   };
+}
+
+/**
+ * Count how many (breach, pair) combinations allow locking a SINGLE pair's carved
+ * solutionRoute to isolate that breach from all remaining pairs' anchors on Turn 1.
+ */
+function countSinglePairIsolations(size, breaches, pairs, wallSet) {
+  if (pairs.length <= 1 || breaches.length === 0) return 0;
+  let count = 0;
+  for (const b of breaches) {
+    for (const p of pairs) {
+      const otherAnchors = new Set();
+      for (const op of pairs) {
+        if (op.pairId === p.pairId) continue;
+        otherAnchors.add(cellKey(op.a.r, op.a.c));
+        otherAnchors.add(cellKey(op.b.r, op.b.c));
+      }
+      if (otherAnchors.size === 0) continue;
+      const wallsWithPair = new Set(wallSet);
+      p.solutionRoute.forEach((pt) => wallsWithPair.add(cellKey(pt.r, pt.c)));
+      const path = bfsShortestPath(size, [b], otherAnchors, wallsWithPair);
+      if (!path || path.length === 0) count += 1;
+    }
+  }
+  return count;
+}
+
+function countOpenNeighbors(size, cell, wallSet, breachKeySet) {
+  let open = 0;
+  for (const d of DIRS) {
+    const nr = cell.r + d.dr;
+    const nc = cell.c + d.dc;
+    if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+    const nk = cellKey(nr, nc);
+    if (wallSet.has(nk) || breachKeySet.has(nk)) continue;
+    open += 1;
+  }
+  return open;
 }
 
 /**
@@ -897,6 +1319,7 @@ export function buildUnderMapPuzzle({
   map,
   chapter = 1,
   caseNumber = '001A',
+  subchapter = null,
   mode = 'story', // 'story' | 'daily' | 'practice'
   difficulty = 'standard', // 'standard' | 'hard'
   seedSalt = 0,
@@ -909,7 +1332,14 @@ export function buildUnderMapPuzzle({
     return !conn || conn.foilClaimed || conn.unresolvedReading;
   }).length;
 
-  const spec = getBoardSpec({ chapter, mode, availableRelations: unmappedCount, difficulty });
+  const spec = getBoardSpec({
+    chapter,
+    caseNumber,
+    subchapter,
+    mode,
+    availableRelations: unmappedCount,
+    difficulty,
+  });
   const seed = spec.difficulty === 'hard'
     ? `${mode}_${caseNumber || '001A'}_ch${chapter}_s${seedSalt}_hard`
     : `${mode}_${caseNumber || '001A'}_ch${chapter}_s${seedSalt}`;
@@ -957,8 +1387,17 @@ export function buildUnderMapPuzzle({
     }
   }
 
-  // Place Crimson Breaches at fair tactical distance (>= 2 from nearest anchor)
+  const isInteriorCell = (pt) => (
+    pt.r >= 1 && pt.r <= spec.size - 2 && pt.c >= 1 && pt.c <= spec.size - 2
+  );
+  const isCornerCell = (pt) => (
+    (pt.r === 0 || pt.r === spec.size - 1) && (pt.c === 0 || pt.c === spec.size - 1)
+  );
+
+  // Place Crimson Breaches strictly preferring interior multi-exit cells (1..size-2)
+  // that cannot be trivially isolated on Move 1 by locking a single carved route!
   const breaches = [];
+  const emptyWalls = new Set();
   const breachCandidates = shuffled(freeCells, rng)
     .map((cell) => {
       let minAnchorDist = Infinity;
@@ -969,22 +1408,28 @@ export function buildUnderMapPuzzle({
           Math.abs(cell.r - p.b.r) + Math.abs(cell.c - p.b.c),
         );
       });
-      return { ...cell, minAnchorDist };
+      const interior = isInteriorCell(cell);
+      const corner = isCornerCell(cell);
+      const singlePairIso = countSinglePairIsolations(spec.size, [cell], pairs, emptyWalls);
+      const posScore = interior ? 240 : (corner ? -240 : 40);
+      const isoScore = singlePairIso === 0 ? 140 : -70 * singlePairIso;
+      const distScore = minAnchorDist === 3 ? 30 : minAnchorDist >= 4 ? 22 : minAnchorDist === 2 ? 12 : 1;
+      const totalScore = posScore + isoScore + distScore + rng() * 3;
+      return { ...cell, minAnchorDist, interior, corner, singlePairIso, totalScore };
     })
-    // Prefer distance 3 (dramatic 2-tile Turn 1 surge stopping 1 step shy of anchor -> fair response!)
-    .sort((x, y) => {
-      const score = (d) => (d === 3 ? 24 : d >= 4 ? 16 : d === 2 ? 10 : 1);
-      return score(y.minAnchorDist) - score(x.minAnchorDist);
-    });
+    .sort((x, y) => y.totalScore - x.totalScore);
 
   const usedSpecial = new Set();
+  const breachKeySet = new Set();
   for (const cand of breachCandidates) {
     if (breaches.length >= spec.breachCount) break;
     // Keep dual breaches spaced apart
     if (breaches.some((b) => Math.abs(b.r - cand.r) + Math.abs(b.c - cand.c) < 2)) continue;
     cells[cand.r][cand.c] = CELL.BREACH;
     breaches.push({ r: cand.r, c: cand.c });
-    usedSpecial.add(cellKey(cand.r, cand.c));
+    const k = cellKey(cand.r, cand.c);
+    usedSpecial.add(k);
+    breachKeySet.add(k);
   }
   // If spacing left us short of spec.breachCount, relax spacing so every requested breach spawns
   if (breaches.length < spec.breachCount) {
@@ -995,29 +1440,44 @@ export function buildUnderMapPuzzle({
       cells[cand.r][cand.c] = CELL.BREACH;
       breaches.push({ r: cand.r, c: cand.c });
       usedSpecial.add(k);
+      breachKeySet.add(k);
     }
   }
 
-  // Place Barricades strictly on remaining unused cells while guaranteeing that
-  // EVERY placed Crimson Breach retains a live BFS path to at least one unlinked anchor!
+  // Place Barricades strictly on remaining unused cells while guaranteeing:
+  //  1) EVERY placed Crimson Breach retains a live BFS path to at least one unlinked anchor (Turn 0)
+  //  2) EVERY interior breach keeps >= 3 open orthogonal exits (anti-Move-1 trivial containment)
+  //  3) Barricades do NOT introduce new single-pair Turn-1 breach isolation traps!
   const barricadePool = shuffled(
     freeCells.filter((cell) => !usedSpecial.has(cellKey(cell.r, cell.c))),
     rng,
   );
   const barricadeWalls = new Set();
+  let baselineIsoCount = countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls);
   let barricadesPlaced = 0;
   for (const cell of barricadePool) {
     if (barricadesPlaced >= spec.barricadeCount) break;
     const k = cellKey(cell.r, cell.c);
     barricadeWalls.add(k);
+
     const everyBreachLive = breaches.every((b) => {
       const path = bfsShortestPath(spec.size, [b], anchorSet, barricadeWalls);
       return Boolean(path && path.length > 0);
     });
-    if (!everyBreachLive) {
+    const exitsPreserved = breaches.every((b) => {
+      const openExits = countOpenNeighbors(spec.size, b, barricadeWalls, breachKeySet);
+      return isInteriorCell(b) ? openExits >= 3 : openExits >= 2;
+    });
+    const nextIsoCount = (everyBreachLive && exitsPreserved)
+      ? countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls)
+      : Infinity;
+
+    if (!everyBreachLive || !exitsPreserved || nextIsoCount > baselineIsoCount) {
       barricadeWalls.delete(k);
       continue;
     }
+
+    baselineIsoCount = nextIsoCount;
     cells[cell.r][cell.c] = CELL.BLOCKED;
     usedSpecial.add(k);
     barricadesPlaced += 1;
@@ -1065,6 +1525,9 @@ export function buildUnderMapPuzzle({
     claimedRelays: {},     // { "r,c": pairId }
     lockedPaths: {},       // { [pairId]: [{ r, c }, ...] }
     claimedByRival: {},    // { [pairId]: true }
+    stunnedBreaches: {},   // { "r,c": remainingLocks }
+    undoStack: [],         // bounded (MAX_UNDO_HISTORY) pre-action snapshots for 1-step UNDO
+    canUndo: false,
     draft: null,           // { pairId, path: [{ r, c }, ...] }
     activeTool: null,      // 'bridge' | 'clear' | 'freeze' | 'purge' | null
     tools,
@@ -1320,11 +1783,206 @@ export function cancelDraft(state) {
   return { ...state, draft: null };
 }
 
+/** Capture a compact immutable snapshot of mutable board state for 1-step UNDO. */
+function captureUndoSnapshot(state) {
+  const lockedPaths = {};
+  for (const [pid, path] of Object.entries(state.lockedPaths || {})) {
+    if (Array.isArray(path)) {
+      lockedPaths[pid] = path.map((pt) => ({ r: pt.r, c: pt.c }));
+    }
+  }
+  return {
+    cells: state.cells.map((row) => [...row]),
+    breaches: Array.isArray(state.breaches) ? state.breaches.map((b) => ({ r: b.r, c: b.c })) : [],
+    bridges: { ...(state.bridges || {}) },
+    claimedRelays: { ...(state.claimedRelays || {}) },
+    lockedPaths,
+    claimedByRival: { ...(state.claimedByRival || {}) },
+    stunnedBreaches: { ...(state.stunnedBreaches || {}) },
+    tools: {
+      bridge: state.tools?.bridge || 0,
+      clear: state.tools?.clear || 0,
+      freeze: state.tools?.freeze || 0,
+      purge: state.tools?.purge || 0,
+    },
+    rivalFrozenTurns: state.rivalFrozenTurns || 0,
+    turnsTaken: state.turnsTaken || 0,
+    toolsUsed: state.toolsUsed || 0,
+    lastEvent: state.lastEvent && typeof state.lastEvent === 'object' ? { ...state.lastEvent } : null,
+  };
+}
+
+function pushUndoSnapshot(state) {
+  const stack = Array.isArray(state.undoStack) ? state.undoStack : [];
+  return [...stack, captureUndoSnapshot(state)].slice(-MAX_UNDO_HISTORY);
+}
+
 /**
- * Lock a completed circuit, check Relay bonuses, then execute The Other Reader's
- * telegraphed crimson surge!
+ * Restore the most recent pre-move board snapshot (pair lock or tool execution),
+ * updating `canUndo` and recomputing telegraph & status cleanly.
+ */
+export function undoLastMove(state) {
+  if (!state || !Array.isArray(state.undoStack) || state.undoStack.length === 0) {
+    return state;
+  }
+  const prev = state.undoStack[state.undoStack.length - 1];
+  const remaining = state.undoStack.slice(0, -1);
+
+  const lockedPaths = {};
+  for (const [pid, path] of Object.entries(prev.lockedPaths || {})) {
+    if (Array.isArray(path)) {
+      lockedPaths[pid] = path.map((pt) => ({ r: pt.r, c: pt.c }));
+    }
+  }
+
+  return finalizeStatus({
+    ...state,
+    cells: prev.cells.map((row) => [...row]),
+    breaches: prev.breaches.map((b) => ({ r: b.r, c: b.c })),
+    bridges: { ...(prev.bridges || {}) },
+    claimedRelays: { ...(prev.claimedRelays || {}) },
+    lockedPaths,
+    claimedByRival: { ...(prev.claimedByRival || {}) },
+    stunnedBreaches: { ...(prev.stunnedBreaches || {}) },
+    tools: { ...(prev.tools || {}) },
+    rivalFrozenTurns: prev.rivalFrozenTurns || 0,
+    turnsTaken: prev.turnsTaken || 0,
+    toolsUsed: prev.toolsUsed || 0,
+    draft: null,
+    activeTool: null,
+    undoStack: remaining,
+    canUndo: remaining.length > 0,
+    lastEvent: {
+      type: 'undo',
+      tone: 'muted',
+      message: 'Last move undone.',
+    },
+  });
+}
+
+function tickStunnedBreaches(stunnedBreaches) {
+  const next = {};
+  for (const [bk, turns] of Object.entries(stunnedBreaches || {})) {
+    const remaining = Math.floor(Number(turns) || 0) - 1;
+    if (remaining > 0) {
+      next[bk] = remaining;
+    }
+  }
+  return next;
+}
+
+/**
+ * Advance Crimson Drift by one rival surge turn:
+ *  - Respects global `rivalFrozenTurns` (FREEZE stalls all breaches for 1 lock)
+ *  - Respects per-breach `stunnedBreaches` (PURGE stuns 1 breach for 2 locks)
+ *  - Advances EVERY active unstunned uncontained breach along its telegraphed steps
+ *    and decrements stunned breach counters cleanly.
+ */
+export function advanceRivalSurge(state, { pairId = null, relayAwarded = null } = {}) {
+  const unresolved = state.pairs.filter(
+    (p) => !state.lockedPaths?.[p.pairId] && !state.claimedByRival?.[p.pairId],
+  );
+  if (unresolved.length === 0) {
+    return finalizeStatus(state);
+  }
+
+  const nextStunned = tickStunnedBreaches(state.stunnedBreaches);
+
+  // Global FREEZE skips all breach surges for this lock
+  if ((state.rivalFrozenTurns || 0) > 0) {
+    return finalizeStatus({
+      ...state,
+      rivalFrozenTurns: Math.max(0, state.rivalFrozenTurns - 1),
+      stunnedBreaches: nextStunned,
+      lastEvent: {
+        type: 'rival_frozen_skip',
+        pairId,
+        tone: 'cyan',
+        relayAwarded,
+        message: 'Circuit locked · Crimson Drift stayed frozen.',
+      },
+    });
+  }
+
+  // Recompute per-breach telegraphs with the NEW locked conduit acting as a wall
+  const surgePlan = computeRivalTelegraph(state);
+  const activeBreaches = (surgePlan.breachTelegraphs || []).filter(
+    (bt) => !bt.stunned && !bt.contained && bt.steps.length > 0,
+  );
+  const hasSyntheticSteps = activeBreaches.length === 0
+    && (surgePlan.breachTelegraphs || []).length === 0
+    && (surgePlan.steps || []).length > 0;
+
+  if (activeBreaches.length === 0 && !hasSyntheticSteps) {
+    const anyWasStunned = (surgePlan.breachTelegraphs || []).some((bt) => bt.stunned);
+    return finalizeStatus({
+      ...state,
+      stunnedBreaches: nextStunned,
+      lastEvent: anyWasStunned
+        ? {
+            type: 'rival_stunned_skip',
+            pairId,
+            tone: 'violet',
+            relayAwarded,
+            message: 'Circuit locked · Stunned breach held back.',
+          }
+        : {
+            type: 'rival_contained',
+            pairId,
+            tone: 'amber',
+            relayAwarded,
+            message: 'Rival Breach walled off! Route the remaining streets freely.',
+          },
+    });
+  }
+
+  const nextCells = state.cells.map((row) => [...row]);
+  const nextClaimedByRival = { ...(state.claimedByRival || {}) };
+  let claimedPair = null;
+
+  const stepGroups = activeBreaches.length > 0
+    ? activeBreaches.map((bt) => bt.steps)
+    : [surgePlan.steps];
+
+  for (const steps of stepGroups) {
+    for (const step of steps) {
+      if (step.willClaimPairId) {
+        if (!nextClaimedByRival[step.willClaimPairId] && !state.lockedPaths?.[step.willClaimPairId]) {
+          nextClaimedByRival[step.willClaimPairId] = true;
+          if (!claimedPair) {
+            claimedPair = state.pairs.find((p) => p.pairId === step.willClaimPairId) || null;
+          }
+        }
+        nextCells[step.to.r][step.to.c] = CELL.CRIMSON;
+        break;
+      }
+      nextCells[step.to.r][step.to.c] = CELL.CRIMSON;
+    }
+  }
+
+  return finalizeStatus({
+    ...state,
+    cells: nextCells,
+    claimedByRival: nextClaimedByRival,
+    stunnedBreaches: nextStunned,
+    lastEvent: claimedPair
+      ? {
+          type: 'rival_claimed',
+          pairId,
+          claimedPairId: claimedPair.pairId,
+          tone: 'danger',
+          message: `Crimson Drift reached "${claimedPair.aLabel}" first!`,
+        }
+      : state.lastEvent,
+  });
+}
+
+/**
+ * Lock a completed circuit, push an undo snapshot, check Relay bonuses, then execute
+ * Crimson Drift's telegraphed surge via `advanceRivalSurge`!
  */
 function lockCircuitAndAdvanceRival(state, pair, completedPath) {
+  const nextUndoStack = pushUndoSnapshot(state);
   const nextLocked = {
     ...state.lockedPaths,
     [pair.pairId]: completedPath,
@@ -1341,16 +1999,18 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
       // Grant +1 charge to the tool with the lowest count (preferring purge/bridge)
       const order = ['purge', 'bridge', 'freeze', 'clear'];
       const pick = order.reduce((best, id) => (nextTools[id] < nextTools[best] ? id : best), order[0]);
-      nextTools[pick] = Math.min(3, (nextTools[pick] || 0) + 1);
+      nextTools[pick] = Math.min(STORY_TOOL_MAX_CAP, (nextTools[pick] || 0) + 1);
       relayAwarded = TOOL_META[pick].label;
     }
   }
 
-  let nextState = {
+  const nextState = {
     ...state,
     lockedPaths: nextLocked,
     claimedRelays: nextClaimedRelays,
     tools: nextTools,
+    undoStack: nextUndoStack,
+    canUndo: nextUndoStack.length > 0,
     draft: null,
     turnsTaken: state.turnsTaken + 1,
     lastEvent: {
@@ -1364,78 +2024,7 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     },
   };
 
-  // Check if all pairs are already resolved before rival surges
-  const unresolvedAfterLock = nextState.pairs.filter(
-    (p) => !nextState.lockedPaths[p.pairId] && !nextState.claimedByRival[p.pairId],
-  );
-  if (unresolvedAfterLock.length === 0) {
-    return finalizeStatus(nextState);
-  }
-
-  // Execute Rival Surge (unless frozen!)
-  if (nextState.rivalFrozenTurns > 0) {
-    nextState = {
-      ...nextState,
-      rivalFrozenTurns: nextState.rivalFrozenTurns - 1,
-      lastEvent: {
-        type: 'rival_frozen_skip',
-        pairId: pair.pairId,
-        tone: 'cyan',
-        relayAwarded,
-        message: 'Circuit locked · The Other Reader stayed frozen.',
-      },
-    };
-    return finalizeStatus(nextState);
-  }
-
-  // Recompute shortest path with the NEW locked conduit acting as a wall!
-  const surgePlan = computeRivalTelegraph(nextState);
-  if (surgePlan.contained || surgePlan.steps.length === 0) {
-    nextState = {
-      ...nextState,
-      lastEvent: {
-        type: 'rival_contained',
-        pairId: pair.pairId,
-        tone: 'amber',
-        relayAwarded,
-        message: 'Rival Breach walled off! Route the remaining streets freely.',
-      },
-    };
-    return finalizeStatus(nextState);
-  }
-
-  // Clone grid cells and apply crimson spread
-  const nextCells = nextState.cells.map((row) => [...row]);
-  const nextClaimedByRival = { ...nextState.claimedByRival };
-  let claimedPair = null;
-
-  for (const step of surgePlan.steps) {
-    if (step.willClaimPairId) {
-      nextClaimedByRival[step.willClaimPairId] = true;
-      claimedPair = nextState.pairs.find((p) => p.pairId === step.willClaimPairId) || null;
-      // Mark the captured anchor's cell as crimson too so spread visibly hits it
-      nextCells[step.to.r][step.to.c] = CELL.CRIMSON;
-      break;
-    }
-    nextCells[step.to.r][step.to.c] = CELL.CRIMSON;
-  }
-
-  nextState = {
-    ...nextState,
-    cells: nextCells,
-    claimedByRival: nextClaimedByRival,
-    lastEvent: claimedPair
-      ? {
-          type: 'rival_claimed',
-          pairId: pair.pairId,
-          claimedPairId: claimedPair.pairId,
-          tone: 'danger',
-          message: `The Other Reader reached "${claimedPair.aLabel}" first!`,
-        }
-      : nextState.lastEvent,
-  };
-
-  return finalizeStatus(nextState);
+  return advanceRivalSurge(nextState, { pairId: pair.pairId, relayAwarded });
 }
 
 /** Check whether all pairs are resolved and compute final rank, zeroToolBonus, and bankedToolLabel. */
@@ -1464,8 +2053,12 @@ function finalizeStatus(state) {
     bankedToolLabel = banked.label;
   }
 
+  const undoStack = Array.isArray(state.undoStack) ? state.undoStack : [];
   const next = {
     ...state,
+    stunnedBreaches: state.stunnedBreaches || {},
+    undoStack,
+    canUndo: undoStack.length > 0,
     parMoves: Number.isFinite(state.parMoves) ? state.parMoves : total,
     zeroToolBonus,
     bankedToolId,
@@ -1486,10 +2079,36 @@ export function getValidToolTargets(state, toolId) {
   }
 
   const anchorKeys = new Set();
+  const claimedAnchorKeys = new Set();
   state.pairs.forEach((p) => {
-    anchorKeys.add(cellKey(p.a.r, p.a.c));
-    anchorKeys.add(cellKey(p.b.r, p.b.c));
+    const ak = cellKey(p.a.r, p.a.c);
+    const bk = cellKey(p.b.r, p.b.c);
+    anchorKeys.add(ak);
+    anchorKeys.add(bk);
+    if (state.claimedByRival?.[p.pairId]) {
+      claimedAnchorKeys.add(ak);
+      claimedAnchorKeys.add(bk);
+    }
   });
+
+  if (toolId === 'purge') {
+    // (a) Non-anchor crimson spread tiles
+    // (b) Rival-claimed landmark endpoints (rescuable!)
+    // (c) Active unstunned breach cells (stun for 2 locks!)
+    for (let r = 0; r < state.size; r += 1) {
+      for (let c = 0; c < state.size; c += 1) {
+        const k = cellKey(r, c);
+        const t = state.cells[r][c];
+        if (t === CELL.CRIMSON && !anchorKeys.has(k)) {
+          targets.add(k);
+        } else if (t === CELL.BREACH && !((state.stunnedBreaches?.[k] || 0) > 0)) {
+          targets.add(k);
+        }
+      }
+    }
+    claimedAnchorKeys.forEach((ck) => targets.add(ck));
+    return targets;
+  }
 
   for (let r = 0; r < state.size; r += 1) {
     for (let c = 0; c < state.size; c += 1) {
@@ -1508,23 +2127,6 @@ export function getValidToolTargets(state, toolId) {
       } else if (toolId === 'clear') {
         if (t === CELL.BLOCKED) {
           targets.add(k);
-        }
-      } else if (toolId === 'purge') {
-        // Burn crimson spread tiles; if none exist yet (and rival is NOT already frozen), can stun a breach directly!
-        if (t === CELL.CRIMSON) {
-          targets.add(k);
-        }
-      }
-    }
-  }
-
-  // If PURGE selected and rival hasn't spread beyond breach yet, allow stunning a breach
-  // ONLY when The Other Reader is not already frozen (prevents FREEZE + breach-PURGE stacking).
-  if (toolId === 'purge' && targets.size === 0 && (state.rivalFrozenTurns || 0) < 1) {
-    for (let r = 0; r < state.size; r += 1) {
-      for (let c = 0; c < state.size; c += 1) {
-        if (state.cells[r][c] === CELL.BREACH) {
-          targets.add(cellKey(r, c));
         }
       }
     }
@@ -1554,17 +2156,20 @@ export function activateTool(state, toolId) {
         },
       };
     }
+    const nextUndoStack = pushUndoSnapshot(state);
     const next = {
       ...state,
       activeTool: null,
       draft: null,
+      undoStack: nextUndoStack,
+      canUndo: nextUndoStack.length > 0,
       rivalFrozenTurns: Math.min(1, (state.rivalFrozenTurns || 0) + 1),
       toolsUsed: state.toolsUsed + 1,
       tools: { ...state.tools, freeze: state.tools.freeze - 1 },
       lastEvent: {
         type: 'tool_freeze',
         tone: 'cyan',
-        message: 'FREEZE active · The Other Reader will skip their next surge.',
+        message: 'FREEZE active · All crimson breaches will skip your next lock.',
       },
     };
     return { ...next, telegraph: computeRivalTelegraph(next) };
@@ -1605,6 +2210,7 @@ export function applyToolAt(state, r, c) {
   const validTargets = getValidToolTargets(state, toolId);
   if (!validTargets.has(k)) return state;
 
+  const nextUndoStack = pushUndoSnapshot(state);
   const nextTools = { ...state.tools, [toolId]: state.tools[toolId] - 1 };
 
   if (toolId === 'bridge') {
@@ -1613,11 +2219,13 @@ export function applyToolAt(state, r, c) {
       activeTool: null,
       tools: nextTools,
       toolsUsed: state.toolsUsed + 1,
+      undoStack: nextUndoStack,
+      canUndo: nextUndoStack.length > 0,
       bridges: { ...state.bridges, [k]: true },
       lastEvent: {
         type: 'tool_bridge',
         tone: 'amber',
-        message: 'Overpass built · Two conduits can cross perpendicularly here.',
+        message: 'Overpass built · Two lines can cross perpendicularly here.',
       },
     };
     return { ...next, telegraph: computeRivalTelegraph(next) };
@@ -1631,6 +2239,8 @@ export function applyToolAt(state, r, c) {
       activeTool: null,
       tools: nextTools,
       toolsUsed: state.toolsUsed + 1,
+      undoStack: nextUndoStack,
+      canUndo: nextUndoStack.length > 0,
       cells: nextCells,
       lastEvent: {
         type: 'tool_clear',
@@ -1642,28 +2252,79 @@ export function applyToolAt(state, r, c) {
   }
 
   if (toolId === 'purge') {
-    const wasBreach = state.cells[r][c] === CELL.BREACH;
+    const anchor = getAnchorAt(state, r, c);
+    const isClaimedLandmark = Boolean(anchor && state.claimedByRival?.[anchor.pair.pairId]);
     const nextCells = state.cells.map((row) => [...row]);
-    let nextFrozen = state.rivalFrozenTurns || 0;
-    if (wasBreach) {
-      // Stunning a breach directly stalls the rival for 1 turn (capped at max 1)!
-      nextFrozen = Math.min(1, nextFrozen + 1);
-    } else {
-      nextCells[r][c] = CELL.OPEN;
+
+    // (1) Rescue a rival-claimed landmark pair!
+    if (isClaimedLandmark) {
+      const rescuedPair = anchor.pair;
+      if (nextCells[rescuedPair.a.r][rescuedPair.a.c] === CELL.CRIMSON) {
+        nextCells[rescuedPair.a.r][rescuedPair.a.c] = CELL.OPEN;
+      }
+      if (nextCells[rescuedPair.b.r][rescuedPair.b.c] === CELL.CRIMSON) {
+        nextCells[rescuedPair.b.r][rescuedPair.b.c] = CELL.OPEN;
+      }
+      if (nextCells[r][c] === CELL.CRIMSON) {
+        nextCells[r][c] = CELL.OPEN;
+      }
+      const nextClaimedByRival = { ...(state.claimedByRival || {}) };
+      delete nextClaimedByRival[rescuedPair.pairId];
+
+      return finalizeStatus({
+        ...state,
+        activeTool: null,
+        tools: nextTools,
+        toolsUsed: state.toolsUsed + 1,
+        undoStack: nextUndoStack,
+        canUndo: nextUndoStack.length > 0,
+        cells: nextCells,
+        claimedByRival: nextClaimedByRival,
+        lastEvent: {
+          type: 'rescue',
+          pairId: rescuedPair.pairId,
+          glyph: rescuedPair.glyph,
+          tone: 'violet',
+          message: `Landmark rescued! Pair ${rescuedPair.glyph || rescuedPair.pairId} is open again.`,
+        },
+      });
     }
+
+    // (2) Stun a single breach for 2 locks (distinct from global 1-lock FREEZE!)
+    if (state.cells[r][c] === CELL.BREACH) {
+      const nextStunned = { ...(state.stunnedBreaches || {}), [k]: 2 };
+      const next = {
+        ...state,
+        activeTool: null,
+        tools: nextTools,
+        toolsUsed: state.toolsUsed + 1,
+        undoStack: nextUndoStack,
+        canUndo: nextUndoStack.length > 0,
+        stunnedBreaches: nextStunned,
+        lastEvent: {
+          type: 'tool_purge',
+          breachKey: k,
+          tone: 'violet',
+          message: 'Breach stunned · Dormant for your next 2 locks.',
+        },
+      };
+      return { ...next, telegraph: computeRivalTelegraph(next) };
+    }
+
+    // (3) Erase a crimson spread tile back to open street
+    nextCells[r][c] = CELL.OPEN;
     const next = {
       ...state,
       activeTool: null,
       tools: nextTools,
       toolsUsed: state.toolsUsed + 1,
+      undoStack: nextUndoStack,
+      canUndo: nextUndoStack.length > 0,
       cells: nextCells,
-      rivalFrozenTurns: nextFrozen,
       lastEvent: {
         type: 'tool_purge',
         tone: 'violet',
-        message: wasBreach
-          ? 'Breach scorched · The Other Reader skips their next surge.'
-          : 'Crimson ink purged back to clean street.',
+        message: 'Crimson ink purged back to clean street.',
       },
     };
     return { ...next, telegraph: computeRivalTelegraph(next) };
@@ -1756,6 +2417,153 @@ export function isPairReachable(state, pair) {
   return false;
 }
 
+/**
+ * Tool-budget BFS checking whether `pair` can still connect if the player spends
+ * available BRIDGE (on straight interior locked segments, strict perpendicular crossing),
+ * CLEAR (on barricades), and PURGE (on crimson spread tiles — never breaches).
+ */
+function isPairReachableWithTools(state, pair) {
+  if (isPairReachable(state, pair)) return true;
+
+  const maxBridge = Math.max(0, Math.floor(Number(state.tools?.bridge) || 0));
+  const maxClear = Math.max(0, Math.floor(Number(state.tools?.clear) || 0));
+  const maxPurge = Math.max(0, Math.floor(Number(state.tools?.purge) || 0));
+  if (maxBridge === 0 && maxClear === 0 && maxPurge === 0) return false;
+
+  const startKey = cellKey(pair.a.r, pair.a.c);
+  const goalKey = cellKey(pair.b.r, pair.b.c);
+  const bestSeen = new Map([[startKey, [[0, 0, 0]]]]);
+  const queue = [{
+    r: pair.a.r,
+    c: pair.a.c,
+    prev: null,
+    bUsed: 0,
+    cUsed: 0,
+    pUsed: 0,
+    onLockedAxis: null,
+  }];
+  let head = 0;
+
+  while (head < queue.length) {
+    const cur = queue[head];
+    head += 1;
+
+    for (const d of DIRS) {
+      const nr = cur.r + d.dr;
+      const nc = cur.c + d.dc;
+      if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) continue;
+
+      // Strict straight-through exit when leaving a crossed locked segment
+      if (cur.onLockedAxis !== null) {
+        const outPerp = cur.onLockedAxis === 'horizontal'
+          ? (d.dir === 'up' || d.dir === 'down')
+          : (d.dir === 'left' || d.dir === 'right');
+        if (!outPerp) continue;
+        if (cur.prev && d.dir !== directionBetween(cur.prev, cur)) continue;
+      }
+
+      const nk = cellKey(nr, nc);
+      if (nk === goalKey) return true;
+
+      // Cannot cross another pair's anchor
+      const anchor = getAnchorAt(state, nr, nc);
+      if (anchor && anchor.pair.pairId !== pair.pairId) continue;
+
+      const t = state.cells[nr][nc];
+      if (t === CELL.BREACH) continue;
+
+      let nextC = cur.cUsed;
+      let nextP = cur.pUsed;
+      if (t === CELL.BLOCKED) {
+        if (nextC + 1 > maxClear) continue;
+        nextC += 1;
+      } else if (t === CELL.CRIMSON) {
+        if (nextP + 1 > maxPurge) continue;
+        nextP += 1;
+      }
+
+      let nextB = cur.bUsed;
+      let nextLockedAxis = null;
+      const targetAxis = getLockedPathAxisAt(state, nr, nc, pair.pairId);
+      if (targetAxis !== null) {
+        if (targetAxis !== 'horizontal' && targetAxis !== 'vertical') continue;
+        const inPerp = targetAxis === 'horizontal'
+          ? (d.dir === 'up' || d.dir === 'down')
+          : (d.dir === 'left' || d.dir === 'right');
+        if (!inPerp) continue;
+        if (!state.bridges?.[nk]) {
+          if (anchor) continue;
+          if (nextB + 1 > maxBridge) continue;
+          nextB += 1;
+        }
+        nextLockedAxis = targetAxis;
+      }
+
+      const sk = nextLockedAxis ? `${nk}|${d.dir}` : nk;
+      const seenList = bestSeen.get(sk) || [];
+      let dominated = false;
+      for (let i = 0; i < seenList.length; i += 1) {
+        const [eb, ec, ep] = seenList[i];
+        if (eb <= nextB && ec <= nextC && ep <= nextP) {
+          dominated = true;
+          break;
+        }
+      }
+      if (dominated) continue;
+      seenList.push([nextB, nextC, nextP]);
+      bestSeen.set(sk, seenList);
+
+      queue.push({
+        r: nr,
+        c: nc,
+        prev: { r: cur.r, c: cur.c },
+        bUsed: nextB,
+        cUsed: nextC,
+        pUsed: nextP,
+        onLockedAxis: nextLockedAxis,
+      });
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Automatic deadlock detector: while `status === 'playing'`, checks whether ANY
+ * unlinked, non-claimed pair has ZERO legal routes (accounting for perpendicular
+ * straight-segment BRIDGE crossings if `tools.bridge > 0`, barricades if
+ * `tools.clear > 0`, and crimson ink if `tools.purge > 0`).
+ */
+export function detectDeadlock(state) {
+  if (!state || state.status !== 'playing') {
+    return { deadlocked: false, blockedPairIds: [], hint: null };
+  }
+  const activePairs = state.pairs.filter(
+    (p) => !state.lockedPaths?.[p.pairId] && !state.claimedByRival?.[p.pairId],
+  );
+  if (activePairs.length === 0) {
+    return { deadlocked: false, blockedPairIds: [], hint: null };
+  }
+
+  const blockedPairs = activePairs.filter((pair) => !isPairReachableWithTools(state, pair));
+  if (blockedPairs.length === 0) {
+    return { deadlocked: false, blockedPairIds: [], hint: null };
+  }
+
+  const blockedPairIds = blockedPairs.map((p) => p.pairId);
+  const labels = blockedPairs.map((p) => p.glyph || p.pairId);
+  const pairDesc = labels.length === 1 ? `Pair ${labels[0]}` : `Pairs ${labels.join(', ')}`;
+  const hint = state.canUndo
+    ? `Route blocked for ${pairDesc}. Tap UNDO or RETRY to reroute.`
+    : `Route blocked for ${pairDesc}. Tap RETRY to reset the grid.`;
+
+  return {
+    deadlocked: true,
+    blockedPairIds,
+    hint,
+  };
+}
+
 /** True when playing, unresolved pairs remain, none are currently routable, and no path-opening tools remain. */
 export function isBoardStalled(state) {
   if (state.status !== 'playing') return false;
@@ -1789,7 +2597,7 @@ function isValidCoord(pt, size) {
 /**
  * Serialize an active or completed puzzle state into a clean, JSON-safe snapshot
  * suitable for persistence across screen reloads without shrinking the board.
- * Strips transient drag/tool-arm state (`draft`, `activeTool`) and derived `telegraph`.
+ * Strips transient drag/tool-arm state (`draft`, `activeTool`), `undoStack`, and derived `telegraph`.
  */
 export function serializePuzzleState(puzzle) {
   if (
@@ -1810,6 +2618,12 @@ export function serializePuzzleState(puzzle) {
     }
   }
 
+  const stunnedBreaches = {};
+  for (const [bk, turns] of Object.entries(puzzle.stunnedBreaches || {})) {
+    const val = Math.max(0, Math.min(2, Math.floor(Number(turns) || 0)));
+    if (val > 0) stunnedBreaches[bk] = val;
+  }
+
   return {
     version: PUZZLE_SERIALIZATION_VERSION,
     seed: String(puzzle.seed || ''),
@@ -1821,41 +2635,46 @@ export function serializePuzzleState(puzzle) {
     parMoves: Number.isFinite(puzzle.parMoves) ? Math.max(1, Math.floor(puzzle.parMoves)) : puzzle.pairs.length,
     priorDailyBonus: Number.isFinite(puzzle.priorDailyBonus) ? Math.max(0, Math.floor(puzzle.priorDailyBonus)) : 0,
     cells: puzzle.cells.map((row) => (Array.isArray(row) ? [...row] : [])),
-    pairs: puzzle.pairs.map((p) => ({
-      pairId: p.pairId,
-      relationId: p.relationId ?? null,
-      isStoryRelation: Boolean(p.isStoryRelation),
-      wasFoilClaimed: Boolean(p.wasFoilClaimed),
-      aId: p.aId,
-      bId: p.bId,
-      aLabel: p.aLabel,
-      bLabel: p.bLabel,
-      aDetail: p.aDetail || '',
-      bDetail: p.bDetail || '',
-      aKind: p.aKind,
-      bKind: p.bKind,
-      revelation: p.revelation || '',
-      scope: p.scope || 'chapter',
-      color: p.color,
-      glow: p.glow,
-      bg: p.bg,
-      glyph: p.glyph,
-      aIcon: p.aIcon,
-      bIcon: p.bIcon,
-      a: cloneCoord(p.a),
-      b: cloneCoord(p.b),
-      solutionRoute: Array.isArray(p.solutionRoute) ? p.solutionRoute.map(cloneCoord) : [],
-    })),
+    pairs: puzzle.pairs.map((p, idx) => {
+      const palette = PAIR_PALETTE[idx % PAIR_PALETTE.length];
+      return {
+        pairId: p.pairId,
+        relationId: p.relationId ?? null,
+        isStoryRelation: Boolean(p.isStoryRelation),
+        wasFoilClaimed: Boolean(p.wasFoilClaimed),
+        aId: p.aId,
+        bId: p.bId,
+        aLabel: p.aLabel,
+        bLabel: p.bLabel,
+        aDetail: p.aDetail || '',
+        bDetail: p.bDetail || '',
+        aKind: p.aKind,
+        bKind: p.bKind,
+        revelation: p.revelation || '',
+        scope: p.scope || 'chapter',
+        color: p.color,
+        glow: p.glow,
+        bg: p.bg,
+        glyph: p.glyph,
+        pairIcon: p.pairIcon || palette.icon,
+        aIcon: p.aIcon,
+        bIcon: p.bIcon,
+        a: cloneCoord(p.a),
+        b: cloneCoord(p.b),
+        solutionRoute: Array.isArray(p.solutionRoute) ? p.solutionRoute.map(cloneCoord) : [],
+      };
+    }),
     breaches: Array.isArray(puzzle.breaches) ? puzzle.breaches.map(cloneCoord) : [],
     bridges: { ...(puzzle.bridges || {}) },
     claimedRelays: { ...(puzzle.claimedRelays || {}) },
     lockedPaths,
     claimedByRival: { ...(puzzle.claimedByRival || {}) },
+    stunnedBreaches,
     tools: {
-      bridge: Math.max(0, Math.min(3, Math.floor(Number(puzzle.tools?.bridge) || 0))),
-      clear: Math.max(0, Math.min(3, Math.floor(Number(puzzle.tools?.clear) || 0))),
-      freeze: Math.max(0, Math.min(3, Math.floor(Number(puzzle.tools?.freeze) || 0))),
-      purge: Math.max(0, Math.min(3, Math.floor(Number(puzzle.tools?.purge) || 0))),
+      bridge: Math.max(0, Math.min(STORY_TOOL_MAX_CAP, Math.floor(Number(puzzle.tools?.bridge) || 0))),
+      clear: Math.max(0, Math.min(STORY_TOOL_MAX_CAP, Math.floor(Number(puzzle.tools?.clear) || 0))),
+      freeze: Math.max(0, Math.min(STORY_TOOL_MAX_CAP, Math.floor(Number(puzzle.tools?.freeze) || 0))),
+      purge: Math.max(0, Math.min(STORY_TOOL_MAX_CAP, Math.floor(Number(puzzle.tools?.purge) || 0))),
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(puzzle.rivalFrozenTurns) || 0))),
     turnsTaken: Math.max(0, Math.floor(Number(puzzle.turnsTaken) || 0)),
@@ -1871,6 +2690,7 @@ export function serializePuzzleState(puzzle) {
 /**
  * Validate and restore a serialized puzzle snapshot (plain object or JSON string)
  * back into a full live puzzle state with freshly computed `telegraph` & status metadata.
+ * Initializes `undoStack: []` and `canUndo: false`.
  * Returns `null` on corrupted, missing, or version-incompatible payloads.
  */
 export function restorePuzzleState(saved) {
@@ -1938,6 +2758,7 @@ export function restorePuzzleState(saved) {
       glow: p.glow || palette.glow,
       bg: p.bg || palette.bg,
       glyph: p.glyph || palette.glyph,
+      pairIcon: p.pairIcon || palette.icon,
       aIcon: p.aIcon || KIND_ICON[p.aKind] || palette.icon,
       bIcon: p.bIcon || KIND_ICON[p.bKind] || palette.icon,
       a: { r: p.a.r, c: p.a.c },
@@ -1989,11 +2810,22 @@ export function restorePuzzleState(saved) {
     }
   }
 
+  const stunnedBreaches = {};
+  if (raw.stunnedBreaches && typeof raw.stunnedBreaches === 'object') {
+    for (const [k, turns] of Object.entries(raw.stunnedBreaches)) {
+      const pt = parseCellKey(k);
+      const val = Math.max(0, Math.min(2, Math.floor(Number(turns) || 0)));
+      if (val > 0 && isValidCoord(pt, size) && cells[pt.r][pt.c] === CELL.BREACH) {
+        stunnedBreaches[cellKey(pt.r, pt.c)] = val;
+      }
+    }
+  }
+
   const breaches = Array.isArray(raw.breaches) && raw.breaches.every((b) => isValidCoord(b, size))
     ? raw.breaches.map((b) => ({ r: b.r, c: b.c }))
     : derivedBreaches;
 
-  const clampTool = (n) => Math.max(0, Math.min(3, Math.floor(Number(n) || 0)));
+  const clampTool = (n) => Math.max(0, Math.min(STORY_TOOL_MAX_CAP, Math.floor(Number(n) || 0)));
   const tools = {
     bridge: clampTool(raw.tools?.bridge),
     clear: clampTool(raw.tools?.clear),
@@ -2017,6 +2849,9 @@ export function restorePuzzleState(saved) {
     claimedRelays,
     lockedPaths,
     claimedByRival,
+    stunnedBreaches,
+    undoStack: [],
+    canUndo: false,
     draft: null,
     activeTool: null,
     tools,

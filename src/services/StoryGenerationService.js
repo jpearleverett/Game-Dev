@@ -20,6 +20,188 @@ import { promptAssemblyMethods } from './storyGeneration/promptAssembly';
 import { threadMethods } from './storyGeneration/threads';
 import { generationMethods } from './storyGeneration/generation';
 import { validationMethods } from './storyGeneration/validation';
+import {
+  getStoryEntry,
+  updateGeneratedCache,
+  normalizeStoryPathKey,
+  isDynamicChapter,
+} from '../data/storyContent';
+import {
+  getGeneratedEntry,
+  saveGeneratedChapter,
+  flushPendingWrites,
+} from '../storage/generatedStoryStorage';
+import { confirmedNodes } from '../data/underMap';
+
+const BRANCH_CAST_SPECS = [
+  { name: 'Benny', pattern: /\bBenny\b/i },
+  { name: 'Tully', pattern: /\bTully(?:'s|\u2019s)?\b/i },
+  { name: 'Sal Petrosian', pattern: /\b(?:Sal\s+Petrosian|Petrosian|Sal)\b/i },
+  { name: 'Margot Perrin', pattern: /\b(?:Margot\s+Perrin|Margot|Perrin)\b/i },
+];
+
+/**
+ * Derive which characters actually appeared in the player's realized prior prose
+ * versus canonical/optional contacts NOT yet encountered on this player's branch.
+ */
+export function extractIntroducedCharacters(previousChapters = []) {
+  const chapters = Array.isArray(previousChapters) ? previousChapters : [];
+  const realizedText = chapters
+    .map((ch) => (ch && typeof ch.narrative === 'string' ? ch.narrative : ''))
+    .filter(Boolean)
+    .join('\n\n');
+
+  const introduced = ['Ray Coyle'];
+  const unintroduced = [];
+
+  for (const spec of BRANCH_CAST_SPECS) {
+    if (realizedText && spec.pattern.test(realizedText)) {
+      introduced.push(spec.name);
+    } else {
+      unintroduced.push(spec.name);
+    }
+  }
+
+  return { introduced, unintroduced };
+}
+
+function caseOrderScore(caseNumber) {
+  if (!caseNumber) return 0;
+  const raw = String(caseNumber).trim().toUpperCase();
+  const ch = parseInt(raw.slice(0, 3), 10) || 0;
+  const sub = ({ A: 1, B: 2, C: 3 }[raw.slice(3, 4)]) || 0;
+  return ch * 10 + sub;
+}
+
+/**
+ * Select the most recently mapped confirmed truths (prioritizing newest case/subchapter
+ * such as 001B over 001A, and newest connection/node timestamps) for Part C callbacks.
+ */
+export function selectNewestMappedTruths(underMap, limit = 3) {
+  const nodes = confirmedNodes(underMap);
+  if (!nodes.length) return [];
+
+  const fragments = Array.isArray(underMap?.fragments) ? underMap.fragments : [];
+  const connections = Array.isArray(underMap?.connections) ? underMap.connections : [];
+  const fragById = new Map(fragments.map((f) => [f.id, f]));
+  const connByNodeId = new Map();
+  connections.forEach((c, idx) => {
+    if (!c?.relationId) return;
+    const nodeId = `node_${c.relationId}`;
+    if (!connByNodeId.has(nodeId)) {
+      connByNodeId.set(nodeId, { conn: c, idx });
+    }
+  });
+
+  const scored = nodes.map((node, idx) => {
+    const connEntry = connByNodeId.get(node.id);
+    const conn = connEntry?.conn || null;
+    const fragA = conn?.a ? fragById.get(conn.a) : null;
+    const fragB = conn?.b ? fragById.get(conn.b) : null;
+    const maxCaseScore = Math.max(
+      caseOrderScore(node.caseNumber),
+      caseOrderScore(fragA?.lastCaseNumber || fragA?.caseNumber),
+      caseOrderScore(fragB?.lastCaseNumber || fragB?.caseNumber),
+    );
+    const ts = Date.parse(node.at || conn?.at || '') || 0;
+    return { node, idx, maxCaseScore, ts };
+  });
+
+  scored.sort((a, b) => {
+    if (b.maxCaseScore !== a.maxCaseScore) return b.maxCaseScore - a.maxCaseScore;
+    if (b.ts !== a.ts) return b.ts - a.ts;
+    return a.idx - b.idx;
+  });
+
+  return scored.slice(0, Math.max(1, limit)).map((item) => item.node);
+}
+
+function attachPanelImageToEntry(entry, nodeKey, imageUri) {
+  if (!entry || typeof entry !== 'object' || !imageUri) return entry;
+  const nk = String(nodeKey || 'opening').trim() || 'opening';
+  const sceneImages = {
+    ...(entry.sceneImages && typeof entry.sceneImages === 'object' ? entry.sceneImages : {}),
+    [nk]: imageUri,
+  };
+
+  let branchingNarrative = entry.branchingNarrative;
+  if (branchingNarrative && typeof branchingNarrative === 'object') {
+    if (nk === 'opening' && branchingNarrative.opening) {
+      branchingNarrative = {
+        ...branchingNarrative,
+        opening: {
+          ...branchingNarrative.opening,
+          panelImage: imageUri,
+          panelImageUrl: imageUri,
+        },
+      };
+    } else if (/^1[ABC]$/i.test(nk) && Array.isArray(branchingNarrative.firstChoice?.options)) {
+      const targetKey = nk.toUpperCase();
+      branchingNarrative = {
+        ...branchingNarrative,
+        firstChoice: {
+          ...branchingNarrative.firstChoice,
+          options: branchingNarrative.firstChoice.options.map((opt) => (
+            String(opt?.key || '').toUpperCase() === targetKey
+              ? { ...opt, panelImage: imageUri, panelImageUrl: imageUri }
+              : opt
+          )),
+        },
+      };
+    } else if (Array.isArray(branchingNarrative.secondChoices)) {
+      const targetKey = nk.toUpperCase();
+      branchingNarrative = {
+        ...branchingNarrative,
+        secondChoices: branchingNarrative.secondChoices.map((sc) => ({
+          ...sc,
+          options: (sc?.options || []).map((opt) => (
+            String(opt?.key || '').toUpperCase() === targetKey
+              ? { ...opt, panelImage: imageUri, panelImageUrl: imageUri }
+              : opt
+          )),
+        })),
+      };
+    }
+  }
+
+  const prevMs = entry.generatedAt ? Date.parse(entry.generatedAt) : 0;
+  const nextGeneratedAt = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1)).toISOString();
+
+  return {
+    ...entry,
+    ...(nk === 'opening' ? { panelImage: imageUri, panelImageUrl: imageUri } : {}),
+    sceneImages,
+    branchingNarrative,
+    generatedAt: nextGeneratedAt,
+  };
+}
+
+function readPanelImageFromEntry(entry, nodeKey = 'opening') {
+  if (!entry || typeof entry !== 'object') return null;
+  const nk = String(nodeKey || 'opening').trim() || 'opening';
+  const fromMap = entry.sceneImages?.[nk];
+  if (typeof fromMap === 'string' && fromMap.trim()) return fromMap;
+
+  const bn = entry.branchingNarrative;
+  if (nk === 'opening') {
+    const uri = bn?.opening?.panelImage || bn?.opening?.panelImageUrl || entry.panelImage || entry.panelImageUrl;
+    return typeof uri === 'string' && uri.trim() ? uri : null;
+  }
+  const upper = nk.toUpperCase();
+  if (/^1[ABC]$/.test(upper) && Array.isArray(bn?.firstChoice?.options)) {
+    const opt = bn.firstChoice.options.find((o) => String(o?.key || '').toUpperCase() === upper);
+    const uri = opt?.panelImage || opt?.panelImageUrl;
+    if (typeof uri === 'string' && uri.trim()) return uri;
+  }
+  if (Array.isArray(bn?.secondChoices)) {
+    for (const sc of bn.secondChoices) {
+      const opt = (sc?.options || []).find((o) => String(o?.key || '').toUpperCase() === upper);
+      const uri = opt?.panelImage || opt?.panelImageUrl;
+      if (typeof uri === 'string' && uri.trim()) return uri;
+    }
+  }
+  return null;
+}
 
 class StoryGenerationService {
   constructor() {
@@ -106,6 +288,202 @@ class StoryGenerationService {
   }
 }
 
+const enhancedServiceMethods = {
+  /**
+   * Persist a finished generated scene panel URI back into generated story storage
+   * (`detective_portrait_generated_story_v1`) and in-memory story cache so mid-case
+   * reloads immediately render the inked panel without re-triggering INKING PANEL.
+   */
+  async persistScenePanelImage(caseNumber, pathKey = 'ROOT', nodeKey = 'opening', imageUri = null) {
+    if (!caseNumber || !isDynamicChapter(caseNumber) || typeof imageUri !== 'string' || !imageUri.trim()) {
+      return false;
+    }
+    // Guard storage quota: skip unusually huge non-compressed blobs (> 600 KB)
+    if (imageUri.length > 600 * 1024) {
+      return false;
+    }
+    const normalizedPath = normalizeStoryPathKey(pathKey);
+    try {
+      const existing = (await getGeneratedEntry(caseNumber, normalizedPath))
+        || getStoryEntry(caseNumber, normalizedPath);
+      if (!existing) return false;
+      if (readPanelImageFromEntry(existing, nodeKey) === imageUri) {
+        return true;
+      }
+      const updated = attachPanelImageToEntry(existing, nodeKey, imageUri);
+      updateGeneratedCache(caseNumber, normalizedPath, updated);
+      if (this.generatedStory?.chapters) {
+        this.generatedStory.chapters[`${caseNumber}_${normalizedPath}`] = updated;
+      }
+      await saveGeneratedChapter(caseNumber, normalizedPath, updated);
+      await flushPendingWrites();
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  },
+
+  /**
+   * Synchronously read a persisted inked panel image URI from in-memory generated story cache.
+   */
+  getPersistedScenePanelImage(caseNumber, pathKey = 'ROOT', nodeKey = 'opening') {
+    if (!caseNumber || !isDynamicChapter(caseNumber)) return null;
+    const normalizedPath = normalizeStoryPathKey(pathKey);
+    const cached = getStoryEntry(caseNumber, normalizedPath)
+      || this.generatedStory?.chapters?.[`${caseNumber}_${normalizedPath}`]
+      || null;
+    return readPanelImageFromEntry(cached, nodeKey);
+  },
+
+  /**
+   * Install an idempotent persistence bridge on ComicPanelService so generated panels
+   * automatically persist into detective_portrait_generated_story_v1 and hydrate on reload.
+   */
+  installPanelPersistenceBridge(panelServiceOverride = null) {
+    let target = panelServiceOverride;
+    if (!target) {
+      try {
+        // Lazy require keeps pure-Node logic tests free of react-native imports.
+        // eslint-disable-next-line global-require
+        const mod = require('./ComicPanelService');
+        target = mod?.comicPanelService || mod?.default || null;
+      } catch (_e) {
+        return false;
+      }
+    }
+    if (!target || target._storyPanelBridgeInstalled) return false;
+    if (typeof target.getInstantPanel !== 'function' || typeof target.getOrGeneratePanel !== 'function') {
+      return false;
+    }
+
+    const service = this;
+    const origGetInstant = target.getInstantPanel.bind(target);
+    const origGetOrGenerate = target.getOrGeneratePanel.bind(target);
+
+    target.getInstantPanel = function bridgedGetInstantPanel(params = {}) {
+      const res = origGetInstant(params);
+      if (res && !res.isLive && !res.isBundled && params?.caseNumber && isDynamicChapter(params.caseNumber)) {
+        const persistedUri = service.getPersistedScenePanelImage(
+          params.caseNumber,
+          params.pathKey || 'ROOT',
+          params.nodeKey || 'opening',
+        );
+        if (persistedUri) {
+          return {
+            ...res,
+            source: { uri: persistedUri },
+            isLive: true,
+            isFallback: false,
+          };
+        }
+      }
+      return res;
+    };
+
+    target.getOrGeneratePanel = async function bridgedGetOrGeneratePanel(params = {}) {
+      if (params?.caseNumber && isDynamicChapter(params.caseNumber)) {
+        const normalizedPath = normalizeStoryPathKey(params.pathKey || 'ROOT');
+        const nodeKey = params.nodeKey || 'opening';
+        let persistedUri = service.getPersistedScenePanelImage(params.caseNumber, normalizedPath, nodeKey);
+        if (!persistedUri) {
+          try {
+            const stored = await getGeneratedEntry(params.caseNumber, normalizedPath);
+            persistedUri = readPanelImageFromEntry(stored, nodeKey);
+            if (persistedUri && stored) {
+              updateGeneratedCache(params.caseNumber, normalizedPath, stored);
+            }
+          } catch (_e) { /* continue to live generation */ }
+        }
+        if (persistedUri) {
+          const base = origGetInstant(params);
+          return {
+            ...base,
+            source: { uri: persistedUri },
+            isBundled: false,
+            isLive: true,
+            isFallback: false,
+          };
+        }
+      }
+
+      const result = await origGetOrGenerate(params);
+      if (
+        result?.isLive
+        && !result?.isBundled
+        && result?.source?.uri
+        && params?.caseNumber
+        && isDynamicChapter(params.caseNumber)
+      ) {
+        service.persistScenePanelImage(
+          params.caseNumber,
+          params.pathKey || 'ROOT',
+          params.nodeKey || 'opening',
+          result.source.uri,
+        ).catch(() => {});
+      }
+      return result;
+    };
+
+    target._storyPanelBridgeInstalled = true;
+    return true;
+  },
+
+  /**
+   * Enrich character knowledge with an explicit branch-scoped introduced/unintroduced cast list
+   * derived strictly from the player's actual realized prior prose.
+   */
+  _buildKnowledgeSection(context, currentChapter = null) {
+    const base = contextMethods._buildKnowledgeSection.call(this, context, currentChapter);
+    const { introduced, unintroduced } = extractIntroducedCharacters(context?.previousChapters);
+    const lines = [base ? base.trimEnd() : ''];
+    lines.push('');
+    lines.push(`CHARACTERS INTRODUCED ON THIS PLAYER'S PATH: ${introduced.join(', ')}`);
+    if (unintroduced.length > 0) {
+      lines.push(`CHARACTERS NOT YET INTRODUCED ON THIS PATH: ${unintroduced.join(', ')}`);
+      lines.push(
+        `STRICT BRANCH CONTINUITY: NEVER reference ${unintroduced.join(', ')} in prose, choice labels, or Ray's thoughts as if he already knows or spoke to them. Only refer to an unintroduced character after THIS scene introduces them on-screen first.`,
+      );
+    }
+    return lines.filter((l, i) => i > 0 || l).join('\n');
+  },
+
+  /**
+   * Reinforce the branch-character boundary inside high-attention <continuity_anchors>.
+   */
+  _buildContinuityAnchorSection(context, chapter) {
+    const base = promptAssemblyMethods._buildContinuityAnchorSection.call(this, context, chapter);
+    const { unintroduced } = extractIntroducedCharacters(context?.previousChapters);
+    if (!base || unintroduced.length === 0) return base;
+    const anchorLine = `- Branch cast boundary: Ray has NOT yet met or heard of ${unintroduced.join(', ')} on this realized path; never reference them in prose or choice buttons unless this scene introduces them on-screen first.`;
+    if (base.includes('</continuity_anchors>')) {
+      return base.replace('</continuity_anchors>', `${anchorLine}\n</continuity_anchors>`);
+    }
+    return `${base}\n${anchorLine}`;
+  },
+
+  /**
+   * Prioritize the most recently mapped truths (e.g. 001B truths when generating 001C)
+   * inside <under_map_state> so "FOLLOWS FROM WHAT YOU MAPPED" echoes stay fresh.
+   */
+  _buildPlayerTheorySection(underMap, currentChapter = null, options = {}) {
+    const base = promptAssemblyMethods._buildPlayerTheorySection.call(this, underMap, currentChapter, options);
+    if (!base || options?.mode === 'decisions') return base;
+    const newest = selectNewestMappedTruths(underMap, 3);
+    if (!newest.length) return base;
+    const freshBlock = [
+      '',
+      'MOST RECENTLY MAPPED TRUTHS (PRIORITIZE THESE FOR `echoes` IN THIS SCENE):',
+      ...newest.map((n) => `  • ${n.revelation || n.label}`),
+      'Echo rule: anchor `echoes.nodeRef` to one of the MOST RECENTLY MAPPED TRUTHS above (from the immediately preceding Under-Map descent) instead of repeating older truths from earlier parts.',
+    ].join('\n');
+
+    if (base.includes('</under_map_state>')) {
+      return base.replace('</under_map_state>', `${freshBlock}\n</under_map_state>`);
+    }
+    return `${base}${freshBlock}`;
+  },
+};
+
 Object.assign(
   StoryGenerationService.prototype,
   lifecycleMethods,
@@ -117,7 +495,8 @@ Object.assign(
   promptAssemblyMethods,
   threadMethods,
   generationMethods,
-  validationMethods
+  validationMethods,
+  enhancedServiceMethods
 );
 
 // Singleton instance
