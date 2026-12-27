@@ -15,24 +15,24 @@
 export const FIELD_NOTES = {
   whisper: {
     key: 'whisper',
-    icon: 'waveform',
-    title: 'The Dark Answers Back',
+    icon: 'vector-polyline',
+    title: 'Draw the Street Lines',
     body:
-      'A probe that finds nothing still buys you something. The whisper tells you which fragment still hums with an unfound thread, and which has given all it has. Spend your misses like coins; every one narrows the field.',
+      'Every clue you pin becomes a matched landmark pair on Marden’s nocturnal blueprint. Drag or tap along open streets to link matching pairs without crossing paths. Each locked circuit surfaces a truth and walls off the streets behind it.',
   },
   sense: {
     key: 'sense',
-    icon: 'radar',
-    title: 'Your Sense Sharpens',
+    icon: 'toolbox-outline',
+    title: 'Clue Tools Under the Rain',
     body:
-      'Every truth you draw teaches Ray to read the dark. ATTUNED: hold a fragment and its hidden partners glimmer. Map deeper and the board begins to forgive; misses on familiar things stop costing you.',
+      'The clues you collect in scenes fuel your tactical tray: Symbol clues build Bridges so lines can cross, Place clues Clear barricaded alleys, Person clues Freeze The Other Reader for a turn, and Phenomenon clues Purge crimson ink.',
   },
   latent: {
     key: 'latent',
-    icon: 'arrow-down-right',
-    title: 'Threads That Dive Deeper',
+    icon: 'lightning-bolt',
+    title: 'Signal Relays & Deep Threads',
     body:
-      'Some threads trail off the edge of what you hold. Their other end has not surfaced yet. Keep reading. When the missing piece appears in a scene, collect it, and the thread will connect itself.',
+      'Detouring a ley-line through a glowing Signal Relay recharges a tactical Clue Tool on the spot. Some deeper threads still wait for a missing clue in a future scene; collect it as you read and it will join the grid.',
   },
   echoes: {
     key: 'echoes',
@@ -46,21 +46,21 @@ export const FIELD_NOTES = {
     icon: 'account-question-outline',
     title: 'The Other Reader',
     body:
-      'Every reading you turn away finds a believer. From the same signs you read, they concluded the opposite, and each time the city proves you wrong, their version gains ground. Read true and they fade to rumor. Read wrong, and one day they will have a face, a name, and your map.',
+      'Crimson arrows on the blueprint show exactly where The Other Reader will surge after your next locked circuit. Wall off their corridor with your own glowing conduits to contain them, or freeze and purge before they reach an unlinked landmark.',
   },
   incursion: {
     key: 'incursion',
     icon: 'fountain-pen-tip',
     title: 'Their Ink on Your Map',
     body:
-      'The Other Reader got here first. One connection stands drawn in their ink, holding THEIR reading of it. Probe the pair and choose the true reading to reclaim the thread. The map remembers whose hand drew what.',
+      'When crimson ink reaches an unlinked landmark first, The Other Reader claims that pair. You can accept the scar and press on into the story, or hit Retry for Clean Mastery to outmaneuver them before moving forward.',
   },
   dailyThread: {
     key: 'dailyThread',
     icon: 'calendar-star',
-    title: 'The Map Remembers',
+    title: 'The Daily Marden Drift',
     body:
-      'Once a day, something you collected drifts back to the surface. Settle it and the map banks you a probe for your next descent. The Under-Map favors the ones who keep coming back.',
+      'Once a day, Marden reshuffles a fresh 6×6 street grid on your Desk. Clear it to bank a bonus Clue Tool for your next story descent, or tap NEW anytime for unlimited practice grids.',
   },
 };
 

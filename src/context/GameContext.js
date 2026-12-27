@@ -28,6 +28,7 @@ import {
   descentStateFor as umDescentStateFor,
   touchUnderMap as umTouch,
   claimByFoil as umClaimByFoil,
+  claimRelationByFoil as umClaimRelationByFoil,
   seedNewGamePlus as umSeedNewGamePlus,
   clarity as umClarity,
   undiscoveredRelationCount,
@@ -811,6 +812,20 @@ export function GameProvider({
     return probe.claimed;
   }, [updateProgress]);
 
+  const recordUnderMapRivalClaim = useCallback((aId, bId, chapter = null) => {
+    if (!aId || !bId) return null;
+    let claimed = null;
+    updateProgress((prev) => {
+      const c = normalizeStoryCampaignShape(prev.storyCampaign);
+      const r = umClaimRelationByFoil(c.underMap, aId, bId, { chapter });
+      if (!r.claimed) return null;
+      claimed = r.claimed;
+      return { storyCampaign: { ...c, underMap: r.map } };
+    });
+    analytics.logEvent('foil_claim', { chapter, aId, bId });
+    return claimed;
+  }, [updateProgress]);
+
   const updateUnderMapDescent = useCallback((caseNumber, patch) => {
     if (!caseNumber || !patch) return;
     updateProgress((prev) => {
@@ -1368,6 +1383,7 @@ export function GameProvider({
     updateUnderMapDescent,
     clearUnderMapBlockedPairs,
     claimUnderMapByFoil,
+    recordUnderMapRivalClaim,
     markLessonSeen,
     resolveUnderMapBelief,
     nameUnderMapFoil,
@@ -1439,6 +1455,7 @@ export function GameProvider({
     updateUnderMapDescent,
     clearUnderMapBlockedPairs,
     claimUnderMapByFoil,
+    recordUnderMapRivalClaim,
     markLessonSeen,
     resolveUnderMapBelief,
     nameUnderMapFoil,

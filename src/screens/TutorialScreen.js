@@ -1,43 +1,88 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import Svg, { Path, Ellipse, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
+import UnderMapBoard from '../components/UnderMapBoard';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
 import DustLayer from '../components/DustLayer';
-import { triggerSelection } from '../utils/haptics';
+import {
+  CELL,
+  cancelDraft,
+  computeRivalTelegraph,
+  extendDraftTo,
+  handleCellTap,
+  startDraftAt,
+} from '../utils/underMapGrid';
+import { triggerSelection, triggerSuccess } from '../utils/haptics';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 
-// Self-contained Under-Map demo. It is not wired to real progress, so it can
-// teach EXAMINE -> CONNECT without touching the player's campaign state.
-const DEMO_FRAGMENTS = [
-  { id: 'rain', label: 'wrong rain', kind: 'phenomenon', x: 28, y: 34, color: COLORS.kindPhenomenon },
-  { id: 'map', label: 'silver map', kind: 'symbol', x: 72, y: 54, color: COLORS.kindSymbol },
-  { id: 'door', label: 'unmarked door', kind: 'place', x: 36, y: 70, color: COLORS.kindPlace },
-];
-
-const DEMO_STARFIELD = Array.from({ length: 28 }).map((_, i) => ({
-  key: i,
-  left: `${8 + ((i * 37) % 84)}%`,
-  top: `${12 + ((i * 53) % 78)}%`,
-  size: 1 + ((i * 7) % 12) / 10,
-  opacity: 0.18 + ((i * 11) % 50) / 100,
-}));
-
-const demoArc = (a, b) => {
-  const mx = (a.x + b.x) / 2;
-  const my = (a.y + b.y) / 2;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const bow = Math.min(12, len * 0.22);
-  return `M ${a.x} ${a.y} Q ${mx + nx * bow} ${my + ny * bow} ${b.x} ${b.y}`;
-};
+// Self-contained 4x4 Ley-Line Grid demo. Teaches drag-or-tap street routing
+// without touching the player's real campaign state.
+function createDemoGridPuzzle() {
+  const cells = [
+    [CELL.OPEN, CELL.OPEN, CELL.OPEN, CELL.OPEN],
+    [CELL.OPEN, CELL.BLOCKED, CELL.OPEN, CELL.OPEN],
+    [CELL.OPEN, CELL.OPEN, CELL.OPEN, CELL.OPEN],
+    [CELL.OPEN, CELL.BREACH, CELL.OPEN, CELL.OPEN],
+  ];
+  const pairs = [
+    {
+      pairId: 'demo_rain_map',
+      glyph: 'A',
+      color: '#F59E0B',
+      glow: 'rgba(245,158,11,0.55)',
+      aIcon: 'weather-pouring',
+      bIcon: 'map-outline',
+      a: { r: 0, c: 0 },
+      b: { r: 2, c: 3 },
+      aId: 'rain',
+      bId: 'map',
+      aLabel: 'wrong rain',
+      bLabel: 'silver map',
+      aDetail: 'Rain climbing upward past the streetlamps.',
+      bDetail: 'Faint blueprint etched in wet silver ink.',
+      revelation: 'The rain is drawing the map, not falling from the sky.',
+      isStoryRelation: false,
+    },
+  ];
+  const base = {
+    size: 4,
+    mode: 'tutorial',
+    actLabel: 'TUTORIAL',
+    cells,
+    pairs,
+    solutionPaths: {
+      demo_rain_map: [
+        { r: 0, c: 0 },
+        { r: 0, c: 1 },
+        { r: 0, c: 2 },
+        { r: 0, c: 3 },
+        { r: 1, c: 3 },
+        { r: 2, c: 3 },
+      ],
+    },
+    lockedPaths: {},
+    claimedByRival: {},
+    bridges: {},
+    claimedRelays: {},
+    tools: { bridge: 0, clear: 0, freeze: 0, purge: 0 },
+    activeTool: null,
+    draft: null,
+    surgeSteps: 1,
+    rivalFrozenTurns: 0,
+    turnsTaken: 0,
+    toolsUsed: 0,
+    status: 'playing',
+    lastEvent: null,
+  };
+  return {
+    ...base,
+    telegraph: computeRivalTelegraph(base),
+  };
+}
 
 const STEPS = [
   {
@@ -52,29 +97,29 @@ const STEPS = [
     icon: 'gesture-tap',
     title: 'Sense Anomalies',
     body:
-      'As you read, colored phrases shimmer when they do not belong. Tap them to pin fragments to the Under-Map. '
-      + 'A fragment that surfaces again in a later chapter is a motif, and carries a count on the board.',
+      'As you read, colored phrases shimmer when they do not belong. Tap them to pin clues to the Under-Map. '
+      + 'Each clue type also charges a tactical tool for the streets below.',
   },
   {
     key: 'demo',
-    icon: 'vector-line',
-    title: 'Connect the Fragments',
+    icon: 'vector-polyline',
+    title: 'Trace the Ley-Lines',
     body:
-      'Tap two fragments that belong together. A true connection surfaces a hidden truth. Probes are scarce, but a miss always whispers back which fragment still hums with something unfound.',
+      'Drag or tap along open streets to link matching landmarks (A to A) without crossing paths. Locked lines surface hidden truths and wall off crimson breaches.',
   },
   {
     key: 'sense',
-    icon: 'radar',
-    title: 'Your Sense Sharpens',
+    icon: 'toolbox-outline',
+    title: 'Outmaneuver The Other Reader',
     body:
-      'The more truths you draw, the better Ray reads the dark. Held fragments glimmer toward their hidden partners, and the map learns to forgive. Mapping the daily thread banks an extra probe for your next descent.',
+      'Crimson arrows telegraph where The Other Reader will surge next. Use your Clue Tools to Bridge crossings, Clear barricades, Freeze surges, or Purge crimson ink. Clear the Daily Grid on your Desk for a bonus tool.',
   },
   {
     key: 'ready',
     icon: 'eye-circle-outline',
     title: 'Seal What You Believe',
     body:
-      'Each chapter ends by committing a belief about the hidden world. Weigh which reading your own surfaced truths support. The next chapter bears it out, or proves how badly Marden can lie. And somewhere out there, someone is reading the same signs the other way.',
+      'Each chapter ends by committing a belief about the hidden world. Weigh which reading your own surfaced truths support. The next chapter bears it out, or proves how badly Marden can lie.',
   },
 ];
 
@@ -115,7 +160,7 @@ function ExamineDemo({ pinned, onPin }) {
             color={pinned ? COLORS.underCyan : COLORS.kindPhenomenon}
           />
           <Text style={[styles.examinePillText, pinned && styles.examinePillTextPinned]}>
-            {pinned ? 'PINNED · WRONG RAIN (PHENOMENON)' : 'TAP "WRONG RAIN" TO PIN IT'}
+            {pinned ? 'PINNED · WRONG RAIN (PURGE TOOL +1)' : 'TAP "WRONG RAIN" TO PIN IT'}
           </Text>
         </Pressable>
       </View>
@@ -123,139 +168,74 @@ function ExamineDemo({ pinned, onPin }) {
   );
 }
 
-function DemoUnderMap({ onSolved, solved }) {
-  const [selected, setSelected] = useState([]);
-  const [message, setMessage] = useState(null);
+function DemoUnderMap({ onSolved, solved, reducedMotion }) {
+  const [puzzle, setPuzzle] = useState(() => createDemoGridPuzzle());
+  const puzzleRef = useRef(puzzle);
+  puzzleRef.current = puzzle;
 
-  const toggle = useCallback((id) => {
-    if (solved) return;
+  const applyStep = useCallback((updater) => {
+    const prev = puzzleRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    puzzleRef.current = next;
+    setPuzzle(next);
+    if (Object.keys(next.lockedPaths).length > 0 && Object.keys(prev.lockedPaths).length === 0) {
+      triggerSuccess();
+      onSolved?.();
+    } else if (next.draft?.path?.length !== prev.draft?.path?.length && next.draft) {
+      triggerSelection();
+    }
+  }, [onSolved]);
+
+  const handleStartDrag = useCallback((r, c) => {
+    applyStep((prev) => startDraftAt(prev, r, c));
+  }, [applyStep]);
+
+  const handleDragEnter = useCallback((r, c) => {
+    applyStep((prev) => extendDraftTo(prev, r, c));
+  }, [applyStep]);
+
+  const handleEndDrag = useCallback(() => {
+    applyStep((prev) => (prev.draft && prev.draft.path.length > 1 ? cancelDraft(prev) : prev));
+  }, [applyStep]);
+
+  const handleTapCell = useCallback((r, c) => {
+    applyStep((prev) => handleCellTap(prev, r, c));
+  }, [applyStep]);
+
+  const handleReset = useCallback(() => {
     triggerSelection();
-    setMessage(null);
-    setSelected((prev) => {
-      if (prev.includes(id)) return prev.filter((w) => w !== id);
-      if (prev.length >= 2) return prev;
-      return [...prev, id];
-    });
-  }, [solved]);
+    const fresh = createDemoGridPuzzle();
+    puzzleRef.current = fresh;
+    setPuzzle(fresh);
+  }, []);
 
-  const check = useCallback(() => {
-    if (selected.length !== 2) {
-      setMessage('Tap two fragments to draw a connection.');
-      return;
-    }
-    const correct = selected.includes('rain') && selected.includes('map');
-    if (correct) {
-      setMessage(null);
-      onSolved();
-    } else {
-      setMessage('No resonance yet. Try the wrong rain with the silver map.');
-    }
-  }, [selected, onSolved]);
-
-  const selectedSet = new Set(selected);
-  const rain = DEMO_FRAGMENTS.find((f) => f.id === 'rain');
-  const map = DEMO_FRAGMENTS.find((f) => f.id === 'map');
-  const showConnection = solved || (selectedSet.has('rain') && selectedSet.has('map'));
-  const arc = demoArc(rain, map);
   return (
     <View style={styles.demoWrap}>
-      <View style={styles.readerDemo}>
-        <Text style={styles.readerLine}>
-          Ray crossed the platform. The <Text style={styles.demoAnomaly}>wrong rain</Text> fell upward through the lamps.
+      <View style={styles.demoBoardHeader}>
+        <Text style={styles.demoBoardKicker} numberOfLines={1}>◇ PAIR A · DEMO</Text>
+        <Text style={styles.demoBoardHint} numberOfLines={1}>
+          {solved ? 'CIRCUIT LOCKED' : 'DRAG OR TAP A → A'}
         </Text>
-        <Text style={styles.readerHint}>Tap colored anomalies in real scenes to pin them here.</Text>
       </View>
 
-      <View style={styles.mapDemo}>
-        {DEMO_STARFIELD.map((star) => (
-          <View
-            key={star.key}
-            pointerEvents="none"
-            style={[
-              styles.demoStarSpeck,
-              {
-                left: star.left,
-                top: star.top,
-                width: star.size,
-                height: star.size,
-                borderRadius: star.size,
-                opacity: star.opacity,
-              },
-            ]}
-          />
-        ))}
-        <View style={styles.demoMapHeader} pointerEvents="none">
-          <Text style={styles.demoMapKicker} numberOfLines={1}>◇ DESCENDED · TUTORIAL</Text>
-          <Text style={styles.demoMapProbe}>{selected.length}/2 HELD</Text>
-        </View>
-        <Svg width="100%" height="100%" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-          <Defs>
-            <SvgGradient id="demoArcGrad" x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor="#c4b0ff" />
-              <Stop offset="0.55" stopColor={COLORS.underViolet} />
-              <Stop offset="1" stopColor={COLORS.underCyan} />
-            </SvgGradient>
-          </Defs>
-          {[0.24, 0.36, 0.48].map((r, i) => (
-            <Ellipse
-              key={i}
-              cx="50"
-              cy="56"
-              rx={r * 100}
-              ry={r * 70}
-              fill="none"
-              stroke="rgba(167,139,250,0.18)"
-              strokeWidth="0.6"
-              strokeDasharray="1.5 5"
-            />
-          ))}
-          {showConnection ? (
-            <>
-              <Path d={arc} fill="none" stroke="url(#demoArcGrad)" strokeWidth="6.5" strokeLinecap="round" opacity="0.24" />
-              <Path d={arc} fill="none" stroke="url(#demoArcGrad)" strokeWidth="2.2" strokeLinecap="round" opacity="0.96" />
-              <Path d={arc} fill="none" stroke="#eee6ff" strokeWidth="0.6" strokeLinecap="round" opacity="0.5" />
-            </>
-          ) : null}
-        </Svg>
-        {DEMO_FRAGMENTS.map((fragment) => {
-          const isSelected = selectedSet.has(fragment.id);
-          return (
-            <Pressable
-              key={fragment.id}
-              onPress={() => toggle(fragment.id)}
-              disabled={solved}
-              style={({ pressed }) => [
-                styles.demoStar,
-                { left: `${fragment.x}%`, top: `${fragment.y}%` },
-                pressed && !solved && styles.cellPressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Under-Map fragment ${fragment.label}${isSelected ? ', selected' : ''}`}
-            >
-              <View style={styles.demoCoreWrap}>
-                <View style={[styles.demoStarRing, { borderColor: fragment.color, opacity: isSelected || solved ? 0.8 : 0.34 }]} />
-                <View style={[styles.demoStarGlow, { backgroundColor: fragment.color, opacity: isSelected || solved ? 0.82 : 0.38 }]} />
-                <View style={[styles.demoStarCore, { backgroundColor: fragment.color, shadowColor: fragment.color }, (isSelected || solved) && styles.demoStarCoreSelected]} />
-                {/* The real board only shows this badge at x2 and up: it means the
-                    fragment has RECURRED, not that it was collected. Teaching x1
-                    here taught the opposite of the board's most important read. */}
-                {fragment.id === 'rain' ? (
-                  <View style={styles.demoMotifBadge}><Text style={styles.demoMotifText}>×2</Text></View>
-                ) : null}
-              </View>
-              <Text style={[styles.starLabel, (isSelected || solved) && styles.starLabelSelected]}>{fragment.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {message ? <Text style={styles.demoMessage}>{message}</Text> : null}
+      <UnderMapBoard
+        puzzle={puzzle}
+        boardSize={256}
+        reducedMotion={reducedMotion}
+        onStartDrag={handleStartDrag}
+        onDragEnter={handleDragEnter}
+        onEndDrag={handleEndDrag}
+        onCellTap={handleTapCell}
+      />
 
       {solved ? (
         <View style={styles.demoSolvedCard}>
           <View style={styles.demoSolvedSheen} />
-          <Text style={styles.demoSolvedTag}>◆ NODE SURFACED</Text>
-          <Text style={styles.demoSolvedTitle}>The rain is drawing the map, not falling from the sky.</Text>
+          <Text style={styles.demoSolvedTag}>✦ CIRCUIT LOCKED · TRUTH SURFACED</Text>
+          <Text style={styles.demoSolvedTitle}>
+            The rain is drawing the map, not falling from the sky.
+          </Text>
           <View style={styles.demoNodeFrags}>
             {['wrong rain', 'silver map'].map((label) => (
               <View key={label} style={styles.demoNodeFrag}>
@@ -266,14 +246,20 @@ function DemoUnderMap({ onSolved, solved }) {
           </View>
         </View>
       ) : (
-        <View style={styles.demoActions}>
-          <PrimaryButton
-            label="Read Connection"
-            onPress={check}
-            disabled={selected.length !== 2}
-            fullWidth
-            arrow={false}
-          />
+        <View style={styles.demoHintRow}>
+          <Text style={styles.demoHintText}>
+            Start at amber landmark A (top-left) and trace along open streets to A (right) around the barricade.
+          </Text>
+          {puzzle.draft ? (
+            <Pressable
+              onPress={handleReset}
+              style={styles.demoResetBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Clear draft path"
+            >
+              <Text style={styles.demoResetText}>RESET</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
     </View>
@@ -349,7 +335,11 @@ export default function TutorialScreen({ onComplete, onSkip, reducedMotion = fal
         ) : null}
 
         {isDemo ? (
-          <DemoUnderMap solved={demoSolved} onSolved={() => setDemoSolved(true)} />
+          <DemoUnderMap
+            solved={demoSolved}
+            onSolved={() => setDemoSolved(true)}
+            reducedMotion={reducedMotion}
+          />
         ) : null}
       </ScrollView>
 
@@ -432,7 +422,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
   },
   titleDemo: {
-    fontSize: 24,
+    fontSize: 23,
     marginBottom: SPACING.xs,
   },
   bodyText: {
@@ -447,7 +437,7 @@ const styles = StyleSheet.create({
   },
   bodyTextDemo: {
     fontSize: FONT_SIZES.sm,
-    lineHeight: 20,
+    lineHeight: 19,
   },
   examineDemoWrap: {
     marginTop: SPACING.xl,
@@ -481,12 +471,6 @@ const styles = StyleSheet.create({
   examinePillTextPinned: {
     color: COLORS.underCyan,
   },
-  // Under-Map demo
-  demoWrap: {
-    marginTop: SPACING.sm,
-    width: '100%',
-    alignItems: 'center',
-  },
   readerDemo: {
     width: '100%',
     maxWidth: 360,
@@ -513,172 +497,76 @@ const styles = StyleSheet.create({
     color: COLORS.underCyan,
     backgroundColor: 'rgba(103,232,249,0.2)',
   },
-  readerHint: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    letterSpacing: 0.5,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    marginTop: SPACING.xs,
-  },
-  mapDemo: {
-    width: '100%',
-    maxWidth: 360,
-    height: 214,
-    marginTop: SPACING.xs,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.32)',
-    backgroundColor: 'rgba(8,7,18,0.9)',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  demoStarSpeck: {
-    position: 'absolute',
-    backgroundColor: '#eae4ff',
-  },
-  demoMapHeader: {
-    position: 'absolute',
-    left: SPACING.md,
-    right: SPACING.md,
-    top: SPACING.sm,
-    zIndex: 4,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  demoMapKicker: {
-    fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 1.4,
-    color: COLORS.underCyan,
-    textShadowColor: COLORS.underCyanGlow,
-    textShadowRadius: 8,
-    // RN 0.86 defaults every <Text> to overflow:'hidden'
-    // (defaultTextToOverflowHidden), which clips this glow to the
-    // text box. RN prepends its default, so this wins.
-    overflow: 'visible',
-    textShadowOffset: { width: 0, height: 0 },
-    flexShrink: 1,
-  },
-  demoMapProbe: {
-    fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 1,
-    color: COLORS.textSecondary,
-  },
-  demoStar: {
-    position: 'absolute',
-    width: 96,
-    minHeight: 64,
-    marginLeft: -48,
-    marginTop: -30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    zIndex: 5,
-  },
-  demoCoreWrap: {
-    width: 46,
-    height: 46,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  demoStarRing: {
-    position: 'absolute',
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  demoStarGlow: {
-    position: 'absolute',
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-  },
-  demoStarCore: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    shadowOpacity: 1,
-    shadowRadius: 13,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 8,
-  },
-  demoStarCoreSelected: {
-    transform: [{ scale: 1.4 }],
-    borderWidth: 2.5,
-    borderColor: 'rgba(255,255,255,0.9)',
-  },
-  demoMotifBadge: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    paddingHorizontal: 3,
-    backgroundColor: 'rgba(167,139,250,0.92)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  demoMotifText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    color: '#120d0a',
-  },
   cellPressed: {
     opacity: 0.85,
   },
-  starLabel: {
-    fontFamily: FONTS.mono,
-    fontSize: 10.5,
+  // Ley-Line Grid Demo
+  demoWrap: {
+    marginTop: SPACING.sm,
+    width: '100%',
+    alignItems: 'center',
+  },
+  demoBoardHeader: {
+    width: 256,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  demoBoardKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.3,
+    color: COLORS.underCyan,
+  },
+  demoBoardHint: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1,
+    color: COLORS.amberLight,
+  },
+  demoHintRow: {
+    marginTop: SPACING.sm,
+    width: '100%',
+    maxWidth: 340,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: SPACING.sm,
+  },
+  demoHintText: {
+    flex: 1,
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    lineHeight: 17,
     color: COLORS.textSecondary,
     textAlign: 'center',
-    letterSpacing: 0.4,
-    textShadowColor: '#000',
-    textShadowRadius: 6,
-    // RN 0.86 defaults every <Text> to overflow:'hidden'
-    // (defaultTextToOverflowHidden), which clips this glow to the
-    // text box. RN prepends its default, so this wins.
-    overflow: 'visible',
-    textShadowOffset: { width: 0, height: 1 },
   },
-  starLabelSelected: {
-    color: '#fff',
+  demoResetBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.3)',
+    backgroundColor: 'rgba(18,20,34,0.85)',
+  },
+  demoResetText: {
     fontFamily: FONTS.monoBold,
-  },
-  demoMessage: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.bloodRed,
-    textAlign: 'center',
-    marginTop: SPACING.md,
-    paddingHorizontal: SPACING.md,
-  },
-  demoActions: {
-    marginTop: SPACING.lg,
-    width: '100%',
-    maxWidth: 300,
-    alignItems: 'center',
-    gap: SPACING.sm,
+    fontSize: 10,
+    letterSpacing: 1,
+    color: COLORS.textSecondary,
   },
   demoSolvedCard: {
     width: '100%',
-    maxWidth: 360,
-    marginTop: SPACING.lg,
+    maxWidth: 356,
+    marginTop: SPACING.sm,
     padding: SPACING.md,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.34)',
-    backgroundColor: 'rgba(20,16,34,0.92)',
+    borderColor: 'rgba(103,232,249,0.38)',
+    backgroundColor: 'rgba(16,18,34,0.94)',
     overflow: 'hidden',
-    shadowColor: COLORS.underViolet,
-    shadowOpacity: 0.35,
-    shadowRadius: 22,
-    shadowOffset: { width: 0, height: -4 },
   },
   demoSolvedSheen: {
     position: 'absolute',
@@ -689,30 +577,27 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(200,230,255,0.6)',
   },
   demoSolvedTag: {
-    fontFamily: FONTS.mono,
+    fontFamily: FONTS.monoBold,
     fontSize: 10.5,
-    letterSpacing: 2.6,
+    letterSpacing: 2.2,
     color: COLORS.underCyan,
     textShadowColor: COLORS.underCyanGlow,
     textShadowRadius: 10,
-    // RN 0.86 defaults every <Text> to overflow:'hidden'
-    // (defaultTextToOverflowHidden), which clips this glow to the
-    // text box. RN prepends its default, so this wins.
     overflow: 'visible',
     textShadowOffset: { width: 0, height: 0 },
   },
   demoSolvedTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.lg,
-    lineHeight: LINE_HEIGHTS.cozy,
+    fontSize: FONT_SIZES.md,
+    lineHeight: 22,
     color: '#f3eeff',
-    marginTop: SPACING.sm,
+    marginTop: SPACING.xs,
   },
   demoNodeFrags: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SPACING.xs,
-    marginTop: SPACING.md,
+    marginTop: SPACING.sm,
   },
   demoNodeFrag: {
     flexDirection: 'row',
@@ -720,16 +605,16 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.25)',
+    borderColor: 'rgba(245,158,11,0.34)',
     borderRadius: 999,
     paddingHorizontal: SPACING.sm,
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   demoNodeDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: COLORS.underCyan,
+    backgroundColor: '#F59E0B',
   },
   demoNodeFragText: {
     fontFamily: FONTS.mono,

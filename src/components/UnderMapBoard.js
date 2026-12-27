@@ -1,0 +1,793 @@
+/**
+ * UnderMapBoard — Illuminated Noir Street Blueprint for Marden Ley-Line Cartography.
+ *
+ * Dual input design:
+ *  - 1-Thumb Drag-to-Route: touch any unlinked landmark and slide along streets
+ *    to trace glowing non-crossing ley-lines (backtrack to undo, hit partner to lock).
+ *  - Tap-to-Step & Accessibility: every cell is a crisp accessible button
+ *    (`testID="grid-cell-r-c"`) so tapping step-by-step, inspecting landmarks,
+ *    and placing Clue Tools all feel razor sharp on Android, iOS, and web.
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import Svg, { Line, Path, Circle, Rect } from 'react-native-svg';
+
+import {
+  CELL,
+  TOOL_META,
+  cellKey,
+  getAnchorAt,
+  getValidToolTargets,
+} from '../utils/underMapGrid';
+import { COLORS } from '../constants/colors';
+import { FONTS } from '../constants/typography';
+
+const COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const DIR_ICON = {
+  up: 'chevron-up',
+  down: 'chevron-down',
+  left: 'chevron-left',
+  right: 'chevron-right',
+};
+
+function buildSvgPath(points, cellSize) {
+  if (!Array.isArray(points) || points.length < 2) return '';
+  return points
+    .map((pt, idx) => {
+      const x = (pt.c + 0.5) * cellSize;
+      const y = (pt.r + 0.5) * cellSize;
+      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+export default function UnderMapBoard({
+  puzzle,
+  boardSize = 340,
+  colorBlindMode = false,
+  reducedMotion = false,
+  onStartDrag,
+  onDragEnter,
+  onEndDrag,
+  onCellTap,
+  onInspectAnchor,
+}) {
+  const { size, cells, pairs, lockedPaths, claimedByRival, bridges, claimedRelays, draft, activeTool, telegraph, rivalFrozenTurns } = puzzle;
+  const cellSize = boardSize / Math.max(1, size);
+
+  const gridRef = useRef(null);
+  const boundsRef = useRef({ x: 0, y: 0, w: boardSize, h: boardSize });
+  const touchOriginRef = useRef(null);
+  const draggingRef = useRef(false);
+  const lastDragCellRef = useRef(null);
+
+  // Latest callbacks in refs so PanResponder never closes over stale handlers
+  const callbacksRef = useRef({ onStartDrag, onDragEnter, onEndDrag, onCellTap, onInspectAnchor, size, cellSize, activeTool });
+  callbacksRef.current = { onStartDrag, onDragEnter, onEndDrag, onCellTap, onInspectAnchor, size, cellSize, activeTool };
+
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reducedMotion) {
+      pulse.setValue(0.5);
+      return undefined;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 950, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 950, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse, reducedMotion]);
+
+  const measureBoard = useCallback(() => {
+    const node = gridRef.current;
+    if (!node) return;
+    if (Platform.OS === 'web' && typeof node.getBoundingClientRect === 'function') {
+      const rect = node.getBoundingClientRect();
+      boundsRef.current = { x: rect.left, y: rect.top, w: rect.width || boardSize, h: rect.height || boardSize };
+      return;
+    }
+    if (typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, w, h) => {
+        if (Number.isFinite(x) && Number.isFinite(y) && w > 0 && h > 0) {
+          boundsRef.current = { x, y, w, h };
+        }
+      });
+    }
+  }, [boardSize]);
+
+  const pointToCell = useCallback((pageX, pageY) => {
+    const b = boundsRef.current;
+    const relX = pageX - b.x;
+    const relY = pageY - b.y;
+    const sz = callbacksRef.current.size;
+    const cw = (b.w || boardSize) / sz;
+    const ch = (b.h || boardSize) / sz;
+    const c = Math.floor(relX / cw);
+    const r = Math.floor(relY / ch);
+    if (r < 0 || r >= sz || c < 0 || c >= sz) return null;
+    return { r, c };
+  }, [boardSize]);
+
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_evt, gs) => {
+      if (callbacksRef.current.activeTool) return false;
+      return Math.hypot(gs.dx, gs.dy) > 8;
+    },
+    onPanResponderGrant: (evt, gs) => {
+      measureBoard();
+      draggingRef.current = true;
+      const x = Platform.OS === 'web'
+        ? (evt.nativeEvent.clientX ?? evt.nativeEvent.pageX ?? gs.x0)
+        : (evt.nativeEvent.pageX ?? gs.x0);
+      const y = Platform.OS === 'web'
+        ? (evt.nativeEvent.clientY ?? evt.nativeEvent.pageY ?? gs.y0)
+        : (evt.nativeEvent.pageY ?? gs.y0);
+      const origin = touchOriginRef.current || pointToCell(x, y);
+      if (origin) {
+        lastDragCellRef.current = cellKey(origin.r, origin.c);
+        callbacksRef.current.onStartDrag?.(origin.r, origin.c);
+        // Also step into current move cell immediately if user already crossed a tile edge
+        const curX = Platform.OS === 'web'
+          ? (evt.nativeEvent.clientX ?? gs.moveX)
+          : (evt.nativeEvent.pageX ?? gs.moveX);
+        const curY = Platform.OS === 'web'
+          ? (evt.nativeEvent.clientY ?? gs.moveY)
+          : (evt.nativeEvent.pageY ?? gs.moveY);
+        const curCell = pointToCell(curX, curY);
+        if (curCell && cellKey(curCell.r, curCell.c) !== lastDragCellRef.current) {
+          lastDragCellRef.current = cellKey(curCell.r, curCell.c);
+          callbacksRef.current.onDragEnter?.(curCell.r, curCell.c);
+        }
+      }
+    },
+    onPanResponderMove: (evt, gs) => {
+      if (!draggingRef.current) return;
+      const x = Platform.OS === 'web'
+        ? (evt.nativeEvent.clientX ?? evt.nativeEvent.pageX ?? gs.moveX)
+        : (evt.nativeEvent.pageX ?? gs.moveX);
+      const y = Platform.OS === 'web'
+        ? (evt.nativeEvent.clientY ?? evt.nativeEvent.pageY ?? gs.moveY)
+        : (evt.nativeEvent.pageY ?? gs.moveY);
+      const cell = pointToCell(x, y);
+      if (!cell) return;
+      const ck = cellKey(cell.r, cell.c);
+      if (ck === lastDragCellRef.current) return;
+      lastDragCellRef.current = ck;
+      callbacksRef.current.onDragEnter?.(cell.r, cell.c);
+    },
+    onPanResponderRelease: () => {
+      if (draggingRef.current) {
+        draggingRef.current = false;
+        lastDragCellRef.current = null;
+        touchOriginRef.current = null;
+        callbacksRef.current.onEndDrag?.();
+      }
+    },
+    onPanResponderTerminate: () => {
+      draggingRef.current = false;
+      lastDragCellRef.current = null;
+      touchOriginRef.current = null;
+      callbacksRef.current.onEndDrag?.();
+    },
+  }), [measureBoard, pointToCell]);
+
+  const pairById = useMemo(() => {
+    const map = {};
+    pairs.forEach((p) => { map[p.pairId] = p; });
+    return map;
+  }, [pairs]);
+
+  const telegraphStepByKey = useMemo(() => {
+    const map = {};
+    (telegraph?.steps || []).forEach((s, idx) => {
+      map[s.key] = { ...s, order: idx + 1 };
+    });
+    return map;
+  }, [telegraph]);
+
+  const validTargets = useMemo(
+    () => getValidToolTargets(puzzle, activeTool),
+    [puzzle, activeTool],
+  );
+  const toolColor = activeTool ? (TOOL_META[activeTool]?.color || COLORS.amberLight) : null;
+
+  const draftCellSet = useMemo(() => {
+    const s = new Set();
+    (draft?.path || []).forEach((pt) => s.add(cellKey(pt.r, pt.c)));
+    return s;
+  }, [draft]);
+
+  const threatPulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0.96] });
+  const targetPulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.48, 1] });
+  const [boardLayoutReady, setBoardLayoutReady] = useState(false);
+
+  const handleLayout = useCallback(() => {
+    setBoardLayoutReady(true);
+    setTimeout(measureBoard, 40);
+  }, [measureBoard]);
+
+  const medallionSize = Math.max(28, Math.round(cellSize * 0.68));
+  const iconSize = Math.max(14, Math.round(medallionSize * 0.48));
+  const strokeOuter = Math.max(10, cellSize * 0.36);
+  const strokeMain = Math.max(4.5, cellSize * 0.155);
+  const strokeCore = Math.max(1.5, cellSize * 0.045);
+
+  return (
+    <View style={styles.frameWrap}>
+      {/* Blueprint column coordinate ticks */}
+      <View style={[styles.colHeaderRow, { width: boardSize }]}>
+        {Array.from({ length: size }).map((_, c) => (
+          <Text key={c} style={[styles.coordTick, { width: cellSize }]}>
+            {COL_LABELS[c] || c + 1}
+          </Text>
+        ))}
+      </View>
+
+      <View
+        ref={gridRef}
+        onLayout={handleLayout}
+        style={[styles.boardOuter, { width: boardSize, height: boardSize }]}
+        {...panResponder.panHandlers}
+      >
+        {/* Layer 1: Architectural Street Tiles + Interactive Cells */}
+        <View style={styles.cellsLayer}>
+          {cells.map((row, r) => (
+            <View key={r} style={styles.gridRow}>
+              {row.map((cellType, c) => {
+                const k = cellKey(r, c);
+                const anchorInfo = getAnchorAt(puzzle, r, c);
+                const isBridged = Boolean(bridges[k]);
+                const isRelay = cellType === CELL.RELAY;
+                const relayClaimed = Boolean(claimedRelays[k]);
+                const isBlocked = cellType === CELL.BLOCKED;
+                const isBreach = cellType === CELL.BREACH;
+                const isCrimson = cellType === CELL.CRIMSON;
+                const teleStep = telegraphStepByKey[k] || null;
+                const isToolTarget = validTargets.has(k);
+                const isInDraft = draftCellSet.has(k);
+
+                const pair = anchorInfo?.pair || null;
+                const pairLocked = pair ? Boolean(lockedPaths[pair.pairId]) : false;
+                const pairClaimed = pair ? Boolean(claimedByRival[pair.pairId]) : false;
+                const pairDrafting = pair && draft?.pairId === pair.pairId;
+                const pairThreatened = pair && !pairLocked && !pairClaimed && telegraph?.threatenedPairId === pair.pairId;
+
+                const a11yLabel = anchorInfo
+                  ? `Landmark ${pair.glyph}: ${anchorInfo.end === 'a' ? pair.aLabel : pair.bLabel}${pairLocked ? ', connected' : pairClaimed ? ', claimed by rival' : ''}`
+                  : isBlocked
+                    ? `Barricaded alley row ${r + 1} col ${c + 1}`
+                    : isBreach
+                      ? `Crimson breach row ${r + 1} col ${c + 1}`
+                      : isCrimson
+                        ? `Crimson ink row ${r + 1} col ${c + 1}`
+                        : isRelay
+                          ? `Signal relay row ${r + 1} col ${c + 1}`
+                          : `Street row ${r + 1} col ${c + 1}`;
+
+                return (
+                  <Pressable
+                    key={k}
+                    testID={`grid-cell-${r}-${c}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={a11yLabel}
+                    onPressIn={() => {
+                      measureBoard();
+                      touchOriginRef.current = { r, c };
+                      if (anchorInfo) {
+                        onInspectAnchor?.(anchorInfo);
+                      }
+                    }}
+                    onPress={() => {
+                      if (draggingRef.current) return;
+                      onCellTap?.(r, c);
+                    }}
+                    style={[
+                      styles.cell,
+                      { width: cellSize, height: cellSize },
+                      isBlocked && styles.cellBlocked,
+                      isCrimson && styles.cellCrimson,
+                      isBreach && styles.cellBreach,
+                      isInDraft && { backgroundColor: 'rgba(255,255,255,0.06)' },
+                    ]}
+                  >
+                    {/* Subtle street intersection pip on empty streets */}
+                    {cellType === CELL.OPEN && !anchorInfo && !isBridged && !teleStep ? (
+                      <View style={styles.streetPip} pointerEvents="none" />
+                    ) : null}
+
+                    {/* Barricaded/Flooded alley graphic */}
+                    {isBlocked ? (
+                      <View style={styles.blockedInner} pointerEvents="none">
+                        <Svg width={cellSize - 6} height={cellSize - 6} viewBox="0 0 36 36" style={StyleSheet.absoluteFill}>
+                          <Line x1="4" y1="32" x2="32" y2="4" stroke="rgba(148,163,184,0.22)" strokeWidth="2.5" />
+                          <Line x1="4" y1="18" x2="18" y2="4" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
+                          <Line x1="18" y1="32" x2="32" y2="18" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
+                        </Svg>
+                        <MaterialCommunityIcons name="wall" size={Math.max(13, Math.round(cellSize * 0.28))} color="rgba(148,163,184,0.52)" />
+                      </View>
+                    ) : null}
+
+                    {/* Signal Relay beacon */}
+                    {isRelay ? (
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          styles.relayBadge,
+                          relayClaimed && styles.relayBadgeClaimed,
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name="lightning-bolt"
+                          size={Math.max(13, Math.round(cellSize * 0.3))}
+                          color={relayClaimed ? COLORS.amberLight : COLORS.underCyan}
+                        />
+                      </View>
+                    ) : null}
+
+                    {/* Overpass Bridge rails */}
+                    {isBridged ? (
+                      <View style={styles.bridgeBadge} pointerEvents="none">
+                        <View style={styles.bridgeRailTop} />
+                        <View style={styles.bridgeRailBottom} />
+                        <MaterialCommunityIcons name="bridge" size={12} color={COLORS.amberLight} style={styles.bridgeMiniIcon} />
+                      </View>
+                    ) : null}
+
+                    {/* Crimson Breach fissure */}
+                    {isBreach ? (
+                      <View style={styles.breachCore} pointerEvents="none">
+                        <Animated.View
+                          style={[
+                            styles.breachHalo,
+                            rivalFrozenTurns > 0 ? styles.breachHaloFrozen : null,
+                            { opacity: threatPulseOpacity },
+                          ]}
+                        />
+                        <MaterialCommunityIcons
+                          name={rivalFrozenTurns > 0 ? 'snowflake' : 'flare'}
+                          size={Math.max(16, Math.round(cellSize * 0.36))}
+                          color={rivalFrozenTurns > 0 ? COLORS.underCyan : '#FF5A79'}
+                        />
+                      </View>
+                    ) : null}
+
+                    {/* Crimson Spread stain */}
+                    {isCrimson && !anchorInfo ? (
+                      <View style={styles.crimsonDot} pointerEvents="none" />
+                    ) : null}
+
+                    {/* Into-the-Breach Telegraphed Threat Arrow */}
+                    {teleStep && !isBreach ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.telegraphOverlay,
+                          teleStep.willClaimPairId && styles.telegraphDanger,
+                          { opacity: threatPulseOpacity },
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name={DIR_ICON[teleStep.dir] || 'chevron-right'}
+                          size={Math.max(15, Math.round(cellSize * 0.34))}
+                          color={teleStep.willClaimPairId ? '#FFE4E8' : '#FF5A79'}
+                        />
+                      </Animated.View>
+                    ) : null}
+
+                    {/* Active Clue Tool valid target ring */}
+                    {isToolTarget ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.toolTargetRing,
+                          { borderColor: toolColor, opacity: targetPulseOpacity },
+                        ]}
+                      />
+                    ) : null}
+
+                    {/* Anchor placeholder z-index metadata stored; rendered above SVG conduits below */}
+                    {pairThreatened ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[styles.threatRing, { opacity: threatPulseOpacity }]}
+                      />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+
+        {/* Layer 2: Glowing Neon-Chalk SVG Conduits (locked routes + live draft) */}
+        <Svg
+          width={boardSize}
+          height={boardSize}
+          viewBox={`0 0 ${boardSize} ${boardSize}`}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        >
+          {/* Blueprint hairline grid sheen */}
+          {Array.from({ length: size - 1 }).map((_, idx) => {
+            const pos = (idx + 1) * cellSize;
+            return (
+              <React.Fragment key={`grid-${idx}`}>
+                <Line x1={pos} y1={0} x2={pos} y2={boardSize} stroke="rgba(167,139,250,0.09)" strokeWidth="1" />
+                <Line x1={0} y1={pos} x2={boardSize} y2={pos} stroke="rgba(167,139,250,0.09)" strokeWidth="1" />
+              </React.Fragment>
+            );
+          })}
+
+          {/* Telegraphed crimson threat connector vector */}
+          {(telegraph?.steps || []).map((st, idx) => (
+            <Line
+              key={`tg-${idx}`}
+              x1={(st.from.c + 0.5) * cellSize}
+              y1={(st.from.r + 0.5) * cellSize}
+              x2={(st.to.c + 0.5) * cellSize}
+              y2={(st.to.r + 0.5) * cellSize}
+              stroke="#FF4D6D"
+              strokeWidth="2"
+              strokeDasharray="4 4"
+              opacity={0.72}
+            />
+          ))}
+
+          {/* Locked glowing conduits */}
+          {Object.entries(lockedPaths).map(([pairId, pts]) => {
+            const pair = pairById[pairId];
+            if (!pair || !Array.isArray(pts) || pts.length < 2) return null;
+            const d = buildSvgPath(pts, cellSize);
+            return (
+              <React.Fragment key={`lock-${pairId}`}>
+                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter} strokeLinecap="round" strokeLinejoin="round" opacity={0.22} />
+                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" opacity={0.96} />
+                <Path d={d} fill="none" stroke="#FFFBF5" strokeWidth={strokeCore} strokeLinecap="round" strokeLinejoin="round" opacity={0.72} />
+              </React.Fragment>
+            );
+          })}
+
+          {/* Active draft preview conduit */}
+          {draft && Array.isArray(draft.path) && draft.path.length >= 2 ? (() => {
+            const pair = pairById[draft.pairId];
+            if (!pair) return null;
+            const d = buildSvgPath(draft.path, cellSize);
+            const tip = draft.path[draft.path.length - 1];
+            return (
+              <React.Fragment>
+                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeOuter * 0.9} strokeLinecap="round" strokeLinejoin="round" opacity={0.28} />
+                <Path d={d} fill="none" stroke={pair.color} strokeWidth={strokeMain} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="8 5" opacity={0.95} />
+                <Circle
+                  cx={(tip.c + 0.5) * cellSize}
+                  cy={(tip.r + 0.5) * cellSize}
+                  r={Math.max(6, cellSize * 0.16)}
+                  fill="#FFFBF5"
+                  stroke={pair.color}
+                  strokeWidth="3"
+                />
+              </React.Fragment>
+            );
+          })() : null}
+
+          {/* Subtle bridge arch indicators over crossing conduits */}
+          {Object.keys(bridges).map((bk) => {
+            const [br, bc] = bk.split(',').map(Number);
+            const x = bc * cellSize + 5;
+            const y = br * cellSize + 5;
+            const box = cellSize - 10;
+            return (
+              <Rect
+                key={`br-${bk}`}
+                x={x}
+                y={y}
+                width={box}
+                height={box}
+                rx={7}
+                fill="none"
+                stroke="#F1C572"
+                strokeWidth="1.5"
+                strokeDasharray="4 3"
+                opacity={0.78}
+              />
+            );
+          })}
+        </Svg>
+
+        {/* Layer 3: Crisp Landmark Medallions sitting cleanly above conduits */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          {pairs.map((pair) => {
+            const locked = Boolean(lockedPaths[pair.pairId]);
+            const claimed = Boolean(claimedByRival[pair.pairId]);
+            const drafting = draft?.pairId === pair.pairId;
+            return [
+              { end: 'a', pos: pair.a, icon: pair.aIcon },
+              { end: 'b', pos: pair.b, icon: pair.bIcon },
+            ].map(({ end, pos, icon }) => {
+              const cx = (pos.c + 0.5) * cellSize;
+              const cy = (pos.r + 0.5) * cellSize;
+              return (
+                <View
+                  key={`${pair.pairId}-${end}`}
+                  style={[
+                    styles.medallion,
+                    {
+                      width: medallionSize,
+                      height: medallionSize,
+                      borderRadius: medallionSize / 2,
+                      left: cx - medallionSize / 2,
+                      top: cy - medallionSize / 2,
+                      borderColor: claimed ? '#FF4D6D' : drafting ? '#FFFFFF' : pair.color,
+                      backgroundColor: claimed
+                        ? '#2A0D16'
+                        : locked
+                          ? pair.color
+                          : '#131524',
+                      shadowColor: claimed ? '#FF4D6D' : pair.color,
+                      shadowOpacity: locked || drafting ? 0.72 : 0.42,
+                      transform: [{ scale: drafting ? 1.09 : 1 }],
+                    },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={claimed ? 'close-thick' : icon}
+                    size={iconSize}
+                    color={claimed ? '#FF6B85' : locked ? '#0F0D14' : pair.color}
+                  />
+                  {/* Corner pair glyph badge (always legible & colorblind friendly) */}
+                  <View
+                    style={[
+                      styles.glyphTag,
+                      {
+                        backgroundColor: claimed ? '#FF4D6D' : pair.color,
+                        borderColor: '#0A0B14',
+                      },
+                    ]}
+                  >
+                    <Text style={styles.glyphTagText}>
+                      {locked ? '✓' : colorBlindMode ? `${pair.glyph}${end === 'a' ? '1' : '2'}` : pair.glyph}
+                    </Text>
+                  </View>
+                </View>
+              );
+            });
+          })}
+          {Object.keys(bridges).map((bk) => {
+            const [br, bc] = bk.split(',').map(Number);
+            const x = bc * cellSize + cellSize - 20;
+            const y = br * cellSize + 3;
+            return (
+              <View
+                key={`br-tag-${bk}`}
+                style={[styles.bridgeCornerTag, { left: x, top: y }]}
+              >
+                <MaterialCommunityIcons name="bridge" size={11} color="#120E18" />
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Subtle layout ready hook sentinel */}
+      {boardLayoutReady ? null : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  frameWrap: {
+    alignItems: 'center',
+  },
+  colHeaderRow: {
+    flexDirection: 'row',
+    marginBottom: 4,
+  },
+  coordTick: {
+    textAlign: 'center',
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 1,
+    color: 'rgba(167, 139, 250, 0.48)',
+  },
+  boardOuter: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(167, 139, 250, 0.34)',
+    backgroundColor: '#0A0B14',
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOpacity: 0.65,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
+  },
+  cellsLayer: {
+    flex: 1,
+  },
+  gridRow: {
+    flexDirection: 'row',
+  },
+  cell: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#101221',
+    borderWidth: 0.5,
+    borderColor: 'rgba(148, 163, 184, 0.1)',
+    position: 'relative',
+  },
+  cellBlocked: {
+    backgroundColor: '#181A27',
+  },
+  cellCrimson: {
+    backgroundColor: 'rgba(176, 36, 70, 0.34)',
+  },
+  cellBreach: {
+    backgroundColor: 'rgba(140, 22, 52, 0.48)',
+  },
+  streetPip: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  blockedInner: {
+    ...StyleSheet.absoluteFill,
+    margin: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.24)',
+    backgroundColor: 'rgba(26, 28, 40, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  relayBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1.2,
+    borderColor: 'rgba(103, 232, 249, 0.72)',
+    backgroundColor: 'rgba(103, 232, 249, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  relayBadgeClaimed: {
+    borderColor: 'rgba(241, 197, 114, 0.85)',
+    backgroundColor: 'rgba(241, 197, 114, 0.2)',
+  },
+  bridgeBadge: {
+    ...StyleSheet.absoluteFill,
+    margin: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bridgeRailTop: {
+    position: 'absolute',
+    top: 3,
+    left: 4,
+    right: 4,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(241, 197, 114, 0.65)',
+  },
+  bridgeRailBottom: {
+    position: 'absolute',
+    bottom: 3,
+    left: 4,
+    right: 4,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(241, 197, 114, 0.65)',
+  },
+  bridgeMiniIcon: {
+    opacity: 0.72,
+  },
+  breachCore: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  breachHalo: {
+    position: 'absolute',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    borderColor: '#FF4D6D',
+    backgroundColor: 'rgba(255, 77, 109, 0.18)',
+  },
+  breachHaloFrozen: {
+    borderColor: '#67E8F9',
+    backgroundColor: 'rgba(103, 232, 249, 0.18)',
+  },
+  crimsonDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: 'rgba(255, 77, 109, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 196, 206, 0.45)',
+  },
+  telegraphOverlay: {
+    ...StyleSheet.absoluteFill,
+    margin: 3,
+    borderRadius: 7,
+    borderWidth: 1.2,
+    borderColor: 'rgba(255, 77, 109, 0.7)',
+    backgroundColor: 'rgba(255, 77, 109, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  telegraphDanger: {
+    borderWidth: 2,
+    borderColor: '#FF4D6D',
+    backgroundColor: 'rgba(255, 77, 109, 0.34)',
+  },
+  toolTargetRing: {
+    ...StyleSheet.absoluteFill,
+    margin: 3,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  threatRing: {
+    ...StyleSheet.absoluteFill,
+    margin: 2,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 77, 109, 0.75)',
+  },
+  medallion: {
+    position: 'absolute',
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 6,
+  },
+  glyphTag: {
+    position: 'absolute',
+    bottom: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  glyphTagText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    color: '#0A0B14',
+    lineHeight: 11,
+  },
+  bridgeCornerTag: {
+    position: 'absolute',
+    width: 17,
+    height: 17,
+    borderRadius: 6,
+    backgroundColor: '#F1C572',
+    borderWidth: 1,
+    borderColor: '#0A0B14',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

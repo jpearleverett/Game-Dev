@@ -939,6 +939,62 @@ export const claimByFoil = (map, { chapter } = {}) => {
 };
 
 /**
+ * Record a rival territory claim from the Ley-Line Cartography grid:
+ * marks the specific relation `foilClaimed: true, unresolvedReading: true`
+ * and nudges The Other Reader's presence up by 1 (clamped to FOIL_PRESENCE_MAX)
+ * so accepting a scarred board carries real narrative consequences.
+ */
+export const claimRelationByFoil = (map, aId, bId, { chapter = null } = {}) => {
+  const m = normalizeUnderMap(map);
+  if (!aId || !bId || aId === bId) return { map: m, claimed: null };
+  const key = relationKey(aId, bId);
+  const rel = m.relations.find((r) => relationKey(r.a, r.b) === key);
+  if (!rel) return { map: m, claimed: null };
+  const nodeId = `node_${rel.id}`;
+  const existingConn = m.connections.find((c) => relationKey(c.a, c.b) === key);
+  if (existingConn && !existingConn.unresolvedReading && !existingConn.foilClaimed) {
+    return { map: m, claimed: null };
+  }
+  const now = new Date().toISOString();
+  const scope = rel.scope === 'arc' ? 'arc' : 'chapter';
+  const node = {
+    id: nodeId,
+    label: rel.revelation,
+    revelation: rel.revelation,
+    foilReading: (rel.falseReadings || [])[0] || null,
+    unresolvedReading: true,
+    foilClaimed: true,
+    scope,
+    at: now,
+  };
+  const connection = { a: rel.a, b: rel.b, relationId: rel.id, at: now, unresolvedReading: true, foilClaimed: true, scope };
+  const nextNodes = m.nodes.some((n) => n.id === nodeId)
+    ? m.nodes.map((n) => (n.id === nodeId ? { ...n, ...node } : n))
+    : [node, ...m.nodes].slice(0, MAX_NODES);
+  const nextConnections = existingConn
+    ? m.connections.map((c) => (relationKey(c.a, c.b) === key ? { ...c, ...connection } : c))
+    : [connection, ...m.connections];
+  const nextFoil = m.foil
+    ? { ...m.foil, presence: clampPresence((m.foil.presence || 0) + 1) }
+    : {
+        belief: (rel.falseReadings || [])[0] || 'The city beneath Marden belongs to another reading.',
+        fromChapter: chapter ?? null,
+        presence: 1,
+        name: null,
+      };
+  return {
+    map: {
+      ...m,
+      nodes: nextNodes,
+      connections: nextConnections,
+      foil: nextFoil,
+      lastFoilClaimChapter: chapter ?? m.lastFoilClaimChapter,
+    },
+    claimed: { relation: rel, node },
+  };
+};
+
+/**
  * NEW GAME+: a fresh campaign that remembers being read. If the previous
  * (completed) run produced a foil, they carry over — named, at presence 1
  * (EDGES) — so the rival is part of this city from the first chapter.

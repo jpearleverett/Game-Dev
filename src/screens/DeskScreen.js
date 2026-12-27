@@ -343,15 +343,15 @@ export default function DeskScreen({
               </View>
               <View style={styles.underMapCopy}>
                 <Text style={[styles.underMapKicker, hasDailyStir && { color: COLORS.underCyan }]}>
-                  {hasDailyStir ? '◆ CLUE DRIFTED UP' : 'CLUE BOARD'}
+                  {hasDailyStir ? '◆ DAILY MARDEN DRIFT' : 'LEY-LINE GRID'}
                 </Text>
                 <Text style={styles.underMapTitle}>The Under-Map</Text>
                 <Text style={styles.underMapSub} numberOfLines={1}>
                   {hasDailyStir
-                    ? `“${stirFragment.label}” · tap to inspect`
+                    ? `Daily 6×6 grid ready · bank +1 Clue Tool`
                     : totalRelations > 0
-                      ? `${truths} of ${totalRelations} truths linked · ${depthPct}%`
-                      : `${fragments} clues pinned${foilHeat >= 1 ? ' · another reader stirs' : ''}`}
+                      ? `${truths} of ${totalRelations} truths mapped · ${depthPct}%`
+                      : `${fragments} clues pinned · practice grids open`}
                 </Text>
               </View>
               <MaterialCommunityIcons name="chevron-right" size={22} color={COLORS.underViolet} />

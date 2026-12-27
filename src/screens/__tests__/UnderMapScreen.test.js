@@ -28,6 +28,9 @@ jest.mock('react-native-svg', () => {
     default: Svg,
     Svg,
     Path: makeStub('path'),
+    Line: makeStub('line'),
+    Circle: makeStub('circle'),
+    Rect: makeStub('rect'),
     Ellipse: makeStub('ellipse'),
     Defs: makeStub('defs'),
     LinearGradient: makeStub('gradient'),
@@ -38,6 +41,17 @@ jest.mock('react-native-svg', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 24, bottom: 16, left: 0, right: 0 }),
 }));
+
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  return function MockMaterialCommunityIcons({ name, color, size }) {
+    return ReactLib.createElement(RNView, {
+      testID: 'mci-icon',
+      accessibilityLabel: `${name}:${color}:${size}`,
+    });
+  };
+});
 
 jest.mock('../../utils/haptics', () => ({
   triggerLight: jest.fn(),
@@ -74,6 +88,8 @@ jest.mock('../../context/GameContext', () => ({
 }));
 
 import UnderMapScreen from '../UnderMapScreen';
+import { buildUnderMapPuzzle } from '../../utils/underMapGrid';
+import { normalizeUnderMap } from '../../data/underMap';
 
 const FRAG_A = {
   id: 'frag_symbol_wax-seal',
@@ -105,14 +121,15 @@ const FRAG_C = {
   seen: 1,
 };
 
-function makeConnections(count) {
-  return Array.from({ length: count }).map((_, i) => ({
-    a: `frag_symbol_c${i}a`,
-    b: `frag_place_c${i}b`,
-    unresolvedReading: false,
-    foilClaimed: false,
-  }));
-}
+const FRAG_D = {
+  id: 'frag_phenomenon_wrong-rain',
+  label: 'Wrong Rain',
+  kind: 'phenomenon',
+  detail: 'Rain drifting upward past the dock lights.',
+  phrase: 'wrong rain',
+  anomalous: true,
+  seen: 1,
+};
 
 function makeGame(overrides = {}) {
   const storyOverrides = overrides.storyCampaign || {};
@@ -139,12 +156,17 @@ function makeGame(overrides = {}) {
       activeCaseNumber: '001A',
       currentPathKey: 'ROOT',
       underMap: {
-        fragments: [FRAG_A, FRAG_B, FRAG_C],
+        fragments: [FRAG_A, FRAG_B, FRAG_C, FRAG_D],
         relations: [
           {
             a: FRAG_A.id,
             b: FRAG_B.id,
             revelation: 'The seal came from Fulton Exchange.',
+          },
+          {
+            a: FRAG_C.id,
+            b: FRAG_D.id,
+            revelation: 'Margot remembers the storm before it fell.',
           },
         ],
         connections: [],
@@ -158,9 +180,10 @@ function makeGame(overrides = {}) {
 
   return {
     progress,
-    activeCase: null,
+    activeCase: { id: 1, caseNumber: '001A' },
     senseUnderMap: jest.fn(() => ({ valid: false })),
     resolveUnderMapReading: jest.fn(() => ({ correctReading: true, node: { revelation: 'Truth' } })),
+    recordUnderMapRivalClaim: jest.fn(),
     recordUnderMapDescent: jest.fn(),
     updateUnderMapDescent: jest.fn(),
     touchUnderMap: jest.fn(),
@@ -196,10 +219,15 @@ function findButton(tree, label) {
   );
 }
 
-function triggerFieldLayout(tree, width = 380, height = 420) {
-  const layoutHost = tree.root.find((n) => typeof n.props?.onLayout === 'function');
-  act(() => {
-    layoutHost.props.onLayout({ nativeEvent: { layout: { width, height } } });
+function findCell(tree, r, c) {
+  return tree.root.findByProps({ testID: `grid-cell-${r}-${c}` });
+}
+
+function tapPath(tree, path) {
+  path.forEach((pt) => {
+    act(() => {
+      findCell(tree, pt.r, pt.c).props.onPress();
+    });
   });
 }
 
@@ -219,11 +247,10 @@ function mountUnderMap({ gameOverrides = {}, routeParams = {} } = {}) {
       />,
     );
   });
-  triggerFieldLayout(tree);
   return { tree, navigation, game: mockGame };
 }
 
-describe('UnderMapScreen', () => {
+describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
@@ -236,277 +263,162 @@ describe('UnderMapScreen', () => {
     jest.useRealTimers();
   });
 
-  test('renders constellation SVG, stars, probe meter, and earned sense tier banner', () => {
-    // 8 confirmed connections -> Sense Tier 2 (THE MAP REMEMBERS)
-    const { tree } = mountUnderMap({
-      gameOverrides: {
-        storyCampaign: {
-          underMap: {
-            fragments: [FRAG_A, FRAG_B, FRAG_C],
-            relations: [{ a: FRAG_A.id, b: FRAG_B.id, revelation: 'Linked.' }],
-            connections: makeConnections(8),
-          },
-        },
-      },
-    });
+  test('renders blueprint grid, landmark pairs, Rival status badge, and 4 Clue Tools', () => {
+    const { tree, game } = mountUnderMap();
+    expect(game.touchUnderMap).toHaveBeenCalledTimes(1);
 
     const texts = getAllText(tree);
     expect(texts).toContain('The Under-Map');
-    expect(texts).toContain('001 · A');
-    expect(texts).toContain('Wax Seal');
-    expect(texts).toContain('Fulton Exchange');
-    expect(texts).toContain('Margot Perrin');
-    expect(texts.some((t) => t.includes('probes · a wrong link costs one'))).toBe(true);
-    expect(texts).toContain('◆◆ SENSE · THE MAP REMEMBERS: a missed probe on a motif costs nothing');
-    expect(tree.root.findAllByProps({ testID: 'svg-root' }).length).toBeGreaterThanOrEqual(1);
+    expect(texts).toContain('001·A');
+    expect(texts).toContain('BRIDGE');
+    expect(texts).toContain('CLEAR');
+    expect(texts).toContain('FREEZE');
+    expect(texts).toContain('PURGE');
+    expect(texts.some((t) => /0\/[2-4]/.test(t))).toBe(true);
 
-    act(() => tree.unmount());
+    // Chapter 1 renders a 5x5 blueprint grid (25 cells)
+    expect(findCell(tree, 0, 0)).toBeTruthy();
+    expect(findCell(tree, 4, 4)).toBeTruthy();
   });
 
-  test('calls playReveal() (never playVictory()) on direct node reveal and opens Modal', () => {
-    const { tree, game } = mountUnderMap({
-      gameOverrides: {
-        senseUnderMap: jest.fn(() => ({
-          valid: true,
-          readings: {
-            correct: 'The seal came from Fulton Exchange.',
-            options: ['The seal came from Fulton Exchange.'],
-          },
-        })),
-        resolveUnderMapReading: jest.fn(() => ({
-          correctReading: true,
-          node: { revelation: 'The seal came from Fulton Exchange.', scope: 'chapter' },
-          reclaimed: false,
-        })),
-      },
+  test('activates FREEZE tool immediately and arms CLEAR tool on tap', () => {
+    const { tree } = mountUnderMap();
+
+    const freezeBtn = tree.root.findByProps({ testID: 'tool-btn-freeze' });
+    act(() => {
+      freezeBtn.props.onPress();
+    });
+    expect(getAllText(tree)).toContain('RIVAL FROZEN (1)');
+
+    const clearBtn = tree.root.findByProps({ testID: 'tool-btn-clear' });
+    act(() => {
+      clearBtn.props.onPress();
+    });
+    expect(getAllText(tree).some((t) => t.includes('CLEAR ARMED'))).toBe(true);
+  });
+
+  test('routing all pairs via tap-to-step reveals truths, opens CLEAN MASTERY summary, and continues story', async () => {
+    const { tree, game, navigation } = mountUnderMap();
+    const expectedPuzzle = buildUnderMapPuzzle({
+      map: normalizeUnderMap(game.progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      dailyBonus: 0,
     });
 
+    // Freeze first so every carved solution route completes with Clean Mastery
     act(() => {
-      findButton(tree, 'Wax Seal').props.onPress();
-    });
-    act(() => {
-      findButton(tree, 'Fulton Exchange').props.onPress();
-    });
-    act(() => {
-      jest.advanceTimersByTime(300);
+      tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });
 
+    // Inspect first anchor via onPressIn
+    const firstPair = expectedPuzzle.pairs[0];
+    act(() => {
+      findCell(tree, firstPair.a.r, firstPair.a.c).props.onPressIn();
+    });
+    expect(getAllText(tree).some((t) => t.includes(firstPair.aLabel))).toBe(true);
+
+    // Complete Pair 1 -> commits story truth with settlesDailyStir: false
+    tapPath(tree, firstPair.solutionRoute);
     expect(game.resolveUnderMapReading).toHaveBeenCalledWith(
-      FRAG_A.id,
-      FRAG_B.id,
-      'The seal came from Fulton Exchange.',
+      firstPair.aId,
+      firstPair.bId,
+      null,
       { settlesDailyStir: false },
     );
-    expect(mockAudio.playReveal).toHaveBeenCalledTimes(1);
-    expect(mockAudio.playVictory).not.toHaveBeenCalled();
+    expect(getAllText(tree).some((t) => t.includes(firstPair.revelation))).toBe(true);
 
-    // Advance 480ms reveal bloom timer -> node Modal opens
+    // Tap Truth Strip to expand reader modal, then dismiss
     act(() => {
-      jest.advanceTimersByTime(480);
+      findButton(tree, 'Read surfaced truth in full').props.onPress();
     });
-    const modals = tree.root.findAllByType(Modal);
-    expect(modals).toHaveLength(2);
-    expect(modals[1].props.visible).toBe(true);
-    expect(getAllText(tree)).toContain('◆ NODE SURFACED');
-    expect(getAllText(tree)).toContain('The seal came from Fulton Exchange.');
-
-    act(() => tree.unmount());
-  });
-
-  test('calls playFailure() on probe miss and on blurred reading choice inside Modal', () => {
-    // 1. Miss -> playFailure + updateUnderMapDescent
-    const missRun = mountUnderMap({
-      gameOverrides: {
-        senseUnderMap: jest.fn(() => ({ valid: false })),
-      },
-    });
+    expect(getAllText(tree)).toContain('Back to Board');
     act(() => {
-      findButton(missRun.tree, 'Wax Seal').props.onPress();
+      findButton(tree, 'Back to board').props.onPress();
     });
+
+    // Complete remaining pairs
+    for (let i = 1; i < expectedPuzzle.pairs.length; i += 1) {
+      const p = expectedPuzzle.pairs[i];
+      tapPath(tree, p.solutionRoute);
+    }
+
+    // Advance timer for Descent Complete Summary modal
     act(() => {
-      findButton(missRun.tree, 'Margot Perrin').props.onPress();
-    });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    expect(mockAudio.playFailure).toHaveBeenCalledTimes(1);
-    expect(mockAudio.playVictory).not.toHaveBeenCalled();
-    expect(missRun.game.updateUnderMapDescent).toHaveBeenCalledWith(
-      '001A',
-      expect.objectContaining({ probesUsed: 1, hadMisstep: true }),
-    );
-    act(() => missRun.tree.unmount());
-
-    // 2. Choice modal -> wrong reading blurs and plays playFailure()
-    mockAudio.playFailure.mockClear();
-    const blurRun = mountUnderMap({
-      gameOverrides: {
-        senseUnderMap: jest.fn(() => ({
-          valid: true,
-          readings: {
-            correct: 'The seal came from Fulton Exchange.',
-            options: [
-              'The seal came from Fulton Exchange.',
-              'A forgery left by the dockworkers.',
-            ],
-          },
-        })),
-        resolveUnderMapReading: jest.fn(() => ({ correctReading: false })),
-      },
-    });
-    act(() => {
-      findButton(blurRun.tree, 'Wax Seal').props.onPress();
-    });
-    act(() => {
-      findButton(blurRun.tree, 'Fulton Exchange').props.onPress();
-    });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    // Node modal opens in choose mode
-    const modals = blurRun.tree.root.findAllByType(Modal);
-    expect(modals[1].props.visible).toBe(true);
-    expect(getAllText(blurRun.tree)).toContain('◆ A NODE STIRS');
-
-    // Choose wrong reading
-    act(() => {
-      findButton(blurRun.tree, 'A forgery left by the dockworkers.').props.onPress();
-    });
-    expect(mockAudio.playFailure).toHaveBeenCalledTimes(1);
-    expect(mockAudio.playReveal).not.toHaveBeenCalled();
-    expect(getAllText(blurRun.tree)).toContain('◇ THE LINK WON’T SETTLE');
-    expect(blurRun.game.updateUnderMapDescent).toHaveBeenCalledWith(
-      '001A',
-      expect.objectContaining({
-        hadMisstep: true,
-        blockedPairs: expect.arrayContaining([
-          [FRAG_A.id, FRAG_B.id].sort().join('::'),
-        ]),
-      }),
-    );
-
-    act(() => blurRun.tree.unmount());
-  });
-
-  test('long-pressing a fragment opens the clue inspector Modal cleanly', () => {
-    const { tree } = mountUnderMap();
-    const modalsBefore = tree.root.findAllByType(Modal);
-    expect(modalsBefore[0].props.visible).toBe(false);
-
-    const starBtn = findButton(tree, 'Wax Seal');
-    act(() => {
-      starBtn.props.onLongPress();
+      jest.advanceTimersByTime(400);
     });
 
-    const modalsAfter = tree.root.findAllByType(Modal);
-    expect(modalsAfter[0].props.visible).toBe(true);
-    expect(getAllText(tree)).toContain('Cold compass-and-eye seal pressed in red wax.');
-    expect(getAllText(tree)).toContain('Spotted in the scene: “cold red wax”');
+    const summaryTexts = getAllText(tree);
+    expect(summaryTexts).toContain('CLEAN MASTERY');
+    expect(summaryTexts).toContain('Continue Story →');
+    expect(summaryTexts).toContain('Replay Grid');
 
-    act(() => {
-      findButton(tree, 'Close clue inspector').props.onPress();
-    });
-    expect(tree.root.findAllByType(Modal)[0].props.visible).toBe(false);
-
-    act(() => tree.unmount());
-  });
-
-  test('handleContinue runs recordUnderMapDescent ONLY after ensureStoryContent resolves ok: true (never burns descent on failure)', async () => {
-    const ensureStoryContent = jest
-      .fn()
-      .mockResolvedValueOnce({ ok: false })
-      .mockResolvedValueOnce({ ok: true });
-
-    // remaining === 0 so Continue button is available
-    const { tree, navigation, game } = mountUnderMap({
-      gameOverrides: {
-        ensureStoryContent,
-        storyCampaign: {
-          chapter: 1,
-          subchapter: 1,
-          activeCaseNumber: '001A',
-          underMap: {
-            fragments: [FRAG_A, FRAG_B],
-            relations: [{ a: FRAG_A.id, b: FRAG_B.id, revelation: 'Linked.' }],
-            connections: [{ a: FRAG_A.id, b: FRAG_B.id, unresolvedReading: false, foilClaimed: false }],
-            nodes: [{ id: 'n1', revelation: 'Linked.', chapter: 1, unresolvedReading: false, foilClaimed: false }],
-          },
-        },
-      },
-    });
-
-    // First press: ensureStoryContent returns { ok: false } -> MUST NOT call recordUnderMapDescent
+    // Continue Story transitions cleanly to CaseFile 001B
     await act(async () => {
-      await findButton(tree, 'Continue the descent').props.onPress();
+      await findButton(tree, 'Continue Story').props.onPress();
     });
-
-    expect(ensureStoryContent).toHaveBeenCalledTimes(1);
-    expect(game.recordUnderMapDescent).not.toHaveBeenCalled();
-    expect(game.completeLogicPuzzle).not.toHaveBeenCalled();
-    expect(navigation.replace).not.toHaveBeenCalled();
-    expect(getAllText(tree)).toContain(
-      'The descent stalled before the next scene took shape. Tap to try again.',
+    expect(game.ensureStoryContent).toHaveBeenCalled();
+    expect(game.recordUnderMapDescent).toHaveBeenCalledWith(
+      expect.objectContaining({ caseNumber: '001A', hadMisstep: false, used: true }),
     );
-
-    // Retry press: ensureStoryContent returns { ok: true } -> records descent & advances
-    await act(async () => {
-      await findButton(tree, 'Continue the descent').props.onPress();
-    });
-
-    expect(ensureStoryContent).toHaveBeenCalledTimes(2);
-    expect(game.recordUnderMapDescent).toHaveBeenCalledTimes(1);
-    expect(game.recordUnderMapDescent).toHaveBeenCalledWith({
-      caseNumber: '001A',
-      hadMisstep: false,
-      used: true,
-    });
-    expect(game.completeLogicPuzzle).toHaveBeenCalledWith({
-      caseId: 1,
-      caseNumber: '001A',
-      mistakes: 0,
-    });
+    expect(game.completeLogicPuzzle).toHaveBeenCalledWith(
+      expect.objectContaining({ caseNumber: '001A', mistakes: 0 }),
+    );
     expect(navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '001B' });
-
-    act(() => tree.unmount());
   });
 
-  test('clean-board (remaining === 0) Freeform Daily Stir renders Acknowledge Drift CTA and triggers settleUnderMapDailyStir', () => {
-    const today = new Date().toISOString().slice(0, 10);
+  test('Retry board resets progress without committing rival claims', () => {
+    const { tree, game } = mountUnderMap();
+    const expectedPuzzle = buildUnderMapPuzzle({
+      map: normalizeUnderMap(game.progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      dailyBonus: 0,
+    });
+
+    // Lock first circuit then hit RETRY
+    const firstPair = expectedPuzzle.pairs[0];
+    tapPath(tree, firstPair.solutionRoute);
+    expect(getAllText(tree).some((t) => t.startsWith('1/'))).toBe(true);
+
+    act(() => {
+      findButton(tree, 'Retry board').props.onPress();
+    });
+
+    expect(getAllText(tree).some((t) => t.startsWith('0/'))).toBe(true);
+    expect(game.recordUnderMapRivalClaim).not.toHaveBeenCalled();
+  });
+
+  test('Desk mode renders 6x6 Daily/Practice grid, NEW practice button, and settlesDailyStir: true', () => {
     const { tree, game } = mountUnderMap({
       routeParams: { asPuzzle: false, caseNumber: '001A' },
       gameOverrides: {
         storyCampaign: {
           underMap: {
-            fragments: [FRAG_A, FRAG_B],
-            relations: [{ a: FRAG_A.id, b: FRAG_B.id, revelation: 'Linked.' }],
-            connections: [{ a: FRAG_A.id, b: FRAG_B.id, unresolvedReading: false, foilClaimed: false }],
-            nodes: [{ id: 'n1', revelation: 'Linked.', unresolvedReading: false, foilClaimed: false }],
-            dailyStir: { dayKey: today, fragmentId: FRAG_A.id, resolved: false },
+            fragments: [FRAG_A, FRAG_B, FRAG_C, FRAG_D],
+            relations: [
+              { a: FRAG_A.id, b: FRAG_B.id, revelation: 'The seal came from Fulton Exchange.' },
+            ],
+            dailyStir: { dayKey: '2026-12-27', fragmentId: FRAG_A.id, resolved: false },
           },
         },
       },
     });
 
-    const texts = getAllText(tree);
-    expect(texts).toContain('◆ Acknowledge Drift (+1 Probe)');
+    // 6x6 grid exists (cell 5,5)
+    expect(findCell(tree, 5, 5)).toBeTruthy();
 
-    const ackBtn = findButton(tree, "Acknowledge today's drift and bank one probe");
+    // NEW practice grid button exists in Desk mode and spawns a fresh PRACTICE GRID
+    const newBtn = findButton(tree, 'New practice grid');
+    expect(newBtn).toBeTruthy();
     act(() => {
-      ackBtn.props.onPress();
+      newBtn.props.onPress();
     });
-
-    expect(game.settleUnderMapDailyStir).toHaveBeenCalledTimes(1);
-    expect(mockAudio.playReveal).toHaveBeenCalledTimes(1);
-    expect(mockAudio.playVictory).not.toHaveBeenCalled();
-    expect(getAllText(tree)).toContain('Drift acknowledged. +1 probe banked for your next descent.');
-
-    // Tapping the stirred star directly on a clean board also settles the drift
-    game.settleUnderMapDailyStir.mockClear();
-    act(() => {
-      findButton(tree, 'Wax Seal').props.onPress();
-    });
-    expect(game.settleUnderMapDailyStir).toHaveBeenCalledTimes(1);
-
-    act(() => tree.unmount());
+    expect(getAllText(tree)).toContain('PRACTICE GRID');
+    expect(game.recordUnderMapRivalClaim).not.toHaveBeenCalled();
   });
 });

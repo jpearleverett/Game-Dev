@@ -33,6 +33,8 @@ jest.mock('react-native-svg', () => {
     LinearGradient: Stub,
     Stop: Stub,
     Circle: Stub,
+    Line: Stub,
+    Rect: Stub,
   };
 });
 
@@ -333,54 +335,47 @@ describe('FTUE Screens', () => {
         inlineWrongRain.props.onPress();
       });
       expect(mockTriggerSelection).toHaveBeenCalled();
-      expect(getAllText(tree)).toContain('PINNED · WRONG RAIN (PHENOMENON)');
+      expect(getAllText(tree)).toContain('PINNED · WRONG RAIN (PURGE TOOL +1)');
 
       act(() => {
         findButton(tree, 'Next').props.onPress();
       });
 
-      // Step 3: Connect the Fragments — Next disabled until correct pair connected
-      expect(getAllText(tree)).toContain('Connect the Fragments');
-      expect(findButton(tree, 'Next').props.disabled).toBe(true);
-      expect(findButton(tree, 'Read Connection').props.disabled).toBe(true);
-
-      // Wrong pair: wrong rain + unmarked door -> feedback whisper
-      act(() => {
-        findButton(tree, 'Under-Map fragment wrong rain').props.onPress();
-        findButton(tree, 'Under-Map fragment unmarked door').props.onPress();
-      });
-      expect(findButton(tree, 'Read Connection').props.disabled).toBe(false);
-      act(() => {
-        findButton(tree, 'Read Connection').props.onPress();
-      });
-      expect(getAllText(tree)).toContain('No resonance yet. Try the wrong rain with the silver map.');
+      // Step 3: Trace the Ley-Lines — Next disabled until A -> A circuit is routed around barricade
+      expect(getAllText(tree)).toContain('Trace the Ley-Lines');
       expect(findButton(tree, 'Next').props.disabled).toBe(true);
 
-      // Swap unmarked door -> silver map and connect
-      act(() => {
-        findButton(tree, 'Under-Map fragment unmarked door, selected').props.onPress();
-        findButton(tree, 'Under-Map fragment silver map').props.onPress();
-      });
-      act(() => {
-        findButton(tree, 'Read Connection').props.onPress();
+      // Route A (0,0) -> (0,1) -> (0,2) -> (0,3) -> (1,3) -> A (2,3)
+      const demoPath = [
+        [0, 0],
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [1, 3],
+        [2, 3],
+      ];
+      demoPath.forEach(([r, c]) => {
+        act(() => {
+          tree.root.findByProps({ testID: `grid-cell-${r}-${c}` }).props.onPress();
+        });
       });
 
       const solvedTexts = getAllText(tree);
-      expect(solvedTexts).toContain('◆ NODE SURFACED');
+      expect(solvedTexts).toContain('✦ CIRCUIT LOCKED · TRUTH SURFACED');
       expect(solvedTexts).toContain('The rain is drawing the map, not falling from the sky.');
       expect(findButton(tree, 'Next').props.disabled).toBe(false);
 
-      // Advance to Step 4: Your Sense Sharpens
+      // Advance to Step 4: Outmaneuver The Other Reader
       act(() => {
         findButton(tree, 'Next').props.onPress();
       });
-      expect(getAllText(tree)).toContain('Your Sense Sharpens');
+      expect(getAllText(tree)).toContain('Outmaneuver The Other Reader');
 
       // Back button returns to Step 3 cleanly, Next returns to Step 4
       act(() => {
         findButton(tree, 'Back').props.onPress();
       });
-      expect(getAllText(tree)).toContain('Connect the Fragments');
+      expect(getAllText(tree)).toContain('Trace the Ley-Lines');
       act(() => {
         findButton(tree, 'Next').props.onPress();
       });
