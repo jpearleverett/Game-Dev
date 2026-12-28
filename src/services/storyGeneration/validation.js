@@ -807,13 +807,14 @@ class ValidationMethods {
   _stripMetaChapterTitleFromRevelation(revelation, chapterTitle = '', fa = null, fb = null) {
     const normalizeLeadingArticle = (str) => {
       // Never drop "The " before capitalized date/month/place-modified common nouns ("November 28th future date..."),
-      // and NEVER prepend a double determiner before possessive proper nouns ("the Tully's..." -> "Tully's...").
+      // and NEVER prepend a double determiner before possessives or leading determiners ("the Tully's", "the another bar").
       return String(str || '')
         .replace(
           /^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+(future\s+date|date|postmark|entry|letter|note|stamp|ledger|sheet|mark|seal)\b/i,
           'The $&',
         )
-        .replace(/\b(?:The|the|A|a|An|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1');
+        .replace(/\b(?:The|the|A|a|An|an)\s+([A-Za-z]+(?:'s|\u2019s))\b/g, '$1')
+        .replace(/\b(?:The|the|A|a|An|an)\s+(another|this|that|these|those|his|her|its|their|my|our|some|no|every|each)\b/gi, (_, det) => det);
     };
 
     const raw = normalizeLeadingArticle(String(revelation || '').trim());
@@ -912,9 +913,10 @@ class ValidationMethods {
   _isStandaloneProperEntity(text, kind = null) {
     const clean = String(text || '').trim();
     if (!clean) return false;
-    if (/^(?:the|a|an|his|her|their|this|that)\b/i.test(clean)) return true;
+    // Leading determiners, numerals, or possessive proper nouns NEVER take a prepended "the "
+    if (/^(?:the|a|an|another|this|that|these|those|his|her|its|their|my|our|some|no|every|each|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|first|second|third|\d+)\b/i.test(clean)) return true;
     // Possessive proper nouns NEVER take a leading "the " ("Tully's unremembered visitor", "Ray's coat")
-    if (/^[A-Z][a-z]+(?:'s|\u2019s)\b/.test(clean)) return true;
+    if (/^[A-Za-z]+(?:'s|\u2019s)\b/.test(clean)) return true;
     const STANDALONE_PROPER_RE = /^(?:marden|fulton\s+exchange|tully(?:'s|\u2019s)?(?:\s+bar)?|civic\s+archive|marden\s+civic\s+archive|underbridge\s+market|acheron\s+avenue|pier\s+(?:four|\d+)|city\s+hall|sheet\s+(?:nineteen|\d+)|perrin(?:'s|\u2019s)?\s+penthouse|margot(?:'s|\u2019s)?\s+penthouse|ray(?:'s|\u2019s)?\s+office)$/i;
     if (STANDALONE_PROPER_RE.test(clean)) return true;
     // Standalone person name (every word capitalized, e.g. "Margot Perrin", "Benny", "Sal Petrosian")
@@ -947,9 +949,9 @@ class ValidationMethods {
   /**
    * CONNECT GUARANTEE: clean, clue-kind-aware noir truths between two real scene
    * fragments with proper leading articles, zero doubled determiners before possessives
-   * ("the Tully's"), zero Mad-Libs physicality bugs (no invented "fresh ink of...",
-   * "chill of...", "same steady hand on both margins", or "cold chisel work"), zero
-   * templated "X is what wakes Y", zero meta titles, zero em dashes.
+   * or determiners ("the Tully's", "the another bar"), zero Mad-Libs physicality bugs
+   * (no invented "fresh ink of...", "chill of...", "same steady hand on both margins",
+   * or "cold chisel work"), zero templated "X is what wakes Y", zero meta titles, zero em dashes.
    */
   _deriveBondRelation(fa, fb, options = {}) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
@@ -961,11 +963,15 @@ class ValidationMethods {
     }
     const pick = (pool) => pool[hash % pool.length];
     const fmt = (frag, atStart = false) => this._naturalCluePhrase(frag.label, { kind: frag.kind, atStart });
-    const stripLeadingArticle = (text) => String(text || '').replace(/^(?:the|a|an)\s+(?=[A-Z][a-z]+(?:'s|\u2019s)\b)/i, '');
+    const LEADING_DET_OR_NUM_RE = /^(?:the|a|an|another|this|that|these|those|his|her|its|their|my|our|some|no|every|each|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|first|second|third|\d+)\b/i;
+    const stripLeadingArticle = (text) => String(text || '')
+      .replace(/^(?:the|a|an)\s+(?=[A-Za-z]+(?:'s|\u2019s)\b)/i, '')
+      .replace(/^(?:the|a|an)\s+(?=(?:another|this|that|these|those|his|her|its|their|my|our|some|no|every|each)\b)/i, '');
     const withArt = (frag, atStart = false) => {
       const text = stripLeadingArticle(fmt(frag, false));
-      const isPossessiveProper = /^[A-Z][a-z]+(?:'s|\u2019s)\b/.test(text);
-      const omitArt = isPossessiveProper || this._isStandaloneProperEntity(text, frag.kind);
+      const isPossessiveProper = /^[A-Za-z]+(?:'s|\u2019s)\b/.test(text);
+      const hasLeadingDet = LEADING_DET_OR_NUM_RE.test(text);
+      const omitArt = isPossessiveProper || hasLeadingDet || this._isStandaloneProperEntity(text, frag.kind);
       const out = omitArt ? text : `the ${text}`;
       return atStart ? out.charAt(0).toUpperCase() + out.slice(1) : out;
     };
@@ -1043,7 +1049,9 @@ class ValidationMethods {
         ];
       }
     }
-    const cleanDoubleDet = (s) => String(s || '').replace(/\b(?:The|the|A|a|An|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1');
+    const cleanDoubleDet = (s) => String(s || '')
+      .replace(/\b(?:The|the|A|a|An|an)\s+([A-Za-z]+(?:'s|\u2019s))\b/g, '$1')
+      .replace(/\b(?:The|the|A|a|An|an)\s+(another|this|that|these|those|his|her|its|their|my|our|some|no|every|each)\b/gi, (_, det) => det);
     return {
       aLabel: fa.label,
       bLabel: fb.label,
@@ -1539,11 +1547,12 @@ class ValidationMethods {
         /\b(survey|ledger|plat|index|record|filing|property|tax|margin|cellar|mortar)\s+(Sheet|Entry|Ledger|Note|Stamp|Drawer|Folder|Mark|Seam|Latch|Hatch)\b(?!\s+(?:Nineteen|\d+))/g,
         (_, w1, w2) => `${w1} ${w2.toLowerCase()}`,
       );
-      // Clean any doubled articles produced by entity replacement or possessive proper nouns
+      // Clean any doubled articles produced by entity replacement, possessives, or leading determiners
       return out
         .replace(/\b(?:the|a|an)\s+(an\s+unnamed\s+clerk|a\s+quiet\s+intermediary)/gi, '$1')
         .replace(/\b(?:a|an)\s+(the\s+unnamed\s+clerk|the\s+quiet\s+harbor\s+intermediary)/gi, '$1')
-        .replace(/\b(?:The|the|A|a|An|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1')
+        .replace(/\b(?:The|the|A|a|An|an)\s+([A-Za-z]+(?:'s|\u2019s))\b/g, '$1')
+        .replace(/\b(?:The|the|A|a|An|an)\s+(another|this|that|these|those|his|her|its|their|my|our|some|no|every|each)\b/gi, (_, det) => det)
         .replace(/\s{2,}/g, ' ')
         .trim();
     };

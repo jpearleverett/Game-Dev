@@ -1516,7 +1516,7 @@ describe('Meta Screens', () => {
       expect(texts).toContain('MARDEN · 5:49 PM');
       expect(texts).toContain('GOLD ★1');
       expect(texts).toContain('PURIST ★3');
-      expect(texts).toContain('7×7 HARD · 2');
+      expect(texts).toContain('7×7 · 2');
       expect(tree.root.findByProps({ testID: 'desk-daily-mutator-teaser' })).toBeTruthy();
       expect(texts).toContain('New mutator rotates daily at midnight');
 
@@ -2089,6 +2089,57 @@ describe('Meta Screens', () => {
       act(() => archiveTree.unmount());
 
       getItemSpy.mockRestore();
+    });
+
+    test('DeskScreen renders PAR ★ counter and immediately advances 001B -> 001C when 001B descent is settled', async () => {
+      jest.useFakeTimers();
+      try {
+        const progress = {
+          activeCaseId: 2,
+          startedAt: '2026-12-28T06:00:00Z',
+          settings: { reducedMotion: true },
+          storyCampaign: {
+            chapter: 1,
+            subchapter: 2,
+            activeCaseNumber: '001B',
+            completedCaseNumbers: ['001A'],
+            branchingChoices: [],
+            underMap: {
+              fragments: [],
+              nodes: [],
+              descents: {
+                '001A': { goldMastery: true, parBonus: true, status: 'mastery', completedAt: '2026-12-28T06:05:00Z' },
+                '001B': { goldMastery: false, parBonus: true, status: 'mastery', completedAt: '2026-12-28T06:15:00Z' },
+              },
+            },
+          },
+        };
+        mockGameState = { ...mockGameState, progress };
+        let tree;
+        await act(async () => {
+          tree = renderer.create(
+            <DeskScreen
+              activeCase={SEASON_ONE_CASES[1]}
+              progress={progress}
+              onStartCase={jest.fn()}
+              onOpenCaseBoard={jest.fn()}
+              onOpenSettings={jest.fn()}
+            />,
+          );
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        const texts = getAllText(tree);
+        expect(tree.root.findByProps({ testID: 'desk-par-mastery-pill' })).toBeTruthy();
+        expect(texts).toContain('PAR ★2');
+        expect(texts).toContain('CASE 001 · C');
+        expect(texts).toContain('Open case file');
+        expect(texts).not.toContain('Open the Under-Map');
+        act(() => tree.unmount());
+      } finally {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+      }
     });
   });
 });

@@ -64,6 +64,7 @@ export default function UnderMapBoard({
   containedPulse = false,
   toolImpact = null,
   crimsonSurge = null,
+  blockedAnchorCells = [],
   onStartDrag,
   onDragEnter,
   onEndDrag,
@@ -525,7 +526,7 @@ export default function UnderMapBoard({
           ]}
           {...panResponder.panHandlers}
         >
-          {/* Layer 0: Delicate Noir Marden Cartography Compass-Rose & Survey Blueprint Underlay */}
+          {/* Layer 0: Marden Noir Cartography Compass-Rose & Survey Blueprint Watermark */}
           <View
             testID="board-cartography-underlay"
             style={StyleSheet.absoluteFill}
@@ -535,20 +536,29 @@ export default function UnderMapBoard({
               <Circle
                 cx={boardSize / 2}
                 cy={boardSize / 2}
-                r={boardSize * 0.41}
+                r={boardSize * 0.42}
                 fill="none"
                 stroke="#D4A857"
-                strokeOpacity={0.1}
-                strokeWidth={1}
+                strokeOpacity={0.16}
+                strokeWidth={1.1}
                 strokeDasharray="4,5"
               />
               <Circle
                 cx={boardSize / 2}
                 cy={boardSize / 2}
-                r={boardSize * 0.24}
+                r={boardSize * 0.25}
                 fill="none"
                 stroke="#A78BFA"
-                strokeOpacity={0.11}
+                strokeOpacity={0.15}
+                strokeWidth={1}
+              />
+              <Circle
+                cx={boardSize / 2}
+                cy={boardSize / 2}
+                r={boardSize * 0.11}
+                fill="none"
+                stroke="#D4A857"
+                strokeOpacity={0.14}
                 strokeWidth={0.9}
               />
               <Line
@@ -557,8 +567,8 @@ export default function UnderMapBoard({
                 x2={boardSize}
                 y2={boardSize / 2}
                 stroke="#D4A857"
-                strokeOpacity={0.08}
-                strokeWidth={0.8}
+                strokeOpacity={0.13}
+                strokeWidth={0.9}
               />
               <Line
                 x1={boardSize / 2}
@@ -566,29 +576,34 @@ export default function UnderMapBoard({
                 x2={boardSize / 2}
                 y2={boardSize}
                 stroke="#D4A857"
-                strokeOpacity={0.08}
-                strokeWidth={0.8}
+                strokeOpacity={0.13}
+                strokeWidth={0.9}
               />
               <Line
-                x1={boardSize * 0.12}
-                y1={boardSize * 0.12}
-                x2={boardSize * 0.88}
-                y2={boardSize * 0.88}
+                x1={boardSize * 0.1}
+                y1={boardSize * 0.1}
+                x2={boardSize * 0.9}
+                y2={boardSize * 0.9}
                 stroke="#67E8F9"
-                strokeOpacity={0.07}
-                strokeWidth={0.75}
+                strokeOpacity={0.12}
+                strokeWidth={0.85}
                 strokeDasharray="3,6"
               />
               <Line
-                x1={boardSize * 0.88}
-                y1={boardSize * 0.12}
-                x2={boardSize * 0.12}
-                y2={boardSize * 0.88}
+                x1={boardSize * 0.9}
+                y1={boardSize * 0.1}
+                x2={boardSize * 0.1}
+                y2={boardSize * 0.9}
                 stroke="#67E8F9"
-                strokeOpacity={0.07}
-                strokeWidth={0.75}
+                strokeOpacity={0.12}
+                strokeWidth={0.85}
                 strokeDasharray="3,6"
               />
+              {/* Crisp cardinal compass ticks at N / S / E / W */}
+              <Line x1={boardSize / 2} y1={4} x2={boardSize / 2} y2={15} stroke="#F1C572" strokeOpacity={0.28} strokeWidth={1.3} />
+              <Line x1={boardSize / 2} y1={boardSize - 15} x2={boardSize / 2} y2={boardSize - 4} stroke="#F1C572" strokeOpacity={0.28} strokeWidth={1.3} />
+              <Line x1={4} y1={boardSize / 2} x2={15} y2={boardSize / 2} stroke="#F1C572" strokeOpacity={0.28} strokeWidth={1.3} />
+              <Line x1={boardSize - 15} y1={boardSize / 2} x2={boardSize - 4} y2={boardSize / 2} stroke="#F1C572" strokeOpacity={0.28} strokeWidth={1.3} />
             </Svg>
           </View>
 
@@ -905,21 +920,41 @@ export default function UnderMapBoard({
                 return (
                   <React.Fragment key={`${pair.pairId}-${end}`}>
                     {justLocked ? (
-                      <Animated.View
-                        testID={`lock-pulse-${pair.pairId}-${end}`}
-                        style={[
-                          styles.lockBurstRing,
-                          {
-                            width: medallionSize + 10,
-                            height: medallionSize + 10,
-                            borderRadius: (medallionSize + 10) / 2,
-                            left: cx - (medallionSize + 10) / 2,
-                            top: cy - (medallionSize + 10) / 2,
-                            opacity: lockRingOpacity,
-                            transform: [{ scale: lockRingScale }],
-                          },
-                        ]}
-                      />
+                      <>
+                        <Animated.View
+                          testID={`lock-pulse-${pair.pairId}-${end}`}
+                          style={[
+                            styles.lockBurstRing,
+                            {
+                              width: medallionSize + 14,
+                              height: medallionSize + 14,
+                              borderRadius: (medallionSize + 14) / 2,
+                              left: cx - (medallionSize + 14) / 2,
+                              top: cy - (medallionSize + 14) / 2,
+                              borderColor: '#FFF7E0',
+                              backgroundColor: `${pair.color}44`,
+                              opacity: lockRingOpacity,
+                              transform: [{ scale: lockRingScale }],
+                            },
+                          ]}
+                        />
+                        <Animated.View
+                          style={[
+                            styles.lockBurstRing,
+                            {
+                              width: medallionSize + 4,
+                              height: medallionSize + 4,
+                              borderRadius: (medallionSize + 4) / 2,
+                              left: cx - (medallionSize + 4) / 2,
+                              top: cy - (medallionSize + 4) / 2,
+                              borderWidth: 2.4,
+                              borderColor: '#FFFFFF',
+                              backgroundColor: 'rgba(255, 255, 255, 0.45)',
+                              opacity: lockRingOpacity,
+                            },
+                          ]}
+                        />
+                      </>
                     ) : null}
                     <Animated.View
                       style={[
@@ -1155,32 +1190,79 @@ export default function UnderMapBoard({
               );
             })() : null}
 
-            {/* Sequential 2-Step Crimson Drift Ink Surge FX (step 1 at 0ms, step 2 staggered +220ms!) */}
-            {crimsonSurge && Array.isArray(crimsonSurge.cells) ? crimsonSurge.cells.map((pt, idx) => {
-              const isStepTwo = Number(pt.step || (idx === 0 ? 1 : 2)) >= 2;
-              const ringSize = Math.round(cellSize * 0.94);
-              const cx = (pt.c + 0.5) * cellSize;
-              const cy = (pt.r + 0.5) * cellSize;
+            {/* Deadlock Trapped-Anchor Pulsing Warning Halos (exact endpoints with 0 paths to partner!) */}
+            {Array.isArray(blockedAnchorCells) && blockedAnchorCells.length > 0 ? blockedAnchorCells.map((ba) => {
+              if (!ba || ba.r == null || ba.c == null) return null;
+              const haloSz = Math.round(cellSize * 0.94);
+              const bx = (ba.c + 0.5) * cellSize;
+              const by = (ba.r + 0.5) * cellSize;
               return (
                 <Animated.View
-                  key={`surge-${crimsonSurge.key || 0}-${pt.r}-${pt.c}-${idx}`}
-                  testID={idx === 0 ? 'crimson-surge-fx' : `crimson-surge-fx-${idx}`}
+                  key={`deadlock-anchor-${ba.r}-${ba.c}`}
+                  testID={`deadlock-anchor-halo-${ba.r}-${ba.c}`}
                   style={[
                     styles.toolImpactRing,
                     {
-                      width: ringSize,
-                      height: ringSize,
-                      borderRadius: ringSize / 2,
-                      left: cx - ringSize / 2,
-                      top: cy - ringSize / 2,
-                      borderWidth: 2.4,
-                      borderColor: isStepTwo ? '#FF2E5B' : '#FF4D6D',
-                      backgroundColor: isStepTwo ? 'rgba(255, 46, 91, 0.38)' : 'rgba(255, 77, 109, 0.34)',
-                      opacity: isStepTwo ? surgeRingOpacity2 : surgeRingOpacity,
-                      transform: [{ scale: isStepTwo ? surgeRingScale2 : surgeRingScale }],
+                      width: haloSz,
+                      height: haloSz,
+                      borderRadius: 10,
+                      left: bx - haloSz / 2,
+                      top: by - haloSz / 2,
+                      borderWidth: 2.5,
+                      borderStyle: 'dashed',
+                      borderColor: '#F59E0B',
+                      backgroundColor: 'rgba(255, 77, 109, 0.24)',
+                      opacity: threatPulseOpacity,
                     },
                   ]}
                 />
+              );
+            }) : null}
+
+            {/* Sequential 2-Step Crimson Drift Ink Surge FX (step 1 at 0ms, step 2 staggered +220ms with bold crimson impact frame!) */}
+            {crimsonSurge && Array.isArray(crimsonSurge.cells) ? crimsonSurge.cells.map((pt, idx) => {
+              const isStepTwo = Number(pt.step || (idx === 0 ? 1 : 2)) >= 2;
+              const ringSize = Math.round(cellSize * 0.96);
+              const frameSize = Math.round(cellSize * 0.86);
+              const cx = (pt.c + 0.5) * cellSize;
+              const cy = (pt.r + 0.5) * cellSize;
+              return (
+                <React.Fragment key={`surge-${crimsonSurge.key || 0}-${pt.r}-${pt.c}-${idx}`}>
+                  <Animated.View
+                    testID={idx === 0 ? 'crimson-surge-fx' : `crimson-surge-fx-${idx}`}
+                    style={[
+                      styles.toolImpactRing,
+                      {
+                        width: ringSize,
+                        height: ringSize,
+                        borderRadius: ringSize / 2,
+                        left: cx - ringSize / 2,
+                        top: cy - ringSize / 2,
+                        borderWidth: 2.6,
+                        borderColor: isStepTwo ? '#FF2E5B' : '#FF4D6D',
+                        backgroundColor: isStepTwo ? 'rgba(255, 46, 91, 0.42)' : 'rgba(255, 77, 109, 0.36)',
+                        opacity: isStepTwo ? surgeRingOpacity2 : surgeRingOpacity,
+                        transform: [{ scale: isStepTwo ? surgeRingScale2 : surgeRingScale }],
+                      },
+                    ]}
+                  />
+                  <Animated.View
+                    style={[
+                      styles.toolImpactRing,
+                      {
+                        width: frameSize,
+                        height: frameSize,
+                        borderRadius: 8,
+                        left: cx - frameSize / 2,
+                        top: cy - frameSize / 2,
+                        borderWidth: 2,
+                        borderColor: '#FFF0F3',
+                        backgroundColor: 'rgba(255, 46, 91, 0.22)',
+                        opacity: isStepTwo ? surgeRingOpacity2 : surgeRingOpacity,
+                      },
+                    ]}
+                  />
+                </React.Fragment>
               );
             }) : null}
 

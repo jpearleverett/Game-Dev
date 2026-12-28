@@ -571,11 +571,15 @@ describe('CaseFileScreen', () => {
     const purgePill = tree.root.findByProps({ testID: 'tool-pill-purge' });
     expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1/1)');
     expect(purgePill.props.accessibilityLabel).toBe('PURGE tool uncharged (0/1)');
-    // 2-line pills surface readable labels (BRIDGE/CLEAR/FREEZE/PURGE) before tapping
+    // 3-line pills surface readable labels (BRIDGE/CLEAR/FREEZE/PURGE) AND micro clue categories (SYMBOL/PLACE/PERSON/PHENOM.)
     expect(getAllText(tree)).toContain('BRIDGE');
     expect(getAllText(tree)).toContain('CLEAR');
     expect(getAllText(tree)).toContain('FREEZE');
     expect(getAllText(tree)).toContain('PURGE');
+    expect(tree.root.findByProps({ testID: 'tool-pill-cat-bridge' }).props.children).toBe('SYMBOL');
+    expect(tree.root.findByProps({ testID: 'tool-pill-cat-clear' }).props.children).toBe('PLACE');
+    expect(tree.root.findByProps({ testID: 'tool-pill-cat-freeze' }).props.children).toBe('PERSON');
+    expect(tree.root.findByProps({ testID: 'tool-pill-cat-purge' }).props.children).toBe('PHENOM.');
 
     // Sticky tool bar pills meet mobile-safe >= 44px touch height
     const pillStyle = StyleSheet.flatten(
@@ -585,8 +589,14 @@ describe('CaseFileScreen', () => {
     );
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // Tapping a pill renders floating absolute popover with 44x44 close button, unified copy, and typographic → arrows
+    // Tapping FREEZE pill explicitly states (1-lock cooldown)
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
+    act(() => {
+      freezePill.props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'undermap-tool-tooltip' }).props.children).toContain('(1-lock cooldown)');
+
+    // Tapping PURGE pill renders floating absolute popover with 44x44 close button, unified copy, and typographic → arrows
     act(() => {
       purgePill.props.onPress();
     });

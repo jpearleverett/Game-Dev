@@ -754,5 +754,26 @@ describe('branching narrative prose cleaning', () => {
       secondChoices: [],
     });
     expect(povNotes.opening.details[0].note).toBe('Cold enough to sting his dry thumb and warn him off.');
+
+    // Wave 17: Leading determiners/numerals ("Another Bar", "Thirteen Steps") NEVER get "the " prepended ("the another bar")
+    const detBond = validationMethods._deriveBondRelation(
+      { label: 'Another Bar', kind: 'place' },
+      { label: 'Eye-Compass Seal', kind: 'symbol' },
+    );
+    expect(detBond.revelation).not.toMatch(/\bthe another\b/i);
+    expect(detBond.revelation.toLowerCase()).toContain('another bar');
+
+    const detDed = validationMethods._normalizeDeduction(
+      {
+        prompt: 'Why did the another bar appear on the margin?',
+        options: [
+          { id: 'a', label: 'The another bar matches an unmapped dockside cellar.', correct: true, reaction: 'Ray underlined the another bar.' },
+          { id: 'b', label: 'A printer error duplicated the address.', correct: false, reaction: 'The ink was hand-lettered.' },
+        ],
+      },
+      null,
+    );
+    expect(detDed.prompt).not.toMatch(/\bthe another\b/i);
+    expect(detDed.options[0].label).not.toMatch(/\bthe another\b/i);
   });
 });

@@ -79,6 +79,7 @@ const BRASS_INK = '#12101A';
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
+const PAR_MASTERY_STORAGE_KEY = 'undermap_par_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
 const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const CURRENT_STREAK_KEY = 'undermap_current_streak_v1';
@@ -361,7 +362,7 @@ function recordStoryTruth({ startedAt = null, caseNumber, pairId, aLabel, bLabel
   }
 }
 
-function recordCaseMastery({ startedAt = null, caseNumber, gold = false, purist = false } = {}) {
+function recordCaseMastery({ startedAt = null, caseNumber, gold = false, purist = false, parBonus = false } = {}) {
   const normalizedCase = normalizeCaseCode(caseNumber);
   if (!normalizedCase) return;
   try {
@@ -386,6 +387,8 @@ function recordCaseMastery({ startedAt = null, caseNumber, gold = false, purist 
         [normalizedCase]: {
           gold: Boolean(prevEntry.gold || gold),
           purist: Boolean(prevEntry.purist || purist),
+          parBonus: Boolean(prevEntry.parBonus || prevEntry.underPar || parBonus),
+          underPar: Boolean(prevEntry.underPar || prevEntry.parBonus || parBonus),
         },
       },
     };
@@ -816,6 +819,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [fieldNote, setFieldNote] = useState(null);
   const [primerDismissed, setPrimerDismissed] = useState(false);
   const [legendVisible, setLegendVisible] = useState(false);
+  const [legendTab, setLegendTab] = useState('board');
   const [retryConfirmVisible, setRetryConfirmVisible] = useState(false);
   const [undoConfirmVisible, setUndoConfirmVisible] = useState(false);
   const [skipConfirmVisible, setSkipConfirmVisible] = useState(false);
@@ -904,14 +908,14 @@ export default function UnderMapScreen({ navigation, route }) {
     if (dispatchTimerRef.current) clearTimeout(dispatchTimerRef.current);
   }, []);
 
-  // Reset residual window scroll on web mount & dock opaque AchievementToast in empty header-to-grid lane (168px)
+  // Reset residual window scroll on web mount & bottom-dock AchievementToast in footer below Surfaced Truths (0px overlap!)
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo(0, 0);
     }
-    setAchievementToastPlacement?.({ topOffset: 168, horizontalInset: 16 });
+    setAchievementToastPlacement?.({ bottomOffset: 10, horizontalInset: 16 });
     return () => {
-      setAchievementToastPlacement?.({ topOffset: 58, horizontalInset: 16 });
+      setAchievementToastPlacement?.({ topOffset: 58, bottomOffset: null, horizontalInset: 16 });
     };
   }, []);
 
@@ -1103,14 +1107,14 @@ export default function UnderMapScreen({ navigation, route }) {
       }
     }
 
-    // Hold 650ms (180ms reducedMotion) crimson fracture impact beat before "Their Ink on Your Map" Field Note opens
+    // Hold 700ms (180ms reducedMotion) crimson fracture impact beat before "Their Ink on Your Map" Field Note opens
     if (nextRivalCount > prevRivalCount) {
       const note = FIELD_NOTES.incursion;
       if (note && !(progress?.seenLessons || {})[note.key]) {
         if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
         fieldNoteTimerRef.current = setTimeout(() => {
           maybeNote('incursion');
-        }, reducedMotion ? 180 : 650);
+        }, reducedMotion ? 180 : 700);
       }
     }
 
@@ -1268,7 +1272,7 @@ export default function UnderMapScreen({ navigation, route }) {
       const isFastFinish = fastFinishRef.current;
       fastFinishRef.current = false;
       let summaryDelayMs = isFastFinish
-        ? (reducedMotion ? 180 : 950)
+        ? (reducedMotion ? 180 : 850)
         : (reducedMotion ? 260 : 1400);
       if (next.status === 'mastery') {
         audio?.playVictory?.();
@@ -1289,6 +1293,11 @@ export default function UnderMapScreen({ navigation, route }) {
         const earnedPurist = Boolean(
           next.puristBonus ?? (earnedGold && (next.toolsUsed || 0) === 0),
         );
+        const nextParTools = Number(next.parTools ?? (next.size <= 5 ? 1 : next.size === 6 ? 2 : 3));
+        const earnedPar = Number(next.toolsUsed || 0) <= nextParTools;
+        if (earnedPar) {
+          writeCounterValue(PAR_MASTERY_STORAGE_KEY, readCounterSync(PAR_MASTERY_STORAGE_KEY) + 1);
+        }
         // BEST STREAK counts strictly true Gold / 0-claim runs (non-Gold clears reset streak cleanly!)
         recordMasteryStreak(earnedGold);
         if (asPuzzle) {
@@ -1297,6 +1306,7 @@ export default function UnderMapScreen({ navigation, route }) {
             caseNumber: gateCaseNumber,
             gold: earnedGold,
             purist: earnedPurist,
+            parBonus: earnedPar,
           });
         }
         if (earnedGold) {
@@ -1688,11 +1698,14 @@ export default function UnderMapScreen({ navigation, route }) {
     }
   }, [navigation]);
 
-  const handleContinueStory = useCallback(async () => {
+  const handleContinueStory = useCallback(async (opts = {}) => {
+    const returnToDesk = Boolean(opts && opts.returnToDesk);
     if (continuing || !asPuzzle || !gateCaseNumber) return;
     cancelledHoldRef.current = false;
     setSummaryVisible(false);
-    setContinuing(true);
+    if (!returnToDesk) {
+      setContinuing(true);
+    }
     setGenError(null);
 
     // Commit any accepted rival claims to persistent campaign state NOW
@@ -1709,26 +1722,28 @@ export default function UnderMapScreen({ navigation, route }) {
     const nextPathKey = progress?.storyCampaign?.currentPathKey || 'ROOT';
     const waitStart = Date.now();
     let ensured;
-    try {
-      if (nextCase) {
-        ensured = await game.ensureStoryContent?.(nextCase, nextPathKey, null, null, {
-          underMap: map,
-          requireFreshUnderMap: true,
-        });
+    if (!returnToDesk) {
+      try {
+        if (nextCase) {
+          ensured = await game.ensureStoryContent?.(nextCase, nextPathKey, null, null, {
+            underMap: map,
+            requireFreshUnderMap: true,
+          });
+        }
+      } catch (_e) {
+        if (cancelledHoldRef.current) return;
+        setContinuing(false);
+        setGenError('The descent stalled before the next scene took shape. Tap to try again.');
+        setSummaryVisible(true);
+        return;
       }
-    } catch (_e) {
       if (cancelledHoldRef.current) return;
-      setContinuing(false);
-      setGenError('The descent stalled before the next scene took shape. Tap to try again.');
-      setSummaryVisible(true);
-      return;
-    }
-    if (cancelledHoldRef.current) return;
-    if (ensured && ensured.ok === false) {
-      setContinuing(false);
-      setGenError('The descent stalled before the next scene took shape. Tap to try again.');
-      setSummaryVisible(true);
-      return;
+      if (ensured && ensured.ok === false) {
+        setContinuing(false);
+        setGenError('The descent stalled before the next scene took shape. Tap to try again.');
+        setSummaryVisible(true);
+        return;
+      }
     }
 
     const hadRivalLoss = claimedPairIds.length > 0;
@@ -1754,7 +1769,9 @@ export default function UnderMapScreen({ navigation, route }) {
       goldMastery: earnedGoldNow,
       flawless: earnedGoldNow,
     });
-    analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
+    if (!returnToDesk) {
+      analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
+    }
 
     if (asPuzzle && (dailyBonus > 0 || Boolean(puzzle.dailyBonusAppliedLabel))) {
       markDailyBonusConsumed(todayKey);
@@ -1768,6 +1785,14 @@ export default function UnderMapScreen({ navigation, route }) {
       mistakes: claimedPairIds.length,
       goldMastery: earnedGoldNow,
     });
+    if (returnToDesk) {
+      if (typeof navigation.navigate === 'function') {
+        navigation.navigate('Desk');
+      } else {
+        navigation.goBack?.();
+      }
+      return;
+    }
     navigation.replace('CaseFile', nextCase ? { caseNumber: nextCase } : undefined);
   }, [
     asPuzzle,
@@ -1798,30 +1823,47 @@ export default function UnderMapScreen({ navigation, route }) {
   const rivalCount = Object.keys(puzzle.claimedByRival).length;
   const totalPairs = puzzle.pairs.length;
   const canUndo = Boolean(puzzle.canUndo) && puzzle.status === 'playing';
-  const deadlock = useMemo(() => detectDeadlock(puzzle), [puzzle]);
+  const deadlock = useMemo(() => (
+    typeof gridApi.getDeadlockDetails === 'function'
+      ? gridApi.getDeadlockDetails(puzzle)
+      : detectDeadlock(puzzle)
+  ), [puzzle]);
   const isDeadlocked = Boolean(deadlock?.deadlocked) && puzzle.status === 'playing';
   const awaitingRescue = Boolean(puzzle.awaitingRescueDecision) && puzzle.status === 'playing';
-  const cleanupPath = useMemo(() => {
-    if (puzzle.status !== 'playing' || typeof findContainedCleanupPath !== 'function') return null;
-    return findContainedCleanupPath(puzzle);
+  const cleanupPaths = useMemo(() => {
+    if (puzzle.status !== 'playing') return null;
+    if (typeof gridApi.findContainedCleanupPaths === 'function') {
+      const multi = gridApi.findContainedCleanupPaths(puzzle);
+      if (Array.isArray(multi) && multi.length > 0) return multi;
+    }
+    if (typeof findContainedCleanupPath === 'function') {
+      const single = findContainedCleanupPath(puzzle);
+      if (single) return [single];
+    }
+    return null;
   }, [puzzle]);
 
   const handleFastSealFinalPair = useCallback(() => {
-    if (!cleanupPath || !Array.isArray(cleanupPath.path) || cleanupPath.path.length < 2) return;
+    if (!Array.isArray(cleanupPaths) || cleanupPaths.length === 0) return;
     triggerSelection();
     setActiveHudTip(null);
     fastFinishRef.current = true;
     applyTransition((cur) => {
       if (cur.status !== 'playing') return cur;
-      const pts = cleanupPath.path;
-      let nextState = startDraftAt(cur, pts[0].r, pts[0].c);
-      for (let i = 1; i < pts.length; i += 1) {
-        if (nextState.status !== 'playing' || !nextState.draft) break;
-        nextState = extendDraftTo(nextState, pts[i].r, pts[i].c);
+      let nextState = cur;
+      for (let pIdx = 0; pIdx < cleanupPaths.length; pIdx += 1) {
+        const entry = cleanupPaths[pIdx];
+        const pts = entry?.path;
+        if (!Array.isArray(pts) || pts.length < 2 || nextState.status !== 'playing') break;
+        nextState = startDraftAt(nextState, pts[0].r, pts[0].c);
+        for (let i = 1; i < pts.length; i += 1) {
+          if (nextState.status !== 'playing' || !nextState.draft) break;
+          nextState = extendDraftTo(nextState, pts[i].r, pts[i].c);
+        }
       }
       return nextState;
     });
-  }, [applyTransition, cleanupPath]);
+  }, [applyTransition, cleanupPaths]);
   const previewTelegraph = useMemo(() => {
     if (puzzle.status !== 'playing' || !puzzle.draft || (puzzle.draft.path?.length || 0) < 2) {
       return null;
@@ -1854,14 +1896,20 @@ export default function UnderMapScreen({ navigation, route }) {
     return glyphs.sort();
   }, [previewTelegraph, puzzle.pairs]);
   const previewThreatWarningText = useMemo(() => {
-    if (previewClaimGlyphs.length === 0) return null;
-    if (previewClaimGlyphs.length === 1) {
-      return `IF LOCKED HERE · Crimson claims Pair ${previewClaimGlyphs[0]}!`;
+    const isOverextended = Boolean(previewTelegraph?.overextendedDraft);
+    if (previewClaimGlyphs.length === 0) {
+      return isOverextended ? 'OVEREXTENDED (9+ TILES) · +1 CRIMSON SURGE!' : null;
     }
-    const head = previewClaimGlyphs.slice(0, -1).map((g) => `Pair ${g}`).join(', ');
-    const tail = `Pair ${previewClaimGlyphs[previewClaimGlyphs.length - 1]}`;
-    return `IF LOCKED HERE · Crimson claims ${head} & ${tail}!`;
-  }, [previewClaimGlyphs]);
+    let claimText;
+    if (previewClaimGlyphs.length === 1) {
+      claimText = `IF LOCKED HERE · Crimson claims Pair ${previewClaimGlyphs[0]}!`;
+    } else {
+      const head = previewClaimGlyphs.slice(0, -1).map((g) => `Pair ${g}`).join(', ');
+      const tail = `Pair ${previewClaimGlyphs[previewClaimGlyphs.length - 1]}`;
+      claimText = `IF LOCKED HERE · Crimson claims ${head} & ${tail}!`;
+    }
+    return isOverextended ? `OVEREXTENDED (9+ TILES) · +1 SURGE · ${claimText}` : claimText;
+  }, [previewClaimGlyphs, previewTelegraph?.overextendedDraft]);
   const canContinueNow = asPuzzle && (
     lockedCount >= 1
     || rivalCount > 0
@@ -2534,64 +2582,6 @@ export default function UnderMapScreen({ navigation, route }) {
             </Text>
           </View>
         </View>
-
-        {/* Zero-Shift Floating Overlay Board Reset Confirmation Bar (>= 44px buttons, 0px grid jump!) */}
-        {retryConfirmVisible ? (
-          <View testID="retry-confirm-bar" style={[styles.retryConfirmBar, styles.headerConfirmOverlay]}>
-            <Text style={styles.retryConfirmText}>Reset this board?</Text>
-            <View style={styles.retryConfirmActions}>
-              <Pressable
-                onPress={() => {
-                  triggerSelection();
-                  setRetryConfirmVisible(false);
-                }}
-                style={styles.retryCancelBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel board reset"
-              >
-                <Text style={styles.retryCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={executeRetryBoard}
-                style={styles.retryExecuteBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Reset Board"
-              >
-                <Text style={styles.retryExecuteText}>Reset Board</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
-
-        {/* Zero-Shift Floating Overlay Before First UNDO Forfeits ★ Gold (>= 44px buttons, 0px grid jump!) */}
-        {undoConfirmVisible ? (
-          <View testID="undo-gold-confirm" style={[styles.retryConfirmBar, styles.headerConfirmOverlay]}>
-            <Text style={styles.undoConfirmText}>
-              Undo forfeits ★ Gold Mastery for this board. Undo anyway?
-            </Text>
-            <View style={styles.retryConfirmActions}>
-              <Pressable
-                onPress={() => {
-                  triggerSelection();
-                  setUndoConfirmVisible(false);
-                }}
-                style={styles.retryCancelBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Keep Gold"
-              >
-                <Text style={styles.retryCancelText}>Keep Gold</Text>
-              </Pressable>
-              <Pressable
-                onPress={executeUndoMove}
-                style={styles.retryExecuteBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Confirm undo move"
-              >
-                <Text style={styles.retryExecuteText}>Undo</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
       </View>
 
       {/* Center Stage: Illuminated Noir Blueprint Grid */}
@@ -2638,6 +2628,7 @@ export default function UnderMapScreen({ navigation, route }) {
           containedPulse={containedPulse}
           toolImpact={toolImpact}
           crimsonSurge={crimsonSurge}
+          blockedAnchorCells={isDeadlocked ? (deadlock?.blockedAnchorCells || []) : []}
           onStartDrag={handleStartDrag}
           onDragEnter={handleDragEnter}
           onEndDrag={handleEndDrag}
@@ -2774,7 +2765,9 @@ export default function UnderMapScreen({ navigation, route }) {
               <Text style={[styles.feedKicker, { color: '#FF6B85' }]}>ROUTE BLOCKED</Text>
             </View>
             <Text style={styles.feedBody}>
-              ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY
+              {Array.isArray(deadlock?.blockedPairGlyphs) && deadlock.blockedPairGlyphs.length > 0
+                ? `PAIR ${deadlock.blockedPairGlyphs.join(' & ')} CUT OFF · Tap UNDO, use CLEAR/BRIDGE, or RETRY`
+                : 'ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY'}
             </Text>
             <View style={styles.feedActionRow}>
               {canUndo ? (
@@ -2883,49 +2876,24 @@ export default function UnderMapScreen({ navigation, route }) {
         {genError ? <Text style={styles.genError}>{genError}</Text> : null}
 
         <View style={styles.bottomActions}>
-          {skipConfirmVisible && puzzle.status === 'playing' ? (
-            <View testID="skip-confirm-bar" style={[styles.retryConfirmBar, styles.skipConfirmOverlay]}>
-              <Text style={styles.undoConfirmText}>
-                Skip remaining pairs? Unlinked pairs won't surface truths or Gold Mastery.
-              </Text>
-              <View style={styles.retryConfirmActions}>
-                <Pressable
-                  onPress={() => {
-                    triggerSelection();
-                    setSkipConfirmVisible(false);
-                  }}
-                  style={styles.retryCancelBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel skip remaining"
-                >
-                  <Text style={styles.retryCancelText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  testID="confirm-skip-remaining-btn"
-                  onPress={() => {
-                    setSkipConfirmVisible(false);
-                    handleContinueStory();
-                  }}
-                  style={styles.retryExecuteBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Confirm skip remaining"
-                >
-                  <Text style={styles.retryExecuteText}>Skip Now</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
-
-          {cleanupPath && puzzle.status === 'playing' && !awaitingRescue ? (
+          {Array.isArray(cleanupPaths) && cleanupPaths.length > 0 && puzzle.status === 'playing' && !awaitingRescue ? (
             <Pressable
               testID="fast-seal-final-btn"
               onPress={handleFastSealFinalPair}
               style={({ pressed }) => [styles.fastSealBtn, pressed && { opacity: 0.84 }]}
               accessibilityRole="button"
-              accessibilityLabel="Fast-Seal Final Pair"
+              accessibilityLabel={
+                cleanupPaths.length > 1
+                  ? `Fast-Seal Remaining (${cleanupPaths.length})`
+                  : 'Fast-Seal Final Pair'
+              }
             >
               <MaterialCommunityIcons name="lightning-bolt" size={16} color="#06221A" />
-              <Text style={styles.fastSealBtnText}>Fast-Seal Final Pair</Text>
+              <Text style={styles.fastSealBtnText}>
+                {cleanupPaths.length > 1
+                  ? `Fast-Seal Remaining (${cleanupPaths.length})`
+                  : 'Fast-Seal Final Pair'}
+              </Text>
             </Pressable>
           ) : null}
 
@@ -2987,8 +2955,8 @@ export default function UnderMapScreen({ navigation, route }) {
             <View testID="primer-gold-criteria" style={styles.primerGoldPill}>
               <Text style={styles.primerGoldText}>
                 {asPuzzle
-                  ? '1+ pair advances story · 0 Claims & 0 Undos = ★ Gold'
-                  : '★ GOLD MASTERY: 0 Landmark Claims · 0 Undos'}
+                  ? '1+ pair advances story · 0 Landmark Claims & 0 Undos = ★ Gold · ≤ Par Tools = ✦ Under Par'
+                  : '★ GOLD MASTERY: 0 Landmark Claims · 0 Undos · ≤ Par Tools = ✦ Under Par'}
               </Text>
             </View>
 
@@ -3054,6 +3022,38 @@ export default function UnderMapScreen({ navigation, route }) {
               </Pressable>
             </View>
 
+            {/* Spacious 2-Tab Bar: BOARD & RULES | TOOLS & MEDALS */}
+            <View style={styles.legendTabBar}>
+              <Pressable
+                testID="legend-tab-board"
+                onPress={() => {
+                  triggerSelection();
+                  setLegendTab('board');
+                }}
+                style={[styles.legendTabBtn, legendTab === 'board' && styles.legendTabBtnActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: legendTab === 'board' }}
+              >
+                <Text style={[styles.legendTabText, legendTab === 'board' && styles.legendTabTextActive]}>
+                  BOARD & RULES
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="legend-tab-tools"
+                onPress={() => {
+                  triggerSelection();
+                  setLegendTab('tools');
+                }}
+                style={[styles.legendTabBtn, legendTab === 'tools' && styles.legendTabBtnActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: legendTab === 'tools' }}
+              >
+                <Text style={[styles.legendTabText, legendTab === 'tools' && styles.legendTabTextActive]}>
+                  TOOLS & MEDALS
+                </Text>
+              </Pressable>
+            </View>
+
             <ScrollView
               style={[styles.legendScroll, { maxHeight: legendScrollMaxH }]}
               contentContainerStyle={styles.legendScrollContent}
@@ -3080,135 +3080,143 @@ export default function UnderMapScreen({ navigation, route }) {
                 }));
               }}
             >
-              <Text style={styles.legendSectionLabel}>BASICS</Text>
-
-              <View style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(255,77,109,0.5)', backgroundColor: 'rgba(140,22,52,0.45)' }]}>
-                  <MaterialCommunityIcons name="flare" size={14} color="#FF5A79" />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Crimson Breach</Text>
-                  <Text style={styles.legendItemDesc}>
-                    {useCrimsonDriftName
-                      ? 'Crimson Drift (an unseen rival) spreads here. If all pairs are claimed, PURGE rescues a pair or RETRY.'
-                      : 'Crimson Drift (The Other Reader) spreads here. If all pairs are claimed, PURGE rescues a pair or RETRY.'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(255,77,109,0.55)', backgroundColor: 'rgba(255,77,109,0.16)' }]}>
-                  <Text style={styles.legendStepGlyph}>1→2</Text>
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Numbered 1→2 Threat Arrows</Text>
-                  <Text style={styles.legendItemDesc}>
-                    2 tiles claimed per lock. Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.
-                  </Text>
-                </View>
-              </View>
-
-              <View testID="legend-stunned-preview-row" style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.68)', borderStyle: 'dashed', backgroundColor: 'rgba(103,232,249,0.12)' }]}>
-                  <Text style={[styles.legendStepGlyph, { color: COLORS.underCyan }]}>(1)</Text>
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Stunned / Frozen Dashed (1) Preview</Text>
-                  <Text style={styles.legendItemDesc}>
-                    Shows the exact 1→2 path a stunned or frozen breach targets when it wakes.
-                  </Text>
-                </View>
-              </View>
-
-              <View testID="legend-red-outline-row" style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: '#FF4D6D', borderWidth: 2, backgroundColor: 'rgba(255,77,109,0.2)' }]}>
-                  <MaterialCommunityIcons name="target" size={13} color="#FF6B85" />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Red Square Outline</Text>
-                  <Text style={styles.legendItemDesc}>Claimed on next lock if unblocked!</Text>
-                </View>
-              </View>
-
-              <View testID="legend-danger-halo-row" style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(245,158,11,0.8)', borderStyle: 'dashed', backgroundColor: 'rgba(245,158,11,0.14)' }]}>
-                  <MaterialCommunityIcons name="alert-outline" size={13} color="#F59E0B" />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Dashed Amber Ring</Text>
-                  <Text style={styles.legendItemDesc}>Within 2 steps of Crimson. Defend soon!</Text>
-                </View>
-              </View>
-
-              <View style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(148,163,184,0.4)', backgroundColor: 'rgba(26,28,40,0.9)' }]}>
-                  <MaterialCommunityIcons name="wall" size={14} color="#94A3B8" />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Barricade</Text>
-                  <Text style={styles.legendItemDesc}>Blocked alley walling off both lines and crimson.</Text>
-                </View>
-              </View>
-
-              <View style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.55)', backgroundColor: 'rgba(103,232,249,0.16)' }]}>
-                  <MaterialCommunityIcons name="lightning-bolt" size={14} color={COLORS.underCyan} />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
-                  <Text style={styles.legendItemDesc}>
-                    Route through a Relay to recharge your lowest tool.
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.legendRow}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.55)', backgroundColor: 'rgba(241,197,114,0.16)' }]}>
-                  <MaterialCommunityIcons name="bridge" size={14} color={COLORS.amberLight} />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>Bridge Overpass</Text>
-                  <Text style={styles.legendItemDesc}>Lets two lines cross perpendicularly on one street.</Text>
-                </View>
-              </View>
-
-              <Text style={[styles.legendSectionLabel, { marginTop: 4 }]}>TOOLS & MEDALS</Text>
-
-              <View style={styles.legendToolGrid}>
-                {TOOL_IDS.map((tid) => {
-                  const meta = TOOL_META[tid];
-                  const legendDesc = tid === 'freeze'
-                    ? 'Freezes all breaches 1 lock (1-lock cooldown, incl. Breach Delayed).'
-                    : tid === 'purge'
-                      ? 'Rescues claimed landmark, wipes ink, or stuns 1 breach (1-lock stun cooldown).'
-                      : formatRivalMessage(meta.shortDesc);
-                  return (
-                    <View
-                      key={tid}
-                      testID={`legend-tool-${tid}`}
-                      style={[styles.legendToolCard, { borderColor: `${meta.color}44` }]}
-                    >
-                      <View style={styles.legendToolHead}>
-                        <MaterialCommunityIcons name={meta.icon} size={13} color={meta.color} />
-                        <Text style={[styles.legendToolName, { color: meta.color }]}>{meta.label}</Text>
-                      </View>
-                      <Text style={styles.legendToolDesc}>{legendDesc}</Text>
+              {legendTab === 'board' ? (
+                <>
+                  <View style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(255,77,109,0.5)', backgroundColor: 'rgba(140,22,52,0.45)' }]}>
+                      <MaterialCommunityIcons name="flare" size={16} color="#FF5A79" />
                     </View>
-                  );
-                })}
-              </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Crimson Breach</Text>
+                      <Text style={styles.legendItemDesc}>
+                        {useCrimsonDriftName
+                          ? 'Crimson Drift (an unseen rival) spreads here. If all pairs are claimed, PURGE rescues a pair or RETRY.'
+                          : 'Crimson Drift (The Other Reader) spreads here. If all pairs are claimed, PURGE rescues a pair or RETRY.'}
+                      </Text>
+                    </View>
+                  </View>
 
-              <View testID="legend-gold-caps-row" style={[styles.legendRow, { marginTop: 2 }]}>
-                <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.65)', backgroundColor: 'rgba(212,168,87,0.18)' }]}>
-                  <MaterialCommunityIcons name="crown-outline" size={14} color={COLORS.amberLight} />
-                </View>
-                <View style={styles.legendRowText}>
-                  <Text style={styles.legendItemTitle}>★ Gold Mastery & Tool Caps</Text>
-                  <Text style={styles.legendItemDesc}>
-                    ★ Gold = 0 Landmark Claims and 0 Undos (max 3 charges/tool). Under Par = ≤ Par tools. No-Tool Purist = 0 tools.
-                  </Text>
-                </View>
-              </View>
+                  <View style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(255,77,109,0.55)', backgroundColor: 'rgba(255,77,109,0.16)' }]}>
+                      <Text style={styles.legendStepGlyph}>1→2</Text>
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Numbered 1→2 Threat Arrows</Text>
+                      <Text style={styles.legendItemDesc}>
+                        2 tiles claimed per lock (3 if your line stretches 9+ tiles on 6×6/7×7). Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View testID="legend-stunned-preview-row" style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.68)', borderStyle: 'dashed', backgroundColor: 'rgba(103,232,249,0.12)' }]}>
+                      <Text style={[styles.legendStepGlyph, { color: COLORS.underCyan }]}>(1)</Text>
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Stunned / Frozen Dashed (1) Preview</Text>
+                      <Text style={styles.legendItemDesc}>
+                        Shows the exact 1→2 path a stunned or frozen breach targets when it wakes.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View testID="legend-red-outline-row" style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: '#FF4D6D', borderWidth: 2, backgroundColor: 'rgba(255,77,109,0.2)' }]}>
+                      <MaterialCommunityIcons name="target" size={15} color="#FF6B85" />
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Red Square Outline</Text>
+                      <Text style={styles.legendItemDesc}>Claimed on next lock if unblocked!</Text>
+                    </View>
+                  </View>
+
+                  <View testID="legend-danger-halo-row" style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(245,158,11,0.8)', borderStyle: 'dashed', backgroundColor: 'rgba(245,158,11,0.14)' }]}>
+                      <MaterialCommunityIcons name="alert-outline" size={15} color="#F59E0B" />
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Dashed Amber Ring</Text>
+                      <Text style={styles.legendItemDesc}>Within 2 steps of Crimson. Defend soon!</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(148,163,184,0.4)', backgroundColor: 'rgba(26,28,40,0.9)' }]}>
+                      <MaterialCommunityIcons name="wall" size={16} color="#94A3B8" />
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Barricade</Text>
+                      <Text style={styles.legendItemDesc}>Blocked alley walling off both lines and crimson.</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.55)', backgroundColor: 'rgba(103,232,249,0.16)' }]}>
+                      <MaterialCommunityIcons name="lightning-bolt" size={16} color={COLORS.underCyan} />
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
+                      <Text style={styles.legendItemDesc}>
+                        {(() => {
+                          const nextId = typeof gridApi.getNextRelayToolId === 'function' ? gridApi.getNextRelayToolId(puzzle) : null;
+                          const nextLbl = nextId && TOOL_META[nextId] ? TOOL_META[nextId].label : null;
+                          return nextLbl
+                            ? `Route through a Relay to recharge your lowest tool (next: +1 ${nextLbl}).`
+                            : 'Route through a Relay to recharge your lowest tool.';
+                        })()}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.legendRow}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.55)', backgroundColor: 'rgba(241,197,114,0.16)' }]}>
+                      <MaterialCommunityIcons name="bridge" size={16} color={COLORS.amberLight} />
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>Bridge Overpass</Text>
+                      <Text style={styles.legendItemDesc}>Lets two lines cross perpendicularly on one street.</Text>
+                    </View>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.legendToolStack}>
+                    {TOOL_IDS.map((tid) => {
+                      const meta = TOOL_META[tid];
+                      const legendDesc = tid === 'freeze'
+                        ? 'Freezes all breaches 1 lock (1-lock cooldown, incl. Breach Delayed).'
+                        : tid === 'purge'
+                          ? 'Rescues claimed landmark, wipes ink, or stuns 1 breach (1-lock stun cooldown).'
+                          : formatRivalMessage(meta.shortDesc);
+                      return (
+                        <View
+                          key={tid}
+                          testID={`legend-tool-${tid}`}
+                          style={[styles.legendToolCardWide, { borderColor: `${meta.color}4A` }]}
+                        >
+                          <View style={styles.legendToolHead}>
+                            <MaterialCommunityIcons name={meta.icon} size={15} color={meta.color} />
+                            <Text style={[styles.legendToolName, { color: meta.color }]}>{meta.label}</Text>
+                          </View>
+                          <Text style={styles.legendToolDesc}>{legendDesc}</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  <View testID="legend-gold-caps-row" style={[styles.legendRow, { marginTop: 6 }]}>
+                    <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.65)', backgroundColor: 'rgba(212,168,87,0.18)' }]}>
+                      <MaterialCommunityIcons name="crown-outline" size={16} color={COLORS.amberLight} />
+                    </View>
+                    <View style={styles.legendRowText}>
+                      <Text style={styles.legendItemTitle}>★ Gold Mastery & Tool Caps</Text>
+                      <Text style={styles.legendItemDesc}>
+                        ★ Gold = 0 Landmark Claims and 0 Undos (max 3 charges/tool). Under Par = ≤ Par tools. No-Tool Purist = 0 tools.
+                      </Text>
+                    </View>
+                  </View>
+                </>
+              )}
             </ScrollView>
 
             {showLegendScrollCue ? (
@@ -3572,7 +3580,9 @@ export default function UnderMapScreen({ navigation, route }) {
                       </Text>
                       <Text style={styles.summaryTruthBody}>
                         {claimed
-                          ? `Accepting this board lets ${rivalDisplayName} gain ground in Marden. Retry cleanly to reclaim it.`
+                          ? asPuzzle
+                            ? `Accepting this board lets ${rivalDisplayName} gain ground in Marden. Retry cleanly to reclaim it.`
+                            : 'Crimson Drift claimed this landmark before your circuit closed.'
                           : boundTruth}
                       </Text>
                     </View>
@@ -3602,8 +3612,11 @@ export default function UnderMapScreen({ navigation, route }) {
             <View style={styles.summaryBtnStack}>
               {asPuzzle ? (
                 <>
+                  <Text testID="summary-story-bridge" style={styles.summaryBridgeLine}>
+                    Ray folded the wet map into his coat and stepped back into the rain.
+                  </Text>
                   <Pressable
-                    onPress={handleContinueStory}
+                    onPress={() => handleContinueStory()}
                     disabled={continuing}
                     style={[styles.modalPrimaryBtn, continuing && { opacity: 0.6 }]}
                     accessibilityRole="button"
@@ -3642,8 +3655,7 @@ export default function UnderMapScreen({ navigation, route }) {
                     testID="summary-return-desk-btn"
                     onPress={() => {
                       triggerSelection();
-                      setSummaryVisible(false);
-                      navigation.navigate('Desk');
+                      handleContinueStory({ returnToDesk: true });
                     }}
                     disabled={continuing}
                     style={styles.summaryDeskLink}
@@ -3694,6 +3706,99 @@ export default function UnderMapScreen({ navigation, route }) {
           </Animated.View>
         </View>
       </Modal>
+
+      {/* Centered Dimmed Confirmation Dialog for UNDO / RETRY / SKIP (0px grid shift, always dead-center!) */}
+      {retryConfirmVisible || undoConfirmVisible || (skipConfirmVisible && puzzle.status === 'playing') ? (
+        <View style={styles.confirmDialogBackdrop} pointerEvents="auto">
+          {undoConfirmVisible ? (
+            <View testID="undo-gold-confirm" style={styles.confirmDialogCard}>
+              <Text style={styles.confirmDialogKicker}>GOLD MASTERY WARNING</Text>
+              <Text style={styles.confirmDialogBody}>
+                Undo forfeits ★ Gold Mastery for this board. Undo anyway?
+              </Text>
+              <View style={styles.confirmDialogActions}>
+                <Pressable
+                  onPress={() => {
+                    triggerSelection();
+                    setUndoConfirmVisible(false);
+                  }}
+                  style={styles.retryCancelBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Keep Gold"
+                >
+                  <Text style={styles.retryCancelText}>Keep Gold</Text>
+                </Pressable>
+                <Pressable
+                  onPress={executeUndoMove}
+                  style={styles.retryExecuteBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Confirm undo move"
+                >
+                  <Text style={styles.retryExecuteText}>Undo</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : retryConfirmVisible ? (
+            <View testID="retry-confirm-bar" style={styles.confirmDialogCard}>
+              <Text style={styles.confirmDialogKicker}>RESET BOARD</Text>
+              <Text style={styles.confirmDialogBody}>Reset this board?</Text>
+              <View style={styles.confirmDialogActions}>
+                <Pressable
+                  onPress={() => {
+                    triggerSelection();
+                    setRetryConfirmVisible(false);
+                  }}
+                  style={styles.retryCancelBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel board reset"
+                >
+                  <Text style={styles.retryCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={executeRetryBoard}
+                  style={styles.retryExecuteBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reset Board"
+                >
+                  <Text style={styles.retryExecuteText}>Reset Board</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <View testID="skip-confirm-bar" style={styles.confirmDialogCard}>
+              <Text style={styles.confirmDialogKicker}>SKIP REMAINING PAIRS</Text>
+              <Text style={styles.confirmDialogBody}>
+                Skip remaining pairs? Unlinked pairs won't surface truths or Gold Mastery.
+              </Text>
+              <View style={styles.confirmDialogActions}>
+                <Pressable
+                  onPress={() => {
+                    triggerSelection();
+                    setSkipConfirmVisible(false);
+                  }}
+                  style={styles.retryCancelBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel skip remaining"
+                >
+                  <Text style={styles.retryCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  testID="confirm-skip-remaining-btn"
+                  onPress={() => {
+                    setSkipConfirmVisible(false);
+                    handleContinueStory();
+                  }}
+                  style={styles.retryExecuteBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Confirm skip remaining"
+                >
+                  <Text style={styles.retryExecuteText}>Skip Now</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </View>
+      ) : null}
 
       <DescentHold
         active={continuing}
@@ -4559,13 +4664,13 @@ const styles = StyleSheet.create({
   legendCard: {
     width: '100%',
     maxWidth: 388,
-    maxHeight: '95%',
+    maxHeight: '92%',
     borderRadius: 18,
     borderWidth: 1.5,
     borderColor: 'rgba(212,168,87,0.52)',
     backgroundColor: '#131122',
-    padding: 11,
-    gap: 5,
+    padding: 16,
+    gap: 10,
     shadowColor: '#000',
     shadowOpacity: 0.65,
     shadowRadius: 24,
@@ -4574,87 +4679,115 @@ const styles = StyleSheet.create({
   },
   legendTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 16,
-    lineHeight: 19,
+    fontSize: 18,
+    lineHeight: 22,
     color: '#F6F2FF',
     marginTop: 1,
   },
+  legendTabBar: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(212,168,87,0.34)',
+    backgroundColor: 'rgba(12,14,26,0.9)',
+    padding: 3,
+    gap: 4,
+  },
+  legendTabBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  legendTabBtnActive: {
+    backgroundColor: 'rgba(212,168,87,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(241,197,114,0.55)',
+  },
+  legendTabText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1,
+    color: COLORS.textMuted,
+  },
+  legendTabTextActive: {
+    color: COLORS.amberLight,
+  },
   legendScroll: {
-    maxHeight: 720,
+    maxHeight: 620,
   },
   legendScrollContent: {
-    gap: 4,
-    paddingBottom: 20,
+    gap: 10,
+    paddingBottom: 14,
   },
   legendSectionLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
+    fontSize: 10,
     letterSpacing: 1.6,
     color: COLORS.textMuted,
   },
   legendRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
+    alignItems: 'flex-start',
+    gap: 10,
   },
   legendIconBox: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 1,
   },
   legendStepGlyph: {
     fontFamily: FONTS.monoBold,
-    fontSize: 8.5,
+    fontSize: 9.5,
     color: '#FFE4E8',
   },
   legendRowText: {
     flex: 1,
-    gap: 0.5,
+    gap: 2,
   },
   legendItemTitle: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 11.5,
+    lineHeight: 15,
     color: '#F5F0FF',
   },
   legendItemDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 11.5,
-    lineHeight: 14.5,
+    fontSize: 13.5,
+    lineHeight: 19,
     color: COLORS.textSecondary,
   },
-  legendToolGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 5,
+  legendToolStack: {
+    gap: 9,
   },
-  legendToolCard: {
-    width: '48.8%',
-    borderRadius: 9,
+  legendToolCardWide: {
+    borderRadius: 11,
     borderWidth: 1,
-    backgroundColor: 'rgba(18,20,34,0.88)',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    gap: 2,
+    backgroundColor: 'rgba(18,20,34,0.9)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
   },
   legendToolHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
   },
   legendToolName: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.8,
+    fontSize: 11.5,
+    letterSpacing: 0.9,
   },
   legendToolDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13.5,
+    lineHeight: 19,
     color: COLORS.textSecondary,
   },
   modalKicker: {
@@ -5012,6 +5145,14 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: COLORS.textPrimary,
   },
+  summaryBridgeLine: {
+    fontFamily: FONTS.secondaryItalic || FONTS.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#D6CCE8',
+    textAlign: 'center',
+    marginBottom: 2,
+  },
   summaryDeskLink: {
     minHeight: 40,
     alignItems: 'center',
@@ -5023,6 +5164,48 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     letterSpacing: 1,
     color: COLORS.textMuted,
+  },
+  confirmDialogBackdrop: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 85,
+    backgroundColor: 'rgba(6,5,14,0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  confirmDialogCard: {
+    width: '100%',
+    maxWidth: 344,
+    borderRadius: 16,
+    borderWidth: 1.4,
+    borderColor: 'rgba(241,197,114,0.68)',
+    backgroundColor: '#131122',
+    padding: 18,
+    gap: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.72,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 24,
+  },
+  confirmDialogKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.5,
+    color: COLORS.amberLight,
+  },
+  confirmDialogBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#F5F0FF',
+  },
+  confirmDialogActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 2,
   },
   holdOverlay: {
     ...StyleSheet.absoluteFill,

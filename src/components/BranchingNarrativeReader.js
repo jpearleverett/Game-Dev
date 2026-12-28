@@ -405,8 +405,8 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
           textDecorationThickness: isUnderMapClue ? '1.5px' : '1px',
           textUnderlineOffset: '3px',
-          paddingTop: '6px',
-          paddingBottom: '6px',
+          paddingTop: '7px',
+          paddingBottom: '7px',
           paddingLeft: '1px',
           paddingRight: '1px',
           borderRadius: 0,
@@ -1580,13 +1580,16 @@ export default function BranchingNarrativeReader({
   ]);
 
   const segmentOffsetsRef = useRef({ opening: null, middle: null, ending: null });
-  const paragraphOffsetsRef = useRef({ opening: {}, middle: {} });
+  const paragraphOffsetsRef = useRef({ opening: {}, middle: {}, ending: {} });
 
   const handleOpeningParaLayout = useCallback((pIdx, y) => {
     paragraphOffsetsRef.current.opening[pIdx] = y;
   }, []);
   const handleMiddleParaLayout = useCallback((pIdx, y) => {
     paragraphOffsetsRef.current.middle[pIdx] = y;
+  }, []);
+  const handleEndingParaLayout = useCallback((pIdx, y) => {
+    paragraphOffsetsRef.current.ending[pIdx] = y;
   }, []);
 
   const handleJumpToUncollected = useCallback((stage) => {
@@ -1616,10 +1619,24 @@ export default function BranchingNarrativeReader({
     const middleParaIdx = firstChoiceMade && currentMiddleSegment
       ? findFirstUnpinnedParaIdx(currentMiddleSegment.response, currentMiddleSegment.details)
       : -1;
+    const endingParaIdx = secondChoiceMade && hasRealEnding && currentEndingSegment
+      ? findFirstUnpinnedParaIdx(currentEndingSegment.response, currentEndingSegment.details)
+      : -1;
 
     let targetSegment = 'opening';
     let targetParaIdx = openingParaIdx;
-    if (stage === 'second') {
+    if (stage === 'ending') {
+      if (endingParaIdx >= 0) {
+        targetSegment = 'ending';
+        targetParaIdx = endingParaIdx;
+      } else if (middleParaIdx >= 0) {
+        targetSegment = 'middle';
+        targetParaIdx = middleParaIdx;
+      } else if (openingParaIdx >= 0) {
+        targetSegment = 'opening';
+        targetParaIdx = openingParaIdx;
+      }
+    } else if (stage === 'second') {
       if (middleParaIdx >= 0) {
         targetSegment = 'middle';
         targetParaIdx = middleParaIdx;
@@ -1652,7 +1669,10 @@ export default function BranchingNarrativeReader({
     branchingNarrative?.opening?.text,
     branchingNarrative?.opening?.details,
     firstChoiceMade,
+    secondChoiceMade,
+    hasRealEnding,
     currentMiddleSegment,
+    currentEndingSegment,
     effectiveRevealedDetails,
   ]);
 
@@ -1888,14 +1908,22 @@ export default function BranchingNarrativeReader({
         accessibilityLabel={`Inspect ${chapterIssueTag} opening illustration`}
       />
 
-      {/* Diegetic one-line discovery cue (suppressed when CaseFile already shows starter whisper) */}
-      {showCueStrip ? (
-        <View style={styles.cueStrip}>
-          <Text style={[styles.cueText, anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone]}>
+      {/* Fixed-height 26px discovery counter slot reserved from t=0 -> ZERO 27px prose shift on Clue #1! */}
+      {anomalyProgress.total > 0 ? (
+        <View style={styles.cueStrip} testID="reader-clue-cue-strip">
+          <Text
+            style={[
+              styles.cueText,
+              anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone,
+              !showCueStrip && styles.cueTextSubtle,
+            ]}
+          >
             {anomalyProgress.found === 0
-              ? (isTheoryPart
-                ? '◆ Tap colored phrases to pin theory evidence.'
-                : '◆ Tap colored clues to arm tools')
+              ? (hideInitialCueStrip
+                ? `◆ 0 of ${anomalyProgress.total} clues pinned`
+                : isTheoryPart
+                  ? '◆ Tap colored phrases to pin theory evidence.'
+                  : '◆ Tap colored clues to arm tools')
               : anomalyProgress.found >= anomalyProgress.total
                 ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
                 : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
@@ -2014,35 +2042,63 @@ export default function BranchingNarrativeReader({
       {/* BEAT 3: ENDING PANEL + PROSE (or Lazy Layer-2 Loading/Retry) */}
       {secondChoiceMade ? (
         hasRealEnding ? (
-          <BeatFadeIn key={`end-${secondChoiceMade}`} reducedMotion={reducedMotion}>
-            <ComicPanelCard
-              source={endingPanel.source}
-              caption={endingBeat.caption}
-              issueTag={`${chapterIssueTag} · SCENE III`}
-              sceneText={currentEndingSegment.response || ''}
-              locationHint={endingBeat.locationKey}
-              sceneIndex={2}
-              excludeLocationKeys={endingExcludeKeys}
-              isFallbackArt={endingIsFallback}
-              isLivePanel={Boolean(endingPanel.isLive || endingPanel.isBundled)}
-              anomalyLevel={endingBeat.anomalyLevel}
-              isInking={false}
-              reducedMotion={reducedMotion}
-              fullBleed
-              showInspectHint
-              aspectRatio={4 / 3}
-              onPress={() => openPanelLightbox(endingPanel, `${chapterIssueTag} · SCENE III`, endingSmartArt)}
-              accessibilityLabel={`Inspect ${chapterIssueTag} closing illustration`}
-            />
-            <ProseBeat
-              text={currentEndingSegment.response}
-              details={currentEndingSegment.details}
-              revealedDetails={effectiveRevealedDetails}
-              onDetailTap={handleDetailTap}
-              colorBlindMode={colorBlindMode}
-              highContrast={highContrast}
-            />
-          </BeatFadeIn>
+          <View
+            onLayout={(e) => {
+              const y = e?.nativeEvent?.layout?.y;
+              if (typeof y === 'number' && Number.isFinite(y)) {
+                segmentOffsetsRef.current.ending = y;
+              }
+            }}
+          >
+            <BeatFadeIn key={`end-${secondChoiceMade}`} reducedMotion={reducedMotion}>
+              <ComicPanelCard
+                source={endingPanel.source}
+                caption={endingBeat.caption}
+                issueTag={`${chapterIssueTag} · SCENE III`}
+                sceneText={currentEndingSegment.response || ''}
+                locationHint={endingBeat.locationKey}
+                sceneIndex={2}
+                excludeLocationKeys={endingExcludeKeys}
+                isFallbackArt={endingIsFallback}
+                isLivePanel={Boolean(endingPanel.isLive || endingPanel.isBundled)}
+                anomalyLevel={endingBeat.anomalyLevel}
+                isInking={false}
+                reducedMotion={reducedMotion}
+                fullBleed
+                showInspectHint
+                aspectRatio={4 / 3}
+                onPress={() => openPanelLightbox(endingPanel, `${chapterIssueTag} · SCENE III`, endingSmartArt)}
+                accessibilityLabel={`Inspect ${chapterIssueTag} closing illustration`}
+              />
+              <ProseBeat
+                text={currentEndingSegment.response}
+                details={currentEndingSegment.details}
+                revealedDetails={effectiveRevealedDetails}
+                onDetailTap={handleDetailTap}
+                colorBlindMode={colorBlindMode}
+                highContrast={highContrast}
+                onParagraphLayout={handleEndingParaLayout}
+              />
+              {anomalyProgress.total > anomalyProgress.found ? (
+                <View style={styles.scene3UncollectedWrap}>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      handleJumpToUncollected('ending');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Jump up to ${anomalyProgress.total - anomalyProgress.found} uncollected clue${anomalyProgress.total - anomalyProgress.found === 1 ? '' : 's'} above`}
+                    style={({ pressed }) => [styles.uncollectedHintPill, pressed && { opacity: 0.72 }]}
+                    testID="uncollected-clues-hint-scene3"
+                  >
+                    <Text style={styles.uncollectedHintText}>
+                      ◆ {anomalyProgress.total - anomalyProgress.found} uncollected clue{anomalyProgress.total - anomalyProgress.found === 1 ? '' : 's'} above ↑
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </BeatFadeIn>
+          </View>
         ) : (
           <View style={styles.loadingCard}>
             {secondChoiceLoading ? (
@@ -2168,8 +2224,10 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   cueStrip: {
+    minHeight: 26,
+    justifyContent: 'center',
     paddingHorizontal: 22,
-    paddingTop: 11,
+    paddingTop: 10,
     paddingBottom: 2,
   },
   cueText: {
@@ -2178,8 +2236,16 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     color: COLORS.underCyan,
   },
+  cueTextSubtle: {
+    opacity: 0.68,
+  },
   cueTextDone: {
     color: COLORS.amberLight,
+  },
+  scene3UncollectedWrap: {
+    paddingHorizontal: 20,
+    paddingBottom: 6,
+    alignItems: 'center',
   },
   proseWrap: {
     paddingHorizontal: 22,
@@ -2190,13 +2256,13 @@ const styles = StyleSheet.create({
   proseParagraph: {
     fontFamily: FONTS.primary,
     fontSize: 17,
-    lineHeight: 35,
+    lineHeight: 36,
     color: '#EFE6D8',
   },
   proseParagraphHighContrast: {
     color: '#FFFFFF',
     fontSize: 18,
-    lineHeight: 37,
+    lineHeight: 38,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
@@ -2207,11 +2273,13 @@ const styles = StyleSheet.create({
   inlinePhrase: {
     fontWeight: '600',
     textDecorationLine: 'underline',
+    paddingVertical: 4,
     overflow: 'visible',
   },
   inlineNotePhrase: {
     fontWeight: '500',
     textDecorationLine: 'underline',
+    paddingVertical: 4,
     overflow: 'visible',
   },
   inlinePhrasePinned: {

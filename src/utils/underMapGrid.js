@@ -35,6 +35,7 @@ export const CLUE_TOOL_BASE_CAP = STORY_TOOL_CLUE_CAP;
 export const STORY_TOOL_STORY_CAP = 3;
 export const STORY_TOOL_MAX_CAP = 3;
 export const STORY_TOOL_TOTAL_CLUE_CAP = 4;
+export const OVEREXTENDED_PATH_LEN = 9;
 export const MAX_UNDO_HISTORY = 5;
 export const MAX_PERSISTED_UNDO = 3;
 
@@ -287,11 +288,13 @@ function lowercaseNonProperWords(text) {
   });
 }
 
-function toNaturalClauseLabel(label) {
+const LEADING_DETERMINER_OR_NUMERAL_RE = /^(?:the|a|an|another|this|that|these|those|his|her|its|their|my|our|some|no|every|each|any|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|thirteenth|nineteenth)\b/i;
+
+export function toNaturalClauseLabel(label) {
   const s = String(label || '').trim();
   if (!s) return 'the clue';
   const normalized = lowercaseNonProperWords(s);
-  if (/^(a|an|the)\s+/i.test(normalized)) {
+  if (LEADING_DETERMINER_OR_NUMERAL_RE.test(normalized)) {
     return normalized;
   }
   // Never prepend "the " before any possessive (e.g., "Tully's...", "Margot's...", "Ray's...")
@@ -2787,12 +2790,20 @@ export function computeRivalTelegraph(state) {
   };
 }
 
+function isOverextendedPath(size, path) {
+  return Boolean(size >= 6 && Array.isArray(path) && path.length >= OVEREXTENDED_PATH_LEN);
+}
+
 /**
  * Live drag/tap threat-reroute preview: when `state.status === 'playing'` and
  * `state.draft.path.length >= 2`, simulates locking `state.draft.pairId` along
  * `state.draft.path` and runs `computeRivalTelegraph` on that hypothetical board.
  *
- * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, projectedThawSteps, nextClaimTiles, step1ClaimsLandmark, totalBreachCount, blockedBreachCount, activeBreachCount, tilesPerLock, ...telegraph }`.
+ * On `size >= 6` boards, dragging a path of length >= `OVEREXTENDED_PATH_LEN` (9) while
+ * an uncontained active breach can still surge previews `+1` bonus surge tile LIVE
+ * (`overextendedDraft: true`) so the extra tactical risk is 100% transparent before release!
+ *
+ * Returns `{ active, pivoted, overextendedDraft, overextendedBonusSteps, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, projectedThawSteps, nextClaimTiles, step1ClaimsLandmark, totalBreachCount, blockedBreachCount, activeBreachCount, tilesPerLock, ...telegraph }`.
  */
 export function computeDraftPreviewTelegraph(state) {
   const baseTelegraph = state?.telegraph || (state ? computeRivalTelegraph(state) : {
@@ -2827,6 +2838,8 @@ export function computeDraftPreviewTelegraph(state) {
       projectedThawSteps: baseTelegraph.projectedThawSteps || [],
       active: false,
       pivoted: false,
+      overextendedDraft: false,
+      overextendedBonusSteps: 0,
       threatensPairId: null,
       threatGlyph: null,
       threatenedPairIds: baseTelegraph.threatenedPairIds || [],
@@ -2846,17 +2859,33 @@ export function computeDraftPreviewTelegraph(state) {
     simLockedPaths.__draft_preview__ = path;
   }
 
-  const simTelegraph = computeRivalTelegraph({
+  const baseSimTelegraph = computeRivalTelegraph({
     ...state,
     lockedPaths: simLockedPaths,
   });
+
+  const canOverextendSurge = Boolean(
+    isOverextendedPath(state.size, path)
+    && !baseSimTelegraph.frozen
+    && !baseSimTelegraph.contained
+    && (baseSimTelegraph.activeBreachCount || 0) > 0,
+  );
+  const overextendedBonusSteps = canOverextendSurge ? 1 : 0;
+  const simTelegraph = canOverextendSurge
+    ? computeRivalTelegraph({
+        ...state,
+        lockedPaths: simLockedPaths,
+        surgeSteps: (state.surgeSteps || 2) + 1,
+      })
+    : baseSimTelegraph;
 
   const stepSignature = (tg) => (tg?.allSteps || tg?.steps || [])
     .map((s) => `${s.key}:${s.order || 1}:${s.dir || ''}`)
     .join('|');
 
   const pivoted = !simTelegraph.frozen && (
-    stepSignature(baseTelegraph) !== stepSignature(simTelegraph)
+    canOverextendSurge
+    || stepSignature(baseTelegraph) !== stepSignature(simTelegraph)
     || Boolean(baseTelegraph.contained) !== Boolean(simTelegraph.contained)
     || (baseTelegraph.threatenedPairId || null) !== (simTelegraph.threatenedPairId || null)
     || (baseTelegraph.threatenedPairIds || []).join(',') !== (simTelegraph.threatenedPairIds || []).join(',')
@@ -2877,6 +2906,8 @@ export function computeDraftPreviewTelegraph(state) {
     ...simTelegraph,
     active: true,
     pivoted,
+    overextendedDraft: canOverextendSurge,
+    overextendedBonusSteps,
     threatensPairId,
     threatGlyph: threatenedPair?.glyph || null,
     threatenedPairIds,
@@ -4045,6 +4076,7 @@ export function advanceRivalSurge(state, {
   relayAwarded = null,
   relaySkippedFreezeCooldown = false,
   relaySkippedPurgeCooldown = false,
+  extraSurgeSteps = 0,
 } = {}) {
   const unresolved = state.pairs.filter(
     (p) => !state.lockedPaths?.[p.pairId] && !state.claimedByRival?.[p.pairId],
@@ -4097,7 +4129,11 @@ export function advanceRivalSurge(state, {
   }
 
   // Recompute per-breach telegraphs with the NEW locked conduit acting as a wall
-  const surgePlan = computeRivalTelegraph(state);
+  // (plus +1 bonus surge tile when locking an overextended 9+ tile path on 6x6/7x7!)
+  const bonusSteps = Math.max(0, Math.floor(Number(extraSurgeSteps) || 0));
+  const surgePlan = bonusSteps > 0
+    ? computeRivalTelegraph({ ...state, surgeSteps: (state.surgeSteps || 2) + bonusSteps })
+    : computeRivalTelegraph(state);
   const activeBreaches = (surgePlan.breachTelegraphs || []).filter(
     (bt) => !bt.stunned && !bt.contained && bt.steps.length > 0,
   );
@@ -4187,7 +4223,10 @@ export function advanceRivalSurge(state, {
     (a, b) => (a.step - b.step) || a.key.localeCompare(b.key),
   );
   const surgeCells = claimedSteps.map((s) => ({ r: s.r, c: s.c, key: s.key, step: s.step }));
-  const crimsonSurge = claimedSteps.length > 0 ? { claimedSteps, surgeCells } : null;
+  const overextendedSurge = bonusSteps > 0 && claimedSteps.length > 0;
+  const crimsonSurge = claimedSteps.length > 0
+    ? { claimedSteps, surgeCells, overextendedSurge, extraSurgeSteps: bonusSteps }
+    : null;
 
   const everClaimedLandmark = Boolean(
     state.everClaimedLandmark || claimedPair || Object.keys(nextClaimedByRival).length > 0,
@@ -4208,6 +4247,8 @@ export function advanceRivalSurge(state, {
           tone: 'danger',
           claimedSteps,
           surgeCells,
+          overextendedSurge,
+          extraSurgeSteps: bonusSteps,
           message: `Crimson Drift reached "${claimedPair.aLabel}" first!`,
         }
       : (state.lastEvent
@@ -4215,6 +4256,8 @@ export function advanceRivalSurge(state, {
             ...state.lastEvent,
             claimedSteps,
             surgeCells,
+            overextendedSurge,
+            extraSurgeSteps: bonusSteps,
           }
         : {
             type: 'rival_surge',
@@ -4222,6 +4265,8 @@ export function advanceRivalSurge(state, {
             tone: 'danger',
             claimedSteps,
             surgeCells,
+            overextendedSurge,
+            extraSurgeSteps: bonusSteps,
             message: 'Crimson Drift spread across the district.',
           }),
   });
@@ -4345,11 +4390,14 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     },
   };
 
+  const extraSurgeSteps = isOverextendedPath(state.size, completedPath) ? 1 : 0;
+
   return advanceRivalSurge(nextState, {
     pairId: pair.pairId,
     relayAwarded,
     relaySkippedFreezeCooldown: false,
     relaySkippedPurgeCooldown: false,
+    extraSurgeSteps,
   });
 }
 
@@ -5002,26 +5050,74 @@ function isPairReachableWithTools(state, pair) {
  * unlinked, non-claimed pair has ZERO legal routes (accounting for perpendicular
  * straight-segment BRIDGE crossings if `tools.bridge > 0`, barricades if
  * `tools.clear > 0`, and crimson ink if `tools.purge > 0`).
+ *
+ * Returns `{ deadlocked, blockedPairIds, blockedPairGlyphs, blockedAnchorCells, hint }`.
  */
 export function detectDeadlock(state) {
   if (!state || state.status !== 'playing') {
-    return { deadlocked: false, blockedPairIds: [], hint: null };
+    return {
+      deadlocked: false,
+      blockedPairIds: [],
+      blockedPairGlyphs: [],
+      blockedAnchorCells: [],
+      hint: null,
+    };
   }
   const activePairs = state.pairs.filter(
     (p) => !state.lockedPaths?.[p.pairId] && !state.claimedByRival?.[p.pairId],
   );
   if (activePairs.length === 0) {
-    return { deadlocked: false, blockedPairIds: [], hint: null };
+    return {
+      deadlocked: false,
+      blockedPairIds: [],
+      blockedPairGlyphs: [],
+      blockedAnchorCells: [],
+      hint: null,
+    };
   }
 
   const blockedPairs = activePairs.filter((pair) => !isPairReachableWithTools(state, pair));
   if (blockedPairs.length === 0) {
-    return { deadlocked: false, blockedPairIds: [], hint: null };
+    return {
+      deadlocked: false,
+      blockedPairIds: [],
+      blockedPairGlyphs: [],
+      blockedAnchorCells: [],
+      hint: null,
+    };
   }
 
+  const countPassableExits = (pair, ep) => {
+    let exits = 0;
+    for (const d of DIRS) {
+      const nr = ep.r + d.dr;
+      const nc = ep.c + d.dc;
+      if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) continue;
+      if (canEnterCell(state, pair.pairId, nr, nc, ep, null)) exits += 1;
+    }
+    return exits;
+  };
+
   const blockedPairIds = blockedPairs.map((p) => p.pairId);
-  const labels = blockedPairs.map((p) => p.glyph || p.pairId);
-  const pairDesc = labels.length === 1 ? `Pair ${labels[0]}` : `Pairs ${labels.join(', ')}`;
+  const blockedPairGlyphs = blockedPairs.map((p) => p.glyph || p.pairId);
+  const blockedAnchorCells = [];
+  for (const p of blockedPairs) {
+    const glyph = p.glyph || p.pairId;
+    const exitsA = countPassableExits(p, p.a);
+    const exitsB = countPassableExits(p, p.b);
+    if (exitsA === 0 && exitsB > 0) {
+      blockedAnchorCells.push({ r: p.a.r, c: p.a.c, key: cellKey(p.a.r, p.a.c), pairId: p.pairId, glyph });
+    } else if (exitsB === 0 && exitsA > 0) {
+      blockedAnchorCells.push({ r: p.b.r, c: p.b.c, key: cellKey(p.b.r, p.b.c), pairId: p.pairId, glyph });
+    } else {
+      blockedAnchorCells.push({ r: p.a.r, c: p.a.c, key: cellKey(p.a.r, p.a.c), pairId: p.pairId, glyph });
+      blockedAnchorCells.push({ r: p.b.r, c: p.b.c, key: cellKey(p.b.r, p.b.c), pairId: p.pairId, glyph });
+    }
+  }
+
+  const pairDesc = blockedPairGlyphs.length === 1
+    ? `Pair ${blockedPairGlyphs[0]}`
+    : `Pairs ${blockedPairGlyphs.join(', ')}`;
   const hint = state.canUndo
     ? `Route blocked for ${pairDesc}. Tap UNDO or RETRY to reroute.`
     : `Route blocked for ${pairDesc}. Tap RETRY to reset the grid.`;
@@ -5029,9 +5125,14 @@ export function detectDeadlock(state) {
   return {
     deadlocked: true,
     blockedPairIds,
+    blockedPairGlyphs,
+    blockedAnchorCells,
     hint,
   };
 }
+
+/** Alias for `detectDeadlock` exposing `{ deadlocked, blockedPairIds, blockedPairGlyphs, blockedAnchorCells, hint }`. */
+export const getDeadlockDetails = detectDeadlock;
 
 /** True when playing, unresolved pairs remain, none are currently routable, and no path-opening tools remain. */
 export function isBoardStalled(state) {
@@ -5556,29 +5657,8 @@ export function restorePuzzleState(saved) {
   return finalizeStatus(baseRestored, { forceFinish });
 }
 
-/**
- * Return `{ pairId, path: [{ r, c }, ...] }` ONLY when:
- *  - `puzzle.status === 'playing'` (and not awaiting Last-Chance rescue)
- *  - ALL Crimson Breaches are 100% sealed (`telegraph.contained === true`, NOT merely frozen/stunned)
- *  - Exactly `1` unresolved pair remains
- *  - A valid non-crossing orthogonal path exists between that pair's two landmarks
- * Otherwise returns `null`. Powers optional `Fast-Seal Final Pair` post-containment cleanup!
- */
-export function findContainedCleanupPath(puzzle) {
-  if (!puzzle || puzzle.status !== 'playing' || !Array.isArray(puzzle.pairs)) return null;
-  if (puzzle.awaitingRescueDecision) return null;
-
-  const telegraph = puzzle.telegraph || computeRivalTelegraph(puzzle);
-  if (!telegraph || !telegraph.contained) return null;
-
-  const unresolved = puzzle.pairs.filter(
-    (p) => !puzzle.lockedPaths?.[p.pairId] && !puzzle.claimedByRival?.[p.pairId],
-  );
-  if (unresolved.length !== 1) return null;
-
-  const pair = unresolved[0];
+function buildBaseCleanupWalls(puzzle) {
   const { size, cells, lockedPaths = {} } = puzzle;
-
   const blocked = new Set();
   for (let r = 0; r < size; r += 1) {
     for (let c = 0; c < size; c += 1) {
@@ -5593,24 +5673,122 @@ export function findContainedCleanupPath(puzzle) {
       path.forEach((pt) => blocked.add(cellKey(pt.r, pt.c)));
     }
   });
+  return blocked;
+}
+
+function findSingleDisjointPath(puzzle, pair, baseWalls) {
+  const blocked = new Set(baseWalls);
   puzzle.pairs.forEach((p) => {
     if (p.pairId === pair.pairId) return;
     blocked.add(cellKey(p.a.r, p.a.c));
     blocked.add(cellKey(p.b.r, p.b.c));
   });
-
   const startKey = cellKey(pair.a.r, pair.a.c);
   const endKey = cellKey(pair.b.r, pair.b.c);
   blocked.delete(startKey);
   blocked.delete(endKey);
 
-  const steps = bfsShortestPath(size, [pair.a], new Set([endKey]), blocked);
+  const steps = bfsShortestPath(puzzle.size, [pair.a], new Set([endKey]), blocked);
   if (!steps || steps.length === 0) return null;
-
-  return {
-    pairId: pair.pairId,
-    path: [{ r: pair.a.r, c: pair.a.c }, ...steps.map((s) => ({ r: s.to.r, c: s.to.c }))],
-  };
+  return [{ r: pair.a.r, c: pair.a.c }, ...steps.map((s) => ({ r: s.to.r, c: s.to.c }))];
 }
+
+function isRouteOpenAgainstWalls(route, pair, puzzle, baseWalls) {
+  if (!Array.isArray(route) || route.length < 2) return false;
+  const blocked = new Set(baseWalls);
+  puzzle.pairs.forEach((p) => {
+    if (p.pairId === pair.pairId) return;
+    blocked.add(cellKey(p.a.r, p.a.c));
+    blocked.add(cellKey(p.b.r, p.b.c));
+  });
+  const startKey = cellKey(pair.a.r, pair.a.c);
+  const endKey = cellKey(pair.b.r, pair.b.c);
+  blocked.delete(startKey);
+  blocked.delete(endKey);
+  const seen = new Set();
+  for (let i = 0; i < route.length; i += 1) {
+    const pt = route[i];
+    if (!isValidCoord(pt, puzzle.size)) return false;
+    const k = cellKey(pt.r, pt.c);
+    if (seen.has(k) || blocked.has(k)) return false;
+    seen.add(k);
+    if (i > 0) {
+      const prev = route[i - 1];
+      if (Math.abs(pt.r - prev.r) + Math.abs(pt.c - prev.c) !== 1) return false;
+    }
+  }
+  const firstKey = cellKey(route[0].r, route[0].c);
+  const lastKey = cellKey(route[route.length - 1].r, route[route.length - 1].c);
+  return (firstKey === startKey && lastKey === endKey) || (firstKey === endKey && lastKey === startKey);
+}
+
+/**
+ * Return `[{ pairId, path: [{ r, c }, ...] }, ...]` ONLY when:
+ *  - `puzzle.status === 'playing'` (and not awaiting Last-Chance rescue)
+ *  - ALL Crimson Breaches are 100% sealed (`telegraph.contained === true`, NOT merely frozen/stunned)
+ *  - Between `1` and `2` unresolved pairs remain
+ *  - Guaranteed non-crossing, mutually disjoint open paths exist for ALL remaining pairs without tools!
+ * Otherwise returns `null`. Powers `Fast-Seal Final Pair` / `Fast-Seal Remaining (2)`!
+ */
+export function findContainedCleanupPaths(puzzle) {
+  if (!puzzle || puzzle.status !== 'playing' || !Array.isArray(puzzle.pairs)) return null;
+  if (puzzle.awaitingRescueDecision) return null;
+
+  const telegraph = puzzle.telegraph || computeRivalTelegraph(puzzle);
+  if (!telegraph || !telegraph.contained) return null;
+
+  const unresolved = puzzle.pairs.filter(
+    (p) => !puzzle.lockedPaths?.[p.pairId] && !puzzle.claimedByRival?.[p.pairId],
+  );
+  if (unresolved.length < 1 || unresolved.length > 2) return null;
+
+  const baseWalls = buildBaseCleanupWalls(puzzle);
+
+  if (unresolved.length === 1) {
+    const pair = unresolved[0];
+    const path = findSingleDisjointPath(puzzle, pair, baseWalls);
+    return path ? [{ pairId: pair.pairId, path }] : null;
+  }
+
+  // 2 unresolved pairs: try sealing [p0, p1] and [p1, p0] via shortest BFS AND carved solutionRoute fallback
+  const [p0, p1] = unresolved;
+  const orderings = [[p0, p1], [p1, p0]];
+  for (const [first, second] of orderings) {
+    const firstCandidates = [];
+    const bfsFirst = findSingleDisjointPath(puzzle, first, baseWalls);
+    if (bfsFirst) firstCandidates.push(bfsFirst);
+    if (isRouteOpenAgainstWalls(first.solutionRoute, first, puzzle, baseWalls)) {
+      firstCandidates.push(first.solutionRoute.map((pt) => ({ r: pt.r, c: pt.c })));
+    }
+    for (const pathFirst of firstCandidates) {
+      const nextWalls = new Set(baseWalls);
+      pathFirst.forEach((pt) => nextWalls.add(cellKey(pt.r, pt.c)));
+      const pathSecond = findSingleDisjointPath(puzzle, second, nextWalls);
+      if (pathSecond) {
+        return [
+          { pairId: first.pairId, path: pathFirst },
+          { pairId: second.pairId, path: pathSecond },
+        ];
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Return `{ pairId, path: [{ r, c }, ...] }` ONLY when:
+ *  - `puzzle.status === 'playing'` (and not awaiting Last-Chance rescue)
+ *  - ALL Crimson Breaches are 100% sealed (`telegraph.contained === true`, NOT merely frozen/stunned)
+ *  - Exactly `1` unresolved pair remains
+ *  - A valid non-crossing orthogonal path exists between that pair's two landmarks
+ * Otherwise returns `null`. Powers optional `Fast-Seal Final Pair` post-containment cleanup!
+ */
+export function findContainedCleanupPath(puzzle) {
+  const paths = findContainedCleanupPaths(puzzle);
+  if (!paths || paths.length !== 1) return null;
+  return paths[0];
+}
+
 
 

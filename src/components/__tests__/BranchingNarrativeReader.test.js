@@ -333,6 +333,10 @@ describe('BranchingNarrativeReader', () => {
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
 
+    // Fixed-height cueStrip slot mounts at t=0 (minHeight >= 26 -> 0px prose jump on Clue #1!)
+    const cueStrip = tree.root.findByProps({ testID: 'reader-clue-cue-strip' });
+    expect(StyleSheet.flatten(cueStrip.props.style).minHeight).toBeGreaterThanOrEqual(26);
+
     // Tappable uncollected clues hint surfaces above Choice 1 (>= 44px touch target) and scrolls back up on press
     const uncollectedBtn = tree.root.findByProps({ testID: 'uncollected-clues-hint' });
     expect(uncollectedBtn).toBeTruthy();

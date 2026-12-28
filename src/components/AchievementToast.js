@@ -4,13 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const DEFAULT_PLACEMENT = { topOffset: 58, horizontalInset: 16 };
+const DEFAULT_PLACEMENT = { topOffset: 58, bottomOffset: null, horizontalInset: 16 };
 let sharedPlacement = { ...DEFAULT_PLACEMENT };
 const placementListeners = new Set();
 
 function emitPlacement(next) {
   if (
     next.topOffset === sharedPlacement.topOffset
+    && next.bottomOffset === sharedPlacement.bottomOffset
     && next.horizontalInset === sharedPlacement.horizontalInset
   ) {
     return;
@@ -23,35 +24,42 @@ function emitPlacement(next) {
 
 /**
  * Allows screens to dock the opaque floating AchievementToast cleanly inside
- * their exact 0px-overlap safe lane (e.g. CaseFileScreen center top gap at
- * { topOffset: 12, horizontalInset: 98 }, UnderMapScreen empty header-to-grid
- * lane at { topOffset: 168, horizontalInset: 16 }).
+ * their exact 0px-overlap safe lane:
+ *  - CaseFileScreen: `{ topOffset: 12, horizontalInset: 98 }` (center gap between < DESK and ◆ clues)
+ *  - UnderMapScreen: `{ bottomOffset: 10, horizontalInset: 16 }` (dark footer below Surfaced Truths)
  */
-export function setAchievementToastPlacement({ topOffset, horizontalInset } = {}) {
+export function setAchievementToastPlacement({ topOffset, bottomOffset = null, horizontalInset } = {}) {
+  const hasBottom = bottomOffset !== null && bottomOffset !== undefined && Number.isFinite(Number(bottomOffset)) && Number(bottomOffset) >= 0;
+  const nextBottom = hasBottom ? Number(bottomOffset) : null;
   const nextTop = Number.isFinite(Number(topOffset)) && Number(topOffset) >= 0
     ? Number(topOffset)
     : DEFAULT_PLACEMENT.topOffset;
   const nextInset = Number.isFinite(Number(horizontalInset)) && Number(horizontalInset) >= 0
     ? Number(horizontalInset)
     : DEFAULT_PLACEMENT.horizontalInset;
-  emitPlacement({ topOffset: nextTop, horizontalInset: nextInset });
+  emitPlacement({ topOffset: nextTop, bottomOffset: nextBottom, horizontalInset: nextInset });
 }
 
 /**
- * Backwards-compatible wrapper updating only topOffset (preserving current horizontalInset).
+ * Backwards-compatible wrapper updating only topOffset (clearing bottomOffset).
  */
 export function setAchievementToastTopOffset(px) {
   const nextTop = Number.isFinite(Number(px)) && Number(px) >= 0
     ? Number(px)
     : DEFAULT_PLACEMENT.topOffset;
-  emitPlacement({ topOffset: nextTop, horizontalInset: sharedPlacement.horizontalInset });
+  emitPlacement({ topOffset: nextTop, bottomOffset: null, horizontalInset: sharedPlacement.horizontalInset });
 }
 
 /**
- * Kept exported for backwards-compatibility with legacy callers.
+ * Backwards-compatible wrapper updating bottomOffset cleanly.
  */
-export function setAchievementToastBottomOffset(_px) {
-  // no-op: top safe lane controlled via setAchievementToastPlacement
+export function setAchievementToastBottomOffset(px) {
+  const nextBottom = Number.isFinite(Number(px)) && Number(px) >= 0 ? Number(px) : null;
+  emitPlacement({
+    topOffset: sharedPlacement.topOffset,
+    bottomOffset: nextBottom,
+    horizontalInset: sharedPlacement.horizontalInset,
+  });
 }
 
 function useSafeInsetsOptional() {
@@ -64,19 +72,20 @@ function useSafeInsetsOptional() {
 
 /**
  * Dedicated opaque non-occluding floating achievement ribbon (ZERO flex layout
- * shift, ZERO overlap with < DESK / ◆ clues / ? / UNDO / RETRY / tool bar / grid).
- * Positioned absolutely at top: topInset + topOffset, left/right: horizontalInset,
- * zIndex: 1000, pointerEvents="none".
+ * shift, ZERO overlap with < DESK / ◆ clues / ? / UNDO / RETRY / GOLD / grid / truths).
+ * Supports top-docked (`topOffset`) or bottom-docked (`bottomOffset`) placement.
  */
 export default function AchievementToast({
   toast,
   onDismiss,
   reducedMotion = false,
   topOffset = null,
+  bottomOffset = null,
   horizontalInset = null,
 }) {
   const insets = useSafeInsetsOptional();
   const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
+  const bottomInset = Math.max(0, Math.min(insets?.bottom || 0, 40));
   const [dynamicPlacement, setDynamicPlacement] = useState(sharedPlacement);
 
   useEffect(() => {
@@ -87,6 +96,10 @@ export default function AchievementToast({
     };
   }, []);
 
+  const effectiveBottomOffset = Number.isFinite(Number(bottomOffset)) && bottomOffset !== null
+    ? Number(bottomOffset)
+    : dynamicPlacement.bottomOffset;
+  const useBottomAnchor = effectiveBottomOffset !== null && effectiveBottomOffset !== undefined;
   const effectiveTopOffset = Number.isFinite(Number(topOffset)) && topOffset !== null
     ? Number(topOffset)
     : dynamicPlacement.topOffset;
@@ -94,9 +107,12 @@ export default function AchievementToast({
     ? Number(horizontalInset)
     : dynamicPlacement.horizontalInset;
   const resolvedTop = topInset + effectiveTopOffset;
+  const resolvedBottom = Math.max(bottomInset + 4, Number(effectiveBottomOffset || 0));
   const compactMode = effectiveHorizontalInset >= 90;
+  const enterOffset = useBottomAnchor ? 14 : -16;
+  const exitOffset = useBottomAnchor ? 10 : -12;
 
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -16)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : enterOffset)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -109,7 +125,7 @@ export default function AchievementToast({
       translateY.setValue(0);
       opacity.setValue(1);
     } else {
-      translateY.setValue(-16);
+      translateY.setValue(enterOffset);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
         Animated.timing(translateY, {
@@ -135,7 +151,7 @@ export default function AchievementToast({
       }
       exitAnim = Animated.parallel([
         Animated.timing(translateY, {
-          toValue: -12,
+          toValue: exitOffset,
           duration: 170,
           easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
@@ -161,7 +177,7 @@ export default function AchievementToast({
       translateY.stopAnimation();
       opacity.stopAnimation();
     };
-  }, [toast, onDismiss, opacity, translateY, reducedMotion]);
+  }, [toast, onDismiss, opacity, translateY, reducedMotion, enterOffset, exitOffset]);
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
@@ -175,7 +191,7 @@ export default function AchievementToast({
       style={[
         styles.wrap,
         {
-          top: resolvedTop,
+          ...(useBottomAnchor ? { bottom: resolvedBottom } : { top: resolvedTop }),
           left: effectiveHorizontalInset,
           right: effectiveHorizontalInset,
           opacity,

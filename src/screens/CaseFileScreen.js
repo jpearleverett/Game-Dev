@@ -152,61 +152,78 @@ function stableHashInt(str) {
   return h >>> 0;
 }
 
+const LEADING_DET_OR_POSS_RE = /^(?:(?:the|a|an|another|this|that|these|those|his|her|its|their|my|our|some|no|every|each|one|two|three|thirteen|first|second|third)\b|[A-Za-z]+['’]s\b)/i;
+const PROPER_NOIR_NAMES = new Set([
+  "Marden", "Ray", "Coyle", "Benny", "Tully", "Tully's", "Sal", "Petrosian",
+  "Margot", "Perrin", "Fulton", "Exchange", "November", "Civic", "Archive",
+  "Callow", "Street", "Nineteen",
+]);
+const PERSON_LABEL_RE = /^(?:benny|tully|sal\s+petrosian|margot\s+perrin|ray\s+coyle)\b/i;
+
+function withNaturalArticle(raw) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return "the physical evidence";
+  const cased = cleaned
+    .split(/\s+/)
+    .map((w) => (PROPER_NOIR_NAMES.has(w) ? w : w.toLowerCase()))
+    .join(" ");
+  if (LEADING_DET_OR_POSS_RE.test(cased) || PERSON_LABEL_RE.test(cased)) {
+    return cased;
+  }
+  return `the ${cased}`;
+}
+
 function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, realizedProse) {
   const frags = Array.isArray(sceneFragments) ? sceneFragments.filter((f) => f?.label) : [];
   const proseLower = String(realizedProse || "").toLowerCase();
   const realizedFrags = proseLower
-    ? frags.filter((f) => f.phrase && proseLower.includes(String(f.phrase).toLowerCase()))
+    ? frags
+        .filter((f) => f.phrase && proseLower.includes(String(f.phrase).toLowerCase()))
+        .sort(
+          (a, b) =>
+            proseLower.lastIndexOf(String(b.phrase).toLowerCase()) -
+            proseLower.lastIndexOf(String(a.phrase).toLowerCase()),
+        )
     : frags;
+  // Prefer clues from the final/current realized segment (Scene 3 -> Scene 2) over Scene 1 office clues
   const pool = realizedFrags.length >= 2 ? realizedFrags : frags;
   if (pool.length === 0) return null;
-
-  const rels = Array.isArray(sceneRelations) ? sceneRelations.filter((r) => r?.aLabel && r?.bLabel && r?.revelation) : [];
-  const matchedRel = rels.find((r) => {
-    const aOk = pool.some((f) => f.label.toLowerCase() === String(r.aLabel).toLowerCase());
-    const bOk = pool.some((f) => f.label.toLowerCase() === String(r.bLabel).toLowerCase());
-    return aOk && bOk;
-  }) || rels[0] || null;
 
   const kindToTool = { symbol: "bridge", place: "clear", person: "freeze", phenomenon: "purge" };
   const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
 
-  // Extract actual scene venue & realized anomaly clues so fallback options NEVER mention unrelated props
-  // and prioritize explicit chapter venues (Civic Archive, Fulton Exchange, Callow Street) ahead of casual Tully's mentions!
-  const venue =
-    /\b(civic archive|municipal archive|archive vault)\b/i.test(proseLower) ? "the Civic Archive"
-    : /\bfulton exchange\b/i.test(proseLower) ? "Fulton Exchange"
-    : /\bcallow street\b/i.test(proseLower) ? "Callow Street"
-    : /\btully'?s\b/i.test(proseLower) ? "Tully's Bar"
-    : /\b(office|desk|blotter)\b/i.test(proseLower) ? "Ray's office"
-    : "this block";
+  // Detect venue from the latest portion of the realized chapter first, falling back to full prose
+  const tailSlice = proseLower.length > 260 ? proseLower.slice(Math.floor(proseLower.length * 0.42)) : proseLower;
+  const detectVenue = (text) => (
+    /\b(civic archive|municipal archive|archive vault)\b/i.test(text) ? "the Civic Archive"
+    : /\bfulton exchange\b/i.test(text) ? "Fulton Exchange"
+    : /\bcallow street\b/i.test(text) ? "Callow Street"
+    : /\btully'?s\b/i.test(text) ? "Tully's Bar"
+    : /\b(office|desk|blotter)\b/i.test(text) ? "Ray's office"
+    : null
+  );
+  const venue = detectVenue(tailSlice) || detectVenue(proseLower) || "this block";
 
-  const PROPER_SET = new Set(["Marden", "Ray", "Coyle", "Benny", "Tully", "Tully's", "Sal", "Fulton", "Exchange", "November", "Civic", "Archive", "Callow", "Street", "Nineteen"]);
-  const cleanAnom = (raw) => {
-    const t = String(raw || "").trim().replace(/^the\s+/i, "");
-    if (!t) return "the physical evidence";
-    return t.split(/\s+/).map((w) => (PROPER_SET.has(w) ? w : w.toLowerCase())).join(" ");
-  };
-  const clueA = cleanAnom(pool[0]?.label);
-  const clueB = cleanAnom(pool[1]?.label || pool[0]?.label);
+  const clueA = withNaturalArticle(pool[0]?.label);
+  const clueB = withNaturalArticle(pool[1]?.label || pool[0]?.label);
 
-  // All 3 hypotheses are balanced, comparable-length noir detective theories strictly grounded in THIS scene's venue & clues.
+  // All 3 hypotheses are balanced, comparable-length noir theories using natural verbs and determiner-safe grammar.
   const rawOptions = [
     {
       id: "evidence_match",
-      label: `Both the ${clueA} and the ${clueB} at ${venue} mark a live seam where Marden's hidden street grid presses against the surface`,
+      label: `Both ${clueA} and ${clueB} at ${venue} mark an active seam where Marden's hidden under-streets press against the surface`,
       correct: true,
       reaction: `Sharp call. Ray connects what surfaced at ${venue} and carries a focused tactical edge onto The Under\u2011Map.`,
     },
     {
       id: "broker_leverage",
-      label: `An unnamed intermediary planted the ${clueA} around ${venue} as a deliberate warning to steer Ray away from an older harbor debt`,
+      label: `An unnamed intermediary staged ${clueA} around ${venue} as a deliberate warning to steer Ray away from an older harbor debt`,
       correct: false,
       reaction: `Plausible street angle, yet an ordinary warning at ${venue} does not explain anomalies that defy light, temperature, or memory.`,
     },
     {
       id: "rival_investigator",
-      label: `Someone who worked ${venue} years before Ray altered the ${clueB} to keep Marden's quietest boundary records off the books`,
+      label: `Someone who worked ${venue} before Ray linked ${clueB} to an unindexed survey to keep Marden's quietest borders off the books`,
       correct: false,
       reaction: `Sharp instinct, yet an old cover-up alone cannot account for fresh physical traces still shifting right in front of Ray.`,
     },
@@ -415,8 +432,15 @@ function clearFirstChoiceDraft(draftKey) {
 const PRE_MAP_TOOL_TIPS = {
   bridge: 'BRIDGE · Lets one clue path cross over another on The Under\u2011Map.',
   clear: 'CLEAR · Shatters one stone barricade tile to open a shortcut.',
-  freeze: 'FREEZE · Halts Crimson Drift for 1 lock.',
+  freeze: 'FREEZE · Halts Crimson Drift for 1 lock (1-lock cooldown).',
   purge: 'PURGE · Cleanses Crimson Drift or rescues a claimed landmark.',
+};
+
+const TOOL_CATEGORY_SHORT = {
+  bridge: 'SYMBOL',
+  clear: 'PLACE',
+  freeze: 'PERSON',
+  purge: 'PHENOM.',
 };
 
 const TOOL_CATEGORY_MAP_KEY = 'Symbol → Bridge · Place → Clear · Person → Freeze · Phenomenon → Purge';
@@ -620,7 +644,7 @@ export default function CaseFileScreen({
     observationScrollAnchorRef.current = null;
     if (!scrollRef.current?.scrollTo) return;
     if (target && typeof target === 'object' && typeof target.segmentY === 'number' && Number.isFinite(target.segmentY)) {
-      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - 110);
+      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - 168);
       scrollRef.current.scrollTo({ y: exactY, animated: !reducedMotion });
       return;
     }
@@ -731,7 +755,7 @@ export default function CaseFileScreen({
       beatScrollTimerRef.current = null;
       if (scrollRef.current?.scrollTo) {
         scrollRef.current.scrollTo({
-          y: Math.max(0, scrollYRef.current + 215),
+          y: Math.max(0, scrollYRef.current + 135),
           animated: !reducedMotion,
         });
       }
@@ -2616,7 +2640,7 @@ export default function CaseFileScreen({
   const activeToolMeta = activeToolTipId ? TOOL_META[activeToolTipId] : null;
   const activeTooltipCopy = activeToolMeta
     ? (
-      !hasEnteredUnderMap
+      !hasEnteredUnderMap || activeToolTipId === 'freeze'
         ? PRE_MAP_TOOL_TIPS[activeToolTipId]
         : `${activeToolMeta.label} · ${activeToolMeta.shortDesc}`
     )
@@ -2864,6 +2888,13 @@ export default function CaseFileScreen({
                           numberOfLines={1}
                         >
                           {hasDailyBoost ? `${meta.label} +1D` : meta.label}
+                        </Text>
+                        <Text
+                          testID={`tool-pill-cat-${toolId}`}
+                          style={styles.underMapToolCat}
+                          numberOfLines={1}
+                        >
+                          {TOOL_CATEGORY_SHORT[toolId]}
                         </Text>
                       </Pressable>
                     </Animated.View>
@@ -3831,10 +3862,10 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    minHeight: 44,
+    gap: 1,
+    minHeight: 48,
     paddingHorizontal: 5,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.14)',
@@ -3880,6 +3911,14 @@ const styles = StyleSheet.create({
     fontSize: 8.5,
     letterSpacing: 0.55,
     color: COLORS.textSecondary,
+  },
+  underMapToolCat: {
+    fontFamily: FONTS.mono,
+    fontSize: 7.5,
+    lineHeight: 9.5,
+    letterSpacing: 0.4,
+    color: COLORS.textMuted,
+    opacity: 0.76,
   },
   underMapStatusRowFixed: {
     minHeight: 28,

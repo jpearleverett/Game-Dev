@@ -498,7 +498,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'primer-gold-criteria' })).toBeTruthy();
     const texts = getAllText(tree);
-    expect(texts).toContain('1+ pair advances story · 0 Claims & 0 Undos = ★ Gold');
+    expect(texts).toContain('1+ pair advances story · 0 Landmark Claims & 0 Undos = ★ Gold · ≤ Par Tools = ✦ Under Par');
     expect(texts).toContain('Trace Lines');
     expect(texts).toContain('Crimson Drift');
     expect(
@@ -518,52 +518,62 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findAllByProps({ testID: 'undermap-primer-overlay' })).toHaveLength(0);
   });
 
-  test('opens compact unclipped Tactical Legend modal with Stunned (1) Preview, Red Square Outline, Dashed Amber Ring, FREEZE/PURGE cooldowns, and ★ Gold Mastery & Tool Caps', () => {
+  test('opens spacious 2-tab Tactical Legend modal (BOARD & RULES | TOOLS & MEDALS) with FREEZE/PURGE cooldowns and ★ Gold Mastery & Tool Caps', () => {
     const { tree } = mountUnderMap();
 
     act(() => {
       tree.root.findByProps({ testID: 'undermap-legend-btn' }).props.onPress();
     });
 
-    const texts = getAllText(tree);
-    expect(texts).toContain('TACTICAL LEGEND');
-    expect(texts).toContain('BASICS');
-    expect(texts).toContain('TOOLS & MEDALS');
-    expect(texts).toContain('Crimson Breach');
-    expect(texts.some((t) => t.includes('Crimson Drift (an unseen rival)'))).toBe(true);
-    expect(texts.some((t) => t.includes('The Other Reader'))).toBe(false);
-    expect(texts).toContain('Numbered 1→2 Threat Arrows');
+    const boardTexts = getAllText(tree);
+    expect(boardTexts).toContain('TACTICAL LEGEND');
+    expect(tree.root.findByProps({ testID: 'legend-tab-board' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'legend-tab-tools' })).toBeTruthy();
+    expect(boardTexts).toContain('BOARD & RULES');
+    expect(boardTexts).toContain('TOOLS & MEDALS');
+    expect(boardTexts).toContain('Crimson Breach');
+    expect(boardTexts.some((t) => t.includes('Crimson Drift (an unseen rival)'))).toBe(true);
+    expect(boardTexts.some((t) => t.includes('The Other Reader'))).toBe(false);
+    expect(boardTexts).toContain('Numbered 1→2 Threat Arrows');
     expect(
-      texts.some((t) => t.includes('Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.')),
+      boardTexts.some((t) => t.includes('Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.')),
     ).toBe(true);
     expect(tree.root.findByProps({ testID: 'legend-stunned-preview-row' })).toBeTruthy();
-    expect(texts).toContain('Stunned / Frozen Dashed (1) Preview');
+    expect(boardTexts).toContain('Stunned / Frozen Dashed (1) Preview');
     expect(tree.root.findByProps({ testID: 'legend-red-outline-row' })).toBeTruthy();
-    expect(texts).toContain('Red Square Outline');
-    expect(texts).toContain('Claimed on next lock if unblocked!');
+    expect(boardTexts).toContain('Red Square Outline');
+    expect(boardTexts).toContain('Claimed on next lock if unblocked!');
     expect(tree.root.findByProps({ testID: 'legend-danger-halo-row' })).toBeTruthy();
-    expect(texts).toContain('Dashed Amber Ring');
-    expect(texts).toContain('Within 2 steps of Crimson. Defend soon!');
-    expect(texts).toContain('Barricade');
-    expect(texts).toContain('Signal Relay (+1 Clue Tool)');
-    expect(texts).toContain('Route through a Relay to recharge your lowest tool.');
+    expect(boardTexts).toContain('Dashed Amber Ring');
+    expect(boardTexts).toContain('Within 2 steps of Crimson. Defend soon!');
+    expect(boardTexts).toContain('Barricade');
+    expect(boardTexts).toContain('Signal Relay (+1 Clue Tool)');
     expect(
-      texts.some((t) => t.includes('1-lock cooldown, incl. Breach Delayed')),
+      boardTexts.some((t) => t.includes('Route through a Relay to recharge your lowest tool')),
+    ).toBe(true);
+    expect(boardTexts).toContain('Bridge Overpass');
+
+    // Switch to spacious TOOLS & MEDALS tab!
+    act(() => {
+      tree.root.findByProps({ testID: 'legend-tab-tools' }).props.onPress();
+    });
+    const toolsTexts = getAllText(tree);
+    expect(
+      toolsTexts.some((t) => t.includes('1-lock cooldown, incl. Breach Delayed')),
     ).toBe(true);
     expect(
-      texts.some((t) => t.includes('1-lock stun cooldown')),
+      toolsTexts.some((t) => t.includes('1-lock stun cooldown')),
     ).toBe(true);
-    expect(texts).toContain('Bridge Overpass');
     expect(tree.root.findByProps({ testID: 'legend-gold-caps-row' })).toBeTruthy();
-    expect(texts).toContain('★ Gold Mastery & Tool Caps');
+    expect(toolsTexts).toContain('★ Gold Mastery & Tool Caps');
     expect(
-      texts.some((t) => t.includes('0 Landmark Claims and 0 Undos') && t.includes('≤ Par tools') && t.includes('max 3 charges/tool')),
+      toolsTexts.some((t) => t.includes('0 Landmark Claims and 0 Undos') && t.includes('≤ Par tools') && t.includes('max 3 charges/tool')),
     ).toBe(true);
-    expect(texts).toContain('BRIDGE');
-    expect(texts).toContain('CLEAR');
-    expect(texts).toContain('FREEZE');
-    expect(texts).toContain('PURGE');
-    expect(texts.some((t) => /\bconduits?\b/i.test(t))).toBe(false);
+    expect(toolsTexts).toContain('BRIDGE');
+    expect(toolsTexts).toContain('CLEAR');
+    expect(toolsTexts).toContain('FREEZE');
+    expect(toolsTexts).toContain('PURGE');
+    expect([...boardTexts, ...toolsTexts].some((t) => /\bconduits?\b/i.test(t))).toBe(false);
 
     act(() => {
       findButton(tree, 'Close tactical legend').props.onPress();
@@ -731,6 +741,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(summaryTexts).toContain('Continue Story →');
     expect(summaryTexts).toContain('Replay Grid');
     expect(findButton(tree, 'Replay Grid')).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'summary-story-bridge' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'summary-return-desk-btn' })).toBeTruthy();
 
     // Auto-hide "↓ Scroll for all truths" once scrolled to bottom!
@@ -1219,7 +1230,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
     expect(dl.tree.root.findByProps({ testID: 'undermap-deadlock-card' })).toBeTruthy();
-    expect(getAllText(dl.tree)).toContain('ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY');
+    expect(
+      getAllText(dl.tree).some((t) => /^PAIR [A-E]( & [A-E])* CUT OFF · Tap UNDO, use CLEAR\/BRIDGE, or RETRY$/.test(t)),
+    ).toBe(true);
+    const deadlockHalos = dl.tree.root.findAll(
+      (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('deadlock-anchor-halo-'),
+    );
+    expect(deadlockHalos.length).toBeGreaterThanOrEqual(1);
   });
 
   test('Last-Chance PURGE rescue window updates HUD badge to LAST CHANCE · PURGE RESCUE and Finish Scarred opens SCARRED CLEAR summary', async () => {
@@ -1350,13 +1367,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & holds 650ms fracture beat before Field Note opens!
+    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & holds 700ms fracture beat before Field Note opens!
     tapPath(tree, lockPair.solutionRoute);
     expect(tree.root.findByProps({ testID: 'crimson-surge-fx' })).toBeTruthy();
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(600);
+      jest.advanceTimersByTime(650);
     });
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
@@ -1523,7 +1540,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     };
     await AsyncStorage.setItem('undermap_active_story_001A', JSON.stringify(serializePuzzleState(cooledState)));
 
-    const { tree } = mountUnderMap();
+    const { tree, game: firstGame, navigation: firstNav } = mountUnderMap();
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -1545,6 +1562,15 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(nonGoldTexts).toContain('✓ CASE SEALED');
     expect(tree.root.findByProps({ testID: 'under-par-bonus-pill' })).toBeTruthy();
     expect(nonGoldTexts).toContain('✦ UNDER PAR · 1/1 TOOL');
+
+    // Tapping Return to Desk on Story Summary MUST commit completeLogicPuzzle & recordUnderMapDescent before navigating to Desk!
+    await act(async () => {
+      await tree.root.findByProps({ testID: 'summary-return-desk-btn' }).props.onPress();
+    });
+    expect(firstGame.completeLogicPuzzle).toHaveBeenCalledWith(
+      expect.objectContaining({ caseNumber: '001A', mistakes: 0 }),
+    );
+    expect(firstNav.navigate).toHaveBeenCalledWith('Desk');
 
     // Now verify majority-loss framing (2/3 pairs claimed on 5x5 -> RIVAL TAKES DISTRICT + Retry District!)
     const majorityScarred = {

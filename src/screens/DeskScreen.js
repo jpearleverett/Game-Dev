@@ -39,6 +39,7 @@ import { triggerSelection } from '../utils/haptics';
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
+const PAR_MASTERY_STORAGE_KEY = 'undermap_par_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
 const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
@@ -118,31 +119,48 @@ function countMergedStoryTruths(nodes, persistedEntries) {
   return count;
 }
 
-function extractCaseMasteryGoldCount(record, campaignStartedAt) {
-  if (!record || typeof record !== 'object' || !record.byCase || typeof record.byCase !== 'object') return 0;
+function extractCaseMasterySummary(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !record.byCase || typeof record.byCase !== 'object') {
+    return { goldCount: 0, parCount: 0, completedKeys: [] };
+  }
   const recStart = record.startedAt ?? null;
   const campStart = campaignStartedAt ?? null;
   if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
-    return 0;
+    return { goldCount: 0, parCount: 0, completedKeys: [] };
   }
-  return Object.values(record.byCase).filter((entry) => entry && entry.gold === true).length;
+  let goldCount = 0;
+  let parCount = 0;
+  const completedKeys = [];
+  Object.entries(record.byCase).forEach(([cn, entry]) => {
+    if (!entry || typeof entry !== 'object') return;
+    if (entry.gold === true) goldCount += 1;
+    if (entry.parBonus === true || entry.underPar === true) parCount += 1;
+    if (cn && (entry.completed === true || entry.gold === true || entry.purist === true || entry.scarred === true || entry.updatedAt)) {
+      completedKeys.push(String(cn).trim().toUpperCase());
+    }
+  });
+  return { goldCount, parCount, completedKeys };
 }
 
-function readSyncCaseMasteryGoldCount(campaignStartedAt) {
+function readSyncCaseMasterySummary(campaignStartedAt) {
+  let best = { goldCount: 0, parCount: 0, completedKeys: [] };
+  const merge = (next) => {
+    best = {
+      goldCount: Math.max(best.goldCount, next.goldCount),
+      parCount: Math.max(best.parCount, next.parCount),
+      completedKeys: Array.from(new Set([...best.completedKeys, ...next.completedKeys])),
+    };
+  };
   try {
-    const fromGlobal = extractCaseMasteryGoldCount(globalThis?.__DEAD_LETTERS_CASE_MASTERY__, campaignStartedAt);
-    if (fromGlobal > 0) return fromGlobal;
+    merge(extractCaseMasterySummary(globalThis?.__DEAD_LETTERS_CASE_MASTERY__, campaignStartedAt));
   } catch (_e) { /* ignore */ }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const raw = window.localStorage.getItem(CASE_MASTERY_STORAGE_KEY);
-      if (raw) {
-        const fromStorage = extractCaseMasteryGoldCount(JSON.parse(raw), campaignStartedAt);
-        if (fromStorage > 0) return fromStorage;
-      }
+      if (raw) merge(extractCaseMasterySummary(JSON.parse(raw), campaignStartedAt));
     }
   } catch (_e) { /* ignore */ }
-  return 0;
+  return best;
 }
 
 function isMatchingCampaignStart(recStart, campStart) {
@@ -421,12 +439,26 @@ export default function DeskScreen({
     });
     return uniquePairs.size;
   }, [underMap.fragments, underMap.relations]);
-  // Count ONLY genuine goldMastery descents (NEVER generic hadMisstep/completed clears!)
-  const flawlessFromStory = useMemo(() => {
-    const descents = underMap?.descents && typeof underMap.descents === 'object'
-      ? Object.values(underMap.descents)
-      : [];
-    return descents.filter((d) => d && d.goldMastery === true).length;
+  // Count ONLY genuine goldMastery / parBonus descents (NEVER generic hadMisstep/completed clears!)
+  const { flawlessFromStory, parFromStory, completedDescentCases } = useMemo(() => {
+    const descentsObj = underMap?.descents && typeof underMap.descents === 'object'
+      ? underMap.descents
+      : {};
+    let gold = 0;
+    let par = 0;
+    const done = [];
+    Object.entries(descentsObj).forEach(([cn, d]) => {
+      if (!d || typeof d !== 'object') return;
+      if (d.goldMastery === true) gold += 1;
+      if (d.parBonus === true || d.underPar === true) par += 1;
+      if (
+        cn
+        && (d.completed === true || d.solved === true || d.status === 'mastery' || d.status === 'scarred' || d.completedAt)
+      ) {
+        done.push(String(cn).trim().toUpperCase());
+      }
+    });
+    return { flawlessFromStory: gold, parFromStory: par, completedDescentCases: done };
   }, [underMap?.descents]);
   const depth = mapDepth(underMap);
   const depthPct = Math.round(depth.ratio * 100);
@@ -442,13 +474,19 @@ export default function DeskScreen({
   const [countdown, setCountdown] = useState(formatCountdown(nextStoryUnlockAt));
   const [masteryCounts, setMasteryCounts] = useState(() => {
     const syncDailyDates = readSyncDailyCompletedDates();
+    const syncCaseMastery = readSyncCaseMasterySummary(campaignStartedAt);
     return {
       hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
       pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
       flawless: Math.max(
         readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
-        readSyncCaseMasteryGoldCount(campaignStartedAt),
+        syncCaseMastery.goldCount,
       ),
+      par: Math.max(
+        readSyncMasteryCount(PAR_MASTERY_STORAGE_KEY),
+        syncCaseMastery.parCount,
+      ),
+      completedCaseKeys: syncCaseMastery.completedKeys,
       dailyCompletedToday: syncDailyDates.includes(todayDateKey),
       dailyCompletedCount: syncDailyDates.length,
       dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
@@ -460,12 +498,18 @@ export default function DeskScreen({
   useEffect(() => {
     let cancelled = false;
     const loadMastery = async () => {
+      const syncCaseMastery = readSyncCaseMasterySummary(campaignStartedAt);
       let hard = readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY);
       let pure = readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY);
       let flawless = Math.max(
         readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
-        readSyncCaseMasteryGoldCount(campaignStartedAt),
+        syncCaseMastery.goldCount,
       );
+      let par = Math.max(
+        readSyncMasteryCount(PAR_MASTERY_STORAGE_KEY),
+        syncCaseMastery.parCount,
+      );
+      const completedCaseKeySet = new Set(syncCaseMastery.completedKeys);
       const dailyDateSet = new Set(readSyncDailyCompletedDates());
       let dailyBonusConsumedToday = readSyncDailyBonusConsumedToday(todayDateKey);
       let pinnedClueCount = readSyncPinnedClueCount(campaignStartedAt);
@@ -475,6 +519,7 @@ export default function DeskScreen({
           rawHard,
           rawPure,
           rawFlawless,
+          rawPar,
           rawDates,
           rawConsumed,
           rawPinned,
@@ -485,6 +530,7 @@ export default function DeskScreen({
           AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
+          AsyncStorage.getItem(PAR_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
           AsyncStorage.getItem(DAILY_BONUS_CONSUMED_KEY),
           AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
@@ -495,12 +541,16 @@ export default function DeskScreen({
         const parsedHard = parseInt(rawHard || '0', 10);
         const parsedPure = parseInt(rawPure || '0', 10);
         const parsedFlawless = parseInt(rawFlawless || '0', 10);
+        const parsedPar = parseInt(rawPar || '0', 10);
         if (Number.isFinite(parsedHard) && parsedHard > hard) hard = parsedHard;
         if (Number.isFinite(parsedPure) && parsedPure > pure) pure = parsedPure;
         if (Number.isFinite(parsedFlawless) && parsedFlawless > flawless) flawless = parsedFlawless;
+        if (Number.isFinite(parsedPar) && parsedPar > par) par = parsedPar;
         if (rawCaseMastery) {
-          const parsedGoldFromCase = extractCaseMasteryGoldCount(JSON.parse(rawCaseMastery), campaignStartedAt);
-          if (parsedGoldFromCase > flawless) flawless = parsedGoldFromCase;
+          const parsedSummary = extractCaseMasterySummary(JSON.parse(rawCaseMastery), campaignStartedAt);
+          if (parsedSummary.goldCount > flawless) flawless = parsedSummary.goldCount;
+          if (parsedSummary.parCount > par) par = parsedSummary.parCount;
+          parsedSummary.completedKeys.forEach((k) => completedCaseKeySet.add(k));
         }
         if (rawDates) {
           const parsedDates = JSON.parse(rawDates);
@@ -533,11 +583,14 @@ export default function DeskScreen({
       }
       const dailyCompletedToday = dailyDateSet.has(todayDateKey);
       const dailyCompletedCount = dailyDateSet.size;
+      const completedCaseKeys = Array.from(completedCaseKeySet);
       if (!cancelled) {
         setMasteryCounts((prev) => (
           prev.hard === hard
           && prev.pure === pure
           && prev.flawless === flawless
+          && prev.par === par
+          && prev.completedCaseKeys.length === completedCaseKeys.length
           && prev.dailyCompletedToday === dailyCompletedToday
           && prev.dailyCompletedCount === dailyCompletedCount
           && prev.dailyBonusConsumedToday === dailyBonusConsumedToday
@@ -548,6 +601,8 @@ export default function DeskScreen({
               hard,
               pure,
               flawless,
+              par,
+              completedCaseKeys,
               dailyCompletedToday,
               dailyCompletedCount,
               dailyBonusConsumedToday,
@@ -594,19 +649,27 @@ export default function DeskScreen({
 
   const campaignDone = Boolean(storyCampaign.completed);
   const awaitingDecision = Boolean(storyCampaign.awaitingDecision && storyCampaign.pendingDecisionCase);
-  const completedCaseNumbers = Array.isArray(storyCampaign.completedCaseNumbers) ? storyCampaign.completedCaseNumbers : [];
+  const rawCompletedCaseNumbers = Array.isArray(storyCampaign.completedCaseNumbers) ? storyCampaign.completedCaseNumbers : [];
+  const completedCaseNumbers = useMemo(
+    () => Array.from(new Set([
+      ...rawCompletedCaseNumbers.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean),
+      ...completedDescentCases,
+      ...(Array.isArray(masteryCounts.completedCaseKeys) ? masteryCounts.completedCaseKeys : []),
+    ])),
+    [rawCompletedCaseNumbers, completedDescentCases, masteryCounts.completedCaseKeys],
+  );
   const branchingChoices = Array.isArray(storyCampaign.branchingChoices) ? storyCampaign.branchingChoices : [];
 
   // Always follow storyCampaign's authoritative open subchapter so returning from
-  // 001B -> 001C (or any stale activeCaseId) never traps Desk on a closed prior part.
+  // 001B -> 001C (or any stale activeCaseId / completed descent) immediately advances to next Part.
   const caseNumber = useMemo(() => {
     let resolved = awaitingDecision
       ? storyCampaign.pendingDecisionCase
-      : (storyCampaign?.activeCaseNumber || activeCase?.caseNumber || '001A');
+      : (storyCampaign?.currentCaseNumber || storyCampaign?.activeCaseNumber || activeCase?.caseNumber || '001A');
 
     if (!campaignDone && !awaitingDecision && resolved) {
       let guard = 0;
-      while (completedCaseNumbers.includes(resolved) && resolved !== '012C' && guard < 36) {
+      while (completedCaseNumbers.includes(String(resolved).trim().toUpperCase()) && resolved !== '012C' && guard < 36) {
         const nextNum = nextSequentialCaseNumber(resolved);
         if (nextNum === resolved) break;
         resolved = nextNum;
@@ -1074,11 +1137,18 @@ export default function DeskScreen({
                     New mutator rotates daily at midnight
                   </Text>
                 ) : null}
-                {(masteryCounts.hard > 0 || masteryCounts.pure > 0 || Math.max(masteryCounts.flawless, flawlessFromStory) > 0) ? (
+                {(masteryCounts.hard > 0 || masteryCounts.pure > 0 || Math.max(masteryCounts.par, parFromStory) > 0 || Math.max(masteryCounts.flawless, flawlessFromStory) > 0) ? (
                   <View style={styles.masteryPillRow} testID="desk-mastery-pills">
                     {Math.max(masteryCounts.flawless, flawlessFromStory) > 0 ? (
                       <View style={styles.masteryPill} testID="desk-gold-mastery-pill">
                         <Text style={styles.masteryPillText}>GOLD ★{Math.max(masteryCounts.flawless, flawlessFromStory)}</Text>
+                      </View>
+                    ) : null}
+                    {Math.max(masteryCounts.par, parFromStory) > 0 ? (
+                      <View style={[styles.masteryPill, styles.parMasteryPill]} testID="desk-par-mastery-pill">
+                        <Text style={[styles.masteryPillText, styles.parMasteryPillText]}>
+                          {`PAR ★${Math.max(masteryCounts.par, parFromStory)}`}
+                        </Text>
                       </View>
                     ) : null}
                     {masteryCounts.pure > 0 ? (
@@ -1090,7 +1160,7 @@ export default function DeskScreen({
                       <View style={[styles.masteryPill, styles.hardMasteryPill]} testID="desk-hard-mastery-pill">
                         <MaterialCommunityIcons name="shield-check-outline" size={11} color={COLORS.underCyan} />
                         <Text style={[styles.masteryPillText, styles.hardMasteryPillText]}>
-                          {`7×7 HARD · ${masteryCounts.hard}`}
+                          {`7×7 · ${masteryCounts.hard}`}
                         </Text>
                       </View>
                     ) : null}
@@ -1584,6 +1654,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(103, 232, 249, 0.12)',
     borderColor: 'rgba(103, 232, 249, 0.42)',
   },
+  parMasteryPill: {
+    backgroundColor: 'rgba(167, 139, 250, 0.14)',
+    borderColor: 'rgba(167, 139, 250, 0.48)',
+  },
   masteryPillText: {
     fontFamily: FONTS.monoBold,
     fontSize: 9,
@@ -1592,6 +1666,9 @@ const styles = StyleSheet.create({
   },
   hardMasteryPillText: {
     color: COLORS.underCyan,
+  },
+  parMasteryPillText: {
+    color: '#D8CCFF',
   },
   dockRow: {
     flexDirection: 'row',

@@ -8,6 +8,7 @@ import {
   DRIFT_REVELATION_TEMPLATES,
   MAX_PERSISTED_UNDO,
   MAX_UNDO_HISTORY,
+  OVEREXTENDED_PATH_LEN,
   PAIR_PALETTE,
   PRACTICE_PAIRS,
   STORY_EDGE_LABELS,
@@ -35,6 +36,7 @@ import {
   detectDeadlock,
   extendDraftTo,
   findContainedCleanupPath,
+  findContainedCleanupPaths,
   finishScarredBoard,
   formatDriftRevelation,
   formatStoryPairRevelation,
@@ -42,6 +44,7 @@ import {
   getBoardSpec,
   getClueToolCounts,
   getDailyDriftModifier,
+  getDeadlockDetails,
   getFragmentToolGrant,
   getLockedPathAxisAt,
   getNextRelayToolId,
@@ -56,6 +59,7 @@ import {
   selectBoardPairs,
   serializePuzzleState,
   startDraftAt,
+  toNaturalClauseLabel,
   undoLastMove,
 } from '../underMapGrid';
 import {
@@ -2164,7 +2168,190 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       { r: 4, c: 2, key: '4,2', step: 2 },
     ]);
   });
+
+  test('WAVE 17 DETERMINER-SAFE toNaturalClauseLabel (R3 S90), EXACT detectDeadlock ANCHORS (R2 S86) & MULTI-PAIR findContainedCleanupPaths (R1)', () => {
+    // 1. toNaturalClauseLabel NEVER prepends "the " before determiners, numerals, or possessives!
+    expect(toNaturalClauseLabel('Another bar on the block')).toBe('another bar on the block');
+    expect(toNaturalClauseLabel("Tully's unremembered visitor")).toBe("Tully's unremembered visitor");
+    expect(toNaturalClauseLabel('Thirteen counted steps')).toBe('thirteen counted steps');
+    expect(toNaturalClauseLabel('His torn ticket')).toBe('his torn ticket');
+    expect(toNaturalClauseLabel('First annex ledger')).toBe('first annex ledger');
+    expect(toNaturalClauseLabel('Cold Wax Seal')).toBe('the cold wax seal');
+
+    // 2. detectDeadlock / getDeadlockDetails identifies exact trapped pair glyph & boxed-in corner anchor!
+    expect(getDeadlockDetails).toBe(detectDeadlock);
+    const dlCells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    dlCells[0][0] = CELL.BREACH;
+    dlCells[4][5] = CELL.BLOCKED; // Boxes in corner landmark (5,5)
+    dlCells[5][4] = CELL.BLOCKED;
+    const dlState = {
+      size: 6,
+      cells: dlCells,
+      pairs: [
+        { pairId: 'pair_d', glyph: 'D', a: { r: 2, c: 5 }, b: { r: 5, c: 5 }, aLabel: 'Seal', bLabel: 'Corner', solutionRoute: [] },
+      ],
+      breaches: [{ r: 0, c: 0 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      bridges: {},
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 0 },
+      canUndo: true,
+      status: 'playing',
+    };
+    const dl = getDeadlockDetails(dlState);
+    expect(dl.deadlocked).toBe(true);
+    expect(dl.blockedPairIds).toEqual(['pair_d']);
+    expect(dl.blockedPairGlyphs).toEqual(['D']);
+    expect(dl.blockedAnchorCells).toEqual([
+      { r: 5, c: 5, key: '5,5', pairId: 'pair_d', glyph: 'D' },
+    ]);
+
+    // 3. findContainedCleanupPaths handles 2 remaining unresolved pairs on a contained 6x6 board!
+    const cleanCells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    cleanCells[0][0] = CELL.BREACH;
+    cleanCells[0][1] = CELL.BLOCKED; // Walled-off breach -> telegraph.contained === true!
+    cleanCells[1][0] = CELL.BLOCKED;
+    const cleanState = {
+      seed: 'w17_2pair_cleanup',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 6,
+      surgeSteps: 2,
+      parMoves: 3,
+      parTools: 2,
+      cells: cleanCells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 2, c: 0 }, b: { r: 2, c: 5 }, aLabel: 'A1', bLabel: 'A2', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 3, c: 0 }, b: { r: 3, c: 5 }, aLabel: 'B1', bLabel: 'B2', solutionRoute: [] },
+        { pairId: 'p3', glyph: 'C', a: { r: 5, c: 0 }, b: { r: 5, c: 5 }, aLabel: 'C1', bLabel: 'C2', solutionRoute: [] },
+      ],
+      breaches: [{ r: 0, c: 0 }],
+      lockedPaths: {
+        p1: [{ r: 2, c: 0 }, { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 2, c: 4 }, { r: 2, c: 5 }],
+      },
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 0 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      freezeCooldownLocks: 0,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLocks: 0,
+      purgeStunCooldownLock: 0,
+      turnsTaken: 1,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+    const cleanup2 = findContainedCleanupPaths(cleanState);
+    expect(cleanup2).toHaveLength(2);
+    expect(cleanup2.map((c) => c.pairId).sort()).toEqual(['p2', 'p3']);
+    // Tracing both returned cleanup paths completes the board cleanly into Gold Mastery!
+    let sim = cleanState;
+    for (const item of cleanup2) {
+      sim = startDraftAt(sim, item.path[0].r, item.path[0].c);
+      for (let i = 1; i < item.path.length; i += 1) {
+        sim = extendDraftTo(sim, item.path[i].r, item.path[i].c);
+      }
+    }
+    expect(sim.status).toBe('mastery');
+    expect(sim.goldMastery).toBe(true);
+  });
+
+  test('WAVE 17 OVEREXTENDED-LINE RISK (OVEREXTENDED_PATH_LEN = 9 ON 6x6/7x7, R1 depth) & REVELATION STABILITY (R1 S66)', () => {
+    expect(OVEREXTENDED_PATH_LEN).toBe(9);
+
+    // 1. On 6x6 with active breach at (5,5), dragging an 8-tile route is NORMAL (2 surge steps),
+    //    whereas dragging a 9-tile snake triggers overextendedDraft: true + 3rd amber surge arrow + 3-tile surge on lock!
+    const cells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    cells[5][5] = CELL.BREACH;
+    const base6 = {
+      seed: 'w17_overextended_6x6',
+      mode: 'daily',
+      difficulty: 'standard',
+      size: 6,
+      surgeSteps: 2,
+      parMoves: 2,
+      parTools: 2,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 2, c: 2 }, aLabel: 'A1', bLabel: 'A2', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 5, c: 0 }, b: { r: 4, c: 0 }, aLabel: 'B1', bLabel: 'B2', solutionRoute: [] },
+      ],
+      breaches: [{ r: 5, c: 5 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      freezeCooldownLocks: 0,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLocks: 0,
+      purgeStunCooldownLock: 0,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // 5-tile normal path -> overextendedDraft === false, 2 surge steps
+    const shortPath = [{ r: 0, c: 0 }, { r: 0, c: 1 }, { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }];
+    const shortPrev = computeDraftPreviewTelegraph({ ...base6, draft: { pairId: 'p1', path: shortPath } });
+    expect(shortPrev.overextendedDraft).toBe(false);
+    expect(shortPrev.overextendedBonusSteps).toBe(0);
+    expect(shortPrev.steps).toHaveLength(2);
+
+    // 9-tile overextended snake -> overextendedDraft === true, 3 surge steps LIVE in preview AND on lock!
+    const snake9 = [
+      { r: 0, c: 0 }, { r: 0, c: 1 }, { r: 0, c: 2 }, { r: 0, c: 3 },
+      { r: 1, c: 3 }, { r: 2, c: 3 }, { r: 3, c: 3 }, { r: 3, c: 2 }, { r: 2, c: 2 },
+    ];
+    expect(snake9).toHaveLength(9);
+    const overPrev = computeDraftPreviewTelegraph({ ...base6, draft: { pairId: 'p1', path: snake9 } });
+    expect(overPrev.overextendedDraft).toBe(true);
+    expect(overPrev.overextendedBonusSteps).toBe(1);
+    expect(overPrev.steps).toHaveLength(3);
+
+    let afterSnake = startDraftAt(base6, snake9[0].r, snake9[0].c);
+    for (let i = 1; i < snake9.length; i += 1) {
+      afterSnake = extendDraftTo(afterSnake, snake9[i].r, snake9[i].c);
+    }
+    expect(afterSnake.crimsonSurge?.overextendedSurge).toBe(true);
+    expect(afterSnake.crimsonSurge?.extraSurgeSteps).toBe(1);
+    expect(afterSnake.crimsonSurge?.claimedSteps).toHaveLength(3);
+    expect(afterSnake.surgeSteps).toBe(2); // Permanent board surgeSteps untouched!
+
+    // 2. Story Pair Revelation Stability: pairId <-> (aId, bId, revelation) stays 100% locked across build, reload & pinnedPairs RETRY!
+    const map = makeRichMap();
+    const p6 = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
+    const snapshotMap = new Map(p6.pairs.map((p) => [p.pairId, { aId: p.aId, bId: p.bId, aLabel: p.aLabel, bLabel: p.bLabel, revelation: p.revelation }]));
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(p6)));
+    restored.pairs.forEach((p) => {
+      expect({ aId: p.aId, bId: p.bId, aLabel: p.aLabel, bLabel: p.bLabel, revelation: p.revelation }).toEqual(snapshotMap.get(p.pairId));
+    });
+    const retried = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 1, pinnedPairs: p6.pairs });
+    retried.pairs.forEach((p, idx) => {
+      expect(p.glyph).toBe(PAIR_PALETTE[idx].glyph);
+      expect({ aId: p.aId, bId: p.bId, aLabel: p.aLabel, bLabel: p.bLabel, revelation: p.revelation }).toEqual(snapshotMap.get(p.pairId));
+    });
+  });
 });
+
 
 
 
