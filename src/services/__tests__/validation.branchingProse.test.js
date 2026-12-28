@@ -443,4 +443,30 @@ describe('branching narrative prose cleaning', () => {
     expect(out.opening.visualBeat.locationKey).toBe('fulton_exchange');
     expect(out.opening.visualBeat.caption).toBe('9:48 PM, FULTON EXCHANGE');
   });
+
+  test('repairs post-chip periods before While/Three/Margot, scrubs raw metadata clue labels, and never lets departure phrases hijack captions', () => {
+    const out = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'The stairs down from Ray\'s third-floor office opened onto the wet street outside Tully\'s Bar. He saw Margot Perrin While the mist rolled past the warm chalk chevron Three shadows leaned near the curb, whispering about "November 28th future date" in the rain.',
+        details: [
+          { phrase: 'Margot Perrin', note: 'Watching quietly.', kind: 'person', evidenceCard: 'Margot Perrin' },
+          { phrase: 'warm chalk chevron', note: 'Still dry.', kind: 'symbol', evidenceCard: 'Warm Chalk Chevron' },
+        ],
+        visualBeat: {
+          locationKey: 'tullys_bar',
+          caption: "7:52 AM, TULLY'S BAR",
+        },
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+
+    expect(out.opening.text).toContain('Margot Perrin. While the mist');
+    expect(out.opening.text).toContain('warm chalk chevron. Three shadows');
+    expect(out.opening.text).not.toMatch(/November 28th future date/i);
+    expect(out.opening.text).toContain('"November 28th"');
+    // Departure phrase ("stairs down from Ray's third-floor office") MUST NOT overwrite Tully's Bar
+    expect(out.opening.visualBeat.locationKey).toBe('tullys_bar');
+    expect(out.opening.visualBeat.caption).toBe("7:52 AM, TULLY'S BAR");
+  });
 });

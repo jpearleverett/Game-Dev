@@ -10,6 +10,7 @@ import {
   PRACTICE_PAIRS,
   STORY_EDGE_LABELS,
   STORY_PREP_LABELS,
+  STORY_SYNTHESIS_TRUTH_TEMPLATES,
   STORY_TOOL_CLUE_CAP,
   STORY_TOOL_MAX_CAP,
   STORY_TOOL_TOTAL_CLUE_CAP,
@@ -29,6 +30,7 @@ import {
   extendDraftTo,
   finishScarredBoard,
   formatDriftRevelation,
+  formatStoryPairRevelation,
   getBankedToolForDailyBonus,
   getBoardSpec,
   getClueToolCounts,
@@ -893,5 +895,188 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       expect(p.bLabel).not.toMatch(/Brass Horn/i);
     });
   });
+
+  test('WAVE 8 NON-PLANAR BRIDGE CROSSING TOPOLOGIES: crossing_night, 001B 6x6, and 7x7 HARD actively produce crossing shortcuts while remaining 100% 0-tool solvable', () => {
+    const map = makeRichMap();
+    // Find a dateKey whose Daily Drift modifier is crossing_night
+    const dates = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'];
+    const crossingDate = dates.find((d) => getDailyDriftModifier(d).id === 'crossing_night');
+    expect(crossingDate).toBeTruthy();
+
+    let crossingNightHits = 0;
+    let storyBHits = 0;
+    let hard7Hits = 0;
+
+    for (let salt = 0; salt < 20; salt += 1) {
+      const cn = buildUnderMapPuzzle({ map, mode: 'daily', caseNumber: crossingDate, difficulty: 'standard', seedSalt: salt });
+      if (cn.hasCrossingOpportunity) crossingNightHits += 1;
+      const sb = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: salt });
+      if (sb.hasCrossingOpportunity) storyBHits += 1;
+      const h7 = buildUnderMapPuzzle({ map, mode: 'daily', caseNumber: crossingDate, difficulty: 'hard', seedSalt: salt });
+      if (h7.hasCrossingOpportunity) hard7Hits += 1;
+
+      // Verify 100% 0-tool disjoint solvability even with interleaved crossing topology!
+      [cn, sb, h7].forEach((board) => {
+        let sim = { ...board, rivalFrozenTurns: 10 };
+        board.pairs.forEach((pair) => {
+          sim = startDraftAt(sim, pair.a.r, pair.a.c);
+          for (let i = 1; i < pair.solutionRoute.length; i += 1) {
+            sim = extendDraftTo(sim, pair.solutionRoute[i].r, pair.solutionRoute[i].c);
+          }
+        });
+        expect(sim.status).toBe('mastery');
+      });
+    }
+
+    expect(crossingNightHits).toBeGreaterThanOrEqual(17);
+    expect(storyBHits).toBeGreaterThanOrEqual(16);
+    expect(hard7Hits).toBeGreaterThanOrEqual(16);
+  });
+
+  test('WAVE 8 DAILY DRIFT BANKED BONUS OVERFLOW & 1:1 TOOL HONESTY: never eats banked +1 PURGE at cap 3 and never inflates 0->1 when >= 1 clues pinned', () => {
+    // 1. Player pinned 2 clues (Symbol->Bridge=1, Place->Clear=1) and skipped Person/Phenomenon -> Freeze=0, Purge=0!
+    let m = createBlankUnderMap();
+    m = addFragments(m, [{ label: 'Cold Seal', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B', chapter: 1 }]);
+    m = addFragments(m, [{ label: 'Fulton Exchange', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B', chapter: 1 }]);
+
+    const cf = computeCaseToolDetails(m, { caseNumber: '001B', applyFloor: false });
+    const um = computeCaseToolDetails(m, { caseNumber: '001B', applyFloor: true });
+    expect(cf.tools).toEqual({ bridge: 1, clear: 1, freeze: 0, purge: 0 });
+    expect(um.tools).toEqual(cf.tools); // EXACT 1:1 — zero silent 0->1 grant!
+
+    // 2. When PURGE is already at cap 3 (1 clue + fortified +1 + purge_ready +1), Daily Drift bonus MUST overflow to lowest tool < 3!
+    m = addFragments(m, [{ label: 'Margot Perrin', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B', chapter: 1 }]);
+    m = addFragments(m, [{ label: 'Shifting Silver Ink', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B', chapter: 1 }]);
+
+    const overflowed = computeCaseToolDetails(m, {
+      caseNumber: '001B',
+      applyFloor: false,
+      storyEdge: 'fortified',      // +1 bridge (2), +1 purge (2)
+      storyPrep: 'purge_ready',    // +1 purge (3 -> FULL!)
+      dailyBonus: 1,               // preferred 'purge' is FULL (3) -> MUST overflow to lowest < 3 ('clear': 1 -> 2)!
+    });
+    expect(overflowed.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 3 });
+    expect(overflowed.toolCaps.clear).toBe(2);
+    expect(overflowed.dailyBonusGrantedTool).toBe('clear');
+    expect(overflowed.dailyBonusLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
+
+    // 3. Puzzle state exposes & persists dailyBonusAppliedLabel and dailyBonusGrantedTool cleanly!
+    const puz = buildUnderMapPuzzle({
+      map: m,
+      chapter: 1,
+      caseNumber: '001B',
+      mode: 'story',
+      storyEdge: 'fortified',
+      storyPrep: 'purge_ready',
+      dailyBonus: 1,
+    });
+    expect(puz.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 3 });
+    expect(puz.dailyBonusGrantedTool).toBe('clear');
+    expect(puz.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
+
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(puz)));
+    expect(restored.dailyBonusGrantedTool).toBe('clear');
+    expect(restored.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
+  });
+
+  test('WAVE 8 ZERO GENERIC STORY TRUTHS & ZERO REPEATED DAILY/PRACTICE TRUTHS across 6x6, 7x7 HARD, Daily, Practice, and consecutive seeds', () => {
+    expect(STORY_SYNTHESIS_TRUTH_TEMPLATES).toHaveLength(6);
+    const bannedGeneric = /(Night deckhands|breakwater bell|pinning a stray clue back onto Marden)/i;
+
+    // 1. All DRIFT_REVELATION_POOLS & STORY_SYNTHESIS_TRUTH_TEMPLATES are free of banned generic filler and em dashes
+    Object.values(DRIFT_REVELATION_POOLS).forEach((pool) => {
+      pool.forEach((tmpl) => {
+        const txt = tmpl('Sheet Nineteen', 'Civic Archive');
+        expect(txt).not.toMatch(bannedGeneric);
+        expect(txt).not.toContain('—');
+      });
+    });
+
+    const synth = formatStoryPairRevelation('Dead Gray Smear', 'Graphite Rubbing', 'seed_b');
+    expect(synth).toMatch(/dead gray smear/i);
+    expect(synth).toMatch(/graphite rubbing/i);
+    expect(synth).not.toMatch(bannedGeneric);
+    expect(synth).not.toContain('—');
+
+    // 2. Part B synthesized pairs reference the chapter's actual fragment labels naturally (zero deckhand/breakwater filler!)
+    const partBMap = {
+      fragments: [
+        { id: 'b1', label: 'Dead Gray Smear', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B' },
+        { id: 'b2', label: 'Graphite Rubbing', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B' },
+        { id: 'b3', label: 'Margot Perrin', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B' },
+        { id: 'b4', label: 'Fulton Cellar Door', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B' },
+      ],
+      relations: [],
+      connections: [],
+      nodes: [],
+    };
+    const partBPairs = selectBoardPairs(partBMap, { targetPairs: 4, mode: 'story', seed: '001B_s0', caseNumber: '001B' });
+    expect(partBPairs[0].revelation).toMatch(/dead gray smear/i);
+    expect(partBPairs[0].revelation).toMatch(/graphite rubbing/i);
+    expect(partBPairs[1].revelation).toMatch(/Margot Perrin/);
+    partBPairs.forEach((p) => {
+      expect(p.revelation).not.toMatch(bannedGeneric);
+      expect(p.revelation).not.toContain('—');
+    });
+
+    // 3. ZERO repeated truths across Daily 6x6 (salt 0 & 1), Daily 7x7 HARD (salt 0), Practice 6x6 (salt 0 & 1), Practice 7x7 HARD (salt 0)!
+    const rich = makeRichMap();
+    const d6s0 = buildUnderMapPuzzle({ map: rich, mode: 'daily', caseNumber: '2026-12-27', difficulty: 'standard', seedSalt: 0 });
+    const d6s1 = buildUnderMapPuzzle({ map: rich, mode: 'daily', caseNumber: '2026-12-27', difficulty: 'standard', seedSalt: 1 });
+    const d7s0 = buildUnderMapPuzzle({ map: rich, mode: 'daily', caseNumber: '2026-12-27', difficulty: 'hard', seedSalt: 0 });
+    const p6s0 = buildUnderMapPuzzle({ map: rich, mode: 'practice', caseNumber: '001A', difficulty: 'standard', seedSalt: 0 });
+    const p6s1 = buildUnderMapPuzzle({ map: rich, mode: 'practice', caseNumber: '001A', difficulty: 'standard', seedSalt: 1 });
+    const p7s0 = buildUnderMapPuzzle({ map: rich, mode: 'practice', caseNumber: '001A', difficulty: 'hard', seedSalt: 0 });
+
+    const allTruths = [d6s0, d6s1, d7s0, p6s0, p6s1, p7s0].flatMap((b) => b.pairs.map((p) => p.revelation));
+    // 4 + 4 + 5 + 4 + 4 + 5 = 26 consecutive board truths -> ALL 26 ARE 100% UNIQUE!
+    expect(allTruths).toHaveLength(26);
+    expect(new Set(allTruths).size).toBe(26);
+  });
+
+  test('WAVE 8 #140 PINNED-LABELS PARITY: backfilled unpinned fragments still power story pairs but NEVER inflate tools or bonusRelayFromClues', () => {
+    // Map has 6 backfilled 001A fragments (3 story relations), but player only tapped 2 clues:
+    // Symbol ('A seal that was never warm' -> bridge 1) + Person ('Margot Perrin' -> freeze 1)!
+    const rich = makeRichMap();
+    const pinnedLabels = ['a seal that was never warm', 'margot perrin'];
+
+    const cfDetails = computeCaseToolDetails(rich, {
+      caseNumber: '001A',
+      applyFloor: false,
+      storyPrep: 'bridge',
+      pinnedLabels,
+    });
+    expect(cfDetails.caseFragmentCount).toBe(2);
+    expect(cfDetails.tools).toEqual({ bridge: 2, clear: 0, freeze: 1, purge: 0 });
+    expect(cfDetails.bonusRelayFromClues).toBe(false);
+
+    const puzzle = buildUnderMapPuzzle({
+      map: rich,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      storyPrep: 'bridge',
+      pinnedLabels,
+    });
+    // Exact 1:1 tool parity with CaseFile (0 clear, 0 purge, NO false bonusRelayFromClues!)
+    expect(puzzle.tools).toEqual({ bridge: 2, clear: 0, freeze: 1, purge: 0 });
+    expect(puzzle.bonusRelayFromClues).toBe(false);
+    // Story board STILL builds all 3 canonical story pairs from backfilled map.fragments + map.relations!
+    expect(puzzle.pairs).toHaveLength(3);
+    expect(puzzle.pairs.every((p) => p.isStoryRelation)).toBe(true);
+
+    // Empty pinnedLabels ([], player skipped all clues) triggers clean 1/1/1/1 baseline floor on UnderMap!
+    const skippedAll = buildUnderMapPuzzle({
+      map: rich,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      pinnedLabels: [],
+    });
+    expect(skippedAll.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
+    expect(skippedAll.bonusRelayFromClues).toBe(false);
+  });
 });
+
+
 

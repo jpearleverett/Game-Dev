@@ -248,19 +248,65 @@ export const DRIFT_REVELATION_POOLS = {
     () => 'Ray’s pocket notebook pairs both readings on every evening the cannery turbines fall silent.',
     () => 'The brass compass stops trembling the instant this line locks across the wet blueprint.',
     () => 'Gaslamps along the lower wharf burn cooler than the rain whenever these two leads align.',
-    () => 'Night deckhands record both anomalies in the same margin column before the breakwater bell sounds.',
+    () => 'Vault wardens logged both readings in the same column before the annex doors sealed shut.',
   ],
   general: [
     () => 'Both leads anchor a forgotten block of Lower Marden that civic surveyors wrote out of the books in 1952.',
     () => 'Nothing on the surface map connects these entries, which is precisely how you know the seam is real.',
-    () => 'Pair these slips on the blotter and the missing harbor quarter snaps sharply back into focus.',
-    () => 'The line holds steady now, pinning a stray clue back onto Marden’s hidden street grid.',
-    () => 'Whoever redrew the waterfront records kept these two files apart, and still missed the joint between them.',
+    () => 'Pair these slips on the blotter and the missing municipal quarter snaps sharply back into focus.',
+    () => 'Put both exhibits beside the 1952 plat and the erased corridor reappears along the fold.',
+    () => 'Whoever redrew the civic records kept these two files apart, and still missed the joint between them.',
     () => 'Cross-referencing these entries makes the rival margin notes break off cleanly mid-line.',
     () => 'Once this circuit locks, the stray dead-letter dates stop drifting out of sequence.',
     () => 'On the wet blueprint, these two leads balance like twin counterweights inside a sealed annex door.',
   ],
 };
+
+const PROPER_NOUN_STARTERS = /^(Ray|Margot|Benny|Tully|Fulton|Marden|Sheet|November|October|December|January|Civic|Archive|Pier|Canal|Mercer|Harbor|Annex|Room|City|Lower|North|South|East|West|3:00|19\d\d)\b/;
+
+function toNaturalClauseLabel(label) {
+  const s = String(label || '').trim();
+  if (!s) return 'the clue';
+  if (/^(a|an|the)\s+/i.test(s)) {
+    const rest = s.replace(/^(a|an|the)\s+/i, '');
+    const lead = s.match(/^(a|an|the)\s+/i)[0].toLowerCase();
+    return PROPER_NOUN_STARTERS.test(rest) ? `${lead}${rest}` : `${lead}${rest.charAt(0).toLowerCase()}${rest.slice(1)}`;
+  }
+  if (PROPER_NOUN_STARTERS.test(s)) return s;
+  return `the ${s.charAt(0).toLowerCase()}${s.slice(1)}`;
+}
+
+function capSentenceStart(str) {
+  const s = String(str || '').trim();
+  return s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}` : s;
+}
+
+/**
+ * Scene-grounded noir truth pool for synthesized current-chapter Story pairs
+ * (references the two actual fragment labels naturally, 0 em dashes, 0 generic harbor filler).
+ */
+export const STORY_SYNTHESIS_TRUTH_TEMPLATES = [
+  (a, b) => `${capSentenceStart(a)} and ${b} point to the same altered municipal record beneath Marden.`,
+  (a, b) => `Lay ${a} beside ${b} and the missing ledger entry stops reading like an accident.`,
+  (a, b) => `Whoever erased the trail left matching marks across ${a} and ${b}.`,
+  (a, b) => `Between ${a} and ${b}, Marden’s official timeline drops an entire unmarked hour.`,
+  (a, b) => `Cross-check ${a} against ${b} and the same steady hand appears on both margins.`,
+  (a, b) => `Follow ${a} straight into ${b} and the buried floor plan snaps into alignment.`,
+];
+
+/** Format a crisp, scene-grounded Story revelation referencing both connected chapter fragments naturally. */
+export function formatStoryPairRevelation(aLabel, bLabel, seed = '', usedTruths = null) {
+  const na = toNaturalClauseLabel(aLabel);
+  const nb = toNaturalClauseLabel(bLabel);
+  const startIdx = hashSeed(`${seed}|story_synth|${aLabel}|${bLabel}`) % STORY_SYNTHESIS_TRUTH_TEMPLATES.length;
+  for (let step = 0; step < STORY_SYNTHESIS_TRUTH_TEMPLATES.length; step += 1) {
+    const cand = STORY_SYNTHESIS_TRUTH_TEMPLATES[(startIdx + step) % STORY_SYNTHESIS_TRUTH_TEMPLATES.length](na, nb);
+    if (!usedTruths || !usedTruths.has(cand)) {
+      return cand;
+    }
+  }
+  return STORY_SYNTHESIS_TRUTH_TEMPLATES[startIdx](na, nb);
+}
 
 export const DRIFT_REVELATION_TEMPLATES = [
   ...DRIFT_REVELATION_POOLS.general,
@@ -959,6 +1005,17 @@ function resolveStoryPrepBonusTool(normPrep) {
   return null;
 }
 
+function normalizePinnedLabelsSet(pinnedLabels) {
+  if (pinnedLabels == null) return null;
+  if (pinnedLabels instanceof Set) {
+    return new Set(Array.from(pinnedLabels, (s) => String(s || '').trim().toLowerCase()).filter(Boolean));
+  }
+  if (Array.isArray(pinnedLabels)) {
+    return new Set(pinnedLabels.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean));
+  }
+  return null;
+}
+
 export function computeCaseToolDetails(map, {
   dailyBonus = 0,
   mode = 'story',
@@ -967,6 +1024,7 @@ export function computeCaseToolDetails(map, {
   storyEdge = null,
   storyPrep = null,
   deductionBonusTool = null,
+  pinnedLabels = null,
 } = {}) {
   const m = normalizeUnderMap(map);
   const allFrags = Array.isArray(m.fragments) ? m.fragments : [];
@@ -986,7 +1044,16 @@ export function computeCaseToolDetails(map, {
     rawEarned.purge = 1;
   } else {
     const scopedFrags = filterFragmentsForCase(allFrags, caseNumber);
-    const distinctFrags = orderDistinctFragmentsForEconomy(scopedFrags);
+    const pinnedSet = normalizePinnedLabelsSet(pinnedLabels);
+    const eligibleFrags = pinnedSet !== null
+      ? scopedFrags.filter((f) => {
+          if (!f) return false;
+          const lk = String(f.label || '').trim().toLowerCase();
+          const ik = String(f.id || '').trim().toLowerCase();
+          return (lk && pinnedSet.has(lk)) || (ik && pinnedSet.has(ik));
+        })
+      : scopedFrags;
+    const distinctFrags = orderDistinctFragmentsForEconomy(eligibleFrags);
     caseFragmentCount = distinctFrags.length;
 
     for (const f of distinctFrags) {
@@ -1055,16 +1122,10 @@ export function computeCaseToolDetails(map, {
     tools.purge = 1;
   }
 
-  // Transparent +1 bonus charges (raising toolCaps up to STORY_TOOL_MAX_CAP = 3)
-  const bonus = Math.max(0, Number(dailyBonus) || 0);
-  const dailyBonusTools = [];
+  // Transparent +1 bonus charges (raising toolCaps up to STORY_TOOL_MAX_CAP = 3).
+  // Apply narrative perks FIRST, then Daily Drift banked bonus LAST with automatic overflow
+  // into the lowest-charged tool < 3 so an earned Daily Drift reward is NEVER silently eaten!
   const extraBonusCounts = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
-  for (let i = 0; i < bonus; i += 1) {
-    const tid = i % 2 === 0 ? 'purge' : 'bridge';
-    tools[tid] = Math.min(STORY_TOOL_MAX_CAP, tools[tid] + 1);
-    extraBonusCounts[tid] += 1;
-    dailyBonusTools.push(tid);
-  }
 
   const normEdge = String(storyEdge || '').trim().toLowerCase();
   if (normEdge === 'bold' || normEdge === 'barricade_breach') {
@@ -1093,6 +1154,47 @@ export function computeCaseToolDetails(map, {
     extraBonusCounts[normDeduction] += 1;
   }
 
+  const bonus = Math.max(0, Number(dailyBonus) || 0);
+  const dailyBonusTools = [];
+  const dailyBonusGrantRecords = [];
+  const dailyOverflowOrder = ['clear', 'freeze', 'bridge', 'purge'];
+  for (let i = 0; i < bonus; i += 1) {
+    const preferred = i % 2 === 0 ? 'purge' : 'bridge';
+    let granted = null;
+    let overflowedFrom = null;
+    if ((tools[preferred] || 0) < STORY_TOOL_MAX_CAP) {
+      granted = preferred;
+    } else {
+      const belowCap = dailyOverflowOrder.filter((tid) => (tools[tid] || 0) < STORY_TOOL_MAX_CAP);
+      if (belowCap.length > 0) {
+        granted = belowCap.reduce(
+          (best, tid) => ((tools[tid] || 0) < (tools[best] || 0) ? tid : best),
+          belowCap[0],
+        );
+        overflowedFrom = preferred;
+      }
+    }
+    if (granted) {
+      tools[granted] = Math.min(STORY_TOOL_MAX_CAP, (tools[granted] || 0) + 1);
+      extraBonusCounts[granted] += 1;
+      dailyBonusTools.push(granted);
+      dailyBonusGrantRecords.push({ granted, overflowedFrom });
+    }
+  }
+
+  const dailyBonusGrantedTool = dailyBonusTools.length > 0 ? dailyBonusTools[0] : null;
+  let dailyBonusLabel = null;
+  if (dailyBonusGrantRecords.length === 1) {
+    const rec = dailyBonusGrantRecords[0];
+    const grantedName = TOOL_META[rec.granted].label;
+    dailyBonusLabel = rec.overflowedFrom
+      ? `DAILY DRIFT · +1 ${grantedName} (${TOOL_META[rec.overflowedFrom].label} FULL)`
+      : `DAILY DRIFT · +1 ${grantedName}`;
+  } else if (dailyBonusGrantRecords.length > 1) {
+    const parts = dailyBonusGrantRecords.map((r) => `+1 ${TOOL_META[r.granted].label}`);
+    dailyBonusLabel = `DAILY DRIFT · ${parts.join(' & ')}`;
+  }
+
   const finalTools = {
     bridge: Math.min(STORY_TOOL_MAX_CAP, tools.bridge),
     clear: Math.min(STORY_TOOL_MAX_CAP, tools.clear),
@@ -1100,7 +1202,7 @@ export function computeCaseToolDetails(map, {
     purge: Math.min(STORY_TOOL_MAX_CAP, tools.purge),
   };
 
-  // Uniform base cap (1) + transparent bonus counts (Daily / Edge / Prep / Deduction), capped at 3
+  // Uniform base cap (1) + transparent bonus counts (Edge / Prep / Deduction / Daily), capped at 3
   const toolCaps = {};
   for (const tid of TOOL_IDS) {
     const rawCap = Math.min(STORY_TOOL_MAX_CAP, STORY_TOOL_CLUE_CAP + extraBonusCounts[tid]);
@@ -1143,7 +1245,9 @@ export function computeCaseToolDetails(map, {
     overflowAwards,
     specialtyAward,
     floorApplied,
-    dailyBonusTool: dailyBonusTools.length > 0 ? dailyBonusTools[0] : null,
+    dailyBonusTool: dailyBonusGrantedTool,
+    dailyBonusGrantedTool,
+    dailyBonusLabel,
     dailyBonusTools,
     caseFragmentCount,
     totalBaseClueCap,
@@ -1167,6 +1271,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
   storyEdge = null,
   storyPrep = null,
   deductionBonusTool = null,
+  pinnedLabels = null,
 } = {}) {
   const details = computeCaseToolDetails(map, {
     dailyBonus,
@@ -1176,6 +1281,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
     storyEdge,
     storyPrep,
     deductionBonusTool,
+    pinnedLabels,
   });
   if (!fragLabelOrId) return null;
 
@@ -1250,12 +1356,13 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
 /**
  * Raw clue-earned tool counts (uniform base cap 1 per tool with overflow, BEFORE floor or bonuses).
  */
-export function getClueToolCounts(map, { caseNumber = null } = {}) {
+export function getClueToolCounts(map, { caseNumber = null, pinnedLabels = null } = {}) {
   return computeCaseToolDetails(map, {
     mode: 'story',
     caseNumber,
     dailyBonus: 0,
     applyFloor: false,
+    pinnedLabels,
   }).rawEarned;
 }
 
@@ -1270,6 +1377,7 @@ export function computeToolLoadout(map, {
   storyEdge = null,
   storyPrep = null,
   deductionBonusTool = null,
+  pinnedLabels = null,
 } = {}) {
   return computeCaseToolDetails(map, {
     dailyBonus,
@@ -1279,6 +1387,7 @@ export function computeToolLoadout(map, {
     storyEdge,
     storyPrep,
     deductionBonusTool,
+    pinnedLabels,
   }).tools;
 }
 
@@ -1337,15 +1446,29 @@ export function selectBoardPairs(map, {
   const picked = [];
   const usedLabels = new Set();
 
-  // Daily & Practice: strictly curated PRACTICE_PAIRS with guaranteed disjoint standard vs hard slices!
+  // Daily & Practice: mathematically disjoint halves of curated 36-pair PRACTICE_PAIRS!
+  //   - Daily draws exclusively from [0..17] (standard: [0..8], hard: [9..17])
+  //   - Practice draws exclusively from [18..35] (standard: [0..8], hard: [9..17])
+  // Result: ZERO repeated landmarks or truths across Daily 6x6, Daily 7x7 HARD,
+  // Practice 6x6, Practice 7x7 HARD, AND consecutive seedSalt boards!
   if (mode === 'daily' || mode === 'practice') {
-    const dateKey = String(caseNumber || seed || 'daily').trim();
-    const deckRng = createRng(`${mode}:${dateKey}:${seedSalt}_daily_deck`);
-    const deck = shuffled(PRACTICE_PAIRS, deckRng);
-    const sliceOffset = difficulty === 'hard' ? 4 : 0;
+    const halfSize = Math.floor(PRACTICE_PAIRS.length / 2); // 18
+    const modeSlice = mode === 'daily'
+      ? PRACTICE_PAIRS.slice(0, halfSize)
+      : PRACTICE_PAIRS.slice(halfSize);
+    const deckKey = String(caseNumber || seed || mode).trim();
+    const deck = shuffled(modeSlice, createRng(`${mode}:${deckKey}_marden_half_deck`));
+    const salt = Math.max(0, Math.floor(Number(seedSalt) || 0));
+    const bandLen = Math.floor(deck.length / 2); // 9
+    const bandStart = difficulty === 'hard' ? bandLen : 0;
+    const stride = difficulty === 'hard' ? 5 : 4;
+    const withinBandOffset = (salt * stride) % bandLen;
 
     for (let i = 0; picked.length < targetPairs && i < deck.length; i += 1) {
-      const template = deck[(sliceOffset + i) % deck.length];
+      const idxInDeck = i < bandLen
+        ? bandStart + ((withinBandOffset + i) % bandLen)
+        : (bandStart + i) % deck.length;
+      const template = deck[idxInDeck];
       const la = normLabel(template.aLabel);
       const lb = normLabel(template.bLabel);
       if (usedLabels.has(la) || usedLabels.has(lb)) continue;
@@ -1353,7 +1476,7 @@ export function selectBoardPairs(map, {
       usedLabels.add(lb);
       const idx = picked.length;
       picked.push({
-        pairId: `synth_${mode}_${difficulty}_${idx}_${sliceOffset + i}`,
+        pairId: `synth_${mode}_${difficulty}_${salt}_${idx}_${idxInDeck}`,
         relationId: null,
         isStoryRelation: false,
         wasFoilClaimed: false,
@@ -1425,8 +1548,8 @@ export function selectBoardPairs(map, {
       picked.push(clean);
     }
 
-    // Tier 2 (Part B / Part C / Story): pair unpaired CURRENT-CHAPTER fragments using bespoke
-    // standalone noir revelations BEFORE ever pulling static Case 001 fallback pairs!
+    // Tier 2 (Part B / Part C / Story): pair unpaired CURRENT-CHAPTER fragments using scene-grounded
+    // noir revelations referencing both fragment labels naturally (NEVER harbor/deckhand filler!)
     if (picked.length < targetPairs && targetCaseKey) {
       const usedTruths = new Set(picked.map((p) => p.revelation));
       const unpairedCaseFrags = [];
@@ -1443,21 +1566,12 @@ export function selectBoardPairs(map, {
         const fb = unpairedCaseFrags.shift();
         usedLabels.add(normLabel(fa.label));
         usedLabels.add(normLabel(fb.label));
-        const { pool: kindPool, first, second } = resolveDriftPoolAndArgs(
+        const revelation = formatStoryPairRevelation(
           fa.label,
           fb.label,
-          fa.kind,
-          fb.kind,
+          `${seed}|${picked.length}`,
+          usedTruths,
         );
-        const startIdx = hashSeed(`${seed}|${picked.length}|${fa.label}|${fb.label}`) % kindPool.length;
-        let revelation = kindPool[startIdx](first, second);
-        for (let step = 0; step < kindPool.length; step += 1) {
-          const cand = kindPool[(startIdx + step) % kindPool.length](first, second);
-          if (!usedTruths.has(cand)) {
-            revelation = cand;
-            break;
-          }
-        }
         usedTruths.add(revelation);
         picked.push({
           pairId: `case_frag_${picked.length}_${fa.id}`,
@@ -1540,45 +1654,140 @@ export function selectBoardPairs(map, {
 }
 
 /**
- * True when at least one carved route detours >= 2 tiles around a straight interior
- * segment of another pair's route, creating a juicy BRIDGE crossing shortcut opportunity
- * while keeping the board 100% disjoint-solvable with 0 tools!
+ * Measure BRIDGE overpass crossing shortcut opportunities across carved disjoint routes:
+ *  - `hasOpportunity`: true when a route detours >= 2 tiles around another route's straight interior
+ *  - `maxSavings`: largest tile savings (`(carvedLen - 1) - directManhattan`) across an opposing
+ *    straight corridor (savings >= 4 = dramatic interleaved non-planar crossing!)
+ *  - `crossingCells`: straight interior cells ideal for a BRIDGE overpass / Signal Relay
  */
-function hasBridgeShortcutOpportunity(routes) {
+function evaluateBridgeCrossingMetrics(routes) {
+  let hasOpportunity = false;
+  let maxSavings = 0;
+  const crossingCells = [];
+  const seenCross = new Set();
+
   for (let i = 0; i < routes.length; i += 1) {
-    const p = routes[i].path;
+    const p = routes[i].path || routes[i];
     const a = p[0];
     const b = p[p.length - 1];
     const direct = Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
-    if ((p.length - 1) - direct < 2) continue;
+    const savings = (p.length - 1) - direct;
+    if (savings < 2) continue;
     const minR = Math.min(a.r, b.r);
     const maxR = Math.max(a.r, b.r);
     const minC = Math.min(a.c, b.c);
     const maxC = Math.max(a.c, b.c);
+
     for (let j = 0; j < routes.length; j += 1) {
       if (i === j) continue;
-      const other = routes[j].path;
+      const other = routes[j].path || routes[j];
       for (let k = 1; k < other.length - 1; k += 1) {
         const pt = other[k];
-        const isStraight = (other[k - 1].r === pt.r && other[k + 1].r === pt.r)
-          || (other[k - 1].c === pt.c && other[k + 1].c === pt.c);
-        if (isStraight && pt.r >= minR && pt.r <= maxR && pt.c >= minC && pt.c <= maxC) {
-          return true;
+        const isHoriz = other[k - 1].r === pt.r && other[k + 1].r === pt.r;
+        const isVert = other[k - 1].c === pt.c && other[k + 1].c === pt.c;
+        if (!isHoriz && !isVert) continue;
+        if (pt.r >= minR && pt.r <= maxR && pt.c >= minC && pt.c <= maxC) {
+          hasOpportunity = true;
+          const strictPerp = (isHoriz && a.r !== b.r && a.r < pt.r && b.r > pt.r)
+            || (isHoriz && a.r !== b.r && b.r < pt.r && a.r > pt.r)
+            || (isVert && a.c !== b.c && a.c < pt.c && b.c > pt.c)
+            || (isVert && a.c !== b.c && b.c < pt.c && a.c > pt.c);
+          const effectiveSavings = strictPerp ? savings : Math.max(2, savings - 1);
+          if (effectiveSavings > maxSavings) maxSavings = effectiveSavings;
+          const ck = cellKey(pt.r, pt.c);
+          if (strictPerp && !seenCross.has(ck)) {
+            seenCross.add(ck);
+            crossingCells.push({ r: pt.r, c: pt.c });
+          }
         }
       }
     }
   }
-  return false;
+
+  return { hasOpportunity, maxSavings, crossingCells };
+}
+
+/**
+ * Construct a guaranteed-valid interleaved non-planar BRIDGE crossing seed on size >= 6:
+ *  - Pair 0: 4-tile straight interior corridor (horizontal or vertical)
+ *  - Pair 1: disjoint 7-to-9-tile wrap-around connecting two opposite-side anchors directly
+ *    across Pair 0's interior — 100% 0-tool solvable via the wrap, while 1 BRIDGE cuts a
+ *    dramatic 3-tile direct overpass saving 4-6 tiles!
+ */
+function buildInterleavedCrossingPair(size, rng) {
+  if (size < 6) return null;
+  const horizontal = rng() < 0.5;
+  const midChoices = [];
+  for (let m = 1; m <= size - 2; m += 1) midChoices.push(m);
+  const mid = midChoices[Math.floor(rng() * midChoices.length)];
+  const wrapFar = rng() < 0.5;
+  const corridorLen = 4;
+
+  let p0;
+  let p1;
+
+  if (wrapFar) {
+    const startChoices = [];
+    for (let s = 0; s <= size - (corridorLen + 1); s += 1) startChoices.push(s);
+    const s = startChoices[Math.floor(rng() * startChoices.length)];
+    const wrapIdx = s + corridorLen;
+    const anchorOffset = rng() < 0.65 ? 1 : 2;
+    const anchorIdx = s + anchorOffset;
+    p0 = [];
+    for (let k = 0; k < corridorLen; k += 1) {
+      p0.push(horizontal ? { r: mid, c: s + k } : { r: s + k, c: mid });
+    }
+    p1 = [];
+    for (let c = anchorIdx; c <= wrapIdx; c += 1) {
+      p1.push(horizontal ? { r: mid - 1, c } : { r: c, c: mid - 1 });
+    }
+    p1.push(horizontal ? { r: mid, c: wrapIdx } : { r: wrapIdx, c: mid });
+    for (let c = wrapIdx; c >= anchorIdx; c -= 1) {
+      p1.push(horizontal ? { r: mid + 1, c } : { r: c, c: mid + 1 });
+    }
+  } else {
+    const startChoices = [];
+    for (let s = 1; s <= size - corridorLen; s += 1) startChoices.push(s);
+    const s = startChoices[Math.floor(rng() * startChoices.length)];
+    const wrapIdx = s - 1;
+    const anchorOffset = rng() < 0.65 ? 2 : 1;
+    const anchorIdx = s + anchorOffset;
+    p0 = [];
+    for (let k = 0; k < corridorLen; k += 1) {
+      p0.push(horizontal ? { r: mid, c: s + k } : { r: s + k, c: mid });
+    }
+    p1 = [];
+    for (let c = anchorIdx; c >= wrapIdx; c -= 1) {
+      p1.push(horizontal ? { r: mid - 1, c } : { r: c, c: mid - 1 });
+    }
+    p1.push(horizontal ? { r: mid, c: wrapIdx } : { r: wrapIdx, c: mid });
+    for (let c = wrapIdx; c <= anchorIdx; c += 1) {
+      p1.push(horizontal ? { r: mid + 1, c } : { r: c, c: mid + 1 });
+    }
+  }
+
+  return [
+    { path: p0, turns: 0, dist: corridorLen - 1 },
+    { path: p1, turns: 2, dist: 2 },
+  ];
 }
 
 /**
  * Carve `pairCount` guaranteed disjoint, non-crossing twisting solution paths
  * on a `size x size` grid while preserving interior free cells for multi-exit breaches
- * and rewarding BRIDGE crossing shortcut layouts on 6x6 and 7x7 boards.
+ * and actively generating thrilling interleaved BRIDGE crossing topologies on 6x6 / 7x7
+ * and `crossing_night` boards (still 100% 0-tool disjoint solvable!).
  * Returns array of paths, where each path is `[{ r, c }, ...]` of length >= 4
  * with endpoints at Manhattan distance >= 2.
  */
-function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3, minInteriorOverride = null) {
+function carveDisjointRoutes(
+  size,
+  pairCount,
+  rng,
+  minFreeCells = 3,
+  minInteriorOverride = null,
+  { preferCrossing = false, crossingWeight = 1 } = {},
+) {
   const minLen = size <= 5 ? 4 : (size === 6 && pairCount >= 4 ? 4 : 5);
   const maxLen = size <= 5
     ? 6
@@ -1599,12 +1808,28 @@ function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3, minInterior
     }
   }
 
+  const seededCrossingAttempts = (preferCrossing && size >= 6 && pairCount >= 2)
+    ? (crossingWeight >= 2 ? 44 : 28)
+    : 0;
+
   for (let attempt = 0; attempt < 96; attempt += 1) {
     const used = new Set();
     const routes = [];
     let ok = true;
 
-    for (let p = 0; p < pairCount; p += 1) {
+    let startPairIdx = 0;
+    if (attempt < seededCrossingAttempts) {
+      const seedPair = buildInterleavedCrossingPair(size, rng);
+      if (seedPair) {
+        for (const rt of seedPair) {
+          rt.path.forEach((cell) => used.add(cellKey(cell.r, cell.c)));
+          routes.push(rt);
+        }
+        startPairIdx = 2;
+      }
+    }
+
+    for (let p = startPairIdx; p < pairCount; p += 1) {
       const candidates = shuffled(
         allCells.filter((cell) => !used.has(cellKey(cell.r, cell.c))),
         rng,
@@ -1706,7 +1931,12 @@ function carveDisjointRoutes(size, pairCount, rng, minFreeCells = 3, minInterior
         ? 30
         : -120;
     const zeroToolBonusScore = zeroToolInteriorCount > 0 ? 110 + Math.min(3, zeroToolInteriorCount) * 10 : -90;
-    const bridgeChokepointBonus = (size >= 6 && hasBridgeShortcutOpportunity(routes)) ? 75 : 0;
+    const crossing = size >= 6 ? evaluateBridgeCrossingMetrics(routes) : { hasOpportunity: false, maxSavings: 0 };
+    const bridgeChokepointBonus = crossing.maxSavings >= 4
+      ? (crossingWeight >= 2 ? 220 : 140)
+      : crossing.hasOpportunity
+        ? (crossingWeight >= 2 ? 120 : 75)
+        : 0;
     const score = minDist * 6 + totalTurns * 3 + freeScore + interiorBonus + zeroToolBonusScore + bridgeChokepointBonus;
 
     if (score > bestScore) {
@@ -2430,6 +2660,7 @@ export function buildUnderMapPuzzle({
   storyEdge = null,
   storyPrep = null,
   deductionBonusTool = null,
+  pinnedLabels = null,
 } = {}) {
   const m = normalizeUnderMap(map);
   const unmappedCount = m.relations.filter((rel) => {
@@ -2455,6 +2686,7 @@ export function buildUnderMapPuzzle({
     storyEdge: normalizedStoryEdge,
     storyPrep: normalizedStoryPrep,
     deductionBonusTool: normalizedDeductionTool,
+    pinnedLabels,
   });
   const bonusRelayFromClues = Boolean(mode === 'story' && toolDetails.bonusRelayFromClues);
 
@@ -2530,13 +2762,18 @@ export function buildUnderMapPuzzle({
         size: spec.size,
       });
 
+  const preferCrossing = spec.size >= 6 || dailyModifier === 'crossing_night';
+  const crossingWeight = dailyModifier === 'crossing_night' ? 2 : 1;
   const routes = carveDisjointRoutes(
     spec.size,
     selectedPairs.length,
     rng,
     effectiveBreachCount + 2,
     effectiveBreachCount,
+    { preferCrossing, crossingWeight },
   );
+  const crossingMetrics = evaluateBridgeCrossingMetrics(routes);
+  const hasCrossingOpportunity = Boolean(crossingMetrics.hasOpportunity);
 
   const pairs = selectedPairs.map((pair, idx) => {
     const route = routes[idx];
@@ -2642,7 +2879,7 @@ export function buildUnderMapPuzzle({
   }
 
   // Place Signal Relays on interior route cells (non-anchor) BEFORE barricades so 6x6/7x7
-  // chokepoint barricades can flank Signal Relays & corridors for rewarding CLEAR shortcuts!
+  // chokepoint barricades can flank Signal Relays & corridors for rewarding CLEAR/BRIDGE plays!
   let relaysPlaced = 0;
   const relayCoords = [];
   const interiorCells = [];
@@ -2654,7 +2891,14 @@ export function buildUnderMapPuzzle({
       }
     }
   });
-  for (const pt of shuffled(interiorCells, rng)) {
+  const crossingRelayCandidates = (crossingMetrics.crossingCells || []).filter(
+    (pt) => !anchorSet.has(cellKey(pt.r, pt.c)),
+  );
+  const relayCandidateOrder = [
+    ...shuffled(crossingRelayCandidates, rng),
+    ...shuffled(interiorCells, rng),
+  ];
+  for (const pt of relayCandidateOrder) {
     if (relaysPlaced >= effectiveRelayCount) break;
     const k = cellKey(pt.r, pt.c);
     if (usedSpecial.has(k)) continue;
@@ -2754,6 +2998,9 @@ export function buildUnderMapPuzzle({
     deductionBonusLabel,
     dailyModifier,
     dailyModifierLabel,
+    dailyBonusAppliedLabel: mode === 'story' ? (toolDetails.dailyBonusLabel || null) : null,
+    dailyBonusGrantedTool: mode === 'story' ? (toolDetails.dailyBonusGrantedTool || null) : null,
+    hasCrossingOpportunity,
     bonusRelayFromClues,
     everClaimedLandmark: false,
     awaitingRescueDecision: false,
@@ -4185,6 +4432,11 @@ export function serializePuzzleState(puzzle) {
       : null,
     dailyModifier: normDailyMod,
     dailyModifierLabel: dailyModObj ? (puzzle.dailyModifierLabel || dailyModObj.label) : null,
+    dailyBonusAppliedLabel: typeof puzzle.dailyBonusAppliedLabel === 'string' && puzzle.dailyBonusAppliedLabel.trim()
+      ? puzzle.dailyBonusAppliedLabel.trim()
+      : null,
+    dailyBonusGrantedTool: normalizeToolId(puzzle.dailyBonusGrantedTool),
+    hasCrossingOpportunity: Boolean(puzzle.hasCrossingOpportunity),
   };
 }
 
@@ -4381,6 +4633,11 @@ export function restorePuzzleState(saved) {
         ? raw.dailyModifierLabel.trim()
         : dailyModObj.label)
       : null,
+    dailyBonusAppliedLabel: typeof raw.dailyBonusAppliedLabel === 'string' && raw.dailyBonusAppliedLabel.trim()
+      ? raw.dailyBonusAppliedLabel.trim()
+      : null,
+    dailyBonusGrantedTool: normalizeToolId(raw.dailyBonusGrantedTool),
+    hasCrossingOpportunity: Boolean(raw.hasCrossingOpportunity),
     bonusRelayFromClues: Boolean(raw.bonusRelayFromClues),
     everClaimedLandmark: Boolean(raw.everClaimedLandmark || Object.keys(claimedByRival).length > 0),
     cells,

@@ -541,10 +541,10 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper with unified The Under-Map name
+    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper with non-breaking Under-Map
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools for The Under-Map.');
+    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools for The Under\u2011Map.');
     expect(getAllText(tree).join(' ')).not.toContain('Under-Map tools');
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
 
@@ -572,28 +572,31 @@ describe('CaseFileScreen', () => {
     // First-pin atmospheric caption appears beneath newly revealed tool pills on Issue 01
     expect(tree.root.findByProps({ testID: 'undermap-first-pin-context' })).toBeTruthy();
 
-    // CaseFile 2-line tool pills enforce >= 46px touch height
+    // Compact sticky tool bar pills stay crisp & readable while keeping bar <= 46px
     const pillStyle = StyleSheet.flatten(
       typeof freezePill.props.style === 'function'
         ? freezePill.props.style({ pressed: false })
         : freezePill.props.style,
     );
-    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(46);
+    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(38);
 
-    // Tapping a pill before entering Under-Map shows unified The Under-Map / Crimson Drift copy with crisp #F4F0FF contrast
+    // Tapping a pill before entering Under-Map shows unified non-breaking Under-Map / Crimson Drift copy
+    const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
     act(() => {
       purgePill.props.onPress();
     });
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
-    expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under-Map.');
+    expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under\u2011Map.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
 
-    // Scrolling > 40px auto-dismisses the expanded tool tooltip cleanly
+    // Scrolling > 40px after tap grace window auto-dismisses the expanded tool tooltip cleanly
+    tooltipNowSpy.mockReturnValue(2300);
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
     act(() => {
       scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 65 } } });
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
+    tooltipNowSpy.mockRestore();
 
     // Smart overflow via getFragmentToolGrant: 2nd person clue overflows cleanly into BRIDGE
     const overflowFb = reader.props.resolveClueToolFeedback({
@@ -624,7 +627,7 @@ describe('CaseFileScreen', () => {
       });
     });
     expect(
-      getAllText(tree).some((t) => t.includes('tactical tools unlock on The Under-Map')),
+      getAllText(tree).some((t) => t.includes('tactical tools unlock on The Under\u2011Map')),
     ).toBe(true);
 
     act(() => tree.unmount());
@@ -683,7 +686,7 @@ describe('CaseFileScreen', () => {
     act(() => secondMount.tree.unmount());
   });
 
-  test('live-refreshes Part C mapped truths inside collapsed Case Recap strip and hides Under-Map tool bar on Theory Board chapters', () => {
+  test('live-refreshes Part C mapped truths inside collapsed Case Recap strip, hides tool bar & Under-Map Deduction, and tags clue notes THEORY EVIDENCE PINNED', () => {
     const stalePartATruth = 'Old Part A truth from the initial envelope.';
     const freshPartBTruth = 'Fresh Part B truth from the Civic Archive ledger gap.';
     const { tree } = mountCaseFile({
@@ -694,7 +697,7 @@ describe('CaseFileScreen', () => {
           chapter: 1,
           subchapter: 3,
           branchingNarrative: SAMPLE_BRANCHING,
-          fragments: [],
+          fragments: [{ label: 'Civic Seal', kind: 'symbol', phrase: 'black envelope' }],
           relations: [],
           echoes: [{ nodeRef: stalePartATruth, line: 'Stale echo.' }],
         },
@@ -725,6 +728,25 @@ describe('CaseFileScreen', () => {
     expect(reader.props.hideHistoryStrip).toBe(true);
     expect(reader.props.mappedEchoTruths[0].nodeRef).toBe(freshPartBTruth);
 
+    // Tapping a clue on Part C shows THEORY EVIDENCE PINNED (NOT +1 PURGE TOOL!)
+    act(() => {
+      reader.props.onObservationChange({
+        phrase: 'black envelope',
+        evidenceCard: 'Civic Seal',
+        note: 'Matches the archive stamp.',
+        kind: 'phenomenon',
+        isFragment: true,
+      });
+    });
+    expect(getAllText(tree)).toContain('THEORY EVIDENCE PINNED');
+    expect(getAllText(tree)).not.toContain('PHENOMENON · +1 PURGE TOOL');
+
+    // Completing Choice 2 on Part C does NOT render Under-Map Detective Deduction card
+    act(() => {
+      reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2A', path: '1A-2A', evidence: [] });
+    });
+    expect(tree.root.findAllByProps({ testID: 'deduce-the-lead-card' })).toHaveLength(0);
+
     // Tapping expands and displays newest Part B mapped truth instead of stale Part A echo
     act(() => {
       toggle.props.onPress();
@@ -734,7 +756,53 @@ describe('CaseFileScreen', () => {
     act(() => tree.unmount());
   });
 
-  test('does NOT pre-credit Scene 3 unpinned clues on handleBranchingComplete and backfills only on Descend into the Under-Map', () => {
+  test('renders Issue 02 YOUR READING HELD TRUE beliefVerdict card permanently visible at opacity 1 (never stuck invisible)', () => {
+    const { tree } = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '002A',
+        chapter: 2,
+        storyMeta: {
+          caseNumber: '002A',
+          chapter: 2,
+          subchapter: 1,
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [],
+          relations: [],
+          beliefResolution: {
+            correct: true,
+            resolvesChapter: 1,
+            line: 'Marden keeps its own ledger.',
+          },
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        chapter: 2,
+        subchapter: 1,
+        activeCaseNumber: '002A',
+        underMap: {
+          fragments: [],
+          nodes: [],
+          theories: [
+            {
+              chapter: 1,
+              label: 'The city wrote the letter itself',
+              verdict: { correct: true, line: 'Marden keeps its own ledger.' },
+            },
+          ],
+          foil: { presence: 0 },
+        },
+      }),
+    });
+
+    const verdictCard = tree.root.findByProps({ testID: 'belief-verdict-card' });
+    const verdictStyle = StyleSheet.flatten(verdictCard.props.style);
+    expect(verdictStyle.opacity).toBe(1);
+    expect(getAllText(tree).join(' ')).toContain('YOUR READING HELD TRUE');
+    act(() => tree.unmount());
+  });
+
+  test('does NOT pre-credit Scene 3 unpinned clues on handleBranchingComplete and records ONLY player-tapped pinnedClueLabels before backfill on Descend', () => {
+    const campaignStartedAt = '2026-12-27T20:30:00.000Z';
     const { tree, handlers } = mountCaseFile({
       activeCase: makeCase({
         storyMeta: {
@@ -749,9 +817,19 @@ describe('CaseFileScreen', () => {
           relations: [],
         },
       }),
+      storyCampaign: makeStoryCampaign({ startedAt: campaignStartedAt }),
     });
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
+
+    // Tap ONLY Clue #1 ('Cold wax seal'), intentionally skipping 'Cannery rain'
+    act(() => {
+      reader.props.onExamineFragment({
+        label: 'Cold wax seal',
+        kind: 'symbol',
+        phrase: 'black envelope',
+      });
+    });
 
     // Choice 2 reveals Scene 3 -> onComplete fires, but MUST NOT backfill unpinned Scene 3 fragments yet
     act(() => {
@@ -762,14 +840,19 @@ describe('CaseFileScreen', () => {
         evidence: [],
       });
     });
-    expect(handlers.onIngestFragments).not.toHaveBeenCalled();
+    expect(handlers.onIngestFragments).toHaveBeenCalledTimes(1);
 
-    // Pressing "Descend into the Under-Map" performs the path backfill right before navigation
+    // Pressing "Descend into the Under-Map" snapshots ONLY player-tapped pinnedClueLabels BEFORE backfilling!
     act(() => {
       findButton(tree, 'Descend into the Under-Map').props.onPress();
     });
-    expect(handlers.onIngestFragments).toHaveBeenCalledTimes(1);
+    expect(handlers.onIngestFragments).toHaveBeenCalledTimes(2);
     expect(handlers.onProceedToPuzzle).toHaveBeenCalledTimes(1);
+    expect(globalThis.__DEAD_LETTERS_CASE_PERKS__['001A'].pinnedClueLabels).toEqual(['cold wax seal']);
+    expect(globalThis.__DEAD_LETTERS_PINNED_CLUES__).toEqual({
+      startedAt: campaignStartedAt,
+      labels: ['cold wax seal'],
+    });
 
     act(() => tree.unmount());
   });
@@ -909,18 +992,20 @@ describe('CaseFileScreen', () => {
     expect(cardStyle.borderBottomLeftRadius).toBe(0);
     expect(cardStyle.borderBottomRightRadius).toBe(0);
 
-    // Top 16px dark scroll-fade mask mounts below sticky header/tool strip
+    // Top 20px dark scroll-fade mask mounts below sticky header/tool strip
     const topFade = tree.root.findByProps({ testID: 'casefile-top-scroll-fade' });
-    expect(StyleSheet.flatten(topFade.props.style).height).toBe(16);
+    expect(StyleSheet.flatten(topFade.props.style).height).toBe(20);
 
-    // Auto-dismisses on scrolling > 40px
+    // Auto-dismisses on scrolling > 40px after tap grace window
+    nowSpy.mockReturnValue(1250);
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
     act(() => {
       scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 55 } } });
     });
     expect(tree.root.findAllByProps({ testID: 'clue-observation-toast' })).toHaveLength(0);
 
-    // Re-open as Detective Note, then auto-dismiss via outside tap (> 80ms after clue tap)
+    // Re-open as Detective Note, then auto-dismiss via outside tap (> 180ms after clue tap)
+    nowSpy.mockReturnValue(1400);
     act(() => {
       reader.props.onObservationChange({
         phrase: 'black paper, heavy stock',
@@ -931,7 +1016,7 @@ describe('CaseFileScreen', () => {
     });
     expect(getAllText(tree)).toContain('DETECTIVE NOTE · OPTIONAL');
 
-    nowSpy.mockReturnValue(1200);
+    nowSpy.mockReturnValue(1700);
     act(() => {
       tree.root.findByProps({ testID: 'casefile-outside-tap-catcher' }).props.onPress();
     });

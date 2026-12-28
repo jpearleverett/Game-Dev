@@ -414,7 +414,7 @@ export default function SealMicroMap({
             color={solved ? COLORS.amberLight : COLORS.underCyan}
           />
           <Text style={[styles.kicker, solved && styles.kickerSolved]}>
-            {solved ? 'SEAL LOCKED' : 'TRACE THE UNDER-MAP · 3×3'}
+            {solved ? 'SEAL LOCKED' : 'TRACE THE UNDER\u2011MAP · 3×3'}
           </Text>
         </View>
 
@@ -436,8 +436,8 @@ export default function SealMicroMap({
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
         {solved
-          ? (blockedCreep ? '✦ CRIMSON BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
-          : 'Drag A to A to cut off Crimson Drift.'}
+          ? (blockedCreep ? '✦ CRIMSON DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
+          : 'Crimson Drift claims 2 tiles per lock (1→2). Drag A to A across 1 to wall it off!'}
       </Text>
 
       <View
@@ -460,6 +460,7 @@ export default function SealMicroMap({
                 const isBarricade = BARRICADE_KEYS.has(k);
                 const isSpark = k === SPARK_KEY;
                 const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
+                const isSparkStep2 = !solved && k === END_KEY && !pathKeys.has(SPARK_TARGET_KEY);
                 const inPath = pathKeys.has(k);
                 const isTip = !solved && tipKey === k;
                 return (
@@ -470,6 +471,7 @@ export default function SealMicroMap({
                       isBarricade && styles.cellBarricade,
                       isSpark && styles.cellSparkBg,
                       isSparkTarget && styles.cellSparkTarget,
+                      isSparkStep2 && styles.cellSparkTarget,
                       inPath && !isEndpointKey(k) && styles.cellLit,
                       inPath && solved && styles.cellSolved,
                       isTip && styles.cellTip,
@@ -513,7 +515,7 @@ export default function SealMicroMap({
           ))}
         </View>
 
-        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Drift + east 1-> arrow (zIndex 2) */}
+        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Drift + east 1->2 badges (zIndex 2) */}
         <View style={[StyleSheet.absoluteFill, styles.layerBadges]} pointerEvents="none">
           {[0, 1, 2].map((r) => (
             <View key={r} style={styles.row}>
@@ -524,6 +526,7 @@ export default function SealMicroMap({
                 const isBarricade = BARRICADE_KEYS.has(k);
                 const isSpark = k === SPARK_KEY;
                 const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
+                const showStep2Danger = !solved && isEnd && !pathKeys.has(SPARK_TARGET_KEY);
                 const inPath = pathKeys.has(k);
 
                 return (
@@ -533,12 +536,18 @@ export default function SealMicroMap({
                         style={[
                           styles.endpointBadge,
                           (inPath || solved) && styles.endpointBadgeActive,
+                          showStep2Danger && styles.endpointBadgeThreat,
                         ]}
                       >
                         <Text style={styles.endpointLetter}>A</Text>
                         <Text style={styles.endpointCaption} numberOfLines={1}>
                           {isStart ? 'Cold Wax' : 'Silver Ink'}
                         </Text>
+                        {showStep2Danger ? (
+                          <View testID="micro-spark-step2" style={styles.step2CornerBadge}>
+                            <Text style={styles.sparkStepText}>2</Text>
+                          </View>
+                        ) : null}
                       </View>
                     ) : isBarricade ? (
                       <View style={styles.barricadeInner}>
@@ -782,6 +791,23 @@ const styles = StyleSheet.create({
   endpointBadgeActive: {
     backgroundColor: '#2A2215',
     borderColor: '#F1C572',
+  },
+  endpointBadgeThreat: {
+    borderColor: '#EF4444',
+    borderStyle: 'dashed',
+  },
+  step2CornerBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: '#DC2626',
+    borderWidth: 1,
+    borderColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   endpointLetter: {
     fontFamily: FONTS.monoBold,

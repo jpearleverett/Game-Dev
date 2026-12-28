@@ -76,6 +76,7 @@ const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const CURRENT_STREAK_KEY = 'undermap_current_streak_v1';
 const BEST_STREAK_KEY = 'undermap_best_streak_v1';
 const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
@@ -100,7 +101,7 @@ const PRIMER_ROWS = [
     icon: 'flare',
     color: '#FF5A79',
     title: 'Crimson Drift',
-    body: 'Locking a line walls off Crimson Drift and makes arrows pivot immediately.',
+    body: 'Crimson Drift claims 2 tiles per lock along the red 1→2 arrows. Locking a line walls it off and makes arrows pivot immediately.',
   },
   {
     id: 'tools',
@@ -279,11 +280,55 @@ function recordDailyCompletedDate(dayKey) {
   }
 }
 
-function recordMasteryStreak(isCleanWin) {
+function isDailyBonusConsumedToday(dayKey) {
+  if (!dayKey) return false;
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.__DEAD_LETTERS_DAILY_CONSUMED__ === dayKey) {
+      return true;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      return globalThis.localStorage.getItem(DAILY_BONUS_CONSUMED_KEY) === dayKey;
+    }
+  } catch (_e) {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function markDailyBonusConsumed(dayKey) {
+  if (!dayKey) return;
+  try {
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_DAILY_CONSUMED__ = String(dayKey);
+      if (globalThis.localStorage) {
+        globalThis.localStorage.setItem(DAILY_BONUS_CONSUMED_KEY, String(dayKey));
+      }
+    }
+    AsyncStorage.setItem(DAILY_BONUS_CONSUMED_KEY, String(dayKey)).catch(() => {});
+  } catch (_e) {
+    // ignore storage errors
+  }
+}
+
+function clearDailyBonusConsumed() {
+  try {
+    if (typeof globalThis !== 'undefined') {
+      delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.removeItem(DAILY_BONUS_CONSUMED_KEY);
+      }
+    }
+    AsyncStorage.removeItem(DAILY_BONUS_CONSUMED_KEY).catch(() => {});
+  } catch (_e) {
+    // ignore storage errors
+  }
+}
+
+function recordMasteryStreak(isGoldWin) {
   try {
     const prevCurrent = readCounterSync(CURRENT_STREAK_KEY);
     const prevBest = readCounterSync(BEST_STREAK_KEY);
-    const nextCurrent = isCleanWin ? prevCurrent + 1 : 0;
+    const nextCurrent = isGoldWin ? prevCurrent + 1 : 0;
     const nextBest = Math.max(prevBest, nextCurrent);
     writeCounterValue(CURRENT_STREAK_KEY, nextCurrent);
     writeCounterValue(BEST_STREAK_KEY, nextBest);
@@ -559,6 +604,10 @@ export default function UnderMapScreen({ navigation, route }) {
     () => (asPuzzle ? deriveDeductionBonusTool(route?.params, progress?.storyCampaign, gateCaseNumber, casePerks) : null),
     [asPuzzle, casePerks, gateCaseNumber, progress?.storyCampaign, route?.params],
   );
+  const pinnedLabels = useMemo(
+    () => (asPuzzle && Array.isArray(casePerks?.pinnedClueLabels) ? casePerks.pinnedClueLabels : null),
+    [asPuzzle, casePerks],
+  );
 
   const formatRivalMessage = useCallback((msg) => {
     if (!msg) return '';
@@ -577,8 +626,9 @@ export default function UnderMapScreen({ navigation, route }) {
     [progress?.storyCampaign?.underMap],
   );
   const remainingStoryRelations = useMemo(() => undiscoveredRelationCount(map), [map]);
-  const dailyBonus = useMemo(() => pendingProbeBonus(map), [map]);
   const todayKey = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const rawDailyBonus = useMemo(() => pendingProbeBonus(map), [map]);
+  const dailyBonus = isDailyBonusConsumedToday(todayKey) ? 0 : rawDailyBonus;
   const hasUnresolvedDailyStir = Boolean(
     !asPuzzle && map.dailyStir && !map.dailyStir.resolved,
   );
@@ -616,12 +666,14 @@ export default function UnderMapScreen({ navigation, route }) {
       storyEdge: asPuzzle ? storyEdge : null,
       storyPrep: asPuzzle ? storyPrep : null,
       deductionBonusTool: asPuzzle ? deductionBonusTool : null,
+      pinnedLabels: asPuzzle ? pinnedLabels : null,
     });
     initialPairsRef.current = cloneCanonicalPairs(built.pairs);
     return built;
   });
 
   const [inspectedAnchor, setInspectedAnchor] = useState(null);
+  const [expandedAnchor, setExpandedAnchor] = useState(null);
   const [revealedTruths, setRevealedTruths] = useState(() => (
     initialRestoredRef.current ? deriveRevealedTruths(initialRestoredRef.current) : []
   ));
@@ -636,6 +688,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [primerDismissed, setPrimerDismissed] = useState(false);
   const [legendVisible, setLegendVisible] = useState(false);
   const [retryConfirmVisible, setRetryConfirmVisible] = useState(false);
+  const [undoConfirmVisible, setUndoConfirmVisible] = useState(false);
   const [feedNotice, setFeedNotice] = useState(null);
   const [finishBanner, setFinishBanner] = useState(null);
   const [lockedPulsePairId, setLockedPulsePairId] = useState(null);
@@ -644,9 +697,12 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const showPrimer = !primerDismissed && !(progress?.seenLessons || {}).underMapBriefing;
 
-  const lockedRecordedRef = useRef(new Set(
-    initialRestoredRef.current ? Object.keys(initialRestoredRef.current.lockedPaths || {}) : [],
-  ));
+  const lockedRecordedRef = useRef(new Set([
+    ...(initialRestoredRef.current ? Object.keys(initialRestoredRef.current.lockedPaths || {}) : []),
+    ...((map.connections || [])
+      .filter((c) => c && !c.unresolvedReading && !c.foilClaimed && c.a && c.b)
+      .map((c) => [c.a, c.b].sort().join('::'))),
+  ]));
   const descentRecordedRef = useRef(false);
   const cancelledHoldRef = useRef(false);
   const userActedRef = useRef(false);
@@ -697,11 +753,13 @@ export default function UnderMapScreen({ navigation, route }) {
           const nextEdge = deriveStoryEdge(progress?.storyCampaign, gateCaseNumber, loadedPerks);
           const nextPrep = deriveStoryPrep(progress?.storyCampaign, gateCaseNumber, loadedPerks);
           const nextDeduction = deriveDeductionBonusTool(route?.params, progress?.storyCampaign, gateCaseNumber, loadedPerks);
+          const nextPinnedLabels = Array.isArray(loadedPerks.pinnedClueLabels) ? loadedPerks.pinnedClueLabels : null;
           const cur = puzzleRef.current;
           if (
             nextEdge !== (cur.storyEdge || null)
             || nextPrep !== (cur.storyPrep || null)
             || nextDeduction !== (cur.deductionBonusTool || null)
+            || nextPinnedLabels !== null
           ) {
             const rebuilt = buildUnderMapPuzzle({
               map: initialMapRef.current,
@@ -714,6 +772,7 @@ export default function UnderMapScreen({ navigation, route }) {
               storyEdge: nextEdge,
               storyPrep: nextPrep,
               deductionBonusTool: nextDeduction,
+              pinnedLabels: nextPinnedLabels,
             });
             initialPairsRef.current = cloneCanonicalPairs(rebuilt.pairs);
             puzzleRef.current = rebuilt;
@@ -833,6 +892,7 @@ export default function UnderMapScreen({ navigation, route }) {
       triggerSuccess();
       audio?.playReveal?.();
       setFeedNotice(null);
+      setUndoConfirmVisible(false);
       const relaySkippedFreeze = Boolean(
         next.lastEvent?.relaySkippedFreezeCooldown
         || next.relaySkippedFreezeCooldown
@@ -850,13 +910,6 @@ export default function UnderMapScreen({ navigation, route }) {
           color: COLORS.underCyan,
           icon: 'lightning-bolt',
         }, 3600);
-      } else if (newlyContained) {
-        flashFeedNotice({
-          kicker: '✦ RIVAL CONTAINED',
-          body: 'Crimson breach walled off cleanly. Finish the remaining pairs!',
-          color: COLORS.amberLight,
-          icon: 'shield-check-outline',
-        }, 3000);
       }
       newlyLocked.forEach((pairId) => {
         const pair = next.pairs.find((p) => p.pairId === pairId);
@@ -873,14 +926,21 @@ export default function UnderMapScreen({ navigation, route }) {
               revelation: pair.revelation,
               scope: pair.scope,
               relayAwarded: next.lastEvent?.relayAwarded || null,
+              containedOnLock: newlyContained,
             },
             ...list,
           ];
         });
         setInspectedAnchor(null);
 
-        if (pair.isStoryRelation && !lockedRecordedRef.current.has(pairId)) {
+        const endpointKey = pair.aId && pair.bId ? [pair.aId, pair.bId].sort().join('::') : null;
+        if (
+          pair.isStoryRelation
+          && !lockedRecordedRef.current.has(pairId)
+          && (!endpointKey || !lockedRecordedRef.current.has(endpointKey))
+        ) {
           lockedRecordedRef.current.add(pairId);
+          if (endpointKey) lockedRecordedRef.current.add(endpointKey);
           resolveUnderMapReading?.(pair.aId, pair.bId, null, { settlesDailyStir: !asPuzzle });
           analytics.logEvent('node_revealed', {
             mode: boardMode,
@@ -933,6 +993,8 @@ export default function UnderMapScreen({ navigation, route }) {
 
     // Trigger 1400ms (260ms reducedMotion) Golden Victory / Scarred Beat before Summary opens!
     if (prev.status === 'playing' && next.status !== 'playing') {
+      setUndoConfirmVisible(false);
+      setRetryConfirmVisible(false);
       if (next.status === 'mastery') {
         audio?.playVictory?.();
         setFinishBanner({
@@ -953,7 +1015,8 @@ export default function UnderMapScreen({ navigation, route }) {
         const earnedPurist = Boolean(
           next.puristBonus ?? ((next.toolsUsed || 0) === 0 && (next.undosUsed || 0) === 0 && !next.everClaimedLandmark),
         );
-        recordMasteryStreak(earnedGold || nextRivalCount === 0);
+        // BEST STREAK counts strictly true Gold / 0-claim runs (non-Gold clears reset streak cleanly!)
+        recordMasteryStreak(earnedGold);
         if (earnedGold) {
           setFlawlessMasteryCount((prevCount) => {
             const nextCount = prevCount + 1;
@@ -975,15 +1038,21 @@ export default function UnderMapScreen({ navigation, route }) {
           text: 'CASE SEALED · SCARRED',
         });
       } else {
-        recordMasteryStreak(true);
+        recordMasteryStreak(false);
         setFinishBanner({
           tone: 'complete',
           text: '✦ DISTRICT MAPPED · TRUTHS SURFACED!',
         });
       }
 
+      // Mark today's banked Daily Drift bonus consumed once spent on a completed Story board
+      if (asPuzzle && (dailyBonus > 0 || Boolean(next.dailyBonusAppliedLabel))) {
+        markDailyBonusConsumed(todayKey);
+      }
+
       // Settle today's Daily Stir on freeform Daily Grid completion & record daily completed date
       if (!asPuzzle && next.status !== 'scarred') {
+        clearDailyBonusConsumed();
         recordDailyCompletedDate(todayKey);
         const expectedBanked = next.bankedToolLabel || getBankedToolForDailyBonus(dailyBonus).label;
         const firstStory = next.pairs.find((p) => p.isStoryRelation && next.lockedPaths[p.pairId]);
@@ -1086,6 +1155,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const handleToolPress = useCallback((toolId) => {
     triggerSelection();
     setInspectedAnchor(null);
+    setUndoConfirmVisible(false);
     const prev = puzzleRef.current;
     const prevToolsUsed = prev.toolsUsed || 0;
     const changed = applyTransition((cur) => activateTool(cur, toolId));
@@ -1111,7 +1181,7 @@ export default function UnderMapScreen({ navigation, route }) {
     setInspectedAnchor(anchorInfo);
   }, []);
 
-  const handleUndoMove = useCallback(() => {
+  const executeUndoMove = useCallback(() => {
     const prev = puzzleRef.current;
     if (prev.status !== 'playing' || !prev.canUndo) return;
     triggerSelection();
@@ -1122,6 +1192,7 @@ export default function UnderMapScreen({ navigation, route }) {
     setPuzzle(next);
     writeSavedBoard(storageKeyRef.current, next);
     setRetryConfirmVisible(false);
+    setUndoConfirmVisible(false);
     setInspectedAnchor(null);
     setRevealedTruths(deriveRevealedTruths(next));
     flashFeedNotice({
@@ -1131,6 +1202,24 @@ export default function UnderMapScreen({ navigation, route }) {
       icon: 'undo-variant',
     }, 2400);
   }, [flashFeedNotice]);
+
+  const handleUndoMove = useCallback(() => {
+    const prev = puzzleRef.current;
+    if (prev.status !== 'playing' || !prev.canUndo) return;
+    const parForBoard = Number(prev.parTools ?? (prev.size <= 5 ? 1 : prev.size === 6 ? 2 : 3));
+    const claimedCnt = Object.keys(prev.claimedByRival || {}).length;
+    const goldCurrentlyLive = !prev.everClaimedLandmark
+      && claimedCnt === 0
+      && (prev.undosUsed || 0) === 0
+      && (prev.toolsUsed || 0) <= parForBoard;
+    if (goldCurrentlyLive) {
+      triggerSelection();
+      setRetryConfirmVisible(false);
+      setUndoConfirmVisible((vis) => !vis);
+      return;
+    }
+    executeUndoMove();
+  }, [executeUndoMove]);
 
   const executeRetryBoard = useCallback(() => {
     triggerSelection();
@@ -1142,6 +1231,7 @@ export default function UnderMapScreen({ navigation, route }) {
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
     setRetryConfirmVisible(false);
+    setUndoConfirmVisible(false);
     setSummaryVisible(false);
     setTruthListScroll({ viewportH: 0, contentH: 0, scrollY: 0 });
     setFinishBanner(null);
@@ -1151,6 +1241,7 @@ export default function UnderMapScreen({ navigation, route }) {
     setFeedNotice(null);
     setGenError(null);
     setInspectedAnchor(null);
+    setExpandedAnchor(null);
     setRevealedTruths([]);
     const fresh = buildUnderMapPuzzle({
       map: initialMapRef.current,
@@ -1163,6 +1254,7 @@ export default function UnderMapScreen({ navigation, route }) {
       storyEdge: asPuzzle ? storyEdge : null,
       storyPrep: asPuzzle ? storyPrep : null,
       deductionBonusTool: asPuzzle ? deductionBonusTool : null,
+      pinnedLabels: asPuzzle ? pinnedLabels : null,
       pinnedPairs: asPuzzle && Array.isArray(initialPairsRef.current) && initialPairsRef.current.length > 0
         ? cloneCanonicalPairs(initialPairsRef.current)
         : undefined,
@@ -1177,6 +1269,7 @@ export default function UnderMapScreen({ navigation, route }) {
     deductionBonusTool,
     gateCaseNumber,
     gridDifficulty,
+    pinnedLabels,
     practiceSalt,
     storyEdge,
     storyPrep,
@@ -1188,6 +1281,7 @@ export default function UnderMapScreen({ navigation, route }) {
     const needsConfirm = currentLockedCount >= 1 && puzzleRef.current.status === 'playing';
     if (needsConfirm) {
       triggerSelection();
+      setUndoConfirmVisible(false);
       setRetryConfirmVisible((vis) => !vis);
       return;
     }
@@ -1332,6 +1426,10 @@ export default function UnderMapScreen({ navigation, route }) {
     });
     analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
 
+    if (asPuzzle && (dailyBonus > 0 || Boolean(puzzle.dailyBonusAppliedLabel))) {
+      markDailyBonusConsumed(todayKey);
+    }
+
     removeSavedBoard(storageKeyRef.current);
     const resolvedCaseId = gateCaseId || game.activeCase?.id || getCaseByNumber(gateCaseNumber)?.id || null;
     game.completeLogicPuzzle?.({ caseId: resolvedCaseId, caseNumber: gateCaseNumber, mistakes: claimedPairIds.length });
@@ -1340,6 +1438,7 @@ export default function UnderMapScreen({ navigation, route }) {
     asPuzzle,
     continuing,
     currentChapter,
+    dailyBonus,
     game,
     gateCaseId,
     gateCaseNumber,
@@ -1347,11 +1446,13 @@ export default function UnderMapScreen({ navigation, route }) {
     navigation,
     progress?.storyCampaign?.currentPathKey,
     puzzle.claimedByRival,
+    puzzle.dailyBonusAppliedLabel,
     puzzle.lockedPaths,
     puzzle.pairs,
     puzzle.toolsUsed,
     recordUnderMapDescent,
     recordUnderMapRivalClaim,
+    todayKey,
   ]);
 
   const lockedCount = Object.keys(puzzle.lockedPaths).length;
@@ -1495,7 +1596,7 @@ export default function UnderMapScreen({ navigation, route }) {
     }
     const dist = puzzle.telegraph?.distanceToAnchor;
     if (dist != null && dist <= puzzle.surgeSteps) {
-      return { label: 'LANDMARK IN RANGE', icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
+      return { label: `${puzzle.surgeSteps}/LOCK · IN RANGE`, icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
     }
     const away = dist != null ? dist : puzzle.surgeSteps;
     return {
@@ -1557,12 +1658,21 @@ export default function UnderMapScreen({ navigation, route }) {
         used: false,
       });
     }
+    if (puzzle.dailyBonusAppliedLabel) {
+      chips.push({
+        id: 'daily_bonus',
+        testID: 'daily-bonus-applied-chip',
+        icon: 'calendar-star',
+        text: String(puzzle.dailyBonusAppliedLabel),
+        used: false,
+      });
+    }
     return chips;
   }, [
     lockedCount,
     puzzle.bonusRelayFromClues,
+    puzzle.dailyBonusAppliedLabel,
     puzzle.deductionBonusTool,
-    puzzle.rivalFrozenTurns,
     puzzle.storyEdge,
     puzzle.storyEdgeLabel,
     puzzle.storyPrepLabel,
@@ -1851,6 +1961,36 @@ export default function UnderMapScreen({ navigation, route }) {
             </View>
           </View>
         ) : null}
+
+        {/* Calm Inline Confirmation Before First UNDO Forfeits ★ Gold (>= 44px buttons) */}
+        {undoConfirmVisible ? (
+          <View testID="undo-gold-confirm" style={styles.retryConfirmBar}>
+            <Text style={styles.undoConfirmText}>
+              Undo reverts your last move but ends ★ Gold (Retry keeps Gold).
+            </Text>
+            <View style={styles.retryConfirmActions}>
+              <Pressable
+                onPress={() => {
+                  triggerSelection();
+                  setUndoConfirmVisible(false);
+                }}
+                style={styles.retryCancelBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel undo"
+              >
+                <Text style={styles.retryCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={executeUndoMove}
+                style={styles.retryExecuteBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Confirm undo move"
+              >
+                <Text style={styles.retryExecuteText}>Undo Move</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
       </View>
 
       {/* Center Stage: Illuminated Noir Blueprint Grid */}
@@ -1951,14 +2091,16 @@ export default function UnderMapScreen({ navigation, route }) {
 
         {/* Non-Blocking Live Truth, Rescue Window, Drag Preview, Tool & Deadlock Strip */}
         {activeToolMeta ? (
-          <View style={[styles.feedStrip, { borderColor: `${activeToolMeta.color}66` }]}>
+          <View style={[styles.feedStrip, styles.feedStripFixed, { borderColor: `${activeToolMeta.color}66` }]}>
             <View style={styles.feedHead}>
               <MaterialCommunityIcons name={activeToolMeta.icon} size={14} color={activeToolMeta.color} />
-              <Text style={[styles.feedKicker, { color: activeToolMeta.color }]}>
+              <Text style={[styles.feedKicker, { color: activeToolMeta.color }]} numberOfLines={1}>
                 {activeToolMeta.label} ARMED · TAP HIGHLIGHTED TILE
               </Text>
             </View>
-            <Text style={styles.feedBody}>{truncateWords(formatRivalMessage(activeToolMeta.shortDesc), 112)}</Text>
+            <Text style={styles.feedBody} numberOfLines={2}>
+              {truncateWords(formatRivalMessage(activeToolMeta.shortDesc), 112)}
+            </Text>
           </View>
         ) : awaitingRescue ? (
           <View
@@ -1987,13 +2129,13 @@ export default function UnderMapScreen({ navigation, route }) {
         ) : previewTelegraph?.active && previewThreatWarningText ? (
           <View
             testID="undermap-preview-warning"
-            style={[styles.feedStrip, styles.previewWarningCard]}
+            style={[styles.feedStrip, styles.feedStripFixed, styles.previewWarningCard]}
           >
             <View style={styles.feedHead}>
               <MaterialCommunityIcons name="alert-outline" size={14} color="#FBBF24" />
               <Text style={[styles.feedKicker, { color: '#FBBF24' }]}>LIVE THREAT PREVIEW</Text>
             </View>
-            <Text style={[styles.feedBody, { color: '#FEF3C7' }]}>
+            <Text style={[styles.feedBody, { color: '#FEF3C7' }]} numberOfLines={2}>
               {previewThreatWarningText}
             </Text>
           </View>
@@ -2033,7 +2175,7 @@ export default function UnderMapScreen({ navigation, route }) {
         ) : feedNotice ? (
           <View
             testID="undermap-feed-notice"
-            style={[styles.feedStrip, { borderColor: `${feedNotice.color || COLORS.underViolet}66` }]}
+            style={[styles.feedStrip, styles.feedStripFixed, { borderColor: `${feedNotice.color || COLORS.underViolet}66` }]}
           >
             <View style={styles.feedHead}>
               <MaterialCommunityIcons name={feedNotice.icon || 'information-outline'} size={14} color={feedNotice.color || COLORS.underViolet} />
@@ -2041,50 +2183,65 @@ export default function UnderMapScreen({ navigation, route }) {
                 {feedNotice.kicker}
               </Text>
             </View>
-            <Text style={styles.feedBody}>{truncateWords(feedNotice.body, 114)}</Text>
+            <Text style={styles.feedBody} numberOfLines={2}>{truncateWords(feedNotice.body, 114)}</Text>
           </View>
         ) : inspectedAnchor ? (
-          <View style={[styles.feedStrip, { borderColor: `${inspectedAnchor.pair.color}55` }]}>
+          <Pressable
+            testID="inspected-anchor-card"
+            onPress={() => {
+              triggerSelection();
+              setExpandedAnchor(inspectedAnchor);
+            }}
+            style={[styles.feedStrip, styles.feedStripFixed, { borderColor: `${inspectedAnchor.pair.color}55` }]}
+            accessibilityRole="button"
+            accessibilityLabel="Read full landmark details"
+          >
             <View style={styles.feedHead}>
               <View style={[styles.kdot, { backgroundColor: inspectedAnchor.pair.color }]} />
               <Text style={[styles.feedKicker, { color: inspectedAnchor.pair.color }]} numberOfLines={1}>
                 PAIR {inspectedAnchor.pair.glyph} · {inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aLabel : inspectedAnchor.pair.bLabel}
               </Text>
+              <Text style={styles.feedExpandHint}>READ ›</Text>
             </View>
-            <Text style={styles.feedBody}>
+            <Text style={styles.feedBody} numberOfLines={2}>
               {truncateWords(
                 (inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aDetail : inspectedAnchor.pair.bDetail)
                   || `Drag to connect ${inspectedAnchor.pair.aLabel} with ${inspectedAnchor.pair.bLabel}.`,
                 110,
               )}
             </Text>
-          </View>
+          </Pressable>
         ) : latestTruth ? (
           <Pressable
             onPress={() => setExpandedTruth(latestTruth)}
-            style={[styles.feedStrip, { borderColor: `${latestTruth.color}55` }]}
+            style={[styles.feedStrip, styles.feedStripFixed, { borderColor: `${latestTruth.color}55` }]}
             accessibilityRole="button"
             accessibilityLabel="Read surfaced truth in full"
           >
             <View style={styles.feedHead}>
-              <Text style={[styles.feedKicker, { color: COLORS.underCyan }]} numberOfLines={1}>
-                {latestTruth.relayAwarded
-                  ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · +1 ${latestTruth.relayAwarded}`
-                  : `✦ TRUTH ${revealedTruths.length}/${totalPairs} SURFACED`}
+              <Text
+                style={[styles.feedKicker, { color: latestTruth.containedOnLock ? COLORS.amberLight : COLORS.underCyan }]}
+                numberOfLines={1}
+              >
+                {latestTruth.containedOnLock
+                  ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · RIVAL CONTAINED`
+                  : latestTruth.relayAwarded
+                    ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · +1 ${latestTruth.relayAwarded}`
+                    : `✦ TRUTH ${revealedTruths.length}/${totalPairs} SURFACED`}
               </Text>
               <Text style={styles.feedExpandHint}>TAP TO READ ›</Text>
             </View>
-            <Text style={styles.feedBody}>{truncateWords(latestTruth.revelation, 108)}</Text>
+            <Text style={styles.feedBody} numberOfLines={2}>{truncateWords(latestTruth.revelation, 108)}</Text>
           </Pressable>
         ) : (
-          <View style={styles.feedStrip}>
+          <View style={[styles.feedStrip, styles.feedStripFixed]}>
             <View style={styles.feedHead}>
               <MaterialCommunityIcons name="gesture-swipe" size={14} color={COLORS.underViolet} />
-              <Text style={[styles.feedKicker, { color: COLORS.underViolet }]}>
+              <Text style={[styles.feedKicker, { color: COLORS.underViolet }]} numberOfLines={1}>
                 DRAG OR TAP STREETS TO LINK MATCHING PAIRS
               </Text>
             </View>
-            <Text style={styles.feedBody}>
+            <Text style={styles.feedBody} numberOfLines={2}>
               Locked lines wall off crimson arrows. Tap Clue Tools above or ? for the symbol guide.
             </Text>
           </View>
@@ -2291,6 +2448,18 @@ export default function UnderMapScreen({ navigation, route }) {
                 </View>
               </View>
 
+              <View testID="legend-gold-caps-row" style={styles.legendRow}>
+                <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.65)', backgroundColor: 'rgba(212,168,87,0.18)' }]}>
+                  <MaterialCommunityIcons name="crown-outline" size={15} color={COLORS.amberLight} />
+                </View>
+                <View style={styles.legendRowText}>
+                  <Text style={styles.legendItemTitle}>★ Gold Mastery & Tool Caps</Text>
+                  <Text style={styles.legendItemDesc}>
+                    ★ Gold = lock all pairs with 0 claims, 0 Undos, and {'<='} Par tools (max 3 charges/tool). No-Tool Purist = 0 tools.
+                  </Text>
+                </View>
+              </View>
+
               <Text style={[styles.legendSectionLabel, { marginTop: 4 }]}>CLUE TOOLS</Text>
 
               <View style={styles.legendToolGrid}>
@@ -2322,6 +2491,49 @@ export default function UnderMapScreen({ navigation, route }) {
             </Pressable>
           </View>
         </View>
+      </Modal>
+
+      {/* Expanded Landmark Lore Reader Modal */}
+      <Modal
+        visible={Boolean(expandedAnchor)}
+        transparent
+        animationType={reducedMotion ? 'none' : 'fade'}
+        onRequestClose={() => setExpandedAnchor(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setExpandedAnchor(null)}>
+          {expandedAnchor ? (
+            <View testID="expanded-anchor-modal" style={styles.modalCard} onStartShouldSetResponder={() => true}>
+              <Text style={styles.modalKicker}>
+                PAIR {expandedAnchor.pair.glyph} · LANDMARK BRIEF
+              </Text>
+              <Text style={styles.modalTitle}>
+                {expandedAnchor.end === 'a' ? expandedAnchor.pair.aLabel : expandedAnchor.pair.bLabel}
+              </Text>
+              <Text style={styles.summaryTruthBody}>
+                {(expandedAnchor.end === 'a' ? expandedAnchor.pair.aDetail : expandedAnchor.pair.bDetail)
+                  || `Drag or tap adjacent streets to connect ${expandedAnchor.pair.aLabel} with ${expandedAnchor.pair.bLabel}.`}
+              </Text>
+              <View style={styles.modalPairRow}>
+                <View style={[styles.modalFragPill, { borderColor: `${expandedAnchor.pair.color}55` }]}>
+                  <View style={[styles.kdot, { backgroundColor: expandedAnchor.pair.color }]} />
+                  <Text style={styles.modalFragText}>{expandedAnchor.pair.aLabel}</Text>
+                </View>
+                <View style={[styles.modalFragPill, { borderColor: `${expandedAnchor.pair.color}55` }]}>
+                  <View style={[styles.kdot, { backgroundColor: expandedAnchor.pair.color }]} />
+                  <Text style={styles.modalFragText}>{expandedAnchor.pair.bLabel}</Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => setExpandedAnchor(null)}
+                style={styles.modalGhostBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Back to board"
+              >
+                <Text style={styles.modalGhostBtnText}>Back to Board</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </Pressable>
       </Modal>
 
       {/* Expanded Single-Truth Reader Modal */}
@@ -2732,15 +2944,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   storyPerkChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: 'rgba(212,168,87,0.48)',
     backgroundColor: 'rgba(212,168,87,0.14)',
@@ -2753,7 +2965,7 @@ const styles = StyleSheet.create({
   storyEdgeText: {
     fontFamily: FONTS.monoBold,
     fontSize: 8.5,
-    letterSpacing: 0.7,
+    letterSpacing: 0.65,
     color: COLORS.amberLight,
   },
   storyEdgeTextUsed: {
@@ -2895,6 +3107,14 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     letterSpacing: 0.6,
     color: COLORS.amberLight,
+    flexShrink: 1,
+  },
+  undoConfirmText: {
+    flex: 1,
+    fontFamily: FONTS.primary,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: '#F5E7C8',
     flexShrink: 1,
   },
   retryConfirmActions: {
@@ -3072,6 +3292,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     gap: 3,
+  },
+  feedStripFixed: {
+    height: 82,
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   feedHead: {
     flexDirection: 'row',

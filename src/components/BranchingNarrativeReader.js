@@ -237,7 +237,7 @@ export function formatReadableParagraphs(text) {
 }
 
 const POST_PILL_SENTENCE_STARTER_RE =
-  /^\s+(?=(?:He|She|They|It|There|Here|Lying|Standing|Walking|Turning|Holding|Nobody|Nothing|Someone|Something|Still|Yet|Then|Now|Instead|Before|After|When|While|Behind|Inside|Outside|Across|Beneath|Above|Downstairs|Upstairs|Along|Pale|Rain|Water|Dark|Cold|Ray|Margot|Tully|Benny|Sal)\b)/;
+  /^\s+(?=(?:He|She|They|It|There|Here|Lying|Standing|Walking|Turning|Holding|Nobody|Nothing|Someone|Something|Somewhere|Somehow|Still|Yet|Then|Now|Instead|Before|After|When|While|Where|Behind|Inside|Outside|Across|Beneath|Above|Downstairs|Upstairs|Along|Around|Through|Past|Near|Over|Under|Down|Up|Back|Pale|Rain|Water|Dark|Cold|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Even|Only|Once|Every|Both|Neither|Either|Further|Later|Soon|Again|Already|Always|Never|Ray|Margot|Tully|Benny|Sal)\b)/;
 
 // Parse narrative text for tappable phrases (longest match first, no overlaps).
 // Guarantees sentence-ending punctuation immediately following ANY inline clue/note pill
@@ -481,8 +481,8 @@ const ProseBeat = React.memo(function ProseBeat({
 });
 
 const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
-  const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 14)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (reducedMotion) {
@@ -490,24 +490,28 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
       translateY.setValue(0);
       return undefined;
     }
-    opacity.setValue(0);
-    translateY.setValue(14);
+    opacity.setValue(0.85);
+    translateY.setValue(8);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 240,
+        duration: 220,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 240,
+        duration: 220,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]);
     anim.start();
-    return () => anim.stop();
+    return () => {
+      anim.stop();
+      opacity.setValue(1);
+      translateY.setValue(0);
+    };
   }, [opacity, translateY, reducedMotion]);
 
   return (
@@ -541,7 +545,7 @@ const FIRST_CHOICE_EDGES = {
   methodical: {
     key: 'methodical',
     tag: 'METHODICAL · +1 SIGNAL RELAY',
-    insight: '✦ CLUE INSIGHT · Relays recharge spent tools on The Under-Map.',
+    insight: '✦ CLUE INSIGHT · Relays recharge spent tools on The Under\u2011Map.',
   },
   bold: {
     key: 'bold',
@@ -574,6 +578,25 @@ const PART_B_FIRST_CHOICE_EDGES = {
   },
 };
 const PART_B_FIRST_CHOICE_ORDER = ['barricade_breach', 'fortified', 'stalled'];
+
+const PART_C_THEORY_APPROACHES = {
+  analytical: {
+    key: 'analytical',
+    tag: 'ANALYTICAL · SHARPENS THEORY',
+    insight: '✦ CLUE INSIGHT · Cross-checks physical records before you seal your theory.',
+  },
+  direct: {
+    key: 'direct',
+    tag: 'DIRECT · PRESSES THE WITNESS',
+    insight: '✦ CLUE INSIGHT · Pushes for an unguarded slip on the final reading.',
+  },
+  observant: {
+    key: 'observant',
+    tag: 'OBSERVANT · TESTS THE EVIDENCE',
+    insight: '✦ CLUE INSIGHT · Matches small inconsistencies against mapped truths.',
+  },
+};
+const PART_C_THEORY_ORDER = ['analytical', 'direct', 'observant'];
 
 const SECOND_CHOICE_PREPS = {
   bridge: {
@@ -620,7 +643,19 @@ const PART_B_SECOND_CHOICE_ORDER = ['relay_surge', 'double_freeze', 'purge_ready
 
 export function resolveChoiceBadge(option, idx, decisionStage = 'first', caseNumber = '001A') {
   const normCn = String(caseNumber || '001A').replace(/[-\s]/g, '').toUpperCase();
+  const isPartC = normCn.endsWith('C');
   const isPartB = normCn.endsWith('B');
+
+  // Part C culminates in the Theory Board (not an Under-Map) — show pure narrative/theory badges
+  if (isPartC) {
+    const rawTheory = String(option?.approach || '').trim().toLowerCase();
+    const mappedC =
+      PART_C_THEORY_APPROACHES[rawTheory]
+        ? rawTheory
+        : ({ methodical: 'analytical', bold: 'direct', observant: 'observant' }[rawTheory]
+          || PART_C_THEORY_ORDER[idx % PART_C_THEORY_ORDER.length]);
+    return PART_C_THEORY_APPROACHES[mappedC];
+  }
 
   if (decisionStage === 'second') {
     const rawPrep = String(option?.prep || '').trim().toLowerCase();
@@ -665,6 +700,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   scenePinnedCount = 0,
   decisionStage = 'first',
   caseNumber = '001A',
+  reducedMotion = false,
 }) {
   const letters = ['A', 'B', 'C'];
   const chosen = useMemo(() => {
@@ -677,18 +713,20 @@ const DecisionBlock = React.memo(function DecisionBlock({
     const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
     const badge = resolveChoiceBadge(chosen, idx, decisionStage, caseNumber);
     return (
-      <View style={styles.chosenWrap}>
-        <View style={[styles.chosenPill, { borderColor: `${accent}55` }]}>
-          <View style={[styles.chosenBadge, { backgroundColor: accent }]}>
-            <Text style={styles.chosenBadgeText}>{letters[idx] || '•'}</Text>
+      <BeatFadeIn key={`chosen-${selectedKey}`} reducedMotion={reducedMotion}>
+        <View style={styles.chosenWrap}>
+          <View style={[styles.chosenPill, { borderColor: `${accent}55` }]}>
+            <View style={[styles.chosenBadge, { backgroundColor: accent }]}>
+              <Text style={styles.chosenBadgeText}>{letters[idx] || '•'}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.chosenKicker}>YOU CHOSE · {badge.tag}</Text>
+              <Text style={styles.chosenLabel}>{chosen.label || chosen.title}</Text>
+            </View>
+            <MaterialCommunityIcons name="check-circle" size={18} color={accent} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.chosenKicker}>YOU CHOSE · {badge.tag}</Text>
-            <Text style={styles.chosenLabel}>{chosen.label || chosen.title}</Text>
-          </View>
-          <MaterialCommunityIcons name="check-circle" size={18} color={accent} />
         </View>
-      </View>
+      </BeatFadeIn>
     );
   }
 
@@ -792,26 +830,33 @@ export const ObservationToast = React.memo(function ObservationToast({
   if (!detail) return null;
 
   const isUnderMapClue = Boolean(detail.isFragment);
+  const isTheoryClue = Boolean(detail.isTheoryPart && isUnderMapClue);
   const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
   const baseToolMeta = isUnderMapClue
     ? (KIND_TOOL_BADGE[kindKey] || KIND_TOOL_BADGE.phenomenon)
     : null;
-  const overflowMeta = isUnderMapClue && detail.overflowTool
+  const overflowMeta = isUnderMapClue && !isTheoryClue && detail.overflowTool
     ? (TOOL_ID_BADGE[String(detail.overflowTool).toLowerCase()] || null)
     : null;
   const displayMeta = overflowMeta || baseToolMeta;
-  const accent = isUnderMapClue ? displayMeta.color : '#CBD5E1';
+  const accent = isTheoryClue
+    ? COLORS.amberLight
+    : isUnderMapClue
+      ? displayMeta.color
+      : '#CBD5E1';
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
-    : overflowMeta
-      ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
-      : detail.isFirstBonusRelayClue
-        ? 'CLUE 5+ · +1 BONUS RELAY'
-        : detail.bonusRelayFromClues
-          ? 'CLUE PINNED · BONUS RELAY ARMED'
-          : (detail.allClueToolsFull || detail.toolMaxed)
-            ? 'CLUE PINNED · ALL 4 TOOLS READY'
-            : baseToolMeta.badgeText;
+    : isTheoryClue
+      ? 'THEORY EVIDENCE PINNED'
+      : overflowMeta
+        ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
+        : detail.isFirstBonusRelayClue
+          ? 'CLUE 5+ · +1 BONUS RELAY'
+          : detail.bonusRelayFromClues
+            ? 'CLUE PINNED · BONUS RELAY ARMED'
+            : (detail.allClueToolsFull || detail.toolMaxed)
+              ? 'CLUE PINNED · ALL 4 TOOLS READY'
+              : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
   return (
@@ -1478,8 +1523,10 @@ export default function BranchingNarrativeReader({
       }
     }
 
+    const isTheoryPart = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
     emitObservation({
       ...detail,
+      isTheoryPart,
       overflowTool,
       toolMaxed,
       allClueToolsFull,
@@ -1508,7 +1555,7 @@ export default function BranchingNarrativeReader({
         onEvidenceCollected?.(newEvidence);
       }
     }
-  }, [resolveClueToolFeedback, clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
+  }, [caseNumber, resolveClueToolFeedback, clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
 
   const handleFirstChoice = useCallback((option, idx = 0, approachKey = null) => {
     audio?.playPageFlip?.();
@@ -1559,12 +1606,13 @@ export default function BranchingNarrativeReader({
     );
   }
 
+  const isTheoryPart = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
   const showCueStrip = anomalyProgress.total > 0 && !(hideInitialCueStrip && anomalyProgress.found === 0);
-  const canShowSealMicroMap =
+  // Permanently mounted from t=0 at afterParagraphIndex={0} on Case 001A so scrollHeight NEVER jumps
+  // mid-read and 100% of players see & drag the glowing 3x3 micro-grid within 45 seconds!
+  const showScene1MicroMap =
     String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase() === '001A'
     && !initialChoice?.secondChoice;
-  const showScene1MicroMap = canShowSealMicroMap && anomalyProgress.openingFound >= 2;
-  const showScene2MicroMap = canShowSealMicroMap && !showScene1MicroMap;
 
   return (
     <View style={[styles.container, style]}>
@@ -1668,7 +1716,9 @@ export default function BranchingNarrativeReader({
         <View style={styles.cueStrip}>
           <Text style={[styles.cueText, anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone]}>
             {anomalyProgress.found === 0
-              ? '◆ Tap colored clues to arm tools for The Under-Map.'
+              ? (isTheoryPart
+                ? '◆ Tap colored phrases to pin theory evidence.'
+                : '◆ Tap colored clues to arm tools for The Under\u2011Map.')
               : anomalyProgress.found >= anomalyProgress.total
                 ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
                 : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
@@ -1684,7 +1734,7 @@ export default function BranchingNarrativeReader({
         dropCap
         colorBlindMode={colorBlindMode}
         highContrast={highContrast}
-        afterParagraphIndex={1}
+        afterParagraphIndex={0}
         afterParagraphElement={
           showScene1MicroMap ? (
             <SealMicroMap
@@ -1695,7 +1745,7 @@ export default function BranchingNarrativeReader({
         }
       />
 
-      {/* CHOICE 1: District Edge */}
+      {/* CHOICE 1: District Edge (or Theory Approach on Part C) */}
       {branchingNarrative.firstChoice?.options?.length ? (
         <DecisionBlock
           kicker="YOUR MOVE"
@@ -1707,18 +1757,13 @@ export default function BranchingNarrativeReader({
           scenePinnedCount={anomalyProgress.openingFound}
           decisionStage="first"
           caseNumber={caseNumber}
+          reducedMotion={reducedMotion}
         />
       ) : null}
 
-      {/* BEAT 2: MIDDLE PANEL + PROSE (with SealMicroMap fallback only if player skipped Scene 1 clues) */}
+      {/* BEAT 2: MIDDLE PANEL + PROSE */}
       {currentMiddleSegment ? (
         <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
-          {showScene2MicroMap ? (
-            <SealMicroMap
-              reducedMotion={reducedMotion}
-              onComplete={onSealMicroMapComplete}
-            />
-          ) : null}
           <ComicPanelCard
             source={middlePanel.source}
             caption={middleBeat.caption}
@@ -1749,7 +1794,7 @@ export default function BranchingNarrativeReader({
         </BeatFadeIn>
       ) : null}
 
-      {/* CHOICE 2: Tactical Prep */}
+      {/* CHOICE 2: Tactical Prep (or Theory Approach on Part C) */}
       {currentMiddleSegment && currentSecondChoice?.options?.length ? (
         <DecisionBlock
           kicker="THE TURN"
@@ -1761,6 +1806,7 @@ export default function BranchingNarrativeReader({
           scenePinnedCount={anomalyProgress.found}
           decisionStage="second"
           caseNumber={caseNumber}
+          reducedMotion={reducedMotion}
         />
       ) : null}
 

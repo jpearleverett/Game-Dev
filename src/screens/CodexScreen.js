@@ -248,7 +248,6 @@ export default function CodexScreen({ navigation }) {
     bestFlawlessStreak(map),
     Number(rawUnderMap?.bestDailyFlawlessStreak) || 0,
     persistedStats.bestStreak,
-    persistedStats.goldCount,
   );
 
   return (

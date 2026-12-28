@@ -424,4 +424,21 @@ describe('TheoryScreen', () => {
 
     act(() => tree.unmount());
   });
+
+  test('uses clean radio circles (radiobox-blank / radiobox-marked) for theory selection so diamonds mean ONLY evidence state', () => {
+    const { tree } = mountTheory();
+
+    const radioA = tree.root.findByProps({ testID: 'theory-radio-A' });
+    expect(radioA.props.name).toBe('radiobox-blank');
+
+    const optA = findButton(tree, 'Marden is drafting letters in Ray’s hand');
+    act(() => {
+      optA.props.onPress();
+    });
+
+    const radioAAfter = tree.root.findByProps({ testID: 'theory-radio-A' });
+    expect(radioAAfter.props.name).toBe('radiobox-marked');
+
+    act(() => tree.unmount());
+  });
 });

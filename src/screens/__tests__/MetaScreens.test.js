@@ -1673,7 +1673,14 @@ describe('Meta Screens', () => {
         title: 'Sheet Nineteen',
       });
       const onSelectCase = jest.fn();
-      const sampleCases = SEASON_ONE_CASES.slice(0, 2);
+      const sampleCases = [
+        {
+          ...SEASON_ONE_CASES[0],
+          mainTheme: { name: 'IMPOSSIBILITY', icon: '✉️' },
+          outlierTheme: { name: 'THE IMPOSSIBLE', icon: '🔮' },
+        },
+        SEASON_ONE_CASES[1],
+      ];
       const progress = {
         unlockedCaseIds: [1, 2],
         solvedCaseIds: [1],
@@ -1693,10 +1700,13 @@ describe('Meta Screens', () => {
             connections: [
               { a: 'f1', b: 'f2', relationId: 'r1' },
               { a: 'f2', b: 'f3', relationId: 'r2' },
+              { a: 'f1', b: 'f2', relationId: 'r1_retry' },
             ],
             nodes: [
               { id: 'node_r1', revelation: 'Truth one.' },
               { id: 'node_r2', revelation: 'Truth two.' },
+              // Duplicate retry node for the exact same pair MUST NOT double-count as 3 truths
+              { id: 'node_r1_retry', revelation: 'Truth one.' },
             ],
           },
         },
@@ -1713,6 +1723,9 @@ describe('Meta Screens', () => {
       // Synced generated title for 001B replaces static "The Paper Trail Breaks"
       expect(texts).toContain('Sheet Nineteen');
       expect(texts).not.toContain('The Paper Trail Breaks');
+      // Redundant "IMPOSSIBILITY · THE IMPOSSIBLE" collapses to clean "◆ THE IMPOSSIBLE"
+      expect(texts.join(' ')).toContain('◆ THE IMPOSSIBLE');
+      expect(texts.join(' ')).not.toContain('IMPOSSIBILITY · THE IMPOSSIBLE');
 
       expect(tree.root.findByProps({ testID: 'archive-sticky-header' })).toBeTruthy();
       const covA = tree.root.findByProps({ testID: 'archive-coverage-001A' });
@@ -1736,6 +1749,77 @@ describe('Meta Screens', () => {
       const covBText = covB.findAllByType(Text).map((t) => t.props.children).join(' ');
       expect(covBText).toContain('0 truths mapped · Branch open');
 
+      act(() => tree.unmount());
+    });
+
+    test('DeskScreen clears banked Daily bonus once consumed today, reads exact pinned clues from dead_letters_pinned_clues_v1 (ignoring 8 backfilled fragments), and displays crisp PART C dock tile', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage');
+      const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
+        if (key === 'undermap_daily_completed_dates_v1') return JSON.stringify(['2026-12-27']);
+        if (key === 'undermap_daily_bonus_consumed_date_v1') return '2026-12-27';
+        if (key === 'dead_letters_pinned_clues_v1') {
+          return JSON.stringify({ startedAt: '2026-12-27T01:00:00Z', labels: ['Wax Seal', 'Fulton Exchange'] });
+        }
+        return null;
+      });
+
+      const progress = {
+        premiumUnlocked: false,
+        settings: { reducedMotion: true, dailyPacingEnabled: false },
+        storyCampaign: {
+          startedAt: '2026-12-27T01:00:00Z',
+          chapter: 1,
+          subchapter: 3,
+          activeCaseNumber: '001C',
+          completedCaseNumbers: ['001A', '001B'],
+          branchingChoices: [],
+          completed: false,
+          underMap: {
+            fragments: Array.from({ length: 8 }, (_, idx) => ({
+              id: `f${idx}`,
+              label: idx === 0 ? 'Wax Seal' : idx === 1 ? 'Fulton Exchange' : `Backfilled Clue ${idx}`,
+              kind: 'symbol',
+              seen: 1,
+            })),
+            relations: [],
+            nodes: [],
+            theories: [],
+            pendingProbeBonus: 1,
+            dailyStir: { date: '2026-12-27', fragmentId: 'f0', resolved: false },
+          },
+        },
+      };
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(
+          <DeskScreen
+            activeCase={{ id: 3, caseNumber: '001C', title: 'The Threshold' }}
+            progress={progress}
+            onStartCase={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenCaseBoard={jest.fn()}
+            onOpenCodex={jest.fn()}
+            onOpenArchive={jest.fn()}
+            onOpenStoryCampaign={jest.fn()}
+          />,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const texts = getAllText(tree);
+      // Consumed today -> banked Daily Drift badges cleared cleanly
+      expect(texts).not.toContain('+1 PURGE READY');
+      expect(texts).not.toContain('✦ +1 PURGE BANKED FROM DAILY DRIFT');
+      // Only 2 actual tapped clues counted despite 8 backfilled underMap fragments
+      expect(tree.root.findByProps({ accessibilityLabel: '2 clues collected. Open Codex' })).toBeTruthy();
+      expect(texts).toContain('02');
+      // Crisp PART C progress tile instead of vague CHAPTERS
+      expect(texts).toContain('01C');
+      expect(texts).toContain('PART C');
+
+      getItemSpy.mockRestore();
       act(() => tree.unmount());
     });
   });

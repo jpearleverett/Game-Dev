@@ -199,10 +199,86 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
 
   return {
-    prompt: "Ray weighs every clue before descending into The Under-Map. Which hypothesis holds up across all of the evidence?",
+    prompt: "Ray weighs every clue before descending into The Under\u2011Map. Which hypothesis holds up across all of the evidence?",
     bonusTool,
     options,
   };
+}
+
+const DAILY_BONUS_CONSUMED_KEY = "undermap_daily_bonus_consumed_date_v1";
+const PINNED_CLUES_KEY = "dead_letters_pinned_clues_v1";
+
+function getTodayDateKey() {
+  try {
+    return new Date().toISOString().slice(0, 10);
+  } catch (_e) {
+    return "";
+  }
+}
+
+function isDailyBonusConsumedTodaySync() {
+  const todayKey = getTodayDateKey();
+  if (!todayKey) return false;
+  try {
+    if (typeof globalThis !== "undefined" && globalThis.__DEAD_LETTERS_DAILY_CONSUMED__ === todayKey) {
+      return true;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const stored = window.localStorage.getItem(DAILY_BONUS_CONSUMED_KEY);
+      if (stored === todayKey) return true;
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return false;
+}
+
+function readCampaignPinnedCluesSync(startedAt) {
+  const campaignId = String(startedAt || "default");
+  try {
+    const mem = typeof globalThis !== "undefined" ? globalThis.__DEAD_LETTERS_PINNED_CLUES__ : null;
+    if (mem && mem.startedAt === campaignId && Array.isArray(mem.labels)) {
+      return mem.labels;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(PINNED_CLUES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.startedAt === campaignId && Array.isArray(parsed.labels)) {
+          if (typeof globalThis !== "undefined") globalThis.__DEAD_LETTERS_PINNED_CLUES__ = parsed;
+          return parsed.labels;
+        }
+      }
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return [];
+}
+
+function syncCampaignPinnedClues(startedAt, extraLabels = []) {
+  const campaignId = String(startedAt || "default");
+  const prev = readCampaignPinnedCluesSync(campaignId);
+  const seen = new Set(prev.map((l) => String(l || "").trim().toLowerCase()).filter(Boolean));
+  for (const label of extraLabels || []) {
+    const norm = String(label || "").trim().toLowerCase();
+    if (norm) seen.add(norm);
+  }
+  const payload = { startedAt: campaignId, labels: Array.from(seen) };
+  try {
+    if (typeof globalThis !== "undefined") {
+      globalThis.__DEAD_LETTERS_PINNED_CLUES__ = payload;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(PINNED_CLUES_KEY, JSON.stringify(payload));
+    }
+  } catch (_e) { /* ignore web storage errors */ }
+  try {
+    AsyncStorage?.setItem?.(PINNED_CLUES_KEY, JSON.stringify(payload))?.catch?.(() => {});
+  } catch (_e) { /* ignore native storage errors */ }
+  return payload.labels;
+}
+
+function recordCampaignPinnedClue(startedAt, label) {
+  const norm = String(label || "").trim().toLowerCase();
+  if (!norm) return readCampaignPinnedCluesSync(startedAt);
+  return syncCampaignPinnedClues(startedAt, [norm]);
 }
 
 function readFirstChoiceDraftSync(draftKey) {
@@ -274,10 +350,10 @@ function clearFirstChoiceDraft(draftKey) {
 }
 
 const PRE_MAP_TOOL_TIPS = {
-  bridge: 'BRIDGE · Lets two traced lines cross over each other on The Under-Map.',
-  clear: 'CLEAR · Opens a sealed barricade on The Under-Map.',
-  freeze: 'FREEZE · Halts Crimson Drift on The Under-Map for 1 lock.',
-  purge: 'PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under-Map.',
+  bridge: 'BRIDGE · Lets two traced lines cross over each other on The Under\u2011Map.',
+  clear: 'CLEAR · Opens a sealed barricade on The Under\u2011Map.',
+  freeze: 'FREEZE · Halts Crimson Drift on The Under\u2011Map for 1 lock.',
+  purge: 'PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under\u2011Map.',
 };
 
 const TOOL_CATEGORY_MAP_KEY = 'Symbol -> Bridge · Place -> Clear · Person -> Freeze · Phenomenon -> Purge';
@@ -336,6 +412,7 @@ export default function CaseFileScreen({
   const [casePerks, setCasePerks] = useState(() => readCasePerkSync(storyCampaign?.startedAt, activeCase?.caseNumber) || {});
   const [selectedDeductionId, setSelectedDeductionId] = useState(null);
   const [recapStripOpen, setRecapStripOpen] = useState(false);
+  const [dailyBonusConsumedToday, setDailyBonusConsumedToday] = useState(() => isDailyBonusConsumedTodaySync());
   const pillPulseAnimsRef = useRef({
     bridge: new Animated.Value(1),
     clear: new Animated.Value(1),
@@ -344,20 +421,40 @@ export default function CaseFileScreen({
   });
   const prevLoadoutRef = useRef(null);
 
+  const syncDailyConsumed = useCallback(() => {
+    const syncVal = isDailyBonusConsumedTodaySync();
+    setDailyBonusConsumedToday(syncVal);
+    if (syncVal) return;
+    const todayKey = getTodayDateKey();
+    if (!todayKey) return;
+    try {
+      AsyncStorage?.getItem?.(DAILY_BONUS_CONSUMED_KEY)
+        ?.then((val) => {
+          if (val === todayKey) {
+            if (typeof globalThis !== 'undefined') globalThis.__DEAD_LETTERS_DAILY_CONSUMED__ = todayKey;
+            setDailyBonusConsumedToday(true);
+          }
+        })
+        ?.catch(() => {});
+    } catch (_e) { /* ignore */ }
+  }, []);
+
   // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
   // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
   useEffect(() => {
     clearUnderMapBlockedPairs?.();
-  }, [activeCase?.caseNumber, clearUnderMapBlockedPairs]);
+    syncDailyConsumed();
+  }, [activeCase?.caseNumber, clearUnderMapBlockedPairs, syncDailyConsumed]);
 
   useEffect(() => {
-    if (!navigation?.addListener || typeof clearUnderMapBlockedPairs !== "function") {
+    if (!navigation?.addListener) {
       return undefined;
     }
     return navigation.addListener("focus", () => {
-      clearUnderMapBlockedPairs();
+      clearUnderMapBlockedPairs?.();
+      syncDailyConsumed();
     });
-  }, [navigation, clearUnderMapBlockedPairs]);
+  }, [navigation, clearUnderMapBlockedPairs, syncDailyConsumed]);
 
   const storyUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const unlockTarget = storyUnlockAt || nextUnlockAt;
@@ -376,17 +473,23 @@ export default function CaseFileScreen({
     }
   }, []);
 
+  const isPartCCase = String(activeCase?.caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
+
   const handleObservationChange = useCallback((detail) => {
     if (detail) {
       lastInnerTapAtRef.current = Date.now();
       observationScrollAnchorRef.current = scrollYRef.current;
       setActiveToolTipId(null);
       tooltipScrollAnchorRef.current = null;
+      const tagged = isPartCCase && detail.isTheoryPart === undefined
+        ? { ...detail, isTheoryPart: true }
+        : detail;
+      setActiveObservation(tagged);
     } else {
       observationScrollAnchorRef.current = null;
+      setActiveObservation(null);
     }
-    setActiveObservation(detail);
-  }, []);
+  }, [isPartCCase]);
 
   const handleToggleToolTip = useCallback((toolId) => {
     triggerSelection();
@@ -401,7 +504,7 @@ export default function CaseFileScreen({
   }, []);
 
   const handleOutsideTap = useCallback(() => {
-    if (Date.now() - lastInnerTapAtRef.current < 80) return;
+    if (Date.now() - lastInnerTapAtRef.current < 180) return;
     if (activeObservation) {
       setActiveObservation(null);
       observationScrollAnchorRef.current = null;
@@ -416,15 +519,18 @@ export default function CaseFileScreen({
     const y = event?.nativeEvent?.contentOffset?.y;
     if (typeof y === 'number' && Number.isFinite(y)) {
       scrollYRef.current = y;
+      const withinTapGrace = Date.now() - lastInnerTapAtRef.current < 180;
       if (
-        observationScrollAnchorRef.current !== null
+        !withinTapGrace
+        && observationScrollAnchorRef.current !== null
         && Math.abs(y - observationScrollAnchorRef.current) > 40
       ) {
         setActiveObservation(null);
         observationScrollAnchorRef.current = null;
       }
       if (
-        tooltipScrollAnchorRef.current !== null
+        !withinTapGrace
+        && tooltipScrollAnchorRef.current !== null
         && Math.abs(y - tooltipScrollAnchorRef.current) > 40
       ) {
         setActiveToolTipId(null);
@@ -756,7 +862,10 @@ export default function CaseFileScreen({
   // Re-arms per chapter so each arrival earns its beat. Honors reduced motion.
   const stampAnim = useRef(new Animated.Value(1)).current;
   const stampedRef = useRef(false);
-  useEffect(() => { stampedRef.current = false; }, [storyMeta?.caseNumber, activeCase?.caseNumber]);
+  useEffect(() => {
+    stampedRef.current = false;
+    stampAnim.setValue(1);
+  }, [storyMeta?.caseNumber, activeCase?.caseNumber, stampAnim]);
   useEffect(() => {
     if (!beliefVerdict || stampedRef.current) return undefined;
     stampedRef.current = true;
@@ -764,9 +873,12 @@ export default function CaseFileScreen({
     stampAnim.setValue(0);
     if (beliefVerdict.correct) triggerSuccess();
     else triggerWarning();
-    const anim = Animated.timing(stampAnim, { toValue: 1, duration: 300, easing: Easing.out(Easing.back(2)), useNativeDriver: true });
+    const anim = Animated.timing(stampAnim, { toValue: 1, duration: 280, easing: Easing.out(Easing.back(1.6)), useNativeDriver: true });
     anim.start();
-    return () => anim.stop();
+    return () => {
+      anim.stop();
+      stampAnim.setValue(1);
+    };
   }, [beliefVerdict, reducedMotion, stampAnim]);
 
   // Build detail-shaped "examinables" from fragments that name a verbatim prose
@@ -965,6 +1077,17 @@ export default function CaseFileScreen({
     if (examinedLabelsRef.current.has(frag.label)) return;
     examinedLabelsRef.current.add(frag.label);
     const activeCn = storyMeta?.caseNumber || activeCase?.caseNumber || null;
+    const normLabel = String(frag.label).trim().toLowerCase();
+    if (activeCn && normLabel) {
+      const existing = readCasePerkSync(storyCampaign?.startedAt, activeCn)?.pinnedClueLabels;
+      const seen = new Set(Array.isArray(existing) ? existing.map((l) => String(l || '').trim().toLowerCase()).filter(Boolean) : []);
+      seen.add(normLabel);
+      const next = writeCasePerk(storyCampaign?.startedAt, activeCn, {
+        pinnedClueLabels: Array.from(seen),
+      });
+      if (next) setCasePerks(next);
+      recordCampaignPinnedClue(storyCampaign?.startedAt, normLabel);
+    }
     setSessionPinnedFragments((prev) => [
       ...prev,
       {
@@ -984,7 +1107,7 @@ export default function CaseFileScreen({
       chapter: storyMeta?.chapter,
       subchapter: storyMeta?.subchapter,
     });
-  }, [onIngestFragments, sceneRelations, storyMeta?.caseNumber, storyMeta?.chapter, storyMeta?.subchapter, activeCase?.caseNumber]);
+  }, [onIngestFragments, sceneRelations, storyMeta?.caseNumber, storyMeta?.chapter, storyMeta?.subchapter, activeCase?.caseNumber, storyCampaign?.startedAt]);
 
   // NARRATIVE-FIRST FLOW: Track if narrative is complete (ready for puzzle)
   // Applies to ALL subchapters in chapters 2+ (not just C)
@@ -1253,6 +1376,27 @@ export default function CaseFileScreen({
   }, [caseNumber, hasBranchingNarrative, persistBranchingChoice, branchingChoiceComplete, firstChoiceDraftKey]);
 
   const backfillRealizedFragments = useCallback(() => {
+    // Lock in ONLY actually-tapped clue labels for this case BEFORE auto-backfilling
+    // unpinned realized fragments so Under-Map tool charges & Desk CLUES match player actions 1:1!
+    if (caseNumber) {
+      const existing = readCasePerkSync(storyCampaign?.startedAt, caseNumber)?.pinnedClueLabels;
+      const seen = new Set(
+        Array.isArray(existing)
+          ? existing.map((l) => String(l || '').trim().toLowerCase()).filter(Boolean)
+          : [],
+      );
+      for (const f of sessionPinnedFragments) {
+        const norm = String(f?.label || '').trim().toLowerCase();
+        if (norm) seen.add(norm);
+      }
+      const pinnedList = Array.from(seen);
+      const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, {
+        pinnedClueLabels: pinnedList,
+      });
+      if (next) setCasePerks(next);
+      syncCampaignPinnedClues(storyCampaign?.startedAt, pinnedList);
+    }
+
     if (typeof onIngestFragments !== "function" || (!sceneFragments.length && !sceneRelations.length)) {
       return;
     }
@@ -1289,6 +1433,8 @@ export default function CaseFileScreen({
     existingBranchingChoice?.firstChoice,
     existingBranchingChoice?.secondChoice,
     caseNumber,
+    storyCampaign?.startedAt,
+    sessionPinnedFragments,
     storyMeta?.chapter,
     storyMeta?.subchapter,
   ]);
@@ -1961,13 +2107,26 @@ export default function CaseFileScreen({
   }, [storyCampaign?.underMap, sessionPinnedFragments]);
 
   const dailyBonus = useMemo(
-    () => pendingProbeBonus(storyCampaign?.underMap),
-    [storyCampaign?.underMap],
+    () => (dailyBonusConsumedToday ? 0 : pendingProbeBonus(storyCampaign?.underMap)),
+    [storyCampaign?.underMap, dailyBonusConsumedToday],
   );
 
   const activeStoryEdge = casePerks?.firstApproach || null;
   const activeStoryPrep = casePerks?.secondPrep || null;
   const activeDeductionBonusTool = casePerks?.deductionSolved ? (casePerks.deductionBonusTool || null) : null;
+  const activePinnedLabelsForCase = useMemo(() => {
+    if (!Array.isArray(casePerks?.pinnedClueLabels)) return null;
+    const seen = new Set(
+      casePerks.pinnedClueLabels
+        .map((l) => String(l || '').trim().toLowerCase())
+        .filter(Boolean),
+    );
+    for (const f of sessionPinnedFragments) {
+      const norm = String(f?.label || '').trim().toLowerCase();
+      if (norm) seen.add(norm);
+    }
+    return Array.from(seen);
+  }, [casePerks?.pinnedClueLabels, sessionPinnedFragments]);
 
   // Use applyFloor: false on CaseFileScreen so tapping Clue #1 (e.g. +1 FREEZE) displays
   // FREEZE 1/1 ONLY — never spawning a phantom PURGE 1! Also reflects Choice perks + Deduction bonus 1:1.
@@ -1980,8 +2139,17 @@ export default function CaseFileScreen({
       storyEdge: activeStoryEdge,
       storyPrep: activeStoryPrep,
       deductionBonusTool: activeDeductionBonusTool,
+      pinnedLabels: activePinnedLabelsForCase,
     }),
-    [previewUnderMap, dailyBonus, caseNumber, activeStoryEdge, activeStoryPrep, activeDeductionBonusTool],
+    [
+      previewUnderMap,
+      dailyBonus,
+      caseNumber,
+      activeStoryEdge,
+      activeStoryPrep,
+      activeDeductionBonusTool,
+      activePinnedLabelsForCase,
+    ],
   );
 
   const previewLoadout = toolDetails.tools;
@@ -2052,6 +2220,7 @@ export default function CaseFileScreen({
         storyEdge: activeStoryEdge,
         storyPrep: activeStoryPrep,
         deductionBonusTool: activeDeductionBonusTool,
+        pinnedLabels: activePinnedLabelsForCase,
       },
     );
     if (!grant) {
@@ -2067,7 +2236,11 @@ export default function CaseFileScreen({
     const allFull = Boolean(grant.allClueToolsFull || grant.capped);
     const priorCaseClues = toolDetails.caseFragmentCount || 0;
     const grantsBonusRelay = Boolean(grant.bonusRelayFromClues || (allFull && priorCaseClues >= 4));
-    const isFirstBonusRelay = Boolean(grantsBonusRelay && priorCaseClues === 4);
+    const isFirstBonusRelay = Boolean(
+      grant.isFirstBonusRelayClue !== undefined
+        ? grant.isFirstBonusRelayClue
+        : (grantsBonusRelay && priorCaseClues === 4),
+    );
     return {
       overflowTool: grant.wasOverflow ? grant.grantedToolId : null,
       toolMaxed: Boolean(grant.capped),
@@ -2083,6 +2256,7 @@ export default function CaseFileScreen({
     activeStoryEdge,
     activeStoryPrep,
     activeDeductionBonusTool,
+    activePinnedLabelsForCase,
     toolDetails.caseFragmentCount,
   ]);
 
@@ -2284,7 +2458,7 @@ export default function CaseFileScreen({
                           />
                           <MaterialCommunityIcons
                             name={meta.icon}
-                            size={15}
+                            size={13}
                             color={meta.color}
                             style={!active && styles.underMapToolIconDim}
                           />
@@ -2319,7 +2493,7 @@ export default function CaseFileScreen({
             <View style={styles.underMapStarterRow} testID="undermap-starter-hint">
               <MaterialCommunityIcons name="compass-outline" size={14} color={COLORS.underCyan} />
               <Text style={styles.underMapStarterText}>
-                ◆ Tap colored clues to arm tools for The Under-Map.
+                {'◆ Tap colored clues to arm tools for The Under\u2011Map.'}
               </Text>
             </View>
           )}
@@ -2338,12 +2512,12 @@ export default function CaseFileScreen({
             </View>
           ) : showFirstPinContext ? (
             <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={2}>
-              Clue tools charge for The Under-Map ahead. Tap any pill to preview.
+              {'Clue tools charge for The Under\u2011Map ahead. Tap any pill to preview.'}
             </Text>
           ) : showToolTeaser ? (
             <Text style={styles.underMapTeaserText} numberOfLines={2}>
               {chargedToolsCount > 0
-                ? '✦ Clues pinned: these tactical tools unlock on The Under-Map after this scene.'
+                ? '✦ Clues pinned: these tactical tools unlock on The Under\u2011Map after this scene.'
                 : '◆ Pin colored story phrases to charge Bridge, Clear, Freeze, and Purge tools.'}
             </Text>
           ) : null}
@@ -2479,13 +2653,14 @@ export default function CaseFileScreen({
         {beliefVerdict && (
           <View style={[styles.paddedBlock, { marginBottom: 14 }]}>
             <Animated.View
+              testID="belief-verdict-card"
               style={[
                 styles.verdictCard,
                 beliefVerdict.correct ? styles.verdictTrue : styles.verdictFalse,
                 {
-                  opacity: stampAnim,
+                  opacity: 1,
                   transform: [
-                    { scale: stampAnim.interpolate({ inputRange: [0, 1], outputRange: [1.06, 1] }) },
+                    { scale: stampAnim.interpolate({ inputRange: [0, 1], outputRange: [1.04, 1] }) },
                   ],
                 },
               ]}
@@ -2627,7 +2802,7 @@ export default function CaseFileScreen({
             </View>
           )}
 
-          {isStoryMode && hasBranchingNarrative && !isCaseSolved && (narrativeComplete || branchingChoiceComplete) && activeDeduction ? (
+          {isStoryMode && hasBranchingNarrative && !isCaseSolved && !isPartCTheory && (narrativeComplete || branchingChoiceComplete) && activeDeduction ? (
             <View style={styles.deduceCard} testID="deduce-the-lead-card">
               <View style={styles.deduceHeaderRow}>
                 <MaterialCommunityIcons name="magnify" size={15} color={COLORS.amberLight} />
@@ -2821,7 +2996,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 16,
+    height: 20,
     zIndex: 8,
   },
   scrollTapCatcher: {
@@ -3013,11 +3188,11 @@ const styles = StyleSheet.create({
   },
   underMapStrip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 4,
     backgroundColor: 'rgba(17, 14, 22, 0.95)',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(103, 232, 249, 0.14)',
-    gap: 6,
+    gap: 4,
     zIndex: 9,
   },
   underMapStripRow: {
@@ -3059,11 +3234,11 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    minHeight: 46,
-    paddingHorizontal: 6,
-    paddingVertical: 5,
-    borderRadius: 12,
+    gap: 1,
+    minHeight: 38,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.14)',
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
@@ -3075,9 +3250,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   underMapToolDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     flexShrink: 0,
   },
   underMapToolIconDim: {
@@ -3090,7 +3265,7 @@ const styles = StyleSheet.create({
   },
   underMapToolCount: {
     fontFamily: FONTS.monoBold,
-    fontSize: 12.5,
+    fontSize: 11.5,
     letterSpacing: 0,
   },
   underMapToolCountDim: {
@@ -3099,14 +3274,14 @@ const styles = StyleSheet.create({
   },
   underMapToolCap: {
     fontFamily: FONTS.mono,
-    fontSize: 10,
+    fontSize: 9.5,
     color: COLORS.textMuted,
     opacity: 0.7,
   },
   underMapToolLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 0.6,
+    fontSize: 8.5,
+    letterSpacing: 0.55,
     color: COLORS.textSecondary,
   },
   underMapTooltipBox: {

@@ -48,6 +48,7 @@ import {
   extractIntroducedCharacters,
   selectNewestMappedTruths,
   ensureIndoorVisualBeat,
+  withCoherentLocationDirective,
   sanitizePreviouslyRecap,
   sanitizeGeneratedEntry,
 } from '../StoryGenerationService';
@@ -391,6 +392,27 @@ describe('StoryGenerationService path-scoped context', () => {
     const { updateGeneratedCache } = require('../../data/storyContent');
     updateGeneratedCache('001B', 'ROOT', { caseNumber: '001B', title: 'Sheet Nineteen' });
     expect(storyGenerationService.getCachedSubchapterTitle('001B', 'ROOT')).toBe('Sheet Nineteen');
+
+    // Explicit Tully's Bar / cellar hatch caption MUST NOT be hijacked into office or civic_archive
+    const tullyBeat = ensureIndoorVisualBeat(
+      { locationKey: 'civic_archive', caption: "7:52 AM, TULLY'S BAR", lighting: 'morning window light' },
+      "The stairs down from Ray's third-floor office ended by Tully's barstool, far from the archive he left last night.",
+    );
+    expect(tullyBeat.locationKey).toBe('tullys_bar');
+    expect(tullyBeat.caption).toBe("7:52 AM, TULLY'S BAR");
+
+    const hatchBeat = ensureIndoorVisualBeat(
+      { locationKey: 'civic_archive', caption: "10:40 PM, MARDEN CIVIC ARCHIVE" },
+      "Ray knelt beside Tully's cellar hatch behind the bar, remembering the missing ledger page.",
+    );
+    expect(hatchBeat.locationKey).toBe('tullys_bar');
+    expect(hatchBeat.caption).toBe("10:40 PM, TULLY'S CELLAR");
+
+    // withCoherentLocationDirective appends SINGLE COHERENT LOCATION ONLY once
+    const directed = withCoherentLocationDirective({ locationKey: 'tullys_bar', lighting: 'amber neon' });
+    expect(directed.lighting).toContain('SINGLE COHERENT LOCATION ONLY');
+    expect(directed.lighting).toContain('NEVER merge two rooms');
+    expect(withCoherentLocationDirective(directed)).toBe(directed);
   });
 });
 

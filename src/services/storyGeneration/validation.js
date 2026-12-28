@@ -1371,8 +1371,11 @@ class ValidationMethods {
       '$1"$2"',
     );
 
+    // Scrub raw metadata clue-label strings if accidentally pasted into dialogue/margin notes
+    cleaned = cleaned.replace(/\bNovember 28th future date\b/gi, 'November 28th');
+
     // Repair missing sentence-ending period before unambiguous capitalized sentence starters
-    // (e.g. "The missing 1953 survey sheet In its slot..." or "a thin dusting of dry chalk dust He pinched").
+    // (e.g. "The missing 1953 survey sheet In its slot..." or "warm chalk chevron Three...").
     const nonSentenceEndWords = new Set([
       'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'without',
       'and', 'or', 'but', 'nor', 'as', 'if', 'so', 'yet', 'than', 'that', 'this', 'these', 'those',
@@ -1383,7 +1386,7 @@ class ValidationMethods {
       'mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'no', 'sgt', 'det', 'lt', 'capt', 'prof', 'ave', 'rd', 'blvd', 'de', 'la', 'van', 'von',
     ]);
     cleaned = cleaned.replace(
-      /\b([a-z]{2,}|\d{4}) (In|He|She|They|It|There|Then|Here|Outside|Inside|Beneath|Nobody|Nothing|Someone|Already|Instead|Slowly|Quietly) ([a-z]{2,})\b/g,
+      /\b([a-z]{2,}|\d{4}) (In|He|She|They|It|There|Then|Here|Outside|Inside|Beneath|Behind|Across|Along|While|Three|Nobody|Nothing|Someone|Already|Instead|Slowly|Quietly) ([a-z]{2,})\b/g,
       (full, prev, starter, nextWord) => {
         if (nonSentenceEndWords.has(prev.toLowerCase())) return full;
         return `${prev}. ${starter} ${nextWord}`;
@@ -1480,7 +1483,7 @@ class ValidationMethods {
       const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       // 1. Missing period before sentence starters (preserves existing punctuation if present)
       const boundaryRe = new RegExp(
-        `(${escaped}) +(He|She|They|It|Ray|Coyle|His|Her|Their|The|There|Then|In|On|At|Outside|Inside|Beneath|Nobody|Nothing|Someone|After|Before|When|Where|Still|Even|Only|Now|Yet|Already|Instead|Slowly|Quietly|A|An) +([a-z]{2,})\\b`,
+        `(${escaped}) +(He|She|They|It|Ray|Coyle|Margot|Benny|Tully|Sal|His|Her|Their|The|There|Then|In|On|At|Outside|Inside|Beneath|Behind|Across|Along|Above|Below|Nobody|Nothing|Someone|After|Before|When|Where|While|Three|Two|Four|Five|Still|Even|Only|Now|Yet|Already|Instead|Slowly|Quietly|A|An) +([a-z]{2,})\\b`,
         'g',
       );
       out = out.replace(boundaryRe, '$1. $2 $3');
@@ -1569,10 +1572,10 @@ class ValidationMethods {
     const rawOpening = prose.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 560);
     if (!rawOpening) return visualBeat;
 
-    // Strip negated, bypassed, departed, or relative-reference location mentions before matching.
-    const placeNames = `(?:marden\\s+)?(?:tully(?:'s|\u2019s)?(?:\\s+bar)?|civic\\s+archive|records\\s+annex|records\\s+office|archive\\s+vault|fulton\\s+exchange|underbridge\\s+market|perrin(?:'s|\u2019s)?\\s+penthouse|margot(?:'s|\u2019s)?\\s+penthouse|penthouse)`;
+    // Strip negated, bypassed, departed, origin, or relative-reference location mentions before matching.
+    const placeNames = `(?:ray(?:'s|\u2019s)?\\s+|his\\s+)?(?:third-floor\\s+)?(?:marden\\s+)?(?:tully(?:'s|\u2019s)?(?:\\s+bar|\\s+cellar)?|civic\\s+archive|records\\s+annex|records\\s+office|archive\\s+vault|archive|fulton\\s+exchange|underbridge\\s+market|perrin(?:'s|\u2019s)?\\s+penthouse|margot(?:'s|\u2019s)?\\s+penthouse|penthouse|office)`;
     const negatedPlaceRe = new RegExp(
-      `\\b(?:past|beyond|away\\s+from|leaving|left|exited|departed|walked\\s+out\\s+of|stepped\\s+out\\s+of|skipped|skips|bypassed|avoided|avoiding|outside\\s+of|across\\s+from|down\\s+the\\s+street\\s+from|blocks?\\s+from|above|below|beneath|under|beside|next\\s+to|opposite|near|from|remembered\\s+from|worked\\s+(?:five\\s+years\\s+)?at|years\\s+at|headed\\s+(?:toward|for)|heading\\s+(?:toward|for)|driving\\s+(?:toward|for)|bound\\s+for)\\s+(?:the\\s+)?(?:glowing\\s+|lit\\s+|dark\\s+|wet\\s+|old\\s+|shut\\s+|padlocked\\s+)?(?:doors?\\s+of\\s+|steps\\s+of\\s+|windows?\\s+of\\s+|sign\\s+of\\s+)?${placeNames}(?:\\s+without\\s+(?:looking|going|stepping|entering)[^.,;\\n]{0,24})?`,
+      `\\b(?:(?:the\\s+)?stairs\\s+down\\s+from|(?:coming|came|stepped|walked)\\s+down\\s+from|past|beyond|away\\s+from|leaving|left|exited|departed|drove\\s+from|walked\\s+out\\s+of|stepped\\s+out\\s+of|skipped|skips|bypassed|avoided|avoiding|outside\\s+of|across\\s+from|down\\s+the\\s+street\\s+from|blocks?\\s+from|above|below|beneath|under|beside|next\\s+to|opposite|near|from|pulled\\s+from|recalled\\s+from|remembered\\s+from|worked\\s+(?:five\\s+years\\s+)?at|years\\s+at|headed\\s+(?:toward|for)|heading\\s+(?:toward|for)|driving\\s+(?:toward|for)|bound\\s+for)\\s+(?:the\\s+)?(?:glowing\\s+|lit\\s+|dark\\s+|wet\\s+|old\\s+|shut\\s+|padlocked\\s+)?(?:doors?\\s+of\\s+|steps\\s+of\\s+|windows?\\s+of\\s+|sign\\s+of\\s+)?${placeNames}(?:\\s+without\\s+(?:looking|going|stepping|entering)[^.,;\\n]{0,24})?`,
       'gi',
     );
     const withoutEnteringRe = new RegExp(
@@ -1597,13 +1600,13 @@ class ValidationMethods {
       {
         key: 'tullys_bar',
         display: "TULLY'S BAR",
-        proseRe: /\b(?:inside\s+tully(?:'s|\u2019s)?|tully(?:'s|\u2019s)?\s+bar|barstool\s+at\s+tully|downstairs\s+at\s+tully|behind\s+the\s+bar\s+at\s+tully|tully\s+poured|tully\s+wiped)\b/i,
-        captionRe: /\btully(?:'s|\u2019s)?(?:\s+bar)?\b/i,
+        proseRe: /\b(?:inside\s+tully(?:'s|\u2019s)?|tully(?:'s|\u2019s)?\s+(?:bar|cellar|hatch)|cellar\s+hatch|barstool\s+at\s+tully|downstairs\s+at\s+tully|behind\s+the\s+bar\s+at\s+tully|tully\s+poured|tully\s+wiped)\b/i,
+        captionRe: /\b(?:tully(?:'s|\u2019s)?(?:\s+bar|\s+cellar)?|cellar\s+hatch)\b/i,
       },
       {
         key: 'office',
         display: "RAY'S OFFICE",
-        proseRe: /\b(?:ray(?:'s|\u2019s)?\s+office|his\s+third-floor\s+office|third-floor\s+office|his\s+office|his\s+scarred\s+desk|desk\s+lamp\s+in\s+his\s+office)\b/i,
+        proseRe: /\b(?:inside\s+ray(?:'s|\u2019s)?\s+office|at\s+his\s+scarred\s+desk|desk\s+lamp\s+in\s+his\s+office|sat\s+in\s+his\s+office|back\s+in\s+his\s+office|his\s+third-floor\s+office)\b/i,
         captionRe: /\b(?:ray(?:'s|\u2019s)?\s+office|coyle(?:'s|\u2019s)?\s+office|third-floor\s+office|office\s+above\s+tully(?:'s|\u2019s)?(?:\s+bar)?)\b/i,
       },
       {
@@ -1626,27 +1629,44 @@ class ValidationMethods {
       },
     ];
 
-    const matchedProseSpecs = SETTING_SPECS.filter((s) => s.proseRe.test(openingSlice));
-    if (matchedProseSpecs.length !== 1) return visualBeat;
-
-    const actualSetting = matchedProseSpecs[0];
-    // Never rebrand cellar stairs, stoop, alley, empty lot, or iron gate threshold scenes
-    // as MARDEN CIVIC ARCHIVE unless the opening explicitly states Ray entered the archive.
-    if (
-      actualSetting.key === 'civic_archive'
-      && /\b(?:cellar\s+stairs|front\s+stoop|back\s+alley|empty\s+lot|iron\s+gate|rain-slick|threshold)\b/i.test(openingSlice)
-      && !/\b(?:entered|stepped\s+into|inside|reading\s+room\s+of|basement\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(openingSlice)
-    ) {
-      return visualBeat;
-    }
-
     const caption = String(visualBeat.caption || '').trim();
-    // Never treat a relative landmark qualifier in a caption ("ABOVE TULLY'S BAR") as a mismatched venue.
     const captionWithoutRelative = caption.replace(
       new RegExp(`\\b(?:above|past|near|outside|across\\s+from|below|leaving)\\s+${placeNames}`, 'gi'),
       ' ',
     );
     const captionMatchedSpec = SETTING_SPECS.find((s) => s.captionRe.test(captionWithoutRelative)) || null;
+    const captionIsExteriorStreet = /\b(?:street|alley|stoop|gate|curb|dock|pier|lot|rain)\b/i.test(captionWithoutRelative);
+
+    const matchedProseSpecs = SETTING_SPECS.filter((s) => s.proseRe.test(openingSlice));
+    if (matchedProseSpecs.length !== 1) return visualBeat;
+
+    const actualSetting = matchedProseSpecs[0];
+
+    // Never let RAY'S OFFICE or MARDEN CIVIC ARCHIVE overwrite an explicit street/cellar/bar/Fulton caption
+    // unless the opening prose explicitly states Ray stepped inside that room.
+    if (
+      (actualSetting.key === 'office' || actualSetting.key === 'civic_archive')
+      && (captionIsExteriorStreet || (captionMatchedSpec && captionMatchedSpec.key !== actualSetting.key && captionMatchedSpec.key !== 'civic_archive' && captionMatchedSpec.key !== 'office'))
+    ) {
+      const explicitEntry = actualSetting.key === 'office'
+        ? /\b(?:entered|stepped\s+into|back\s+inside|at\s+his\s+scarred\s+desk\s+in)\s+(?:ray(?:'s|\u2019s)?\s+|his\s+)?(?:third-floor\s+)?office\b/i.test(openingSlice)
+        : /\b(?:entered|stepped\s+into|inside|reading\s+room\s+of|basement\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(openingSlice);
+      if (!explicitEntry) {
+        return captionMatchedSpec && visualBeat.locationKey !== captionMatchedSpec.key
+          ? { ...visualBeat, locationKey: captionMatchedSpec.key }
+          : visualBeat;
+      }
+    }
+
+    // Never rebrand cellar stairs, cellar hatch, stoop, alley, empty lot, or iron gate threshold scenes
+    // as MARDEN CIVIC ARCHIVE unless the opening explicitly states Ray entered the archive.
+    if (
+      actualSetting.key === 'civic_archive'
+      && /\b(?:cellar\s+stairs|cellar\s+hatch|front\s+stoop|back\s+alley|empty\s+lot|iron\s+gate|rain-slick|threshold|barstool)\b/i.test(openingSlice)
+      && !/\b(?:entered|stepped\s+into|inside|reading\s+room\s+of|basement\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(openingSlice)
+    ) {
+      return visualBeat;
+    }
 
     const locationMismatched = visualBeat.locationKey && visualBeat.locationKey !== actualSetting.key;
     const captionMismatched = captionMatchedSpec && captionMatchedSpec.key !== actualSetting.key;

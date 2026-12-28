@@ -264,18 +264,22 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     delete globalThis.__DEAD_LETTERS_CASE_PERKS__;
+    delete globalThis.__DEAD_LETTERS_DAILY_DATES__;
+    delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
     await AsyncStorage.clear();
   });
 
   afterEach(() => {
     delete globalThis.__DEAD_LETTERS_CASE_PERKS__;
+    delete globalThis.__DEAD_LETTERS_DAILY_DATES__;
+    delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
     act(() => {
       jest.runOnlyPendingTimers();
     });
     jest.useRealTimers();
   });
 
-  test('renders 001A 5x5 grid with relay, numeric 01..05 col headers, numbered telegraph arrows, LANDMARK IN RANGE / 2/LOCK badge, and 4 Clue Tools', () => {
+  test('renders 001A 5x5 grid with relay, numeric 01..05 col headers, numbered telegraph arrows, 2/LOCK badge, and 4 Clue Tools', () => {
     const { tree, game } = mountUnderMap();
     expect(game.touchUnderMap).toHaveBeenCalledTimes(1);
 
@@ -295,10 +299,10 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).toContain('5');
     expect(texts).not.toContain('E');
 
-    // Unified vocabulary: never "SURGE IN", never "ANCHOR IN RANGE"
+    // Unified vocabulary: Turn 0 ALWAYS explicitly shows 2/LOCK (even when a landmark is in range!)
     expect(texts.some((t) => t.startsWith('SURGE IN'))).toBe(false);
     expect(texts).not.toContain('ANCHOR IN RANGE');
-    expect(texts.some((t) => /^(2\/LOCK · \d+ AWAY|LANDMARK IN RANGE)$/.test(t))).toBe(true);
+    expect(texts.some((t) => /^2\/LOCK · (\d+ AWAY|IN RANGE)$/.test(t))).toBe(true);
 
     // Numbered crimson telegraph step 1 badge renders on the board
     expect(tree.root.findByProps({ testID: 'telegraph-step-1' })).toBeTruthy();
@@ -343,7 +347,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(step1Badges.length).toBeGreaterThanOrEqual(2);
   });
 
-  test('wires OBSERVANT Turn-0 frost, dims consumed delay chip to ✓ BREACH DELAYED · USED after Lock #1, and shows +1 CLUE RELAY on 5+ clues', () => {
+  test('wires OBSERVANT Turn-0 frost, dims consumed delay chip to BREACH DELAYED · USED after Lock #1, and shows +1 CLUE RELAY + DAILY DRIFT chip', () => {
     globalThis.__DEAD_LETTERS_CASE_PERKS__ = {
       '001A': {
         firstApproach: 'observant',
@@ -368,6 +372,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
               { a: FRAG_A.id, b: FRAG_B.id, revelation: 'The seal came from Fulton Exchange.' },
               { a: FRAG_C.id, b: FRAG_D.id, revelation: 'Benny carried the inkless envelope up the stairs.' },
             ],
+            pendingProbeBonus: 1,
           },
         },
       },
@@ -380,15 +385,16 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(initTexts).toContain('DEDUCTION +1 BRIDGE');
     expect(tree.root.findByProps({ testID: 'bonus-clue-relay-chip' })).toBeTruthy();
     expect(initTexts).toContain('+1 CLUE RELAY');
+    expect(tree.root.findByProps({ testID: 'daily-bonus-applied-chip' })).toBeTruthy();
 
-    // Lock Pair 0 -> consumes the 1-lock Observant delay -> chip dims cleanly to ✓ BREACH DELAYED · USED!
+    // Lock Pair 0 -> consumes the 1-lock Observant delay -> chip dims cleanly to BREACH DELAYED · USED!
     const expectedPuzzle = buildUnderMapPuzzle({
       map: normalizeUnderMap(game.progress.storyCampaign.underMap),
       chapter: 1,
       caseNumber: '001A',
       mode: 'story',
       seedSalt: 0,
-      dailyBonus: 0,
+      dailyBonus: 1,
       storyEdge: 'observant',
       storyPrep: 'clear',
       deductionBonusTool: 'bridge',
@@ -407,7 +413,40 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(afterFreezeTexts).not.toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
   });
 
-  test('shows first-time 1-card Tactical Primer overlay with unified Crimson Drift pivot rule and Signal Relay row', () => {
+  test('passes pinnedClueLabels from dead_letters_case_perks_v1 so backfilled clues never inflate tool charges or grant false +1 CLUE RELAY', () => {
+    globalThis.__DEAD_LETTERS_CASE_PERKS__ = {
+      '001A': {
+        pinnedClueLabels: [FRAG_A.label.toLowerCase(), FRAG_C.label.toLowerCase()],
+      },
+    };
+    const extraFrag = { id: 'f_5', kind: 'phenomenon', label: 'A frost-bitten envelope seam', discoveredInCases: ['001A'] };
+    const { tree } = mountUnderMap({
+      gameOverrides: {
+        storyCampaign: {
+          underMap: {
+            fragments: [
+              { ...FRAG_A, discoveredInCases: ['001A'] }, // symbol -> BRIDGE (pinned)
+              { ...FRAG_B, discoveredInCases: ['001A'] }, // place -> CLEAR (backfilled only!)
+              { ...FRAG_C, discoveredInCases: ['001A'] }, // person -> FREEZE (pinned)
+              { ...FRAG_D, discoveredInCases: ['001A'] }, // phenomenon -> PURGE (backfilled only!)
+              extraFrag, // phenomenon -> backfilled only!
+            ],
+            relations: [
+              { a: FRAG_A.id, b: FRAG_B.id, revelation: 'The seal came from Fulton Exchange.' },
+              { a: FRAG_C.id, b: FRAG_D.id, revelation: 'Benny carried the inkless envelope up the stairs.' },
+            ],
+          },
+        },
+      },
+    });
+    expect(tree.root.findByProps({ testID: 'tool-btn-bridge' }).props.disabled).toBe(false);
+    expect(tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.disabled).toBe(false);
+    expect(tree.root.findByProps({ testID: 'tool-btn-clear' }).props.disabled).toBe(true);
+    expect(tree.root.findByProps({ testID: 'tool-btn-purge' }).props.disabled).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'bonus-clue-relay-chip' })).toHaveLength(0);
+  });
+
+  test('shows first-time 1-card Tactical Primer overlay with explicit 2 tiles per lock Crimson Drift rule and Signal Relay row', () => {
     const { tree, game } = mountUnderMap({
       gameOverrides: {
         progress: { seenLessons: { underMapBriefing: false } },
@@ -418,7 +457,9 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     const texts = getAllText(tree);
     expect(texts).toContain('Trace Lines');
     expect(texts).toContain('Crimson Drift');
-    expect(texts.some((t) => t.includes('Locking a line walls off Crimson Drift and makes arrows pivot immediately.'))).toBe(true);
+    expect(
+      texts.some((t) => t.includes('Crimson Drift claims 2 tiles per lock along the red 1→2 arrows. Locking a line walls it off and makes arrows pivot immediately.')),
+    ).toBe(true);
     expect(texts).toContain('Clue Tools');
     expect(texts).toContain('Signal Relay');
     expect(texts.some((t) => t.includes('Route any line through ⚡ to recharge +1 Clue Tool.'))).toBe(true);
@@ -433,7 +474,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findAllByProps({ testID: 'undermap-primer-overlay' })).toHaveLength(0);
   });
 
-  test('opens compact unclipped Tactical Legend modal with Red Square Outline, Dashed Amber Ring, Signal Relay freeze cooldown, and spoiler-free Crimson Drift', () => {
+  test('opens compact unclipped Tactical Legend modal with Red Square Outline, Dashed Amber Ring, Signal Relay freeze cooldown, and ★ Gold Mastery & Tool Caps', () => {
     const { tree } = mountUnderMap();
 
     act(() => {
@@ -459,6 +500,9 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).toContain('Signal Relay (+1 Clue Tool)');
     expect(texts.some((t) => t.includes("Freeze cools down 1 lock and won't self-refund on the same turn"))).toBe(true);
     expect(texts).toContain('Bridge Overpass');
+    expect(tree.root.findByProps({ testID: 'legend-gold-caps-row' })).toBeTruthy();
+    expect(texts).toContain('★ Gold Mastery & Tool Caps');
+    expect(texts.some((t) => t.includes('max 3 charges/tool') && t.includes('No-Tool Purist = 0 tools'))).toBe(true);
     expect(texts).toContain('BRIDGE');
     expect(texts).toContain('CLEAR');
     expect(texts).toContain('FREEZE');
@@ -788,7 +832,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
     expect(tree.root.findAllByProps({ testID: 'retry-confirm-bar' })).toHaveLength(0);
 
-    // Lock first circuit -> UNDO becomes enabled and rewinds cleanly to 0/3
+    // Lock first circuit -> first UNDO while Gold is live opens calm inline guard bar!
     const firstPair = expectedPuzzle.pairs[0];
     tapPath(tree, firstPair.solutionRoute);
     expect(getAllText(tree)).toContain('1/3');
@@ -797,6 +841,32 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     act(() => {
       tree.root.findByProps({ testID: 'header-undo-btn' }).props.onPress();
     });
+    expect(tree.root.findByProps({ testID: 'undo-gold-confirm' })).toBeTruthy();
+    expect(getAllText(tree)).toContain('Undo reverts your last move but ends ★ Gold (Retry keeps Gold).');
+
+    // Cancel keeps Gold & 1/3 intact
+    act(() => {
+      findButton(tree, 'Cancel undo').props.onPress();
+    });
+    expect(tree.root.findAllByProps({ testID: 'undo-gold-confirm' })).toHaveLength(0);
+    expect(getAllText(tree)).toContain('1/3');
+
+    // Reopen and confirm Undo Move -> rewinds cleanly to 0/3 (subsequent Undos stay 1-tap instant!)
+    act(() => {
+      tree.root.findByProps({ testID: 'header-undo-btn' }).props.onPress();
+    });
+    act(() => {
+      findButton(tree, 'Confirm undo move').props.onPress();
+    });
+    expect(getAllText(tree)).toContain('0/3');
+
+    // Lock again -> subsequent UNDO is 1-tap instant because Gold was already ended by Undo #1!
+    tapPath(tree, firstPair.solutionRoute);
+    expect(getAllText(tree)).toContain('1/3');
+    act(() => {
+      tree.root.findByProps({ testID: 'header-undo-btn' }).props.onPress();
+    });
+    expect(tree.root.findAllByProps({ testID: 'undo-gold-confirm' })).toHaveLength(0);
     expect(getAllText(tree)).toContain('0/3');
 
     // Lock again -> RETRY opens non-expiring inline confirm bar (persists past 5s!)
@@ -833,6 +903,11 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       findCell(tree, firstPair.a.r, firstPair.a.c).props.onPressIn();
     });
     expect(getAllText(tree).some((t) => t.includes(firstPair.aLabel))).toBe(true);
+    // Tapping bottom landmark card expands full landmark lore modal!
+    act(() => {
+      tree.root.findByProps({ testID: 'inspected-anchor-card' }).props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'expanded-anchor-modal' })).toBeTruthy();
     expect(game.recordUnderMapRivalClaim).not.toHaveBeenCalled();
   });
 
@@ -1253,6 +1328,10 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(undoBtn.props.disabled).toBe(false);
     act(() => {
       undoBtn.props.onPress();
+    });
+    expect(reloaded.tree.root.findByProps({ testID: 'undo-gold-confirm' })).toBeTruthy();
+    act(() => {
+      findButton(reloaded.tree, 'Confirm undo move').props.onPress();
     });
     expect(getAllText(reloaded.tree)).toContain('0/3');
   });

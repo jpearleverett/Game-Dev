@@ -186,8 +186,12 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/NEVER write templated formulas like "X is what wakes Y"/i);
     expect(sys).toMatch(/NEVER paste raw capitalized clue titles verbatim mid-sentence/i);
     expect(sys).toMatch(/NEVER write trivial prankster/i);
-    expect(sys).toMatch(/EXACT physical location described in paragraph 1/i);
+    expect(sys).toMatch(/EXACT physical location where Ray stands in paragraph 1/i);
+    expect(sys).toMatch(/SINGLE COHERENT LOCATION/i);
+    expect(sys).toMatch(/NEVER paste raw metadata clue-label strings/i);
+    expect(sys).toMatch(/METHODICAL or OBSERVANT, NEVER BOLD/i);
+    expect(sys).toMatch(/NEVER referencing an unseen branch-only detail/i);
     expect(sys).toMatch(/deduction \(optional\)/i);
-    expect(sys).toMatch(/always pick an indoor locationKey/i);
+    expect(sys).toMatch(/pick the matching indoor locationKey/i);
   });
 });

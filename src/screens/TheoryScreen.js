@@ -460,7 +460,12 @@ export default function TheoryScreen({ navigation, route }) {
                         <Text style={[styles.beliefTitle, active && { color: COLORS.offWhite }]}>{b.title || 'A reading of the hidden world'}</Text>
                         {!active ? <Text style={styles.beliefHint}>TAP TO WEIGH THIS READING</Text> : null}
                       </View>
-                      <Text style={[styles.beliefMark, { color: tone, textShadowColor: tone }]}>{active ? '◆' : '◇'}</Text>
+                      <MaterialCommunityIcons
+                        name={active ? 'radiobox-marked' : 'radiobox-blank'}
+                        size={20}
+                        color={tone}
+                        testID={`theory-radio-${b.key}`}
+                      />
                     </View>
                     {active && body ? (
                       <Text style={styles.beliefBody}>{body}</Text>

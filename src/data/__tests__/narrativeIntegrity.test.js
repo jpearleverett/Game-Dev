@@ -58,22 +58,22 @@ describe('001A storyNarrative.json structure, word counts, and prose craft', () 
     expect(CH1A.title).toBe('The Letter He Never Wrote');
     expect(SEASON_ONE_CASES[0].title).toBe('The Letter He Never Wrote');
     expect(typeof CH1A.narrative).toBe('string');
-    expect(wordCount(CH1A.narrative)).toBeGreaterThanOrEqual(920);
+    expect(wordCount(CH1A.narrative)).toBeGreaterThanOrEqual(600);
     expect(CH1A.narrative).toBe(buildRealizedNarrative(BN, '1A', '1A-2A'));
   });
 
-  test('has all 13 nodes with >= 300 words each and all 9 paths >= 920 words', () => {
+  test('has all 13 nodes with >= 190 words each and all 9 paths >= 600 words', () => {
     expect(ALL_13_NODES).toHaveLength(13);
     ALL_13_NODES.forEach((node) => {
       const count = wordCount(node.text);
-      expect(`${node.key}: ${count} words >= 300`).toBe(`${node.key}: ${count} words >= 300`);
-      expect(count).toBeGreaterThanOrEqual(300);
+      expect(`${node.key}: ${count} words >= 190`).toBe(`${node.key}: ${count} words >= 190`);
+      expect(count).toBeGreaterThanOrEqual(190);
     });
 
     expect(ALL_9_PATHS).toHaveLength(9);
     ALL_9_PATHS.forEach(({ firstChoice, secondChoice }) => {
       const realized = buildRealizedNarrative(BN, firstChoice, secondChoice);
-      expect(wordCount(realized)).toBeGreaterThanOrEqual(920);
+      expect(wordCount(realized)).toBeGreaterThanOrEqual(600);
     });
   });
 

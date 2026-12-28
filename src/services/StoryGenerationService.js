@@ -204,61 +204,112 @@ function readPanelImageFromEntry(entry, nodeKey = 'opening') {
 }
 
 const EXTERIOR_KEYS = new Set(['threshold_rain', 'underbridge_market']);
-const EXPLICIT_EXTERIOR_CAPTION_RE = /\b(?:street|alley|curb|dock|pier|wharf|harbor|rainstorm|sidewalk|viaduct|bridge|crosswalk|loading dock|empty lot|stoop)\b/i;
+const EXPLICIT_EXTERIOR_CAPTION_RE = /\b(?:street|alley|curb|dock|pier|wharf|harbor|rainstorm|sidewalk|viaduct|bridge|crosswalk|loading\s+dock|empty\s+lot|stoop)\b/i;
 const FULTON_THRESHOLD_PROSE_RE = /\b(?:fulton\s+exchange|cellar\s+stairs|iron\s+gate|back\s+alley|empty\s+lot|front\s+stoop|padlocked\s+doors|limestone\s+steps)\b/i;
+const TULLY_OR_CELLAR_PROSE_RE = /\b(?:tully(?:'s|\u2019s)?(?:\s+bar|\s+cellar)?|cellar\s+hatch|barstool|behind\s+the\s+bar|taproom|back\s+booth)\b/i;
 const ARCHIVE_CAPTION_RE = /\b(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i;
+const DEPARTURE_CLAUSE_RE = /\b(?:(?:the\s+)?stairs\s+down\s+from|(?:coming|came|stepped|walked)\s+down\s+from|leaving|left|departed|exited|drove\s+from|walked\s+(?:out\s+of|away\s+from)|recalled\s+from|remembered\s+from|pulled\s+from|past|above|below|outside\s+of)\s+(?:the\s+)?(?:ray(?:'s|\u2019s)?\s+|his\s+)?(?:third-floor\s+)?(?:office|marden\s+civic\s+archive|civic\s+archive|records\s+annex|records\s+office|archive|tully(?:'s|\u2019s)?(?:\s+bar)?|fulton\s+exchange)\b/gi;
 const INDOOR_RULES = [
-  { key: 'fulton_exchange', re: /\b(?:fulton\s+exchange|graphite\s+rubbing|front\s+jamb|door\s+jamb|jamb|lintel|doorway|brass\s+hinge|interior\s+door|hallway|stairwell|corridor|back\s+hall|lobby)\b/i },
-  { key: 'tullys_bar', re: /\b(?:booth|cellar|basement|tully|tavern|barstool|barroom|whiskey|backroom)\b/i },
-  { key: 'office', re: /\b(?:office|desk|blotter|typewriter|third-floor|cabinet|venetian\s+blind)\b/i },
+  { key: 'tullys_bar', re: /\b(?:tully(?:'s|\u2019s)?|cellar\s+hatch|cellar|basement|booth|tavern|barstool|barroom|whiskey|backroom)\b/i },
+  { key: 'fulton_exchange', re: /\b(?:fulton\s+exchange|fulton\b|graphite\s+rubbing|front\s+jamb|door\s+jamb|jamb|lintel|doorway|brass\s+hinge|interior\s+door|hallway|stairwell|corridor|back\s+hall|lobby)\b/i },
+  { key: 'office', re: /\b(?:ray(?:'s|\u2019s)?\s+office|his\s+office|office|desk|blotter|typewriter|third-floor|cabinet|venetian\s+blind)\b/i },
   { key: 'perrin_penthouse', re: /\b(?:penthouse|high-rise|twelfth-floor|glass\s+suite|slate\s+floor)\b/i },
-  { key: 'civic_archive', re: /\b(?:archive|records|ledger|survey|drawer|vault|microfilm|plat|annex|reading\s+room|filing)\b/i },
+  { key: 'civic_archive', re: /\b(?:civic\s+archive|records\s+annex|records\s+office|archive|microfilm|plat\s+room|reading\s+room|survey\s+drawer|vault|filing)\b/i },
 ];
 
+const COHERENT_LOCATION_DIRECTIVE =
+  'SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. NEVER merge two rooms (never put an office desk inside a bar, never put archive filing cabinets inside a cellar or street).';
+
 /**
- * Guarantee indoor captions/beats ("GRAPHITE RUBBING", "FRONT JAMB", "ARCHIVE", "DESK",
- * "CELLAR", "BOOTH") resolve to indoor visual plates instead of rainy exterior street stairs,
- * AND prevent Fulton Exchange cellar stairs / stoop / alley / gate / threshold scenes from
- * being mislabeled "MARDEN CIVIC ARCHIVE".
+ * Append the single-coherent-location directive cleanly to a visualBeat before sending
+ * it to Nano Banana 3 image generation (deduped so it never repeats).
+ */
+export function withCoherentLocationDirective(visualBeat) {
+  if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const lighting = String(visualBeat.lighting || '').trim();
+  if (lighting.includes('SINGLE COHERENT LOCATION ONLY')) return visualBeat;
+  return {
+    ...visualBeat,
+    lighting: lighting ? `${lighting}. ${COHERENT_LOCATION_DIRECTIVE}` : COHERENT_LOCATION_DIRECTIVE,
+  };
+}
+
+/**
+ * Resolve a visualBeat's locationKey & caption faithfully to the scene's active setting:
+ * - Trusts explicit caption venues FIRST (TULLY'S, CELLAR, HATCH, FULTON EXCHANGE, STOOP,
+ *   STREET, GATE, ALLEY, ARCHIVE, OFFICE) so departure phrases ("stairs down from Ray's office")
+ *   NEVER hijack exterior Fulton streets, Tully's Bar, or cellar hatches.
+ * - Prevents Fulton Exchange cellar stairs / stoop / alley / Tully's cellar hatch from
+ *   ever being mislabeled "MARDEN CIVIC ARCHIVE" or "RAY'S OFFICE".
  */
 export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
   const caption = String(visualBeat.caption || '').trim();
-  const proseHead = typeof openingProse === 'string'
+  const rawProseHead = typeof openingProse === 'string'
     ? openingProse.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 420)
     : '';
+  // Strip departure/origin phrases ("stairs down from Ray's third-floor office", "left his office", "drove from the archive")
+  const proseHead = rawProseHead.replace(DEPARTURE_CLAUSE_RE, ' ').replace(/\s{2,}/g, ' ').trim();
 
-  // Guard 1: If opening prose places Ray on Fulton Exchange's cellar stairs, stoop, gate,
-  // alley, or threshold (without entering Civic Archive), NEVER let it stay mislabeled
-  // as "MARDEN CIVIC ARCHIVE".
+  // Step 1: If opening prose places Ray at Tully's Bar / cellar hatch or Fulton Exchange's
+  // cellar stairs / stoop / alley / gate (without entering Civic Archive), NEVER let
+  // it stay mislabeled as "MARDEN CIVIC ARCHIVE".
   const inCivicArchiveExplicit = /\b(?:entered|stepped\s+into|inside|basement\s+of|reading\s+room\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(proseHead);
   if (
     proseHead
     && !inCivicArchiveExplicit
-    && FULTON_THRESHOLD_PROSE_RE.test(proseHead)
     && (String(visualBeat.locationKey || '').toLowerCase() === 'civic_archive' || ARCHIVE_CAPTION_RE.test(caption))
   ) {
-    const isFulton = /\bfulton\s+exchange\b/i.test(proseHead);
-    const targetKey = isFulton ? 'fulton_exchange' : (/\b(?:cellar|basement|tully)\b/i.test(proseHead) ? 'tullys_bar' : 'fulton_exchange');
-    const targetDisplay = isFulton ? 'FULTON EXCHANGE' : 'FULTON CELLAR STAIRS';
-    let nextCaption = caption;
-    if (ARCHIVE_CAPTION_RE.test(caption)) {
-      const tsPrefix = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
-      nextCaption = tsPrefix ? `${tsPrefix[1]}${targetDisplay}` : caption.replace(ARCHIVE_CAPTION_RE, targetDisplay);
+    if (TULLY_OR_CELLAR_PROSE_RE.test(proseHead) && !/\bfulton\s+exchange\b/i.test(proseHead)) {
+      const targetDisplay = /\bcellar|hatch|basement\b/i.test(proseHead) ? "TULLY'S CELLAR" : "TULLY'S BAR";
+      let nextCaption = caption;
+      if (ARCHIVE_CAPTION_RE.test(caption)) {
+        const tsPrefix = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
+        nextCaption = tsPrefix ? `${tsPrefix[1]}${targetDisplay}` : caption.replace(ARCHIVE_CAPTION_RE, targetDisplay);
+      }
+      return { ...visualBeat, locationKey: 'tullys_bar', caption: nextCaption };
     }
-    return {
-      ...visualBeat,
-      locationKey: targetKey,
-      caption: nextCaption,
-    };
+    if (FULTON_THRESHOLD_PROSE_RE.test(proseHead)) {
+      const isFulton = /\bfulton\s+exchange\b/i.test(proseHead);
+      const targetKey = isFulton ? 'fulton_exchange' : (/\b(?:cellar|basement|tully)\b/i.test(proseHead) ? 'tullys_bar' : 'fulton_exchange');
+      const targetDisplay = isFulton ? 'FULTON EXCHANGE' : 'FULTON CELLAR STAIRS';
+      let nextCaption = caption;
+      if (ARCHIVE_CAPTION_RE.test(caption)) {
+        const tsPrefix = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
+        nextCaption = tsPrefix ? `${tsPrefix[1]}${targetDisplay}` : caption.replace(ARCHIVE_CAPTION_RE, targetDisplay);
+      }
+      return { ...visualBeat, locationKey: targetKey, caption: nextCaption };
+    }
   }
 
+  // Step 2: Trust an explicit caption venue FIRST (preventing "RAY'S OFFICE" or "MARDEN CIVIC ARCHIVE"
+  // plates from rendering under a Tully's Bar, Cellar, Fulton Exchange, or Street caption).
+  if (caption) {
+    if (/\btully(?:'s|\u2019s)?\b|\bcellar\s+hatch\b|\bback\s+booth\b|\bbarroom\b/i.test(caption)) {
+      return visualBeat.locationKey === 'tullys_bar' ? visualBeat : { ...visualBeat, locationKey: 'tullys_bar' };
+    }
+    if (/\bfulton(?:\s+exchange)?\b|\bgraphite\s+rubbing\b|\bfront\s+jamb\b/i.test(caption)) {
+      return visualBeat.locationKey === 'fulton_exchange' ? visualBeat : { ...visualBeat, locationKey: 'fulton_exchange' };
+    }
+    if (/\bunderbridge(?:\s+market)?\b/i.test(caption)) {
+      return visualBeat.locationKey === 'underbridge_market' ? visualBeat : { ...visualBeat, locationKey: 'underbridge_market' };
+    }
+    if (/\bpenthouse\b/i.test(caption)) {
+      return visualBeat.locationKey === 'perrin_penthouse' ? visualBeat : { ...visualBeat, locationKey: 'perrin_penthouse' };
+    }
+    if (EXPLICIT_EXTERIOR_CAPTION_RE.test(caption)) {
+      return visualBeat.locationKey === 'threshold_rain' ? visualBeat : { ...visualBeat, locationKey: 'threshold_rain' };
+    }
+  }
+
+  // Step 3: For generic exterior plates whose caption/subject describes an indoor spot
+  // (without an exterior street caption), route cleanly to the matching indoor plate.
   const loc = String(visualBeat.locationKey || '').trim().toLowerCase();
   if (loc && !EXTERIOR_KEYS.has(loc)) return visualBeat;
 
-  if (EXPLICIT_EXTERIOR_CAPTION_RE.test(caption)) return visualBeat;
-
-  const probe = `${caption} ${visualBeat.subject || ''} ${visualBeat.action || ''}`.trim();
+  const probe = `${caption} ${visualBeat.subject || ''} ${visualBeat.action || ''}`
+    .replace(DEPARTURE_CLAUSE_RE, ' ')
+    .trim();
   if (!probe) return visualBeat;
 
   for (const rule of INDOOR_RULES) {
@@ -619,7 +670,13 @@ const enhancedServiceMethods = {
         }
       }
 
-      const result = await origGetOrGenerate(params);
+      const nextParams = params?.visualBeat
+        ? {
+          ...params,
+          visualBeat: withCoherentLocationDirective(ensureIndoorVisualBeat(params.visualBeat)),
+        }
+        : params;
+      const result = await origGetOrGenerate(nextParams);
       if (
         result?.isLive
         && !result?.isBundled
@@ -684,7 +741,9 @@ const enhancedServiceMethods = {
 
     this._panelPrewarmInFlight.add(prewarmKey);
     try {
-      const normalizedBeat = ensureIndoorVisualBeat(visualBeat, entry.branchingNarrative?.opening?.text || '');
+      const normalizedBeat = withCoherentLocationDirective(
+        ensureIndoorVisualBeat(visualBeat, entry.branchingNarrative?.opening?.text || ''),
+      );
       const res = await panelService.getOrGeneratePanel({
         caseNumber,
         pathKey,

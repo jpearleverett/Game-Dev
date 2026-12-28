@@ -40,6 +40,62 @@ const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
+const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
+
+function extractCampaignPinnedCount(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !Array.isArray(record.labels)) return null;
+  const recStart = record.startedAt ?? null;
+  const campStart = campaignStartedAt ?? null;
+  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
+    return null;
+  }
+  const unique = new Set(
+    record.labels
+      .map((l) => String(l || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return unique.size;
+}
+
+function readSyncPinnedClueCount(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCampaignPinnedCount(globalThis?.__DEAD_LETTERS_PINNED_CLUES__, campaignStartedAt);
+    if (fromGlobal != null) return fromGlobal;
+  } catch (_e) {
+    // Ignore unavailable global
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(PINNED_CLUES_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCampaignPinnedCount(JSON.parse(raw), campaignStartedAt);
+        if (fromStorage != null) return fromStorage;
+      }
+    }
+  } catch (_e) {
+    // Ignore restricted/malformed storage
+  }
+  return null;
+}
+
+function readSyncDailyBonusConsumedToday(dateKey) {
+  const key = String(dateKey || '').trim();
+  if (!key) return false;
+  try {
+    if (String(globalThis?.__DEAD_LETTERS_DAILY_CONSUMED__ || '').trim() === key) return true;
+  } catch (_e) {
+    // Ignore unavailable global
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (String(window.localStorage.getItem(DAILY_BONUS_CONSUMED_KEY) || '').trim() === key) return true;
+    }
+  } catch (_e) {
+    // Ignore restricted storage
+  }
+  return false;
+}
 
 function readSyncDailyCompletedToday(dateKey) {
   const key = String(dateKey || '').trim();
@@ -163,24 +219,44 @@ export default function DeskScreen({
     getGeneratedCacheVersion,
   );
   const storyCampaign = progress?.storyCampaign || {};
+  const campaignStartedAt = storyCampaign?.startedAt ?? null;
   const reducedMotion = !!progress?.settings?.reducedMotion;
   const underMap = useMemo(
     () => normalizeUnderMap(storyCampaign?.underMap),
     [storyCampaign?.underMap],
   );
-  const fragments = underMap.fragments.length;
-  const truths = useMemo(
-    () => underMap.nodes.filter(
-      (n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed,
+  // Fallback count excluding explicitly flagged unpinned/synthetic fragments
+  const fallbackPinnedCount = useMemo(
+    () => underMap.fragments.filter(
+      (f) => f && !f.synthetic && !f.autoAdded && !f.unpinned && (f.seen == null || f.seen >= 1),
     ).length,
-    [underMap.nodes],
+    [underMap.fragments],
   );
+  const truths = useMemo(() => {
+    const seen = new Set();
+    let count = 0;
+    underMap.nodes.forEach((n) => {
+      if (!n || n.unresolvedReading || n.foilClaimed) return;
+      const text = String(n.revelation || n.label || '').trim();
+      if (!text) return;
+      const key = text.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(key)) return;
+      seen.add(key);
+      count += 1;
+    });
+    return count;
+  }, [underMap.nodes]);
   const unlockedRelationCount = useMemo(() => {
     const frags = underMap.fragments;
     const rels = underMap.relations;
     if (!rels.length) return 0;
     const fragIds = new Set(frags.map((f) => f?.id).filter(Boolean));
-    return rels.filter((r) => r && fragIds.has(r.a) && fragIds.has(r.b)).length;
+    const uniquePairs = new Set();
+    rels.forEach((r) => {
+      if (!r || !fragIds.has(r.a) || !fragIds.has(r.b)) return;
+      uniquePairs.add([String(r.a), String(r.b)].sort().join('::'));
+    });
+    return uniquePairs.size;
   }, [underMap.fragments, underMap.relations]);
   const flawlessFromStory = bestFlawlessStreak(underMap);
   const depth = mapDepth(underMap);
@@ -200,6 +276,8 @@ export default function DeskScreen({
     pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
     flawless: readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
     dailyCompletedToday: readSyncDailyCompletedToday(todayDateKey),
+    dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
+    pinnedClueCount: readSyncPinnedClueCount(campaignStartedAt),
   }));
 
   useEffect(() => {
@@ -209,12 +287,16 @@ export default function DeskScreen({
       let pure = readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY);
       let flawless = readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY);
       let dailyCompletedToday = readSyncDailyCompletedToday(todayDateKey);
+      let dailyBonusConsumedToday = readSyncDailyBonusConsumedToday(todayDateKey);
+      let pinnedClueCount = readSyncPinnedClueCount(campaignStartedAt);
       try {
-        const [rawHard, rawPure, rawFlawless, rawDates] = await Promise.all([
+        const [rawHard, rawPure, rawFlawless, rawDates, rawConsumed, rawPinned] = await Promise.all([
           AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
+          AsyncStorage.getItem(DAILY_BONUS_CONSUMED_KEY),
+          AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
         ]);
         const parsedHard = parseInt(rawHard || '0', 10);
         const parsedPure = parseInt(rawPure || '0', 10);
@@ -228,6 +310,13 @@ export default function DeskScreen({
             dailyCompletedToday = true;
           }
         }
+        if (!dailyBonusConsumedToday && String(rawConsumed || '').trim() === todayDateKey) {
+          dailyBonusConsumedToday = true;
+        }
+        if (pinnedClueCount == null && rawPinned) {
+          const parsedPinned = extractCampaignPinnedCount(JSON.parse(rawPinned), campaignStartedAt);
+          if (parsedPinned != null) pinnedClueCount = parsedPinned;
+        }
       } catch (_e) {
         // Ignore unavailable AsyncStorage
       }
@@ -237,8 +326,10 @@ export default function DeskScreen({
           && prev.pure === pure
           && prev.flawless === flawless
           && prev.dailyCompletedToday === dailyCompletedToday
+          && prev.dailyBonusConsumedToday === dailyBonusConsumedToday
+          && prev.pinnedClueCount === pinnedClueCount
             ? prev
-            : { hard, pure, flawless, dailyCompletedToday }
+            : { hard, pure, flawless, dailyCompletedToday, dailyBonusConsumedToday, pinnedClueCount }
         ));
       }
     };
@@ -250,7 +341,12 @@ export default function DeskScreen({
       cancelled = true;
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [navigation, storyCacheVersion, truths, fragments, todayDateKey]);
+  }, [navigation, storyCacheVersion, truths, fallbackPinnedCount, todayDateKey, campaignStartedAt]);
+
+  // Exact tapped clue count from dead_letters_pinned_clues_v1 when present for active campaign
+  const fragments = masteryCounts.pinnedClueCount != null
+    ? masteryCounts.pinnedClueCount
+    : fallbackPinnedCount;
 
   useEffect(() => {
     onDrawDailyStir?.();
@@ -469,17 +565,19 @@ export default function DeskScreen({
     || 'Untitled Case File';
   const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
   const hasDailyStir = Boolean(stirFragment && !stir?.resolved);
-  const bankedBonusCount = Math.max(
-    pendingProbeBonus(underMap),
-    masteryCounts.dailyCompletedToday ? 1 : 0,
-  );
+  const bankedBonusCount = masteryCounts.dailyBonusConsumedToday
+    ? 0
+    : Math.max(
+      pendingProbeBonus(underMap),
+      masteryCounts.dailyCompletedToday ? 1 : 0,
+    );
   const bankedToolBadge = bankedBonusCount <= 0
     ? null
     : bankedBonusCount % 2 === 1
       ? '+1 PURGE READY'
       : '+1 BRIDGE READY';
-  const topInset = Math.max(insets?.top || 0, 14);
-  const bottomInset = Math.max(insets?.bottom || 0, 20);
+  const topInset = Math.max(insets?.top || 0, 12);
+  const bottomInset = Math.max(insets?.bottom || 0, 14);
 
   return (
     <View style={styles.root}>
@@ -739,14 +837,14 @@ export default function DeskScreen({
               accessibilityRole="button"
               accessibilityLabel={`Chapter ${storyChapter}. Open campaign progress`}
             >
-              <Text style={styles.dockNum}>{String(storyChapter).padStart(2, '0')}</Text>
-              <Text style={styles.dockLabel}>CHAPTERS</Text>
+              <Text style={styles.dockNum}>{`${String(storyChapter).padStart(2, '0')}${upperLetter}`}</Text>
+              <Text style={styles.dockLabel}>{`PART ${upperLetter}`}</Text>
             </Pressable>
           </View>
 
           {/* 1-tap Branch Archive shortcut so players discover alternate routes cleanly */}
           {(onOpenArchive || chapterAction) ? (
-            <View style={[styles.sectionPad, { marginTop: 10 }]}>
+            <View style={[styles.sectionPad, { marginTop: 8 }]}>
               <Pressable
                 style={styles.branchArchiveRow}
                 onPress={tap(onOpenArchive || chapterAction)}
@@ -788,7 +886,7 @@ const styles = StyleSheet.create({
   },
   heroWindow: {
     position: 'relative',
-    height: 300,
+    height: 232,
     width: '100%',
     justifyContent: 'space-between',
     overflow: 'hidden',
@@ -827,8 +925,8 @@ const styles = StyleSheet.create({
   },
   masthead: {
     paddingHorizontal: 22,
-    paddingBottom: 18,
-    gap: 4,
+    paddingBottom: 12,
+    gap: 3,
   },
   mastheadKicker: {
     fontFamily: FONTS.monoBold,
@@ -1152,18 +1250,18 @@ const styles = StyleSheet.create({
   dockRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 12,
+    marginTop: 8,
   },
   dockTile: {
     flex: 1,
-    minHeight: 68,
+    minHeight: 58,
     borderRadius: 14,
     backgroundColor: '#161310',
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    paddingVertical: 8,
     gap: 2,
   },
   dockNum: {

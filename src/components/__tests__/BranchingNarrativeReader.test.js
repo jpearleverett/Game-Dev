@@ -295,7 +295,7 @@ describe('BranchingNarrativeReader', () => {
     unmountClean(tree);
   });
 
-  test('renders inline typographic clue spans (no box height), mounts 3x3 SealMicroMap directly in Scene 1 after Clue #2, and renders deduplicated Choice 1 & Choice 2 badges', () => {
+  test('renders inline typographic clue spans, mounts 3x3 SealMicroMap permanently from t=0 with 1->2 Crimson Drift preview, and renders deduplicated Choice 1 & Choice 2 badges', () => {
     const onSealMicroMapComplete = jest.fn();
     const onFirstChoice = jest.fn();
     const base = narrative(para('ending', 30));
@@ -323,27 +323,18 @@ describe('BranchingNarrativeReader', () => {
     expect(preTexts).toContain('BOLD · +1 CLEAR');
     expect(preTexts).toContain('OBSERVANT · BREACH DELAYED 1 LOCK');
 
-    // SealMicroMap is NOT rendered before Clue #2 is pinned
-    expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
-
-    // Pin Clue #1 & Clue #2 -> SealMicroMap mounts IMMEDIATELY inside Scene 1 (inside 60 seconds!)
-    act(() => {
-      tree.root.findByProps({ testID: 'inline-clue-symbol' }).props.onPress();
-    });
-    expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
-    act(() => {
-      tree.root.findByProps({ testID: 'inline-clue-place' }).props.onPress();
-    });
+    // SealMicroMap is PERMANENTLY mounted from t=0 right after Paragraph 1 (ZERO scroll jump on Clue #2!)
     expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-crimson-spark' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
 
-    // Unified The Under-Map / Crimson Drift terminology inside SealMicroMap
+    // Teaches 2 tiles per lock (1->2) and non-breaking Under-Map live inside SealMicroMap
     const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)
       .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
       .join(' ');
-    expect(microTexts).toContain('TRACE THE UNDER-MAP · 3×3');
-    expect(microTexts).toContain('Crimson Drift');
+    expect(microTexts).toContain('TRACE THE UNDER\u2011MAP · 3×3');
+    expect(microTexts).toContain('2 tiles per lock (1→2)');
 
     // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
     const tapCell = (r, c) => {
@@ -363,7 +354,7 @@ describe('BranchingNarrativeReader', () => {
       const c = n.props.children;
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
-    expect(allTexts.some((t) => t.includes('CRIMSON BLOCKED · SEAL LOCKED'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('CRIMSON DRIFT BLOCKED · SEAL LOCKED'))).toBe(true);
     expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
 
     // Tap Choice 1A -> Scene 2 unfolds with distinct Choice 2 prep badges
@@ -383,7 +374,7 @@ describe('BranchingNarrativeReader', () => {
     unmountClean(tree);
   });
 
-  test('renders distinct Part B Choice 1 & Choice 2 badges (BREACH CUT/FORTIFIED/STALLED + RELAY SURGE) and preserves trailing periods after inline clue pills', () => {
+  test('renders distinct Part B badges, pure Part C Theory approach badges (zero Under-Map buffs), and preserves trailing periods after proper nouns & numbers', () => {
     const { parseTextWithDetails } = require('../BranchingNarrativeReader');
 
     // 1. Trailing periods right after a clue phrase MUST stay outside the highlight span, never dropped
@@ -394,13 +385,16 @@ describe('BranchingNarrativeReader', () => {
     expect(segs1[1]).toMatchObject({ type: 'tappable', content: 'the hidden layer of the building' });
     expect(segs1[2]).toEqual({ type: 'text', content: '. Lying flat in the dark, he waited.' });
 
-    // 2. Dropped period between a clue pill and an unambiguous sentence starter is restored cleanly
+    // 2. Dropped periods before capitalized starters & numbers ("Margot Perrin While", "warm chalk chevron Three") are restored
     const segs2 = parseTextWithDetails(
-      'Ray traced the frost-pressed edge Behind Tully\'s bar, rain hammered the alley.',
-      [{ phrase: 'the frost-pressed edge', __fragment: true }],
+      'Ray watched Margot Perrin While rain ran down the awning, he traced the warm chalk chevron Three notches pointed east.',
+      [
+        { phrase: 'Margot Perrin', __fragment: true },
+        { phrase: 'warm chalk chevron', __fragment: true },
+      ],
     );
-    expect(segs2[1]).toMatchObject({ type: 'tappable', content: 'the frost-pressed edge' });
-    expect(segs2[2].content.startsWith('. Behind')).toBe(true);
+    expect(segs2[2].content.startsWith('. While')).toBe(true);
+    expect(segs2[4].content.startsWith('. Three')).toBe(true);
 
     // 3. Part B Choice 1 & Choice 2 display fresh tactical badges distinct from Part A
     const onFirstChoice = jest.fn();
@@ -433,6 +427,16 @@ describe('BranchingNarrativeReader', () => {
     });
     expect(onSecondChoice).toHaveBeenCalledWith(expect.objectContaining({ secondPrep: 'relay_surge' }));
     unmountClean(partBTree);
+
+    // 4. Part C displays pure narrative/theory approach badges (ZERO unused Under-Map modifiers!)
+    const partCTree = mount({ caseNumber: '001C' });
+    const textsC = partCTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(textsC).toContain('ANALYTICAL · SHARPENS THEORY');
+    expect(textsC).toContain('DIRECT · PRESSES THE WITNESS');
+    expect(textsC).toContain('OBSERVANT · TESTS THE EVIDENCE');
+    expect(textsC.join(' ')).not.toContain('+1 SIGNAL RELAY');
+    expect(textsC.join(' ')).not.toContain('+1 CLEAR');
+    unmountClean(partCTree);
   });
 
   test('hydrates Choice 1 alone from initialChoice without requiring secondChoice and surfaces CLUE INSIGHT once >=2 clues are pinned', () => {

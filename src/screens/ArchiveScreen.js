@@ -37,6 +37,21 @@ function getPreviousBranchingPath(caseNumber, branchingChoices) {
   return prevChoice?.secondChoice || null;
 }
 
+function formatArchiveThemeLine(item) {
+  const main = String(item?.mainTheme?.name || '').trim();
+  const outlier = String(formatCaseOutlierThemes(item, { includeIcon: false, separator: ' · ' }) || '').trim();
+  if (!main && !outlier) return null;
+  if (!outlier) return `◆ ${main}`;
+  if (!main) return `◆ ${outlier}`;
+  const stem = (s) => s.toLowerCase().replace(/^the\s+/, '').replace(/[^a-z]/g, '').slice(0, 7);
+  const mainStem = stem(main);
+  const outlierStem = stem(outlier);
+  if (mainStem && outlierStem && (mainStem === outlierStem || outlier.toLowerCase().includes(mainStem) || main.toLowerCase().includes(outlierStem))) {
+    return `◆ ${outlier}`;
+  }
+  return `◆ ${main} · ${outlier}`;
+}
+
 export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBack }) {
   const storyCacheVersion = useSyncExternalStore(
     subscribeGeneratedCache,
@@ -53,10 +68,10 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
   const [hydratedTitles, setHydratedTitles] = useState({});
 
   const truthsByCase = useMemo(() => {
-    const counts = {};
-    if (!underMap || !Array.isArray(underMap.nodes)) return counts;
+    const setsByCase = {};
+    if (!underMap || !Array.isArray(underMap.nodes)) return {};
     const confirmed = underMap.nodes.filter(
-      (n) => n && (n.revelation || n.label) && !n.unresolvedReading && !n.foilClaimed,
+      (n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed,
     );
     const fragments = Array.isArray(underMap.fragments) ? underMap.fragments : [];
     const connections = Array.isArray(underMap.connections) ? underMap.connections : [];
@@ -68,28 +83,41 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
       }
     });
 
-    const bump = (cn) => {
-      if (!cn) return;
-      counts[cn] = (counts[cn] || 0) + 1;
+    const addUniqueTruth = (cn, dedupeKey) => {
+      if (!cn || !dedupeKey) return;
+      if (!setsByCase[cn]) setsByCase[cn] = new Set();
+      setsByCase[cn].add(dedupeKey);
     };
 
     confirmed.forEach((node) => {
-      const seen = new Set();
-      if (node.caseNumber) seen.add(node.caseNumber);
       const conn = connByNodeId.get(node.id);
+      const revNorm = String(node.revelation || node.label || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const pairNorm = conn
+        ? [String(conn.a || ''), String(conn.b || '')].sort().join('::')
+        : '';
+      // Prefer canonical pair key when available, else normalized revelation so retries never double-count
+      const dedupeKey = pairNorm || revNorm || String(node.id || '');
+
+      const caseHits = new Set();
+      if (node.caseNumber) caseHits.add(node.caseNumber);
       if (conn) {
         const fa = fragById.get(conn.a);
         const fb = fragById.get(conn.b);
         [fa, fb].forEach((f) => {
           if (!f) return;
-          if (f.caseNumber) seen.add(f.caseNumber);
-          if (f.lastCaseNumber) seen.add(f.lastCaseNumber);
+          if (f.caseNumber) caseHits.add(f.caseNumber);
+          if (f.lastCaseNumber) caseHits.add(f.lastCaseNumber);
           if (Array.isArray(f.discoveredInCases)) {
-            f.discoveredInCases.forEach((c) => { if (c) seen.add(c); });
+            f.discoveredInCases.forEach((c) => { if (c) caseHits.add(c); });
           }
         });
       }
-      seen.forEach(bump);
+      caseHits.forEach((cn) => addUniqueTruth(cn, dedupeKey));
+    });
+
+    const counts = {};
+    Object.keys(setsByCase).forEach((cn) => {
+      counts[cn] = setsByCase[cn].size;
     });
     return counts;
   }, [underMap]);
@@ -148,6 +176,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
           return {
             ...caseData,
             title: resolvedTitle,
+            themeLine: formatArchiveThemeLine(caseData),
             pathKey,
             prevPath,
             unlocked,
@@ -250,10 +279,8 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                 </View>
               </View>
               <Text style={styles.caseTitle}>{item.title}</Text>
-              {item.mainTheme?.name ? (
-                <Text style={styles.caseThemes}>
-                  ◆ {item.mainTheme.name} · {formatCaseOutlierThemes(item, { includeIcon: false, separator: ' · ' }) || 'Under-Map File'}
-                </Text>
+              {item.themeLine ? (
+                <Text style={styles.caseThemes}>{item.themeLine}</Text>
               ) : null}
               {item.unlocked ? (
                 <View style={styles.coverageBadge} testID={`archive-coverage-${item.caseNumber}`}>
