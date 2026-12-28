@@ -88,3 +88,23 @@ jest.mock('@react-native-community/netinfo', () => ({
   addEventListener: jest.fn(() => () => {}),
   fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true })),
 }));
+
+// expo-gl & expo-sensors native modules are absent under Jest; mock them cleanly so
+// 3D ThreeStageView components mount/unmount deterministically in logic & ui suites.
+jest.mock('expo-gl', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    GLView: React.forwardRef((props, ref) => React.createElement(View, { ...props, ref })),
+  };
+});
+
+jest.mock('expo-sensors', () => ({
+  __esModule: true,
+  DeviceMotion: {
+    isAvailableAsync: jest.fn(async () => false),
+    setUpdateInterval: jest.fn(),
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
+  },
+}));

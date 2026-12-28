@@ -171,7 +171,7 @@ describe('EndingScreen', () => {
     expect(flavorMatches).toHaveLength(1);
 
     // Default close resets to Desk
-    expect(texts).toContain('CLOSE THE FILE');
+    expect(texts).toContain('Close the file');
     act(() => {
       findButton(tree, 'Close the file').props.onPress();
     });
@@ -211,7 +211,7 @@ describe('EndingScreen', () => {
         <EndingScreen navigation={nav1} route={{ params: { ending, fromGallery: true } }} />,
       );
     });
-    expect(getAllText(tree1)).toContain('BACK TO GALLERY');
+    expect(getAllText(tree1)).toContain('Back to Gallery');
     act(() => {
       findButton(tree1, 'Back to Gallery').props.onPress();
     });
@@ -235,7 +235,7 @@ describe('EndingScreen', () => {
         <EndingScreen navigation={nav2} route={{ params: { ending } }} />,
       );
     });
-    expect(getAllText(tree2)).toContain('BACK TO GALLERY');
+    expect(getAllText(tree2)).toContain('Back to Gallery');
     act(() => {
       findButton(tree2, 'Back to Gallery').props.onPress();
     });

@@ -1217,7 +1217,7 @@ describe('Meta Screens', () => {
         .findAllByProps({ testID: 'mci-icon' })
         .find((i) => i.props.accessibilityLabel.startsWith('folder-text:'));
       expect(readFileIcon).toBeTruthy();
-      expect(readFileIcon.props.accessibilityLabel).toBe('folder-text:#2a120c:20');
+      expect(readFileIcon.props.accessibilityLabel).toBe('folder-text:#1F2224:20');
 
       act(() => {
         findPressableByLabel(dailyTree, 'Read Case File').props.onPress();
@@ -1248,7 +1248,7 @@ describe('Meta Screens', () => {
       const continueIcon = storySolvedTree.root
         .findAllByProps({ testID: 'mci-icon' })
         .find((i) => i.props.accessibilityLabel.startsWith('arrow-right-bold:'));
-      expect(continueIcon.props.accessibilityLabel).toBe('arrow-right-bold:#2a120c:20');
+      expect(continueIcon.props.accessibilityLabel).toBe('arrow-right-bold:#1F2224:20');
 
       act(() => {
         findPressableByLabel(storySolvedTree, 'Continue Investigation').props.onPress();
@@ -1282,7 +1282,7 @@ describe('Meta Screens', () => {
       const retryIcon = failedTree.root
         .findAllByProps({ testID: 'mci-icon' })
         .find((i) => i.props.accessibilityLabel.startsWith('replay:'));
-      expect(retryIcon.props.accessibilityLabel).toBe('replay:#2a120c:20');
+      expect(retryIcon.props.accessibilityLabel).toBe('replay:#1F2224:20');
 
       act(() => failedTree.unmount());
     });
@@ -1494,10 +1494,10 @@ describe('Meta Screens', () => {
       expect(recapLine).not.toContain('....');
       expect(recapLine).not.toContain('...');
       expect(recapLine).not.toContain('….”');
-      // Clean Tactile Noir Desk: Daily Map card + Casebook/Settings footer, zero wireframe badge soup
-      expect(texts).toContain('Daily Map');
-      expect(texts).toContain('Daily grid · Standard & Hard');
-      expect(texts).toContain('Casebook');
+      // Clean Alabaster & Rain 3D Hub: 3D island + tethered DAILY MAP / ARCHIVE pins + Settings, zero wireframe badge soup
+      expect(tree.root.findByProps({ testID: 'desk-alabaster-3d' })).toBeTruthy();
+      expect(texts).toContain('DAILY MAP');
+      expect(texts).toContain('ARCHIVE');
       expect(texts).toContain('Settings');
       expect(texts).not.toContain('BRANCH ARCHIVE');
       expect(tree.root.findAllByProps({ testID: 'desk-mastery-pills' })).toHaveLength(0);
@@ -1595,7 +1595,7 @@ describe('Meta Screens', () => {
       const joined = getAllText(tree).join(' ');
       expect(joined).toContain('CASE 001');
       expect(joined).toContain('PART C · OPEN');
-      expect(joined).toContain('Daily Map');
+      expect(joined).toContain('DAILY MAP');
       expect(joined).not.toContain('7/8');
 
       act(() => tree.unmount());
@@ -1797,12 +1797,12 @@ describe('Meta Screens', () => {
       });
 
       const texts = getAllText(tree);
-      // Clean Tactile Noir Desk: zero Daily Drift banked badge soup, crisp PART C · OPEN header
+      // Clean Alabaster 3D Hub: zero Daily Drift banked badge soup, crisp PART C · OPEN + DAILY MAP · ✓ completion pin
       expect(texts).not.toContain('+1 PURGE READY');
       expect(texts).not.toContain('✦ +1 PURGE BANKED FROM DAILY DRIFT');
       expect(texts).toContain('CASE 001');
       expect(texts).toContain('PART C · OPEN');
-      expect(texts).toContain('Daily Map');
+      expect(texts).toContain('DAILY MAP · ✓');
 
       getItemSpy.mockRestore();
       act(() => tree.unmount());
@@ -1884,8 +1884,8 @@ describe('Meta Screens', () => {
       });
       const deskJoined = getAllText(deskTree).join(' ');
       expect(deskJoined).toContain('The Threshold');
-      expect(deskJoined).toContain('Daily Map');
-      expect(deskJoined).toContain('Casebook');
+      expect(deskJoined).toContain('DAILY MAP');
+      expect(deskJoined).toContain('ARCHIVE');
       act(() => deskTree.unmount());
 
       let codexTree;
@@ -2221,6 +2221,7 @@ describe('Meta Screens', () => {
           await Promise.resolve();
         });
         const sealedTexts = getAllText(sealedTree);
+        expect(sealedTree.root.findByProps({ testID: 'sealed-lighthouse-3d' })).toBeTruthy();
         expect(sealedTree.root.findByProps({ testID: 'sealed-brass-bezel' })).toBeTruthy();
         expect(sealedTexts).toContain('CLUES');
         expect(sealedTexts).not.toContain('FRAGMENTS');

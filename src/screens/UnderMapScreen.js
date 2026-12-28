@@ -1,11 +1,15 @@
 /**
- * UnderMapScreen - Calm, Tactile Walnut-and-Brass Noir Pipe Investigation.
+ * UnderMapScreen - Pack 1 "Alabaster & Rain" 3D Isometric Pipe Investigation.
  *
- * Progressive 4-Tier Learning Curve:
- *  - Tier 1 (001A): Pure connect-the-pipes (5x5, 3 pairs, 2 stone walls, 0 threats, 0 tools).
- *  - Tier 2 (001B): Slow 1-tile crimson ink + ONE tactile brass tool (Freeze).
- *  - Tier 3 (002+ / Daily Standard): Adds Bridge overpasses (Freeze + Bridge).
- *  - Tier 4 (Daily Hard 7x7): Full 4-tool sandbox (Bridge, Clear, Freeze, Purge).
+ * Visual Aesthetic: Monument Valley x Hitman GO
+ *  - Full-bleed coastal twilight mist sky (#394A5A -> #6D8599 -> #B8C8D5).
+ *  - Whisper-minimal ivory top header (< back, Playfair title, rotate 3D, undo, guide).
+ *  - Center real-time Three.js carved alabaster diorama with 90-deg orbit & gyro tilt.
+ *  - Progressive 4-tier learning curve:
+ *      Tier 1 (001A): 0 breaches, 0 tools - pure sculptural glowing pipes + pair dots.
+ *      Tier 2 (001B): 1 slow breach (1 tile/move) + ONE Freeze pill.
+ *      Tier 3 (002+ / Daily Standard): Adds Bridge arched aqueducts (Freeze + Bridge).
+ *      Tier 4 (Daily Hard 7x7): Full 4-tool sandbox + Signal Relays (Bridge, Clear, Freeze, Purge).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +31,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
 import UnderMapBoard from '../components/UnderMapBoard';
+import { ALABASTER_PAIR_COLORS } from '../components/three/AlabasterUnderMapScene';
 import { setAchievementToastSuppressed } from '../components/AchievementToast';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
@@ -56,7 +61,6 @@ import {
   extendDraftTo,
   findContainedCleanupPath,
   finishScarredBoard,
-  getBankedToolForDailyBonus,
   handleCellTap,
   restorePuzzleState,
   serializePuzzleState,
@@ -64,12 +68,14 @@ import {
   undoLastMove,
 } from '../utils/underMapGrid';
 import * as gridApi from '../utils/underMapGrid';
-import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const BRASS_START = '#E3B462';
-const BRASS_END = '#B88433';
-const BRASS_INK = '#140F0A';
+const MIST_SKY = ['#394A5A', '#6D8599', '#B8C8D5'];
+const IVORY_PAPER = '#FDFBF7';
+const CHARCOAL_INK = '#1F2224';
+const SLATE_INK = '#525B63';
+const CRIMSON_WAX = '#B22A2A';
+const AMBER_GOLD = '#C89228';
 
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
@@ -92,10 +98,10 @@ const HOLD_STEPS = [
 ];
 
 const TOOL_LABELS = {
-  freeze: { label: 'Freeze', icon: 'snowflake', color: '#5CE1E6', hint: 'Tap to pause red ink for 1 move.' },
-  bridge: { label: 'Bridge', icon: 'bridge', color: '#F5C463', hint: 'Tap a straight pipe to cross another line over it.' },
-  clear: { label: 'Clear', icon: 'pickaxe', color: '#F59E0B', hint: 'Tap any stone wall to clear a passage.' },
-  purge: { label: 'Purge', icon: 'fire', color: '#C4B5FD', hint: 'Tap red ink, a breach, or a claimed symbol to clear it.' },
+  freeze: { label: 'Freeze', icon: 'snowflake', color: '#2B8F8A', hint: 'Tap to pause red ink for 1 move.' },
+  bridge: { label: 'Bridge', icon: 'bridge', color: '#B07B1A', hint: 'Tap a straight channel to raise an alabaster arch over it.' },
+  clear: { label: 'Clear', icon: 'pickaxe', color: '#C06E18', hint: 'Tap any stone tower to open a passage.' },
+  purge: { label: 'Purge', icon: 'fire', color: '#7C4DBC', hint: 'Tap red ink, a breach spire, or a claimed monument to clear it.' },
 };
 
 function normalizeCaseCode(caseNumber) {
@@ -103,9 +109,7 @@ function normalizeCaseCode(caseNumber) {
 }
 
 function resolveFallbackTier({ caseNumber, asPuzzle, difficulty }) {
-  if (!asPuzzle) {
-    return difficulty === 'hard' ? 4 : 3;
-  }
+  if (!asPuzzle) return difficulty === 'hard' ? 4 : 3;
   const code = normalizeCaseCode(caseNumber || '001A');
   if (code === '001A') return 1;
   if (code === '001B') return 2;
@@ -113,9 +117,7 @@ function resolveFallbackTier({ caseNumber, asPuzzle, difficulty }) {
 }
 
 function resolveTierActiveTools(puzzle, { caseNumber, asPuzzle, difficulty }) {
-  if (Array.isArray(puzzle?.activeTools)) {
-    return puzzle.activeTools;
-  }
+  if (Array.isArray(puzzle?.activeTools)) return puzzle.activeTools;
   const tier = Number(puzzle?.progressionTier || resolveFallbackTier({ caseNumber, asPuzzle, difficulty }));
   if (tier <= 1) return [];
   if (tier === 2) return ['freeze'];
@@ -133,7 +135,7 @@ function resolveTierGuideHint(puzzle, tier) {
   return 'Dual breaches spread fast. Combine Bridge, Freeze, Clear, and Purge.';
 }
 
-function truncateWords(text, maxChars = 136) {
+function truncateWords(text, maxChars = 104) {
   const str = String(text || '').trim().replace(/\s+/g, ' ');
   if (str.length <= maxChars) return str;
   const slice = str.slice(0, maxChars - 1);
@@ -391,6 +393,24 @@ function deriveRevealedTruths(puz) {
   return list;
 }
 
+/**
+ * Ensures Daily/Practice Standard starts with a crisp balanced kit (Bridge capped cleanly at 2
+ * on fresh boards, and New Map always resets every charge cleanly with zero carryover).
+ */
+function normalizeFreshDeskBoard(built, { mode, difficulty }) {
+  if (!built || mode === 'story') return built;
+  if (difficulty === 'standard' && built.tools && Number(built.tools.bridge || 0) > 2) {
+    return {
+      ...built,
+      tools: {
+        ...built.tools,
+        bridge: 2,
+      },
+    };
+  }
+  return built;
+}
+
 function DescentHold({ active, reducedMotion, onReturnToDesk }) {
   const [idx, setIdx] = useState(0);
   const spin = useRef(new Animated.Value(0)).current;
@@ -419,22 +439,21 @@ function DescentHold({ active, reducedMotion, onReturnToDesk }) {
 
   return (
     <View testID="descent-hold-overlay" style={styles.holdOverlay} pointerEvents="auto">
-      <View style={styles.holdCard}>
-        <View style={styles.holdTopBar} />
+      <View style={styles.paperCard}>
         <Animated.View style={[styles.holdIconWrap, { transform: [{ rotate }] }]}>
-          <MaterialCommunityIcons name="compass-rose" size={28} color="#F5C463" />
+          <MaterialCommunityIcons name="compass-rose" size={28} color={AMBER_GOLD} />
         </Animated.View>
-        <Text style={styles.holdKicker}>PREPARING NEXT SCENE</Text>
+        <Text style={styles.paperKicker}>PREPARING NEXT SCENE</Text>
         <Text style={styles.holdLine}>{HOLD_STEPS[idx]}</Text>
         {onReturnToDesk ? (
           <Pressable
             testID="descent-hold-desk-btn"
             onPress={onReturnToDesk}
-            style={styles.holdDeskBtn}
+            style={styles.quietBtn}
             accessibilityRole="button"
             accessibilityLabel="Return to Desk"
           >
-            <Text style={styles.holdDeskText}>Return to Desk</Text>
+            <Text style={styles.quietPaperLink}>Return to Desk</Text>
           </Pressable>
         ) : null}
       </View>
@@ -483,6 +502,7 @@ export default function UnderMapScreen({ navigation, route }) {
     route?.params?.difficulty === 'hard' ? 'hard' : 'standard',
   );
   const [practiceSalt, setPracticeSalt] = useState(0);
+  const [cameraQuarterTurn, setCameraQuarterTurn] = useState(0);
 
   const activeStorageKey = useMemo(() => {
     if (asPuzzle) return `undermap_active_story_${gateCaseNumber || '001A'}`;
@@ -500,7 +520,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [puzzle, setPuzzle] = useState(() => {
     const saved = readLocalBoardSync(activeStorageKey);
     if (saved && saved.status === 'playing') return saved;
-    return buildUnderMapPuzzle({
+    const built = buildUnderMapPuzzle({
       map,
       chapter: currentChapter,
       chapterId: asPuzzle ? gateCaseId : '',
@@ -511,6 +531,7 @@ export default function UnderMapScreen({ navigation, route }) {
       dailyBonus: asPuzzle ? dailyBonus : 0,
       storyPerks: asPuzzle ? storyPerks : null,
     });
+    return normalizeFreshDeskBoard(built, { mode: asPuzzle ? 'story' : deskMode, difficulty: gridDifficulty });
   });
 
   const puzzleRef = useRef(puzzle);
@@ -526,16 +547,19 @@ export default function UnderMapScreen({ navigation, route }) {
   const [lockedPulsePairId, setLockedPulsePairId] = useState(null);
   const [toolImpact, setToolImpact] = useState(null);
   const [crimsonSurge, setCrimsonSurge] = useState(null);
+  const [blockedBumpCell, setBlockedBumpCell] = useState(null);
   const [continuing, setContinuing] = useState(false);
   const [genError, setGenError] = useState(null);
 
   const pulseTimerRef = useRef(null);
   const impactTimerRef = useRef(null);
   const surgeTimerRef = useRef(null);
+  const bumpTimerRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const summaryTimerRef = useRef(null);
   const impactSeqRef = useRef(0);
   const surgeSeqRef = useRef(0);
+  const bumpSeqRef = useRef(0);
   const fastFinishRef = useRef(false);
   const descentRecordedRef = useRef(false);
   const cancelledHoldRef = useRef(false);
@@ -546,6 +570,7 @@ export default function UnderMapScreen({ navigation, route }) {
     if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
     if (surgeTimerRef.current) clearTimeout(surgeTimerRef.current);
+    if (bumpTimerRef.current) clearTimeout(bumpTimerRef.current);
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
   }, []);
@@ -585,6 +610,16 @@ export default function UnderMapScreen({ navigation, route }) {
     }, durationMs);
   }, []);
 
+  const triggerBlockedBump = useCallback((r, c) => {
+    if (bumpTimerRef.current) clearTimeout(bumpTimerRef.current);
+    bumpSeqRef.current += 1;
+    setBlockedBumpCell({ r, c, key: bumpSeqRef.current });
+    triggerLight();
+    bumpTimerRef.current = setTimeout(() => {
+      setBlockedBumpCell(null);
+    }, 220);
+  }, []);
+
   const triggerToolImpact = useCallback((cellsList, color, toolId = 'clear', opts = {}) => {
     if (!Array.isArray(cellsList) || cellsList.length === 0) return;
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
@@ -592,7 +627,7 @@ export default function UnderMapScreen({ navigation, route }) {
     const duration = toolId === 'freeze' ? 420 : toolId === 'purge' ? 400 : 340;
     setToolImpact({
       cells: cellsList,
-      color: color || '#F5C463',
+      color: color || AMBER_GOLD,
       toolId,
       rescued: Boolean(opts?.rescued),
       key: impactSeqRef.current,
@@ -619,6 +654,8 @@ export default function UnderMapScreen({ navigation, route }) {
     const nextLockedCount = Object.keys(next.lockedPaths || {}).length;
     const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
     const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
+    const prevRelayCount = Object.keys(prev.claimedRelays || {}).length;
+    const nextRelayCount = Object.keys(next.claimedRelays || {}).length;
 
     // Staggered 2-step Crimson Drift Surge FX
     if (Array.isArray(prev.cells) && Array.isArray(next.cells)) {
@@ -665,11 +702,25 @@ export default function UnderMapScreen({ navigation, route }) {
     if (crimsonClaimedThisTurn) {
       audio?.playFailure?.();
       forceNotificationHaptic('error');
+      const hasPurgeLeft = Number(next.tools?.purge || 0) > 0;
       flashFeedNotice({
         kicker: 'SYMBOL CLAIMED',
-        body: 'Red ink reached a symbol. Tap Undo to try another route.',
-        color: '#FF5A79',
-      }, 3200);
+        body: hasPurgeLeft
+          ? 'Red ink claimed a symbol. Tap Purge on it to rescue, or Undo.'
+          : 'Red ink reached a symbol. Tap Undo to try another route.',
+        color: CRIMSON_WAX,
+      }, 3400);
+    }
+
+    // Signal Relay recharge whisper (Addendum #2)
+    if (nextRelayCount > prevRelayCount && !crimsonClaimedThisTurn) {
+      const gainedTool = TOOL_IDS.find((tid) => Number(next.tools?.[tid] || 0) > Number(prev.tools?.[tid] || 0));
+      const gainedName = gainedTool ? (TOOL_LABELS[gainedTool]?.label || gainedTool) : 'Tool';
+      flashFeedNotice({
+        kicker: `SIGNAL RELAY · +1 ${gainedName.toUpperCase()}`,
+        body: `Compass relay recharged +1 ${gainedName}.`,
+        color: '#2B8F8A',
+      }, 2800);
     }
 
     // Pair lock feedback (suppress celebratory audio/haptics if Crimson simultaneously claimed a symbol!)
@@ -706,7 +757,6 @@ export default function UnderMapScreen({ navigation, route }) {
         });
       }
     } else if (nextLockedCount < prevLockedCount) {
-      // Undo reverted a locked pair
       setRevealedTruths(deriveRevealedTruths(next));
     } else if ((next.toolsUsed || 0) > (prev.toolsUsed || 0)) {
       triggerMedium();
@@ -746,11 +796,9 @@ export default function UnderMapScreen({ navigation, route }) {
         }
         if (earnedGold) writeCounterValue(FLAWLESS_MASTERY_STORAGE_KEY, readCounterSync(FLAWLESS_MASTERY_STORAGE_KEY) + 1);
         if (earnedPurist) writeCounterValue(PURE_MASTERY_STORAGE_KEY, readCounterSync(PURE_MASTERY_STORAGE_KEY) + 1);
-      } else {
-        if (!crimsonClaimedThisTurn) {
-          audio?.playFailure?.();
-          forceNotificationHaptic('error');
-        }
+      } else if (!crimsonClaimedThisTurn) {
+        audio?.playFailure?.();
+        forceNotificationHaptic('error');
       }
 
       if (asPuzzle && (dailyBonus > 0 || Boolean(next.dailyBonusAppliedLabel))) {
@@ -798,8 +846,16 @@ export default function UnderMapScreen({ navigation, route }) {
     const ck = cellKey(r, c);
     if (ck === lastDragEnterCellRef.current) return;
     lastDragEnterCellRef.current = ck;
-    applyTransition((prev) => extendDraftTo(prev, r, c));
-  }, [applyTransition]);
+    const prev = puzzleRef.current;
+    const changed = applyTransition((cur) => extendDraftTo(cur, r, c));
+    // Subtle blocked-drag feedback when dragging into a stone tower or locked pipe!
+    if (!changed && prev?.draft?.path?.length >= 1) {
+      const tip = prev.draft.path[prev.draft.path.length - 1];
+      if (Math.abs(tip.r - r) + Math.abs(tip.c - c) === 1) {
+        triggerBlockedBump(r, c);
+      }
+    }
+  }, [applyTransition, triggerBlockedBump]);
 
   const handleEndDrag = useCallback(() => {
     lastDragEnterCellRef.current = null;
@@ -818,9 +874,14 @@ export default function UnderMapScreen({ navigation, route }) {
       const nextClaimedCount = Object.keys(puzzleRef.current.claimedByRival || {}).length;
       const didRescue = armedTool === 'purge' && nextClaimedCount < prevClaimedCount;
       setInspectedAnchor(null);
-      triggerToolImpact([{ r, c }], meta?.color || '#F5C463', armedTool, { rescued: didRescue });
+      triggerToolImpact([{ r, c }], meta?.color || AMBER_GOLD, armedTool, { rescued: didRescue });
+    } else if (!changed && !armedTool && prev?.draft?.path?.length >= 1) {
+      const tip = prev.draft.path[prev.draft.path.length - 1];
+      if (Math.abs(tip.r - r) + Math.abs(tip.c - c) === 1) {
+        triggerBlockedBump(r, c);
+      }
     }
-  }, [applyTransition, triggerToolImpact]);
+  }, [applyTransition, triggerBlockedBump, triggerToolImpact]);
 
   const handleInspectAnchor = useCallback((info) => {
     if (!info?.pair) return;
@@ -835,7 +896,7 @@ export default function UnderMapScreen({ navigation, route }) {
       flashFeedNotice({
         kicker: 'FREEZE COOLING DOWN',
         body: 'Connect one more pair to ready Freeze again.',
-        color: '#5CE1E6',
+        color: '#2B8F8A',
       }, 2600);
       return;
     }
@@ -845,20 +906,22 @@ export default function UnderMapScreen({ navigation, route }) {
       const breachPts = Array.isArray(puzzleRef.current.breaches) && puzzleRef.current.breaches.length > 0
         ? puzzleRef.current.breaches
         : [{ r: Math.floor((puzzleRef.current.size || 5) / 2), c: Math.floor((puzzleRef.current.size || 5) / 2) }];
-      triggerToolImpact(breachPts, '#5CE1E6', 'freeze');
+      triggerToolImpact(breachPts, '#44E2D9', 'freeze');
     }
   }, [applyTransition, flashFeedNotice, triggerToolImpact]);
 
   const handleUndo = useCallback(() => {
+    if (!puzzleRef.current.canUndo) return;
     triggerSelection();
     setRetryConfirmVisible(false);
     setInspectedAnchor(null);
-    if (!puzzleRef.current.canUndo) {
-      setRetryConfirmVisible(true);
-      return;
-    }
     applyTransition((cur) => undoLastMove(cur));
   }, [applyTransition]);
+
+  const handleRotateBoard = useCallback(() => {
+    triggerSelection();
+    setCameraQuarterTurn((q) => (q + 1) % 4);
+  }, []);
 
   const executeRetryBoard = useCallback(() => {
     triggerMedium();
@@ -871,8 +934,9 @@ export default function UnderMapScreen({ navigation, route }) {
     setLockedPulsePairId(null);
     setToolImpact(null);
     setCrimsonSurge(null);
+    setBlockedBumpCell(null);
     setRevealedTruths([]);
-    const fresh = buildUnderMapPuzzle({
+    const built = buildUnderMapPuzzle({
       map: asPuzzle ? map : initialMapRef.current,
       chapter: currentChapter,
       chapterId: asPuzzle ? gateCaseId : '',
@@ -883,6 +947,7 @@ export default function UnderMapScreen({ navigation, route }) {
       dailyBonus: asPuzzle ? dailyBonus : 0,
       storyPerks: asPuzzle ? storyPerks : null,
     });
+    const fresh = normalizeFreshDeskBoard(built, { mode: asPuzzle ? 'story' : deskMode, difficulty: gridDifficulty });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
   }, [asPuzzle, clearTimers, currentChapter, dailyBonus, deskMode, gateCaseId, gateCaseNumber, gridDifficulty, map, practiceSalt, storyPerks, todayKey]);
@@ -897,7 +962,7 @@ export default function UnderMapScreen({ navigation, route }) {
     setInspectedAnchor(null);
     setFeedNotice(null);
     setRevealedTruths([]);
-    const fresh = buildUnderMapPuzzle({
+    const built = buildUnderMapPuzzle({
       map: deskMode === 'daily' ? initialMapRef.current : map,
       chapter: currentChapter,
       caseNumber: deskMode === 'daily' ? todayKey : gateCaseNumber,
@@ -906,6 +971,7 @@ export default function UnderMapScreen({ navigation, route }) {
       seedSalt: deskMode === 'daily' ? 0 : practiceSalt,
       dailyBonus: 0,
     });
+    const fresh = normalizeFreshDeskBoard(built, { mode: deskMode, difficulty: nextDiff });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
   }, [asPuzzle, clearTimers, currentChapter, deskMode, gateCaseNumber, gridDifficulty, map, practiceSalt, todayKey]);
@@ -913,6 +979,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const handleNewPracticeGrid = useCallback(() => {
     triggerSelection();
     clearTimers();
+    removeSavedBoard(storageKeyRef.current);
     const nextSalt = practiceSalt + 1;
     setDeskMode('practice');
     setPracticeSalt(nextSalt);
@@ -921,18 +988,21 @@ export default function UnderMapScreen({ navigation, route }) {
     setInspectedAnchor(null);
     setFeedNotice(null);
     setRevealedTruths([]);
-    const fresh = buildUnderMapPuzzle({
-      map,
+    // Always construct with fresh tier/mode starting tool charges (zero carryover!)
+    const built = buildUnderMapPuzzle({
+      map: initialMapRef.current,
       chapter: currentChapter,
       caseNumber: todayKey,
       mode: 'practice',
       difficulty: gridDifficulty,
       seedSalt: nextSalt,
       dailyBonus: 0,
+      storyPerks: null,
     });
+    const fresh = normalizeFreshDeskBoard(built, { mode: 'practice', difficulty: gridDifficulty });
     puzzleRef.current = fresh;
     setPuzzle(fresh);
-  }, [clearTimers, currentChapter, gridDifficulty, map, practiceSalt, todayKey]);
+  }, [clearTimers, currentChapter, gridDifficulty, practiceSalt, todayKey]);
 
   const handleFinishScarred = useCallback(() => {
     triggerSelection();
@@ -1056,6 +1126,7 @@ export default function UnderMapScreen({ navigation, route }) {
     [puzzle, gateCaseNumber, asPuzzle, gridDifficulty],
   );
   const guideHint = useMemo(() => resolveTierGuideHint(puzzle, progressionTier), [puzzle, progressionTier]);
+  const spreadPerLock = Number(puzzle.spreadPerLock ?? puzzle.surgeSteps ?? (progressionTier <= 1 ? 0 : progressionTier === 2 ? 1 : 2));
 
   const lockedCount = Object.keys(puzzle.lockedPaths || {}).length;
   const rivalCount = Object.keys(puzzle.claimedByRival || {}).length;
@@ -1113,7 +1184,6 @@ export default function UnderMapScreen({ navigation, route }) {
     });
   }, [applyTransition, cleanupPaths]);
 
-  // Only recompute draft preview telegraph when the draft path cells actually change!
   const draftPathKey = useMemo(() => {
     if (!puzzle.draft || !Array.isArray(puzzle.draft.path) || puzzle.draft.path.length < 2) return '';
     return `${puzzle.draft.pairId}:${puzzle.draft.path.map((pt) => `${pt.r},${pt.c}`).join(';')}`;
@@ -1132,10 +1202,10 @@ export default function UnderMapScreen({ navigation, route }) {
     [puzzle.pairs],
   );
 
-  // Quiet 1-line contextual whisper above the board (fixed 28px slot, 0px layout shift!)
+  // Quiet contextual whisper above the 3D diorama (fixed 38px 2-line slot, 0px layout shift!)
   const whisperText = useMemo(() => {
     if (puzzle.status === 'mastery') return 'All paths sealed.';
-    if (puzzle.status === 'scarred') return 'Crimson reached the symbols first.';
+    if (puzzle.status === 'scarred') return 'Red ink reached the symbols first.';
     if (awaitingRescue) return 'Tap Purge to rescue a symbol, or Finish below.';
     if (lockedCount === 0) return guideHint;
     if (puzzle.rivalFrozenTurns > 0) {
@@ -1144,70 +1214,72 @@ export default function UnderMapScreen({ navigation, route }) {
     return `${lockedCount} of ${totalPairs} paths linked`;
   }, [awaitingRescue, guideHint, lockedCount, puzzle.rivalFrozenTurns, puzzle.status, totalPairs]);
 
-  // Hero tactile board sizing: expands generously (~65-70% of viewport) especially on Tier 1!
-  const reservedChromeH = 48 + (!asPuzzle ? 44 : 0) + 38 + 86 + (hasActiveTools ? 64 : 12) + 56;
-  const boardSize = Math.max(
-    240,
-    Math.min(
-      Math.floor(width - 36),
-      Math.floor(height - reservedChromeH),
-      384,
-    ),
-  );
+  // Generous 3D stage sizing with coastal mist breathing room
+  const reservedChromeH = 48 + (!asPuzzle ? 44 : 0) + 42 + 90 + (hasActiveTools ? 64 : 26) + 54;
+  const stageH = Math.max(250, Math.min(Math.floor(height - reservedChromeH), 410));
+  const boardSize = Math.max(250, Math.min(Math.floor(width - 28), stageH, 384));
 
-  // Concise tier-aware 3-line guide rows for the `?` sheet
+  // Concise tier-aware Field Guide rows (includes Signal Relay on Hard Tier 4!)
   const guideRows = useMemo(() => {
     const rows = [
       {
         icon: 'vector-polyline',
-        color: '#F5C463',
+        color: AMBER_GOLD,
         title: 'Connect Matching Symbols',
-        body: 'Drag from one glowing brass seal to its twin without crossing lines.',
+        body: 'Drag from one glowing monument to its twin without crossing channels.',
       },
       {
-        icon: 'wall',
-        color: '#B8A894',
-        title: 'Stone Walls',
-        body: 'Solid blocks you must route around.',
+        icon: 'office-building-outline',
+        color: SLATE_INK,
+        title: 'Alabaster Towers',
+        body: 'Carved stone towers you must route around.',
       },
     ];
     if (progressionTier >= 2) {
       rows.push({
         icon: 'flare',
-        color: '#FF5A79',
+        color: CRIMSON_WAX,
         title: 'Red Ink & Freeze',
         body: progressionTier === 2
           ? 'Red ink spreads 1 tile after each lock. Wall it off, or tap Freeze to pause it.'
-          : 'Red ink spreads along numbered arrows. Wall it off or tap Freeze to stall it.',
+          : `Red ink spreads ${spreadPerLock} tiles per lock along numbered arrows. Wall it off or tap Freeze.`,
       });
     }
     if (progressionTier >= 3) {
       rows.push({
         icon: 'bridge',
-        color: '#F5C463',
-        title: 'Bridge Overpass',
-        body: 'Tap Bridge on any straight pipe so another path can cross right over it.',
+        color: AMBER_GOLD,
+        title: 'Arched Bridge',
+        body: 'Tap Bridge on any straight channel so another path can cross right over it.',
       });
     }
     if (progressionTier >= 4) {
       rows.push({
         icon: 'fire',
-        color: '#C4B5FD',
+        color: '#7C4DBC',
         title: 'Clear & Purge',
-        body: 'Clear removes a stone wall. Purge wipes red ink, stuns a breach, or rescues a claimed symbol.',
+        body: 'Clear removes an alabaster tower. Purge wipes red ink, stuns a spire, or rescues a claimed symbol.',
+      });
+      rows.push({
+        icon: 'compass-outline',
+        color: '#2B8F8A',
+        title: 'Signal Relay',
+        body: 'Route any channel across a brass compass disc to recharge +1 tool.',
       });
     }
     return rows;
-  }, [progressionTier]);
+  }, [progressionTier, spreadPerLock]);
 
   const showFastSealBtn = Array.isArray(cleanupPaths) && cleanupPaths.length > 0 && puzzle.status === 'playing' && !awaitingRescue;
   const showSummaryBtn = puzzle.status !== 'playing';
+  const latestTruthStr = String(latestTruth?.revelation || '').trim();
+  const latestTruthExpandable = latestTruthStr.length > 156;
 
   return (
-    <ScreenSurface style={styles.surface}>
+    <ScreenSurface variant="mist" frameless rain={!reducedMotion} style={styles.surface}>
       <View style={styles.screenRoot}>
-        {/* 1. Minimal Warm Espresso-Walnut Top Bar (48px) */}
-        <View style={styles.topBar}>
+        {/* 1. Whisper-Minimal Ivory Top Bar (48px) */}
+        <View style={[styles.topBar, styles.paddedRow]}>
           <Pressable
             testID="undermap-back-btn"
             onPress={() => {
@@ -1218,25 +1290,35 @@ export default function UnderMapScreen({ navigation, route }) {
             accessibilityRole="button"
             accessibilityLabel="Back"
           >
-            <MaterialCommunityIcons name="arrow-left" size={22} color="#F6ECDB" />
+            <MaterialCommunityIcons name="chevron-left" size={26} color={IVORY_PAPER} />
           </Pressable>
 
           <Text style={styles.screenTitle} numberOfLines={1}>The Under-Map</Text>
 
           <View style={styles.topRightActions}>
             <Pressable
+              testID="header-rotate-btn"
+              onPress={handleRotateBoard}
+              style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
+              accessibilityRole="button"
+              accessibilityLabel="Rotate map 90 degrees"
+            >
+              <MaterialCommunityIcons name="rotate-right" size={20} color={IVORY_PAPER} />
+            </Pressable>
+
+            <Pressable
               testID="header-undo-btn"
               onPress={handleUndo}
-              disabled={!canUndo && lockedCount === 0 && (puzzle.toolsUsed || 0) === 0}
+              disabled={!canUndo}
               style={({ pressed }) => [
                 styles.topIconBtn,
-                !canUndo && lockedCount === 0 && (puzzle.toolsUsed || 0) === 0 && styles.iconDisabled,
-                pressed && styles.pressedFade,
+                !canUndo && styles.iconDisabled,
+                pressed && canUndo && styles.pressedFade,
               ]}
               accessibilityRole="button"
-              accessibilityLabel={canUndo ? 'Undo last move' : 'Reset board'}
+              accessibilityLabel="Undo last move"
             >
-              <MaterialCommunityIcons name="undo-variant" size={21} color="#E8D8BE" />
+              <MaterialCommunityIcons name="undo-variant" size={20} color={IVORY_PAPER} />
             </Pressable>
 
             <Pressable
@@ -1249,14 +1331,14 @@ export default function UnderMapScreen({ navigation, route }) {
               accessibilityRole="button"
               accessibilityLabel="How to play"
             >
-              <MaterialCommunityIcons name="help-circle-outline" size={21} color="#E3B462" />
+              <MaterialCommunityIcons name="help-circle-outline" size={20} color={IVORY_PAPER} />
             </Pressable>
           </View>
         </View>
 
-        {/* Daily / Practice ONLY: Sleek Warm-Brass Standard | Hard Segmented Toggle */}
+        {/* Daily / Practice ONLY: Whisper-Clean Mist-Glass Standard | Hard Toggle */}
         {!asPuzzle ? (
-          <View style={styles.diffRow}>
+          <View style={[styles.diffRow, styles.paddedRow]}>
             <View style={styles.diffTrack}>
               <Pressable
                 testID="difficulty-standard"
@@ -1283,21 +1365,29 @@ export default function UnderMapScreen({ navigation, route }) {
                 </Text>
               </Pressable>
             </View>
+            {spreadPerLock > 1 ? (
+              <View testID="breach-speed-pill" style={styles.speedPill}>
+                <Text style={styles.speedPillText}>{`${spreadPerLock} tiles / turn`}</Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
 
         {/* 2. Quiet Contextual Whisper (Fixed 38px 2-line slot, 0px layout shift!) */}
-        <View style={styles.whisperSlot}>
+        <View style={[styles.whisperSlot, styles.paddedRow]}>
           <Text testID="undermap-whisper" style={styles.whisperText} numberOfLines={2}>
             {whisperText}
           </Text>
         </View>
 
-        {/* 3. Hero Tactile Nocturnal Map Board (~65-70% of viewport!) */}
+        {/* 3. Hero Floating 3D Alabaster Diorama Stage (Full-width edge-to-edge canvas!) */}
         <View style={styles.stageWrap}>
           <UnderMapBoard
             puzzle={puzzle}
             boardSize={boardSize}
+            stageWidth={width}
+            stageHeight={stageH}
+            cameraQuarterTurn={cameraQuarterTurn}
             colorBlindMode={colorBlindMode}
             reducedMotion={reducedMotion}
             celebrateMastery={puzzle.status === 'mastery'}
@@ -1306,6 +1396,7 @@ export default function UnderMapScreen({ navigation, route }) {
             toolImpact={toolImpact}
             crimsonSurge={crimsonSurge}
             blockedAnchorCells={isDeadlocked ? (deadlock?.blockedAnchorCells || []) : []}
+            blockedBumpCell={blockedBumpCell}
             onStartDrag={handleStartDrag}
             onDragEnter={handleDragEnter}
             onEndDrag={handleEndDrag}
@@ -1314,23 +1405,43 @@ export default function UnderMapScreen({ navigation, route }) {
           />
         </View>
 
-        {/* Clean Fixed-Height Bottom Area (0px jolt!) */}
-        <View style={styles.bottomArea}>
-          {/* Progressive Tactile Brass Tool Buttons - ONLY render tools active in current tier! */}
-          {hasActiveTools ? (
+        {/* 4. Minimal Translucent Mist-Glass & Sculptural Ivory Bottom Area */}
+        <View style={[styles.bottomArea, styles.paddedRow]}>
+          {/* Tier 1: Serene Glowing Pair-Progress Dots (ZERO tool buttons!) */}
+          {!hasActiveTools ? (
+            <View testID="pair-progress-dots" style={styles.pairDotsRow}>
+              {(puzzle.pairs || []).map((pair, idx) => {
+                const locked = Boolean(puzzle.lockedPaths?.[pair.pairId]);
+                const dotColor = ALABASTER_PAIR_COLORS[idx % ALABASTER_PAIR_COLORS.length];
+                return (
+                  <View
+                    key={pair.pairId}
+                    style={[
+                      styles.pairDot,
+                      {
+                        borderColor: dotColor,
+                        backgroundColor: locked ? dotColor : 'rgba(253, 251, 247, 0.22)',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          ) : (
+            /* Tiers 2-4: Sculptural Raised Ivory Tool Pills (strictly exact live integer count!) */
             <View testID="undermap-tool-tray" style={[styles.toolTray, activeTools.length > 2 && styles.toolTrayCompact]}>
               {activeTools.map((tid) => {
                 const info = TOOL_LABELS[tid] || {
                   label: TOOL_META[tid]?.label || tid,
                   icon: TOOL_META[tid]?.icon || 'toolbox-outline',
-                  color: TOOL_META[tid]?.color || '#F5C463',
+                  color: AMBER_GOLD,
                 };
                 const charges = Number(puzzle.tools?.[tid] || 0);
                 const armed = puzzle.activeTool === tid;
                 const onFreezeCooldown = tid === 'freeze' && Number(puzzle.freezeCooldownLocks || 0) > 0 && puzzle.status === 'playing';
                 const disabled = (!onFreezeCooldown && charges <= 0) || puzzle.status !== 'playing';
                 const compactFour = activeTools.length > 2;
-                const iconColor = armed ? BRASS_INK : disabled || onFreezeCooldown ? '#7D7265' : info.color;
+                const iconColor = armed ? IVORY_PAPER : disabled || onFreezeCooldown ? '#8B949C' : info.color;
                 return (
                   <Pressable
                     key={tid}
@@ -1351,23 +1462,23 @@ export default function UnderMapScreen({ navigation, route }) {
                     {compactFour ? (
                       <>
                         <View style={styles.toolCompactTop}>
-                          <MaterialCommunityIcons name={info.icon} size={16} color={iconColor} />
+                          <MaterialCommunityIcons name={info.icon} size={15} color={iconColor} />
                           <Text
                             style={[
                               styles.toolCompactCount,
-                              armed && styles.toolBtnLabelArmed,
-                              (disabled || onFreezeCooldown) && styles.toolBtnLabelDisabled,
+                              armed && styles.toolTextArmed,
+                              (disabled || onFreezeCooldown) && styles.toolTextDisabled,
                             ]}
                             numberOfLines={1}
                           >
-                            {onFreezeCooldown ? '1L' : String(charges)}
+                            {String(charges)}
                           </Text>
                         </View>
                         <Text
                           style={[
                             styles.toolCompactLabel,
-                            armed && styles.toolBtnLabelArmed,
-                            (disabled || onFreezeCooldown) && styles.toolBtnLabelDisabled,
+                            armed && styles.toolTextArmed,
+                            (disabled || onFreezeCooldown) && styles.toolTextDisabled,
                           ]}
                           numberOfLines={1}
                         >
@@ -1376,16 +1487,16 @@ export default function UnderMapScreen({ navigation, route }) {
                       </>
                     ) : (
                       <>
-                        <MaterialCommunityIcons name={info.icon} size={18} color={iconColor} />
+                        <MaterialCommunityIcons name={info.icon} size={17} color={iconColor} />
                         <Text
                           style={[
                             styles.toolBtnLabel,
-                            armed && styles.toolBtnLabelArmed,
-                            (disabled || onFreezeCooldown) && styles.toolBtnLabelDisabled,
+                            armed && styles.toolTextArmed,
+                            (disabled || onFreezeCooldown) && styles.toolTextDisabled,
                           ]}
                           numberOfLines={1}
                         >
-                          {onFreezeCooldown ? `${info.label} · 1` : `${info.label} · ${charges}`}
+                          {`${info.label} · ${charges}`}
                         </Text>
                       </>
                     )}
@@ -1393,22 +1504,22 @@ export default function UnderMapScreen({ navigation, route }) {
                 );
               })}
             </View>
-          ) : null}
+          )}
 
-          {/* Warm Dark-Espresso Truth / Guidance Strip (Fixed height, subtle brass top line) */}
+          {/* Sculptural Translucent Ivory Truth / Guidance Card (unclipped 3-line body!) */}
           {activeToolInfo ? (
             <View style={[styles.truthStrip, styles.truthStripActive]}>
               <Text style={styles.truthKicker}>{activeToolInfo.label.toUpperCase()} READY</Text>
-              <Text style={styles.truthBody} numberOfLines={2}>
-                {activeToolInfo.hint || TOOL_META[puzzle.activeTool]?.shortDesc || 'Tap a highlighted street.'}
+              <Text style={styles.truthBody} numberOfLines={3}>
+                {activeToolInfo.hint || TOOL_META[puzzle.activeTool]?.shortDesc || 'Tap a highlighted stone tile.'}
               </Text>
             </View>
           ) : awaitingRescue ? (
             <View testID="undermap-rescue-window" style={[styles.truthStrip, styles.truthStripDanger]}>
               <View style={styles.truthInlineRow}>
                 <View style={styles.truthInlineCopy}>
-                  <Text style={[styles.truthKicker, { color: '#FF8095' }]}>LAST CHANCE</Text>
-                  <Text style={styles.truthBody} numberOfLines={2}>
+                  <Text style={[styles.truthKicker, { color: CRIMSON_WAX }]}>LAST CHANCE</Text>
+                  <Text style={styles.truthBody} numberOfLines={3}>
                     Tap Purge on a claimed symbol, or finish now.
                   </Text>
                 </View>
@@ -1427,11 +1538,11 @@ export default function UnderMapScreen({ navigation, route }) {
             <View testID="undermap-deadlock-card" style={[styles.truthStrip, styles.truthStripDanger]}>
               <View style={styles.truthInlineRow}>
                 <View style={styles.truthInlineCopy}>
-                  <Text style={[styles.truthKicker, { color: '#FF8095' }]}>PATH BLOCKED</Text>
-                  <Text style={styles.truthBody} numberOfLines={2}>
+                  <Text style={[styles.truthKicker, { color: CRIMSON_WAX }]}>PATH BLOCKED</Text>
+                  <Text style={styles.truthBody} numberOfLines={3}>
                     {Array.isArray(deadlock?.usableRescueTools) && deadlock.usableRescueTools.length > 0
-                      ? `Undo a pipe, or use ${deadlock.usableRescueTools.map((t) => TOOL_LABELS[t]?.label || t).join(' / ')}.`
-                      : 'A symbol is cut off. Tap Undo or Reset to try another route.'}
+                      ? `Undo a channel, or use ${deadlock.usableRescueTools.map((t) => TOOL_LABELS[t]?.label || t).join(' / ')}.`
+                      : 'A monument is cut off. Tap Undo or Reset to try another route.'}
                   </Text>
                 </View>
                 <Pressable
@@ -1446,21 +1557,21 @@ export default function UnderMapScreen({ navigation, route }) {
             </View>
           ) : feedNotice ? (
             <View style={styles.truthStrip}>
-              <Text style={[styles.truthKicker, { color: feedNotice.color || '#E3B462' }]} numberOfLines={1}>
+              <Text style={[styles.truthKicker, { color: feedNotice.color || AMBER_GOLD }]} numberOfLines={1}>
                 {feedNotice.kicker}
               </Text>
-              <Text style={styles.truthBody} numberOfLines={2}>{feedNotice.body}</Text>
+              <Text style={styles.truthBody} numberOfLines={3}>{feedNotice.body}</Text>
             </View>
           ) : inspectedAnchor ? (
             <View testID="inspected-anchor-card" style={styles.truthStrip}>
               <Text style={styles.truthKicker} numberOfLines={1}>
                 {inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aLabel : inspectedAnchor.pair.bLabel}
               </Text>
-              <Text style={styles.truthBody} numberOfLines={2}>
+              <Text style={styles.truthBody} numberOfLines={3}>
                 {truncateWords(
                   (inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aDetail : inspectedAnchor.pair.bDetail)
                     || `Connect to ${inspectedAnchor.end === 'a' ? inspectedAnchor.pair.bLabel : inspectedAnchor.pair.aLabel}.`,
-                  132,
+                  156,
                 )}
               </Text>
             </View>
@@ -1468,314 +1579,298 @@ export default function UnderMapScreen({ navigation, route }) {
             <Pressable
               testID="surfaced-truth-banner"
               onPress={() => {
-                if (String(latestTruth.revelation || '').trim().length > 88) setExpandedTruth(latestTruth);
+                if (latestTruthExpandable) setExpandedTruth(latestTruth);
               }}
               style={styles.truthStrip}
               accessibilityRole="button"
               accessibilityLabel="Uncovered truth"
             >
-              <Text style={styles.truthKicker} numberOfLines={1}>
-                {latestTruth.labelA} · {latestTruth.labelB}
-              </Text>
-              <Text style={styles.truthBody} numberOfLines={2}>
-                {truncateWords(latestTruth.revelation, 88)}
+              <View style={styles.truthHeadRow}>
+                <Text style={styles.truthKicker} numberOfLines={1}>
+                  {latestTruth.labelA} · {latestTruth.labelB}
+                </Text>
+                {latestTruthExpandable ? (
+                  <MaterialCommunityIcons name="chevron-right" size={16} color={SLATE_INK} />
+                ) : null}
+              </View>
+              <Text style={styles.truthBody} numberOfLines={3}>
+                {truncateWords(latestTruthStr, 156)}
               </Text>
             </Pressable>
           ) : (
             <View style={styles.truthStrip}>
-              <Text style={styles.truthKicker}>MARDEN UNDER-MAP</Text>
-              <Text style={styles.truthBody} numberOfLines={2}>
-                Drag from any glowing symbol to its match.
+              <Text style={styles.truthKicker}>MARDEN COURTYARD</Text>
+              <Text style={styles.truthBody} numberOfLines={3}>
+                Drag from any glowing monument to its twin.
               </Text>
             </View>
           )}
 
-          {/* Fixed-Height Action Slot (Prevents any layout jolt when Fast-Seal or Summary appears!) */}
-          <View style={styles.actionSlot}>
-            {showFastSealBtn ? (
-              <Pressable
-                testID="fast-seal-final-btn"
-                onPress={handleFastSeal}
-                style={({ pressed }) => [styles.brassBtnWrap, pressed && styles.pressedFade]}
-                accessibilityRole="button"
-                accessibilityLabel={cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
-              >
-                <LinearGradient
-                  colors={[BRASS_START, BRASS_END]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.brassBtnGrad}
+            {/* Fixed-Height Action Slot (0px vertical shift!) */}
+            <View style={styles.actionSlot}>
+              {showFastSealBtn ? (
+                <Pressable
+                  testID="fast-seal-final-btn"
+                  onPress={handleFastSeal}
+                  style={({ pressed }) => [styles.ivoryPrimaryBtn, pressed && styles.pressedFade]}
+                  accessibilityRole="button"
+                  accessibilityLabel={cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
                 >
-                  <Text style={styles.brassBtnText}>
+                  <View style={styles.waxDot} />
+                  <Text style={styles.ivoryPrimaryText}>
                     {cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
                   </Text>
-                </LinearGradient>
-              </Pressable>
-            ) : showSummaryBtn ? (
-              <Pressable
-                onPress={() => setSummaryVisible(true)}
-                style={({ pressed }) => [styles.brassBtnWrap, pressed && styles.pressedFade]}
-                accessibilityRole="button"
-                accessibilityLabel="View uncovered truths"
-              >
-                <LinearGradient
-                  colors={[BRASS_START, BRASS_END]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.brassBtnGrad}
-                >
-                  <Text style={styles.brassBtnText}>View Uncovered Truths</Text>
-                </LinearGradient>
-              </Pressable>
-            ) : (
-              <View style={styles.quietFooterRow}>
+                </Pressable>
+              ) : showSummaryBtn ? (
                 <Pressable
-                  testID="header-retry-btn"
-                  onPress={() => {
-                    triggerSelection();
-                    if (lockedCount === 0 && (puzzle.toolsUsed || 0) === 0) {
-                      executeRetryBoard();
-                    } else {
-                      setRetryConfirmVisible(true);
-                    }
-                  }}
-                  style={styles.quietFooterBtn}
+                  onPress={() => setSummaryVisible(true)}
+                  style={({ pressed }) => [styles.ivoryPrimaryBtn, pressed && styles.pressedFade]}
                   accessibilityRole="button"
-                  accessibilityLabel="Reset map"
+                  accessibilityLabel="View uncovered truths"
                 >
-                  <Text style={styles.quietFooterText}>Reset Map</Text>
+                  <View style={styles.waxDot} />
+                  <Text style={styles.ivoryPrimaryText}>View Uncovered Truths</Text>
+                </Pressable>
+              ) : (
+                <View style={styles.quietFooterRow}>
+                  <Pressable
+                    testID="header-retry-btn"
+                    onPress={() => {
+                      triggerSelection();
+                      if (lockedCount === 0 && (puzzle.toolsUsed || 0) === 0) {
+                        executeRetryBoard();
+                      } else {
+                        setRetryConfirmVisible(true);
+                      }
+                    }}
+                    style={styles.quietBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reset map"
+                  >
+                    <Text style={styles.quietMistLink}>Reset Map</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          </View>
+
+          {/* Concise Tier-Aware `?` Field Guide Modal (Gallery Paper Ivory Card) */}
+          <Modal
+            visible={legendVisible}
+            transparent
+            animationType={reducedMotion ? 'none' : 'fade'}
+            onRequestClose={() => setLegendVisible(false)}
+          >
+            <Pressable style={styles.modalBackdrop} onPress={() => setLegendVisible(false)}>
+              <View testID="undermap-legend-modal" style={styles.paperCard} onStartShouldSetResponder={() => true}>
+                <Text style={styles.paperKicker}>FIELD GUIDE</Text>
+                <Text style={styles.paperTitle}>How This Map Works</Text>
+                <View style={styles.guideList}>
+                  {guideRows.map((row) => (
+                    <View key={row.title} style={styles.guideRow}>
+                      <View style={[styles.guideIconWrap, { borderColor: `${row.color}44` }]}>
+                        <MaterialCommunityIcons name={row.icon} size={18} color={row.color} />
+                      </View>
+                      <View style={styles.guideCopy}>
+                        <Text style={styles.guideRowTitle}>{row.title}</Text>
+                        <Text style={styles.guideRowBody}>{row.body}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+                <Pressable
+                  onPress={() => setLegendVisible(false)}
+                  style={({ pressed }) => [styles.ivoryPrimaryBtn, styles.paperBtnBorder, pressed && styles.pressedFade]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close guide"
+                >
+                  <View style={styles.waxDot} />
+                  <Text style={styles.ivoryPrimaryText}>Got It</Text>
                 </Pressable>
               </View>
-            )}
-          </View>
-        </View>
+            </Pressable>
+          </Modal>
 
-        {/* Super Concise Tier-Aware `?` Visual Guide Modal */}
-        <Modal
-          visible={legendVisible}
-          transparent
-          animationType={reducedMotion ? 'none' : 'fade'}
-          onRequestClose={() => setLegendVisible(false)}
-        >
-          <Pressable style={styles.modalBackdrop} onPress={() => setLegendVisible(false)}>
-            <View testID="undermap-legend-modal" style={styles.walnutCard} onStartShouldSetResponder={() => true}>
-              <View style={styles.cardTopAccent} />
-              <Text style={styles.cardKicker}>FIELD GUIDE</Text>
-              <Text style={styles.cardTitle}>How This Map Works</Text>
-              <View style={styles.guideList}>
-                {guideRows.map((row) => (
-                  <View key={row.title} style={styles.guideRow}>
-                    <View style={[styles.guideIconWrap, { borderColor: `${row.color}55` }]}>
-                      <MaterialCommunityIcons name={row.icon} size={18} color={row.color} />
-                    </View>
-                    <View style={styles.guideCopy}>
-                      <Text style={styles.guideRowTitle}>{row.title}</Text>
-                      <Text style={styles.guideRowBody}>{row.body}</Text>
-                    </View>
-                  </View>
-                ))}
+          {/* Full Truth Reader Modal */}
+          <Modal
+            visible={Boolean(expandedTruth)}
+            transparent
+            animationType={reducedMotion ? 'none' : 'fade'}
+            onRequestClose={() => setExpandedTruth(null)}
+          >
+            <Pressable style={styles.modalBackdrop} onPress={() => setExpandedTruth(null)}>
+              <View style={styles.paperCard} onStartShouldSetResponder={() => true}>
+                <Text style={styles.paperKicker}>UNCOVERED CONNECTION</Text>
+                <Text style={styles.paperTitle}>
+                  {expandedTruth?.labelA} · {expandedTruth?.labelB}
+                </Text>
+                <Text style={styles.expandedBody}>{expandedTruth?.revelation}</Text>
+                <Pressable
+                  onPress={() => setExpandedTruth(null)}
+                  style={({ pressed }) => [styles.ivoryPrimaryBtn, styles.paperBtnBorder, pressed && styles.pressedFade]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                >
+                  <Text style={styles.ivoryPrimaryText}>Close</Text>
+                </Pressable>
               </View>
-              <Pressable
-                onPress={() => setLegendVisible(false)}
-                style={({ pressed }) => [styles.brassBtnWrap, pressed && styles.pressedFade]}
-                accessibilityRole="button"
-                accessibilityLabel="Close guide"
-              >
-                <LinearGradient colors={[BRASS_START, BRASS_END]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.brassBtnGrad}>
-                  <Text style={styles.brassBtnText}>Got It</Text>
-                </LinearGradient>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Modal>
+            </Pressable>
+          </Modal>
 
-        {/* Full Truth Reader Modal (only when player taps a long truth) */}
-        <Modal
-          visible={Boolean(expandedTruth)}
-          transparent
-          animationType={reducedMotion ? 'none' : 'fade'}
-          onRequestClose={() => setExpandedTruth(null)}
-        >
-          <Pressable style={styles.modalBackdrop} onPress={() => setExpandedTruth(null)}>
-            <View style={styles.walnutCard} onStartShouldSetResponder={() => true}>
-              <View style={styles.cardTopAccent} />
-              <Text style={styles.cardKicker}>UNCOVERED CONNECTION</Text>
-              <Text style={styles.cardTitle}>
-                {expandedTruth?.labelA} · {expandedTruth?.labelB}
-              </Text>
-              <Text style={styles.expandedBody}>{expandedTruth?.revelation}</Text>
-              <Pressable
-                onPress={() => setExpandedTruth(null)}
-                style={({ pressed }) => [styles.brassBtnWrap, pressed && styles.pressedFade]}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <LinearGradient colors={[BRASS_START, BRASS_END]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.brassBtnGrad}>
-                  <Text style={styles.brassBtnText}>Close</Text>
-                </LinearGradient>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Modal>
+          {/* Raised Gallery-Paper Victory / Summary Card */}
+          <Modal
+            visible={summaryVisible}
+            transparent
+            animationType={reducedMotion ? 'none' : 'fade'}
+            onRequestClose={() => setSummaryVisible(false)}
+          >
+            <View style={styles.modalBackdrop}>
+              <View testID="descent-summary-card" style={styles.summaryCard}>
+                <Text style={styles.paperKicker}>
+                  {puzzle.status === 'mastery' ? 'ALL PATHS CONNECTED' : 'MAP CLOSED'}
+                </Text>
+                <Text style={styles.paperTitle}>
+                  {puzzle.status === 'mastery'
+                    ? 'Every connection held.'
+                    : rivalCount > 0
+                      ? 'Red ink reached the symbols first.'
+                      : 'District mapped.'}
+                </Text>
 
-        {/* Clean Warm Tactile Summary Card (Zero Medal/Purist/Par Jargon Walls!) */}
-        <Modal
-          visible={summaryVisible}
-          transparent
-          animationType={reducedMotion ? 'none' : 'fade'}
-          onRequestClose={() => setSummaryVisible(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View testID="descent-summary-card" style={styles.summaryCard}>
-              <View style={styles.cardTopAccent} />
-              <Text style={styles.cardKicker}>
-                {puzzle.status === 'mastery' ? 'ALL PATHS CONNECTED' : 'MAP CLOSED'}
-              </Text>
-              <Text style={styles.cardTitle}>
-                {puzzle.status === 'mastery'
-                  ? 'Every connection held.'
-                  : rivalCount > 0
-                    ? 'Red ink reached the symbols first.'
-                    : 'District mapped.'}
-              </Text>
+                <ScrollView
+                  testID="summary-truth-scroll"
+                  style={styles.summaryScroll}
+                  contentContainerStyle={styles.summaryScrollContent}
+                  showsVerticalScrollIndicator
+                >
+                  {sortedSummaryPairs.map((pair) => {
+                    const claimed = Boolean(puzzle.claimedByRival?.[pair.pairId]);
+                    return (
+                      <View
+                        key={pair.pairId}
+                        testID={`summary-truth-pair-${pair.glyph}`}
+                        style={[styles.summaryTruthRow, claimed && styles.summaryTruthRowClaimed]}
+                      >
+                        <Text style={styles.summaryPairHead}>
+                          {pair.aLabel} · {pair.bLabel}
+                        </Text>
+                        <Text style={styles.summaryTruthBody}>
+                          {claimed
+                            ? 'Crimson ink claimed this monument before the channel closed.'
+                            : pair.revelation}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
 
-              <ScrollView
-                testID="summary-truth-scroll"
-                style={styles.summaryScroll}
-                contentContainerStyle={styles.summaryScrollContent}
-                showsVerticalScrollIndicator
-              >
-                {sortedSummaryPairs.map((pair) => {
-                  const claimed = Boolean(puzzle.claimedByRival?.[pair.pairId]);
-                  return (
-                    <View
-                      key={pair.pairId}
-                      testID={`summary-truth-pair-${pair.glyph}`}
-                      style={[styles.summaryTruthRow, claimed && styles.summaryTruthRowClaimed]}
-                    >
-                      <Text style={styles.summaryPairHead}>
-                        {pair.aLabel} · {pair.bLabel}
-                      </Text>
-                      <Text style={styles.summaryTruthBody}>
-                        {claimed
-                          ? 'Crimson ink claimed this symbol before the path closed.'
-                          : pair.revelation}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </ScrollView>
+                {genError ? <Text style={styles.genError}>{genError}</Text> : null}
 
-              {genError ? <Text style={styles.genError}>{genError}</Text> : null}
-
-              <View style={styles.summaryActions}>
-                {asPuzzle ? (
-                  <>
-                    <Pressable
-                      onPress={() => handleContinueStory()}
-                      disabled={continuing}
-                      style={({ pressed }) => [styles.brassBtnWrap, continuing && { opacity: 0.6 }, pressed && styles.pressedFade]}
-                      accessibilityRole="button"
-                      accessibilityLabel="Continue Story"
-                    >
-                      <LinearGradient colors={[BRASS_START, BRASS_END]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.brassBtnGrad}>
-                        <Text style={styles.brassBtnText}>
+                <View style={styles.summaryActions}>
+                  {asPuzzle ? (
+                    <>
+                      <Pressable
+                        onPress={() => handleContinueStory()}
+                        disabled={continuing}
+                        style={({ pressed }) => [styles.ivoryPrimaryBtn, styles.paperBtnBorder, continuing && { opacity: 0.6 }, pressed && styles.pressedFade]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Continue Story"
+                      >
+                        <View style={styles.waxDot} />
+                        <Text style={styles.ivoryPrimaryText}>
                           {continuing ? 'Opening next scene…' : 'Continue Story →'}
                         </Text>
-                      </LinearGradient>
-                    </Pressable>
-                    <View style={styles.summarySecondaryRow}>
+                      </Pressable>
+                      <View style={styles.summarySecondaryRow}>
+                        <Pressable
+                          onPress={executeRetryBoard}
+                          disabled={continuing}
+                          style={styles.quietBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Replay Map"
+                        >
+                          <Text style={styles.quietPaperLink}>Replay Map</Text>
+                        </Pressable>
+                        <Pressable
+                          testID="summary-return-desk-btn"
+                          onPress={() => handleContinueStory({ returnToDesk: true })}
+                          disabled={continuing}
+                          style={styles.quietBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Return to Desk"
+                        >
+                          <Text style={styles.quietPaperLink}>Return to Desk</Text>
+                        </Pressable>
+                      </View>
+                    </>
+                  ) : (
+                    <>
                       <Pressable
-                        onPress={executeRetryBoard}
-                        disabled={continuing}
-                        style={styles.quietFooterBtn}
+                        onPress={rivalCount > 0 ? executeRetryBoard : handleNewPracticeGrid}
+                        style={({ pressed }) => [styles.ivoryPrimaryBtn, styles.paperBtnBorder, pressed && styles.pressedFade]}
                         accessibilityRole="button"
-                        accessibilityLabel="Replay Map"
+                        accessibilityLabel={rivalCount > 0 ? 'Try Again' : 'New Map'}
                       >
-                        <Text style={styles.quietFooterText}>Replay Map</Text>
+                        <View style={styles.waxDot} />
+                        <Text style={styles.ivoryPrimaryText}>
+                          {rivalCount > 0 ? 'Try Again' : 'New Map →'}
+                        </Text>
                       </Pressable>
                       <Pressable
-                        testID="summary-return-desk-btn"
-                        onPress={() => handleContinueStory({ returnToDesk: true })}
-                        disabled={continuing}
-                        style={styles.quietFooterBtn}
+                        onPress={() => {
+                          setSummaryVisible(false);
+                          navigation.goBack();
+                        }}
+                        style={styles.quietBtn}
                         accessibilityRole="button"
                         accessibilityLabel="Return to Desk"
                       >
-                        <Text style={styles.quietFooterText}>Return to Desk</Text>
+                        <Text style={styles.quietPaperLink}>Return to Desk</Text>
                       </Pressable>
-                    </View>
-                  </>
-                ) : (
-                  <>
-                    <Pressable
-                      onPress={rivalCount > 0 ? executeRetryBoard : handleNewPracticeGrid}
-                      style={({ pressed }) => [styles.brassBtnWrap, pressed && styles.pressedFade]}
-                      accessibilityRole="button"
-                      accessibilityLabel={rivalCount > 0 ? 'Try Again' : 'New Map'}
-                    >
-                      <LinearGradient colors={[BRASS_START, BRASS_END]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.brassBtnGrad}>
-                        <Text style={styles.brassBtnText}>
-                          {rivalCount > 0 ? 'Try Again' : 'New Map →'}
-                        </Text>
-                      </LinearGradient>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        setSummaryVisible(false);
-                        navigation.goBack();
-                      }}
-                      style={styles.quietFooterBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel="Return to Desk"
-                    >
-                      <Text style={styles.quietFooterText}>Return to Desk</Text>
-                    </Pressable>
-                  </>
-                )}
+                    </>
+                  )}
+                </View>
               </View>
             </View>
-          </View>
-        </Modal>
+          </Modal>
 
-        {/* Centered Dimmed Reset Confirmation */}
-        {retryConfirmVisible ? (
-          <View style={styles.confirmBackdrop} pointerEvents="auto">
-            <View testID="retry-confirm-bar" style={styles.walnutCard}>
-              <View style={styles.cardTopAccent} />
-              <Text style={styles.cardKicker}>RESET MAP</Text>
-              <Text style={styles.confirmBody}>Clear your pipes and start this map over?</Text>
-              <View style={styles.confirmActions}>
-                <Pressable
-                  onPress={() => {
-                    triggerSelection();
-                    setRetryConfirmVisible(false);
-                  }}
-                  style={styles.inlineGhostBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel"
-                >
-                  <Text style={styles.inlineGhostText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={executeRetryBoard}
-                  style={styles.confirmResetBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Reset Map"
-                >
-                  <Text style={styles.confirmResetText}>Reset</Text>
-                </Pressable>
+          {/* Centered Dimmed Reset Confirmation */}
+          {retryConfirmVisible ? (
+            <View style={styles.confirmBackdrop} pointerEvents="auto">
+              <View testID="retry-confirm-bar" style={styles.paperCard}>
+                <Text style={styles.paperKicker}>RESET MAP</Text>
+                <Text style={styles.confirmBody}>Clear your channels and start this map over?</Text>
+                <View style={styles.confirmActions}>
+                  <Pressable
+                    onPress={() => {
+                      triggerSelection();
+                      setRetryConfirmVisible(false);
+                    }}
+                    style={styles.inlineGhostBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel"
+                  >
+                    <Text style={styles.inlineGhostText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={executeRetryBoard}
+                    style={styles.confirmResetBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reset Map"
+                  >
+                    <Text style={styles.confirmResetText}>Reset</Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
-          </View>
-        ) : null}
+          ) : null}
 
-        <DescentHold
-          active={continuing}
-          reducedMotion={reducedMotion}
-          onReturnToDesk={handleReturnToDeskFromHold}
-        />
-      </View>
+          <DescentHold
+            active={continuing}
+            reducedMotion={reducedMotion}
+            onReturnToDesk={handleReturnToDeskFromHold}
+          />
+        </View>
     </ScreenSurface>
   );
 }
@@ -1785,14 +1880,16 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 0,
     paddingVertical: 0,
-    backgroundColor: '#100D0A',
+    backgroundColor: '#394A5A',
   },
   screenRoot: {
     flex: 1,
-    backgroundColor: '#100D0A',
-    paddingHorizontal: 16,
+    paddingHorizontal: 0,
     paddingTop: 4,
     paddingBottom: 10,
+  },
+  paddedRow: {
+    paddingHorizontal: 16,
   },
   pressedFade: {
     opacity: 0.78,
@@ -1804,75 +1901,96 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   topIconBtn: {
-    width: 44,
+    width: 40,
     height: 44,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconDisabled: {
-    opacity: 0.34,
+    opacity: 0.36,
   },
   topRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
   },
   screenTitle: {
     flex: 1,
     textAlign: 'center',
     fontFamily: FONTS.secondaryBold,
     fontSize: 20,
-    color: '#F6ECDB',
-    letterSpacing: 0.3,
+    color: IVORY_PAPER,
+    letterSpacing: 0.4,
+    textShadowColor: 'rgba(25, 38, 50, 0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+    overflow: 'visible',
   },
   diffRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
     marginTop: 2,
     marginBottom: 4,
   },
   diffTrack: {
     flexDirection: 'row',
-    backgroundColor: '#1A1511',
-    borderRadius: 12,
+    backgroundColor: 'rgba(253, 251, 247, 0.18)',
+    borderRadius: 14,
     padding: 3,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.24)',
+    borderColor: 'rgba(253, 251, 247, 0.34)',
     gap: 4,
   },
   diffBtn: {
-    minHeight: 36,
-    minWidth: 96,
-    borderRadius: 9,
+    minHeight: 34,
+    minWidth: 92,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
   diffBtnActive: {
-    backgroundColor: '#2B2219',
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.5)',
+    backgroundColor: IVORY_PAPER,
   },
   diffText: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 13,
-    color: '#9C8F7E',
+    color: 'rgba(253, 251, 247, 0.88)',
   },
   diffTextActive: {
-    color: '#F5C463',
+    color: CHARCOAL_INK,
+  },
+  speedPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(253, 251, 247, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 251, 247, 0.36)',
+  },
+  speedPillText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    color: IVORY_PAPER,
   },
   whisperSlot: {
     height: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
   },
   whisperText: {
     fontFamily: FONTS.primary,
-    fontSize: 13,
-    lineHeight: 17,
-    color: '#D2C8B9',
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: 'rgba(253, 251, 247, 0.94)',
     textAlign: 'center',
+    textShadowColor: 'rgba(25, 38, 50, 0.28)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   stageWrap: {
     flex: 1,
@@ -1881,7 +1999,20 @@ const styles = StyleSheet.create({
   },
   bottomArea: {
     gap: 10,
-    paddingTop: 6,
+    paddingTop: 4,
+  },
+  pairDotsRow: {
+    height: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  pairDot: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 2,
   },
   toolTray: {
     flexDirection: 'row',
@@ -1894,22 +2025,21 @@ const styles = StyleSheet.create({
   toolBtn: {
     flex: 1,
     maxWidth: 164,
-    height: 48,
-    borderRadius: 13,
-    backgroundColor: '#1E1914',
-    borderWidth: 1.2,
-    borderColor: 'rgba(241, 197, 114, 0.34)',
-    borderTopColor: 'rgba(245, 222, 165, 0.42)',
+    height: 46,
+    borderRadius: 15,
+    backgroundColor: 'rgba(253, 251, 247, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     paddingHorizontal: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
+    shadowColor: '#1E2B36',
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    elevation: 4,
   },
   toolBtnCompact: {
     maxWidth: 100,
@@ -1928,54 +2058,63 @@ const styles = StyleSheet.create({
   toolCompactCount: {
     fontFamily: FONTS.monoBold,
     fontSize: 11.5,
-    color: '#F5C463',
+    color: CHARCOAL_INK,
   },
   toolCompactLabel: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 11,
     lineHeight: 13,
-    color: '#F6ECDB',
+    color: CHARCOAL_INK,
     textAlign: 'center',
   },
   toolBtnArmed: {
-    backgroundColor: '#E3B462',
-    borderColor: '#FFF0C7',
+    backgroundColor: '#394A5A',
+    borderColor: '#F2C249',
   },
   toolBtnDisabled: {
-    opacity: 0.42,
-    borderColor: 'rgba(241, 197, 114, 0.14)',
+    backgroundColor: 'rgba(253, 251, 247, 0.48)',
+    borderColor: 'rgba(253, 251, 247, 0.3)',
   },
   toolBtnLabel: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 13.5,
-    color: '#F6ECDB',
+    color: CHARCOAL_INK,
   },
-  toolBtnLabelArmed: {
-    color: BRASS_INK,
-    fontFamily: FONTS.primaryBold,
+  toolTextArmed: {
+    color: IVORY_PAPER,
   },
-  toolBtnLabelDisabled: {
-    color: '#8C8072',
+  toolTextDisabled: {
+    color: '#6C757E',
   },
   truthStrip: {
-    height: 76,
-    borderRadius: 14,
-    backgroundColor: '#181410',
+    minHeight: 84,
+    borderRadius: 16,
+    backgroundColor: 'rgba(253, 251, 247, 0.9)',
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.22)',
-    borderTopColor: 'rgba(241, 197, 114, 0.36)',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderColor: 'rgba(255, 255, 255, 0.82)',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
     justifyContent: 'center',
     gap: 3,
+    shadowColor: '#1E2B36',
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
   truthStripActive: {
-    borderColor: 'rgba(245, 196, 99, 0.56)',
-    backgroundColor: '#211B14',
+    borderColor: AMBER_GOLD,
+    backgroundColor: '#FFFDF7',
   },
   truthStripDanger: {
-    borderColor: 'rgba(212, 66, 82, 0.6)',
-    backgroundColor: '#251215',
+    borderColor: 'rgba(178, 42, 42, 0.52)',
+    backgroundColor: '#FFF6F6',
+  },
+  truthHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   truthInlineRow: {
     flexDirection: 'row',
@@ -1990,75 +2129,89 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: '#E3B462',
+    color: '#8E6618',
+    flexShrink: 1,
   },
   truthBody: {
     fontFamily: FONTS.primary,
-    fontSize: 13.5,
-    lineHeight: 18,
-    color: '#F2E7D5',
+    fontSize: 14,
+    lineHeight: 19.5,
+    color: CHARCOAL_INK,
   },
   actionSlot: {
     height: 48,
     justifyContent: 'center',
   },
-  brassBtnWrap: {
-    borderRadius: 14,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.55,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 8,
-  },
-  brassBtnGrad: {
+  ivoryPrimaryBtn: {
     height: 48,
+    borderRadius: 24,
+    backgroundColor: IVORY_PAPER,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 246, 220, 0.45)',
+    gap: 9,
+    paddingHorizontal: 22,
+    shadowColor: '#1E2B36',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 6,
   },
-  brassBtnText: {
+  paperBtnBorder: {
+    borderWidth: 1,
+    borderColor: 'rgba(165, 154, 137, 0.45)',
+  },
+  waxDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: CRIMSON_WAX,
+  },
+  ivoryPrimaryText: {
     fontFamily: FONTS.primaryBold,
     fontSize: 15,
-    letterSpacing: 0.3,
-    color: BRASS_INK,
+    letterSpacing: 0.25,
+    color: CHARCOAL_INK,
   },
   quietFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quietFooterBtn: {
+  quietBtn: {
     minHeight: 40,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quietFooterText: {
+  quietMistLink: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 13,
-    color: '#A89B8B',
+    color: 'rgba(253, 251, 247, 0.88)',
+  },
+  quietPaperLink: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 13.5,
+    color: SLATE_INK,
   },
   inlineGhostBtn: {
     minHeight: 38,
     paddingHorizontal: 14,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.34)',
-    backgroundColor: 'rgba(241, 197, 114, 0.1)',
+    borderColor: 'rgba(31, 34, 36, 0.18)',
+    backgroundColor: '#F4EFE4',
     alignItems: 'center',
     justifyContent: 'center',
   },
   inlineGhostText: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 13,
-    color: '#F6ECDB',
+    color: CHARCOAL_INK,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 8, 6, 0.84)',
+    backgroundColor: 'rgba(35, 48, 60, 0.54)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -2066,63 +2219,53 @@ const styles = StyleSheet.create({
   confirmBackdrop: {
     ...StyleSheet.absoluteFill,
     zIndex: 80,
-    backgroundColor: 'rgba(10, 8, 6, 0.82)',
+    backgroundColor: 'rgba(35, 48, 60, 0.56)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
-  walnutCard: {
+  paperCard: {
     width: '100%',
     maxWidth: 368,
-    borderRadius: 18,
-    backgroundColor: '#1C1712',
-    borderWidth: 1.2,
-    borderColor: 'rgba(241, 197, 114, 0.38)',
-    padding: 20,
+    borderRadius: 20,
+    backgroundColor: IVORY_PAPER,
+    borderWidth: 1,
+    borderColor: 'rgba(165, 154, 137, 0.38)',
+    padding: 22,
     gap: 14,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.72,
+    shadowColor: '#1E2B36',
+    shadowOpacity: 0.24,
     shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 16,
   },
   summaryCard: {
     width: '100%',
-    maxWidth: 376,
+    maxWidth: 378,
     maxHeight: '86%',
-    borderRadius: 18,
-    backgroundColor: '#1C1712',
-    borderWidth: 1.2,
-    borderColor: 'rgba(241, 197, 114, 0.42)',
-    padding: 20,
+    borderRadius: 22,
+    backgroundColor: IVORY_PAPER,
+    borderWidth: 1,
+    borderColor: 'rgba(165, 154, 137, 0.4)',
+    padding: 22,
     gap: 12,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.75,
+    shadowColor: '#1E2B36',
+    shadowOpacity: 0.24,
     shadowRadius: 26,
     shadowOffset: { width: 0, height: 12 },
-    elevation: 22,
+    elevation: 18,
   },
-  cardTopAccent: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor: 'rgba(245, 196, 99, 0.58)',
-  },
-  cardKicker: {
+  paperKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 1.6,
-    color: '#E3B462',
+    color: '#8E6618',
   },
-  cardTitle: {
+  paperTitle: {
     fontFamily: FONTS.secondaryBold,
     fontSize: 22,
-    lineHeight: 27,
-    color: '#F6ECDB',
+    lineHeight: 28,
+    color: CHARCOAL_INK,
   },
   guideList: {
     gap: 12,
@@ -2137,7 +2280,7 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 10,
     borderWidth: 1,
-    backgroundColor: '#14100C',
+    backgroundColor: '#F5EFE3',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2148,50 +2291,50 @@ const styles = StyleSheet.create({
   guideRowTitle: {
     fontFamily: FONTS.primarySemiBold,
     fontSize: 14,
-    color: '#F6ECDB',
+    color: CHARCOAL_INK,
   },
   guideRowBody: {
     fontFamily: FONTS.primary,
     fontSize: 13.5,
     lineHeight: 19,
-    color: '#C7BBA8',
+    color: SLATE_INK,
   },
   expandedBody: {
     fontFamily: FONTS.primary,
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#EFE4CE',
+    fontSize: 15.5,
+    lineHeight: 23,
+    color: CHARCOAL_INK,
   },
   summaryScroll: {
-    maxHeight: 290,
+    maxHeight: 330,
   },
   summaryScrollContent: {
     gap: 10,
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   summaryTruthRow: {
-    borderRadius: 12,
-    backgroundColor: '#14100C',
+    borderRadius: 14,
+    backgroundColor: '#F5EFE3',
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.2)',
-    padding: 12,
+    borderColor: 'rgba(165, 154, 137, 0.34)',
+    padding: 13,
     gap: 4,
   },
   summaryTruthRowClaimed: {
-    borderColor: 'rgba(212, 66, 82, 0.44)',
-    backgroundColor: '#211013',
+    borderColor: 'rgba(178, 42, 42, 0.38)',
+    backgroundColor: '#FDF2F2',
   },
   summaryPairHead: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
     letterSpacing: 1,
-    color: '#E3B462',
+    color: '#8E6618',
   },
   summaryTruthBody: {
     fontFamily: FONTS.primary,
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#F2E7D5',
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: CHARCOAL_INK,
   },
   summaryActions: {
     gap: 6,
@@ -2207,7 +2350,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.primary,
     fontSize: 14.5,
     lineHeight: 21,
-    color: '#EFE4CE',
+    color: CHARCOAL_INK,
   },
   confirmActions: {
     flexDirection: 'row',
@@ -2217,83 +2360,46 @@ const styles = StyleSheet.create({
   confirmResetBtn: {
     minHeight: 38,
     paddingHorizontal: 18,
-    borderRadius: 10,
-    backgroundColor: '#A62B2B',
+    borderRadius: 12,
+    backgroundColor: CRIMSON_WAX,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmResetText: {
     fontFamily: FONTS.primaryBold,
     fontSize: 13.5,
-    color: '#FFFDF5',
+    color: IVORY_PAPER,
   },
   genError: {
     fontFamily: FONTS.primary,
     fontSize: 13,
-    color: '#FF8095',
+    color: CRIMSON_WAX,
     textAlign: 'center',
   },
   holdOverlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 90,
-    backgroundColor: 'rgba(10, 8, 6, 0.92)',
+    backgroundColor: 'rgba(57, 74, 90, 0.88)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-  },
-  holdCard: {
-    width: '100%',
-    maxWidth: 320,
-    borderRadius: 18,
-    borderWidth: 1.2,
-    borderColor: 'rgba(241, 197, 114, 0.38)',
-    backgroundColor: '#1C1712',
-    padding: 24,
-    alignItems: 'center',
-    gap: 12,
-    overflow: 'hidden',
-  },
-  holdTopBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor: BRASS_START,
   },
   holdIconWrap: {
     width: 52,
     height: 52,
     borderRadius: 26,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.45)',
-    backgroundColor: 'rgba(241, 197, 114, 0.12)',
+    borderColor: 'rgba(200, 146, 40, 0.45)',
+    backgroundColor: '#F5EFE3',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  holdKicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 2,
-    color: '#E3B462',
+    alignSelf: 'center',
   },
   holdLine: {
     fontFamily: FONTS.secondaryItalic || FONTS.primary,
     fontSize: 15.5,
     lineHeight: 22,
-    color: '#F6ECDB',
+    color: CHARCOAL_INK,
     textAlign: 'center',
-  },
-  holdDeskBtn: {
-    marginTop: 6,
-    minHeight: 40,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  holdDeskText: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 13,
-    color: '#A89B8B',
   },
 });

@@ -4,9 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { COMIC_SCREENS } from '../assets/comicAssets';
-import { COLORS } from '../constants/colors';
-import { FONTS, FONT_SIZES } from '../constants/typography';
+import { ALABASTER_ASSETS } from '../assets/alabasterAssets';
+import { FONTS } from '../constants/typography';
 import { SPACING } from '../constants/layout';
 import { useAudioOptional } from '../context/AudioContext';
 import { triggerLight } from '../utils/haptics';
@@ -79,7 +78,7 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
   }, [reducedMotion, fadeAnims, ctaAnim, revealAll]);
 
   const topPad = Math.max((insets?.top || 0) + 14, 24);
-  const bottomPad = Math.max((insets?.bottom || 0) + 20, 28);
+  const bottomPad = Math.max((insets?.bottom || 0) + 22, 30);
 
   return (
     <View style={styles.container}>
@@ -91,28 +90,33 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
         accessibilityRole={revealedAll ? undefined : 'button'}
         accessibilityLabel={revealedAll ? undefined : 'Tap to reveal all text'}
       >
-        {/* Full-bleed comic cold-open artwork */}
+        {/* Borderless feathered attic-window watercolor illustration */}
         <View style={styles.artStage} pointerEvents="none">
           <Image
-            source={COMIC_SCREENS.prologue_letter}
+            source={ALABASTER_ASSETS.prologue_desk}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             transition={0}
             priority="high"
           />
           <LinearGradient
-            colors={['rgba(10,8,7,0.68)', 'rgba(10,8,7,0.08)', 'rgba(10,8,7,0.35)', '#0C0A09']}
-            locations={[0, 0.28, 0.72, 1]}
+            colors={[
+              'rgba(247, 243, 234, 0.35)',
+              'rgba(247, 243, 234, 0)',
+              'rgba(247, 243, 234, 0.65)',
+              '#F7F3EA',
+            ]}
+            locations={[0, 0.24, 0.78, 1]}
             style={StyleSheet.absoluteFill}
           />
         </View>
 
-        {/* Subtle issue masthead */}
+        {/* Airy editorial masthead */}
         <View style={[styles.masthead, { paddingTop: topPad }]} pointerEvents="none">
           <Text style={styles.kicker}>PROLOGUE · MARDEN</Text>
         </View>
 
-        {/* Prose stage */}
+        {/* Warm gallery-paper literary prose stage */}
         <View style={styles.proseStage}>
           <View style={styles.proseBlock}>
             <Text style={styles.captionBar}>4:47 PM · A BLACK ENVELOPE WAITS AT YOUR THRESHOLD</Text>
@@ -132,26 +136,17 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
         </View>
       </Pressable>
 
-      {/* Direct action straight into Issue 01 */}
+      {/* Sculptural warm-ivory paper pill CTA tipped with crimson wax dot */}
       <Animated.View style={[styles.footer, { paddingBottom: bottomPad, opacity: ctaAnim }]}>
         <Pressable
           onPress={handleBeginPress}
           accessibilityRole="button"
           accessibilityLabel="Begin Investigation"
-          style={({ pressed }) => [styles.brassCtaWrap, pressed && styles.brassCtaPressed]}
+          style={({ pressed }) => [styles.ivoryCtaPill, pressed && styles.ivoryCtaPressed]}
         >
-          {({ pressed }) => (
-            <LinearGradient
-              colors={pressed ? ['#C99743', '#A37228'] : ['#E3B462', '#D29E47', '#B88433']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.brassCtaGrad}
-            >
-              <View style={styles.brassCtaGloss} pointerEvents="none" />
-              <Text style={styles.brassCtaText} numberOfLines={1}>BEGIN INVESTIGATION</Text>
-              <MaterialCommunityIcons name="arrow-right" size={19} color="#140F0A" />
-            </LinearGradient>
-          )}
+          <View style={styles.waxDot} />
+          <Text style={styles.ivoryCtaText} numberOfLines={1}>BEGIN INVESTIGATION</Text>
+          <MaterialCommunityIcons name="arrow-right" size={18} color="#1F2224" />
         </Pressable>
       </Animated.View>
     </View>
@@ -161,13 +156,13 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#100D0A',
+    backgroundColor: '#F7F3EA',
   },
   topTapArea: {
     flex: 1,
   },
   artStage: {
-    height: '56%',
+    height: '54%',
     width: '100%',
     position: 'relative',
     overflow: 'hidden',
@@ -182,12 +177,10 @@ const styles = StyleSheet.create({
   },
   kicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
+    fontSize: 10.5,
     letterSpacing: 3.2,
-    color: '#E3B462',
-    textShadowColor: 'rgba(0, 0, 0, 0.85)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
+    color: '#1F2224',
+    opacity: 0.78,
     overflow: 'visible',
   },
   proseStage: {
@@ -196,69 +189,61 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
   },
   proseBlock: {
-    gap: 12,
+    gap: 11,
   },
   captionBar: {
     fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 2,
-    color: '#D2C8B9',
+    fontSize: 10,
+    letterSpacing: 1.8,
+    color: '#525B63',
     marginBottom: 6,
-    opacity: 0.9,
   },
   line: {
     fontFamily: FONTS.secondary,
     fontSize: 21,
     lineHeight: 30,
-    color: '#F6ECDB',
+    color: '#1F2224',
   },
   lineAccent: {
-    color: '#E3B462',
+    color: '#A9741A',
     fontFamily: FONTS.secondaryBold,
   },
   footer: {
     paddingHorizontal: 24,
     paddingTop: SPACING.md,
   },
-  brassCtaWrap: {
+  ivoryCtaPill: {
     width: '100%',
-    minHeight: 52,
-    borderRadius: 14,
-    backgroundColor: '#D4A857',
-    overflow: 'hidden',
+    minHeight: 54,
+    borderRadius: 999,
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(255, 236, 194, 0.45)',
-    shadowColor: '#000000',
-    shadowOpacity: 0.55,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  brassCtaPressed: {
-    transform: [{ translateY: 1 }],
-    opacity: 0.95,
-  },
-  brassCtaGrad: {
-    minHeight: 52,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    borderColor: 'rgba(31, 34, 36, 0.10)',
+    paddingHorizontal: 22,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 10,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
   },
-  brassCtaGloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 11,
-    backgroundColor: 'rgba(255, 245, 224, 0.24)',
+  ivoryCtaPressed: {
+    transform: [{ translateY: 1 }],
+    backgroundColor: '#F4EFE4',
   },
-  brassCtaText: {
+  waxDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#B22A2A',
+  },
+  ivoryCtaText: {
     fontFamily: FONTS.primaryBold,
-    fontSize: 15,
-    letterSpacing: 1.2,
-    color: '#140F0A',
+    fontSize: 14.5,
+    letterSpacing: 1.4,
+    color: '#1F2224',
   },
 });

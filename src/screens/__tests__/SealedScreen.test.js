@@ -133,27 +133,30 @@ describe('SealedScreen', () => {
     jest.clearAllMocks();
   });
 
-  test('renders sealed chapter summary, counts only confirmed truths, and allows crossing when unlocked', () => {
+  test('renders sealed chapter summary with 3D lighthouse, counts only confirmed truths, and allows crossing when unlocked', () => {
     const { tree, navigation } = mountSealed();
     const texts = getAllText(tree);
 
-    expect(texts).toContain('SEALED');
-    expect(texts).toContain('001');
-    expect(texts).toContain('BELIEF COMMITTED');
+    expect(tree.root.findByProps({ testID: 'sealed-lighthouse-3d' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'sealed-brass-bezel' })).toBeTruthy();
+    expect(texts).toContain('Case Sealed');
+    expect(texts).toContain('CHAPTER 01 · DAWN AT MARDEN');
     expect(texts).toContain('“The city remembers its debts.”');
-    // 2 fragments, 1 confirmed truth (excludes blurred & foilClaimed), Chapter 002
+    // 2 clues, 1 confirmed truth (excludes blurred & foilClaimed), Chapter 002
     expect(texts).toContain('2');
+    expect(texts).toContain('CLUES');
     expect(texts).toContain('1');
+    expect(texts).toContain('TRUTHS');
     expect(texts).toContain('CHAPTER 002');
-    expect(texts).toContain('CROSS INTO CHAPTER 002');
+    expect(texts).toContain('Begin Case 002');
 
-    const crossBtn = findButton(tree, 'Cross into Chapter 002');
+    const crossBtn = findButton(tree, 'Begin Case 002');
     act(() => {
       crossBtn.props.onPress();
     });
     expect(navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '002A' });
 
-    const deskBtn = findButton(tree, 'Return to the desk');
+    const deskBtn = findButton(tree, 'Return to Harbor');
     act(() => {
       deskBtn.props.onPress();
     });
@@ -176,12 +179,12 @@ describe('SealedScreen', () => {
     const texts = getAllText(tree);
 
     expect(texts).toContain(
-      'Marden is still working through your reading. Come back to the desk when it answers.',
+      'Marden is still working through your reading. Return to the harbor when the tide turns.',
     );
-    expect(texts).not.toContain('CROSS INTO CHAPTER 002');
-    expect(texts).toContain('RETURN TO THE DESK');
+    expect(texts).not.toContain('Begin Case 002');
+    expect(texts).toContain('Return to Harbor');
 
-    const deskBtn = findButton(tree, 'Return to the desk');
+    const deskBtn = findButton(tree, 'Return to Harbor');
     act(() => {
       deskBtn.props.onPress();
     });
@@ -203,12 +206,12 @@ describe('SealedScreen', () => {
       }),
     });
     const premTexts = getAllText(prem.tree);
-    expect(premTexts).toContain('CROSS INTO CHAPTER 002');
+    expect(premTexts).toContain('Begin Case 002');
     expect(premTexts).not.toContain(
-      'Marden is still working through your reading. Come back to the desk when it answers.',
+      'Marden is still working through your reading. Return to the harbor when the tide turns.',
     );
     act(() => {
-      findButton(prem.tree, 'Cross into Chapter 002').props.onPress();
+      findButton(prem.tree, 'Begin Case 002').props.onPress();
     });
     expect(prem.navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '002A' });
     act(() => prem.tree.unmount());
@@ -222,12 +225,12 @@ describe('SealedScreen', () => {
       }),
     });
     const campTexts = getAllText(camp.tree);
-    expect(campTexts).toContain('CROSS INTO CHAPTER 002');
+    expect(campTexts).toContain('Begin Case 002');
     expect(campTexts).not.toContain(
-      'Marden is still working through your reading. Come back to the desk when it answers.',
+      'Marden is still working through your reading. Return to the harbor when the tide turns.',
     );
     act(() => {
-      findButton(camp.tree, 'Cross into Chapter 002').props.onPress();
+      findButton(camp.tree, 'Begin Case 002').props.onPress();
     });
     expect(camp.navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '002A' });
     act(() => camp.tree.unmount());
@@ -243,9 +246,9 @@ describe('SealedScreen', () => {
       }),
     });
     const texts = getAllText(tree);
-    expect(texts).toContain('CROSS INTO CHAPTER 002');
+    expect(texts).toContain('Begin Case 002');
     expect(texts).not.toContain(
-      'Marden is still working through your reading. Come back to the desk when it answers.',
+      'Marden is still working through your reading. Return to the harbor when the tide turns.',
     );
 
     act(() => tree.unmount());

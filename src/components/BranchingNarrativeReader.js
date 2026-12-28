@@ -365,15 +365,8 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
 
   const isUnderMapClue = Boolean(isFragment);
   const ink = isUnderMapClue
-    ? (KIND_COLOR[kind] || COLORS.underViolet)
-    : '#C7BFB2';
-  const unpinnedBg = isUnderMapClue
-    ? (KIND_TINT[kind] || 'rgba(194, 166, 255, 0.14)')
-    : 'rgba(199, 191, 178, 0.09)';
-  const pinnedBg = isUnderMapClue
-    ? (KIND_TINT_PINNED[kind] || 'rgba(194, 166, 255, 0.08)')
-    : 'rgba(199, 191, 178, 0.06)';
-  const bg = isRevealed ? pinnedBg : unpinnedBg;
+    ? (isRevealed ? '#B22A2A' : '#B5811F')
+    : (isRevealed ? '#7A828A' : '#525B63');
   const prefix = isRevealed
     ? '✓\u00A0'
     : isUnderMapClue
@@ -385,13 +378,14 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
     : `Read detective note: ${phrase}`;
   const testId = isUnderMapClue ? `inline-clue-${kind || 'clue'}` : 'inline-note';
   const resolvedBg = highContrast
-    ? (isUnderMapClue ? 'rgba(255,255,255,0.14)' : 'rgba(199, 191, 178, 0.12)')
+    ? (isUnderMapClue ? 'rgba(200, 146, 40, 0.14)' : 'rgba(82, 91, 99, 0.10)')
     : 'transparent';
-  const decorationColor = isUnderMapClue ? ink : 'rgba(199, 191, 178, 0.65)';
+  const decorationColor = isUnderMapClue
+    ? (isRevealed ? 'rgba(178, 42, 42, 0.65)' : '#C89228')
+    : 'rgba(82, 91, 99, 0.45)';
 
-  // Magazine-grade editorial inline ink on Web: luminous colored italic text with clean
-  // continuous underline, transparent background (ZERO split rounded boxes across line breaks!),
-  // 1px horizontal padding (ZERO gap before trailing punctuation), and 6px vertical padding (>= 32px tap target).
+  // Gallery-paper editorial inline ink on Web: crisp brass-gold underlined clickable phrases
+  // shifting to crimson wax ink when pinned (zero split boxes across line breaks).
   if (Platform.OS === 'web') {
     return React.createElement(
       'span',
@@ -428,7 +422,7 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           paddingLeft: '1px',
           paddingRight: '1px',
           borderRadius: 0,
-          textShadow: isUnderMapClue && !isRevealed ? `0 0 6px ${ink}44` : 'none',
+          textShadow: 'none',
         },
       },
       prefix,
@@ -450,11 +444,6 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           backgroundColor: resolvedBg,
           textDecorationColor: decorationColor,
         },
-        isUnderMapClue && !isRevealed && {
-          textShadowColor: `${ink}44`,
-          textShadowOffset: { width: 0, height: 0 },
-          textShadowRadius: 5,
-        },
       ]}
     >
       {prefix}
@@ -462,6 +451,12 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
     </Text>
   );
 });
+
+const PROSE_SIZE_SCALE = {
+  compact: { fontSize: 16, lineHeight: 26 },
+  standard: { fontSize: 18, lineHeight: 29 },
+  large: { fontSize: 20, lineHeight: 32 },
+};
 
 const ProseBeat = React.memo(function ProseBeat({
   text,
@@ -471,11 +466,13 @@ const ProseBeat = React.memo(function ProseBeat({
   dropCap = false,
   colorBlindMode = false,
   highContrast = false,
+  proseTextSize = 'standard',
   afterParagraphIndex = -1,
   afterParagraphElement = null,
   onParagraphLayout = null,
 }) {
   const paragraphs = useMemo(() => formatReadableParagraphs(text), [text]);
+  const sizeOverride = PROSE_SIZE_SCALE[proseTextSize] || PROSE_SIZE_SCALE.standard;
   const insertSlotIdx =
     afterParagraphElement && paragraphs.length > 0
       ? Math.min(Math.max(0, afterParagraphIndex), paragraphs.length - 1)
@@ -497,6 +494,7 @@ const ProseBeat = React.memo(function ProseBeat({
               } : undefined}
               style={[
                 styles.proseParagraph,
+                sizeOverride,
                 highContrast && styles.proseParagraphHighContrast,
               ]}
             >
@@ -784,19 +782,16 @@ const DecisionBlock = React.memo(function DecisionBlock({
   }, [selectedKey, options, normalizeOptionKey]);
 
   if (chosen) {
-    const idx = Math.max(0, options.indexOf(chosen));
     return (
       <BeatFadeIn key={`chosen-${selectedKey}`} reducedMotion={reducedMotion}>
         <View style={styles.chosenWrap}>
           <View style={styles.chosenPill}>
-            <View style={styles.chosenBadge}>
-              <Text style={styles.chosenBadgeText}>{letters[idx] || '•'}</Text>
-            </View>
+            <View style={styles.choiceWaxDot} />
             <View style={{ flex: 1 }}>
               <Text style={styles.chosenKicker}>YOU CHOSE</Text>
               <Text style={styles.chosenLabel}>{chosen.label || chosen.title}</Text>
             </View>
-            <MaterialCommunityIcons name="check-circle" size={18} color="#E3B462" />
+            <MaterialCommunityIcons name="check-circle" size={18} color="#B22A2A" />
           </View>
         </View>
       </BeatFadeIn>
@@ -843,17 +838,11 @@ const DecisionBlock = React.memo(function DecisionBlock({
               accessibilityRole="button"
               accessibilityLabel={`Choice ${letters[idx] || idx + 1}: ${labelText}`}
             >
-              <View style={styles.choiceLetterBadge}>
-                <Text style={styles.choiceLetterText}>{letters[idx] || idx + 1}</Text>
-              </View>
+              <View style={styles.choiceWaxDot} />
               <View style={styles.choiceTextCol}>
                 <Text style={styles.choiceCardText}>{labelText}</Text>
               </View>
-              <MaterialCommunityIcons
-                name={isLocking ? 'check-circle-outline' : 'chevron-right'}
-                size={20}
-                color={isLocking ? '#E3B462' : '#A89B87'}
-              />
+              <View style={[styles.choiceWaxDot, styles.choiceWaxDotEnd]} />
             </Pressable>
           );
         })}
@@ -1026,6 +1015,7 @@ export default function BranchingNarrativeReader({
     progress?.settings?.colorBlindMode || progress?.settings?.colorblindMode,
   );
   const highContrast = Boolean(progress?.settings?.highContrast);
+  const proseTextSize = progress?.settings?.proseTextSize || 'standard';
   const audio = useAudioOptional?.();
 
   const [firstChoiceMade, setFirstChoiceMade] = useState(null);
@@ -1945,6 +1935,7 @@ export default function BranchingNarrativeReader({
           dropCap
           colorBlindMode={colorBlindMode}
           highContrast={highContrast}
+          proseTextSize={proseTextSize}
           onParagraphLayout={handleOpeningParaLayout}
         />
       </View>
@@ -2019,6 +2010,7 @@ export default function BranchingNarrativeReader({
               onDetailTap={handleDetailTap}
               colorBlindMode={colorBlindMode}
               highContrast={highContrast}
+          proseTextSize={proseTextSize}
               onParagraphLayout={handleMiddleParaLayout}
             />
           </BeatFadeIn>
@@ -2096,6 +2088,7 @@ export default function BranchingNarrativeReader({
                 onDetailTap={handleDetailTap}
                 colorBlindMode={colorBlindMode}
                 highContrast={highContrast}
+          proseTextSize={proseTextSize}
                 onParagraphLayout={handleEndingParaLayout}
               />
             </BeatFadeIn>
@@ -2250,26 +2243,26 @@ const styles = StyleSheet.create({
   },
   proseWrap: {
     paddingHorizontal: 24,
-    paddingTop: 18,
+    paddingTop: 20,
     paddingBottom: 22,
     gap: 15,
   },
   proseParagraph: {
-    fontFamily: FONTS.primary,
-    fontSize: 17.5,
-    lineHeight: 33,
-    color: '#F6ECDB',
+    fontFamily: FONTS.secondary,
+    fontSize: 18,
+    lineHeight: 29,
+    color: '#1F2224',
   },
   proseParagraphHighContrast: {
-    color: '#FFFFFF',
-    fontSize: 18.5,
-    lineHeight: 36,
+    color: '#0D0E10',
+    fontSize: 19,
+    lineHeight: 32,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 23,
-    lineHeight: 33,
-    color: '#E3B462',
+    fontSize: 25,
+    lineHeight: 29,
+    color: '#B5811F',
   },
   inlinePhrase: {
     fontWeight: '600',
@@ -2292,8 +2285,8 @@ const styles = StyleSheet.create({
   },
   decisionWrap: {
     paddingHorizontal: 24,
-    paddingTop: 6,
-    paddingBottom: 24,
+    paddingTop: 8,
+    paddingBottom: 26,
   },
   decisionRuleRow: {
     flexDirection: 'row',
@@ -2304,19 +2297,19 @@ const styles = StyleSheet.create({
   decisionRule: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(227, 180, 98, 0.22)',
+    backgroundColor: 'rgba(31, 34, 36, 0.12)',
   },
   decisionKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
-    letterSpacing: 2.4,
-    color: '#E3B462',
+    letterSpacing: 2.6,
+    color: '#525B63',
   },
   decisionPrompt: {
     fontFamily: FONTS.secondaryBold,
     fontSize: 21,
-    lineHeight: 27,
-    color: '#F6ECDB',
+    lineHeight: 28,
+    color: '#1F2224',
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -2327,47 +2320,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    minHeight: 60,
+    minHeight: 58,
     paddingVertical: 15,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    backgroundColor: '#1E1914',
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.16)',
-    borderTopColor: 'rgba(245, 230, 205, 0.22)',
-    borderLeftWidth: 3.5,
-    borderLeftColor: '#E3B462',
-    shadowColor: '#000000',
-    shadowOpacity: 0.42,
-    shadowRadius: 12,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.10,
+    shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    elevation: 4,
   },
   choiceCardPressed: {
-    backgroundColor: '#272019',
+    backgroundColor: '#F3EDE1',
     transform: [{ translateY: 1 }],
   },
   choiceCardLocking: {
-    backgroundColor: 'rgba(227, 180, 98, 0.20)',
-    borderColor: '#E3B462',
-    borderLeftColor: '#E3B462',
+    backgroundColor: '#F7EFE0',
+    borderColor: '#C89228',
     transform: [{ scale: 0.99 }],
   },
-  choiceLetterBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#14100C',
-    borderWidth: 1,
-    borderColor: 'rgba(227, 180, 98, 0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  choiceWaxDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#B22A2A',
     flexShrink: 0,
   },
-  choiceLetterText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12.5,
-    color: '#E3B462',
+  choiceWaxDotEnd: {
+    opacity: 0.45,
   },
   choiceTextCol: {
     flex: 1,
@@ -2375,90 +2358,88 @@ const styles = StyleSheet.create({
   },
   choiceCardText: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: '#F6ECDB',
+    fontSize: 16.5,
+    lineHeight: 23,
+    color: '#1F2224',
   },
   chosenWrap: {
     paddingHorizontal: 24,
-    paddingBottom: 16,
+    paddingBottom: 18,
   },
   chosenPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingVertical: 13,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    backgroundColor: '#191410',
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(227, 180, 98, 0.26)',
-    borderTopColor: 'rgba(245, 230, 205, 0.16)',
-  },
-  chosenBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#E3B462',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chosenBadgeText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    color: '#140F0A',
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
   chosenKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 9.5,
     letterSpacing: 1.8,
-    color: '#E3B462',
+    color: '#B22A2A',
   },
   chosenLabel: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 14.5,
-    color: '#F6ECDB',
+    fontSize: 15,
+    color: '#1F2224',
     marginTop: 1,
   },
   loadingCard: {
-    marginHorizontal: 20,
+    marginHorizontal: 24,
     marginVertical: 18,
     padding: 24,
-    borderRadius: 14,
-    backgroundColor: '#161210',
+    borderRadius: 16,
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.24)',
+    borderColor: 'rgba(31, 34, 36, 0.08)',
     alignItems: 'center',
     gap: 10,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
   loadingKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
+    fontSize: 10.5,
     letterSpacing: 2.2,
-    color: COLORS.amberLight,
+    color: '#B5811F',
     marginTop: 4,
   },
   loadingBody: {
     fontFamily: FONTS.primary,
-    fontSize: 14,
-    lineHeight: 21,
-    color: COLORS.textSecondary,
+    fontSize: 14.5,
+    lineHeight: 22,
+    color: '#525B63',
     textAlign: 'center',
   },
   retryBtn: {
     marginTop: 6,
-    minHeight: 44,
-    paddingHorizontal: 22,
-    borderRadius: 10,
-    backgroundColor: COLORS.amberLight,
+    minHeight: 46,
+    paddingHorizontal: 24,
+    borderRadius: 999,
+    backgroundColor: '#FDFBF7',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.14)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   retryBtnText: {
     fontFamily: FONTS.monoBold,
     fontSize: 12,
-    letterSpacing: 1.6,
-    color: '#180D08',
+    letterSpacing: 1.4,
+    color: '#1F2224',
   },
   obsDock: {
     position: 'absolute',
@@ -2475,20 +2456,20 @@ const styles = StyleSheet.create({
   obsVellumCard: {
     width: '100%',
     maxWidth: 540,
-    paddingHorizontal: 20,
-    paddingTop: 14,
+    paddingHorizontal: 22,
+    paddingTop: 15,
     paddingBottom: 18,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    backgroundColor: '#EFE4CE',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: 'rgba(155, 118, 62, 0.48)',
-    shadowColor: '#000000',
-    shadowOpacity: 0.65,
+    borderColor: 'rgba(31, 34, 36, 0.10)',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.16,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: -8 },
-    elevation: 22,
+    elevation: 18,
     gap: 6,
     overflow: 'hidden',
   },
@@ -2498,7 +2479,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 3,
-    backgroundColor: '#A62B2B',
+    backgroundColor: '#B22A2A',
   },
   obsVellumKickerRow: {
     flexDirection: 'row',
@@ -2509,16 +2490,16 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#A62B2B',
+    backgroundColor: '#B22A2A',
   },
   obsWaxPinDotMuted: {
-    backgroundColor: '#8A6A3B',
+    backgroundColor: '#B5811F',
   },
   obsVellumKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
     letterSpacing: 1.8,
-    color: '#7A2323',
+    color: '#B22A2A',
   },
   obsVellumCloseBtn: {
     width: 36,
@@ -2526,19 +2507,19 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(46, 30, 18, 0.08)',
+    backgroundColor: 'rgba(31, 34, 36, 0.06)',
   },
   obsVellumTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 17.5,
-    lineHeight: 23,
-    color: '#1F140C',
+    fontSize: 18,
+    lineHeight: 24,
+    color: '#1F2224',
   },
   obsVellumNote: {
     fontFamily: FONTS.primary,
     fontSize: 14.5,
-    lineHeight: 21,
-    color: '#3D2B1F',
+    lineHeight: 22,
+    color: '#525B63',
   },
   obsCard: {
     width: '100%',

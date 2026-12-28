@@ -34,6 +34,7 @@ jest.mock('react-native-svg', () => {
     Svg: Stub,
     Line: Stub,
     Circle: Stub,
+    Path: Stub,
   };
 });
 
@@ -303,7 +304,7 @@ describe('TheoryScreen', () => {
     });
     expect(game.retractUnderMapTheory).toHaveBeenCalledWith(1);
     expect(getAllText(tree)).not.toContain('THEORY SEALED');
-    expect(getAllText(tree)).toContain('SEAL YOUR THEORY');
+    expect(getAllText(tree)).toContain('Seal your theory');
 
     act(() => tree.unmount());
   });
@@ -331,8 +332,8 @@ describe('TheoryScreen', () => {
 
     const texts = getAllText(tree);
     expect(texts).toContain('THEORY SEALED');
-    expect(texts).toContain('CROSS THE THRESHOLD');
-    expect(texts).toContain('RECONSIDER');
+    expect(texts).toContain('Cross the threshold');
+    expect(texts).toContain('Reconsider');
     expect(game.recordUnderMapTheory).not.toHaveBeenCalled();
     expect(game.selectDecisionBeforePuzzle).not.toHaveBeenCalled();
     expect(game.prefetchTheoryBranches).not.toHaveBeenCalled();
@@ -418,7 +419,7 @@ describe('TheoryScreen', () => {
     });
 
     expect(getAllText(tree)).toContain('The next chapter would not take shape. Tap to try again.');
-    expect(getAllText(tree)).toContain('RETRY');
+    expect(getAllText(tree)).toContain('Retry');
     expect(game.completeLogicPuzzle).not.toHaveBeenCalled();
     expect(navigation.replace).not.toHaveBeenCalled();
 

@@ -44,14 +44,14 @@ export default {
     name: 'Dead Letters',
     slug: 'dead-letters',
     owner: 'jpearleverett',
-    version: '1.0.0',
+    version: '1.1.0',
     orientation: 'portrait',
-    userInterfaceStyle: 'dark',
+    userInterfaceStyle: 'light',
     icon: './assets/icon.png',
     splash: {
       image: './assets/splash-icon.png',
       resizeMode: 'cover',
-      backgroundColor: '#1a1a1a',
+      backgroundColor: '#5B7083',
     },
     runtimeVersion: {
       policy: 'appVersion',
@@ -64,7 +64,7 @@ export default {
       supportsTablet: true,
       requireFullScreen: true,
       bundleIdentifier: 'com.deadletters.app',
-      buildNumber: '1.0.0',
+      buildNumber: '1.1.0',
       icon: './assets/icon.png',
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
@@ -72,11 +72,11 @@ export default {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: '#0b0b0b',
+        backgroundColor: '#394A5A',
         foregroundImage: './assets/adaptive-icon.png',
       },
       package: 'com.deadletters.app',
-      versionCode: 1,
+      versionCode: 2,
       permissions: [],
       icon: './assets/icon.png',
     },

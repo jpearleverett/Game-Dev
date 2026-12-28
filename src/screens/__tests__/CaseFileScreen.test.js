@@ -295,7 +295,7 @@ describe('CaseFileScreen', () => {
     // Story mode sees !isCaseSolved -> shows CONNECT CTA, NOT Continue Investigation
     expect(texts).toContain('The Under-Map Stirs');
     expect(texts).toContain('OPEN THE UNDER-MAP');
-    expect(texts).not.toContain('CONTINUE INVESTIGATION');
+    expect(texts).not.toContain('Continue Investigation');
     act(() => incompleteInStory.tree.unmount());
 
     // Once '001A' IS in storyCampaign.completedCaseNumbers, Continue Investigation appears
@@ -314,7 +314,7 @@ describe('CaseFileScreen', () => {
       },
     });
     const solvedTexts = getAllText(solvedInStory.tree);
-    expect(solvedTexts).toContain('CONTINUE INVESTIGATION');
+    expect(solvedTexts).toContain('Continue Investigation');
     expect(solvedTexts).not.toContain('OPEN THE UNDER-MAP');
     act(() => solvedInStory.tree.unmount());
   });
@@ -475,7 +475,7 @@ describe('CaseFileScreen', () => {
     });
     const lockedTexts = getAllText(locked.tree);
     expect(lockedTexts).toContain('NEXT CHAPTER UNLOCKS IN');
-    expect(lockedTexts).not.toContain('CONTINUE INVESTIGATION');
+    expect(lockedTexts).not.toContain('Continue Investigation');
     act(() => locked.tree.unmount());
 
     // Unlocked via premiumUnlocked
@@ -494,7 +494,7 @@ describe('CaseFileScreen', () => {
     });
     const premiumTexts = getAllText(premium.tree);
     expect(premiumTexts).not.toContain('NEXT CHAPTER UNLOCKS IN');
-    expect(premiumTexts).toContain('CONTINUE INVESTIGATION');
+    expect(premiumTexts).toContain('Continue Investigation');
     act(() => premium.tree.unmount());
 
     // Unlocked via storyCampaign.fullUnlock
@@ -513,7 +513,7 @@ describe('CaseFileScreen', () => {
     });
     const campaignTexts = getAllText(campaignUnlock.tree);
     expect(campaignTexts).not.toContain('NEXT CHAPTER UNLOCKS IN');
-    expect(campaignTexts).toContain('CONTINUE INVESTIGATION');
+    expect(campaignTexts).toContain('Continue Investigation');
     act(() => campaignUnlock.tree.unmount());
   });
 
@@ -552,12 +552,12 @@ describe('CaseFileScreen', () => {
     expect(tree.root.findAllByProps({ testID: 'scene-progress-pill' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'casefile-help-btn' })).toHaveLength(0);
 
-    // Clue progress updates subtle glowing amber dots cleanly without any boxed ◆ 1/4 pill
+    // Clue progress updates subtle glowing dots cleanly and NEVER caps 7+ clues at 6
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     act(() => {
       reader.props.onAnomalyProgress({
         found: 2,
-        total: 4,
+        total: 7,
         openingFound: 2,
         openingTotal: 2,
         firstChoiceMade: false,
@@ -565,9 +565,9 @@ describe('CaseFileScreen', () => {
     });
     const dots = tree.root.findByProps({ testID: 'clue-progress-dots' });
     expect(dots).toBeTruthy();
-    expect(dots.props.accessibilityLabel).toBe('2 of 4 clues noted');
+    expect(dots.props.accessibilityLabel).toBe('2 of 7 clues noted');
     expect(tree.root.findByProps({ testID: 'clue-dot-0' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'clue-dot-3' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'clue-dot-6' })).toBeTruthy();
 
     act(() => tree.unmount());
   });
@@ -838,9 +838,9 @@ describe('CaseFileScreen', () => {
     // Warm vellum paper card styling & flush bottom edges
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
     const cardStyle = StyleSheet.flatten(toastCard.props.style);
-    expect(cardStyle.backgroundColor).toBe('#EFE4CE');
-    expect(cardStyle.borderTopLeftRadius).toBe(18);
-    expect(cardStyle.borderTopRightRadius).toBe(18);
+    expect(cardStyle.backgroundColor).toBe('#FDFBF7');
+    expect(cardStyle.borderTopLeftRadius).toBe(20);
+    expect(cardStyle.borderTopRightRadius).toBe(20);
 
     // Top 20px dark scroll-fade mask mounts below minimal header
     const topFade = tree.root.findByProps({ testID: 'casefile-top-scroll-fade' });
@@ -1299,8 +1299,8 @@ describe('CaseFileScreen', () => {
     expect(wrapStyle.left).toBe(16);
     expect(wrapStyle.right).toBe(16);
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(1000);
-    expect(['#121521', '#0F131E', 'rgba(18, 21, 33, 0.96)']).toContain(wrapStyle.backgroundColor);
-    expect(['#D4A853', 'rgba(241,197,114,0.68)', 'rgba(241, 197, 114, 0.68)']).toContain(wrapStyle.borderColor);
+    expect(['#FDFBF7', '#121521', '#0F131E', 'rgba(18, 21, 33, 0.96)']).toContain(wrapStyle.backgroundColor);
+    expect(['rgba(31, 34, 36, 0.10)', '#D4A853', 'rgba(241,197,114,0.68)', 'rgba(241, 197, 114, 0.68)']).toContain(wrapStyle.borderColor);
     const toastTexts = getAllText(toastTree).join(' ');
     expect(toastTexts).toMatch(/ACHIEVEMENT.*·/);
     expect(toastTexts).toContain('The Map Takes Shape');
@@ -1311,5 +1311,56 @@ describe('CaseFileScreen', () => {
     ).toHaveLength(0);
 
     act(() => toastTree.unmount());
+  });
+
+  test('fallback deduction never repeats venue name inside clue slots (e.g. staged Fulton Exchange around Fulton Exchange)', () => {
+    const venueBranch = {
+      opening: { text: 'Ray walked to Fulton Exchange under cold coastal rain.' },
+      firstChoice: {
+        prompt: 'Next move?',
+        options: [
+          { key: '1A', title: 'Inspect exchange', response: 'Inside Fulton Exchange lay a silver latch beside Fulton Exchange.' },
+        ],
+      },
+      secondChoices: [
+        {
+          afterFirst: '1A',
+          prompt: 'Close the beat?',
+          options: [
+            { key: '1A-2A', title: 'Pocket latch', response: 'At Fulton Exchange, Ray pocketed the silver latch.' },
+          ],
+        },
+      ],
+    };
+    const { tree } = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001B',
+        storyMeta: {
+          caseNumber: '001B',
+          chapter: 1,
+          subchapter: 2,
+          branchingNarrative: venueBranch,
+          fragments: [
+            { label: 'Fulton Exchange', kind: 'place', phrase: 'Fulton Exchange' },
+            { label: 'Silver Latch', kind: 'symbol', phrase: 'silver latch' },
+          ],
+          relations: [],
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        chapter: 1,
+        subchapter: 2,
+        activeCaseNumber: '001B',
+      }),
+    });
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    act(() => {
+      reader.props.onFirstChoice('1A', 'methodical');
+      reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2A', path: '1A-2A', evidence: [] });
+    });
+    const fullText = getAllText(tree).join(' ');
+    expect(fullText).toContain("RAY'S DEDUCTION");
+    expect(fullText).not.toMatch(/fulton exchange\s+(?:around|at)\s+fulton exchange/i);
+    act(() => tree.unmount());
   });
 });

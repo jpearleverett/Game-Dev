@@ -176,10 +176,8 @@ describe('FTUE Screens', () => {
       });
 
       expect(getAllText(tree)).toContain('Opening the case…');
-      // Cover artwork renders immediately visible at opacity 1 with zero fade-in delay
-      const coverImage = tree.root.findByProps({ testID: 'expo-image' });
-      expect(coverImage.props.transition).toBe(0);
-      expect(flattenStyle(coverImage.props.style).opacity).toBe(1);
+      // Live 3D Alabaster watchtower diorama mounts immediately on Splash
+      expect(tree.root.findByProps({ testID: 'splash-alabaster-3d' })).toBeTruthy();
 
       const enterPressable = findButton(tree, 'Begin Dead Letters');
       expect(enterPressable.props.disabled).toBe(true);
@@ -274,12 +272,12 @@ describe('FTUE Screens', () => {
         revealBtn.props.onPress();
       });
 
-      // Begin Investigation brass-gold CTA button has accessible label, palette harmony, and fires onBegin
+      // Begin Investigation sculptural warm-ivory pill CTA has accessible label, palette harmony, and fires onBegin
       const beginBtn = findButton(tree, 'Begin Investigation');
       expect(beginBtn.props.accessibilityRole).toBe('button');
-      expect(flattenStyle(beginBtn.props.style).backgroundColor).toBe('#D4A857');
+      expect(flattenStyle(beginBtn.props.style).backgroundColor).toBe('#FDFBF7');
       const beginLabelNode = beginBtn.findAllByType(Text).find((n) => n.props.children === 'BEGIN INVESTIGATION');
-      expect(flattenStyle(beginLabelNode.props.style).color).toBe('#140F0A');
+      expect(flattenStyle(beginLabelNode.props.style).color).toBe('#1F2224');
       act(() => {
         beginBtn.props.onPress();
       });

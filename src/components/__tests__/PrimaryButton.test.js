@@ -50,9 +50,9 @@ describe('PrimaryButton & SecondaryButton', () => {
       );
     });
 
-    // Passed cream icon must be cloned to dark ink #2a120c for >= 5.6:1 contrast on coral
+    // Passed icon must be cloned to charcoal ink #1F2224 for high contrast on sculptural warm-ivory pill
     const clonedIcon = tree.root.findByProps({ testID: 'mock-icon' });
-    expect(clonedIcon.props.accessibilityLabel).toBe('compass:#2a120c:18');
+    expect(clonedIcon.props.accessibilityLabel).toBe('compass:#1F2224:18');
 
     const pressable = findButtonNode(tree.root, 'Cross the threshold');
     const resolvedStyle = StyleSheet.flatten(
@@ -64,7 +64,7 @@ describe('PrimaryButton & SecondaryButton', () => {
     expect(resolvedStyle.minWidth).toBe(0);
 
     const texts = tree.root.findAllByType(Text);
-    const labelText = texts.find((t) => t.props.children === 'CROSS THE THRESHOLD');
+    const labelText = texts.find((t) => t.props.children === 'Cross the threshold');
     expect(labelText).toBeTruthy();
     expect(labelText.props.numberOfLines).toBe(1);
     expect(labelText.props.adjustsFontSizeToFit).toBe(true);
@@ -95,9 +95,9 @@ describe('PrimaryButton & SecondaryButton', () => {
     });
 
     const texts = tree.root.findAllByType(Text);
-    expect(texts.map((t) => t.props.children)).toContain('BEGIN INVESTIGATION');
+    expect(texts.map((t) => t.props.children)).toContain('Begin Investigation');
     expect(texts.map((t) => t.props.children)).not.toContain('›');
-    const labelNode = texts.find((t) => t.props.children === 'BEGIN INVESTIGATION');
+    const labelNode = texts.find((t) => t.props.children === 'Begin Investigation');
     const labelStyle = StyleSheet.flatten(labelNode.props.style);
     expect(labelStyle.letterSpacing).toBeLessThanOrEqual(0.8);
 

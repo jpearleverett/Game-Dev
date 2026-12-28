@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Animated } from 'react-native';
+import { Image } from 'expo-image';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import Svg, { Line as SvgLine, Circle as SvgCircle } from 'react-native-svg';
+import Svg, { Line as SvgLine, Circle as SvgCircle, Path as SvgPath } from 'react-native-svg';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
-import ComicPanelCard from '../components/ComicPanelCard';
-import { COMIC_SCREENS } from '../assets/comicAssets';
-import DustLayer from '../components/DustLayer';
+import { ALABASTER_ASSETS, getClueVignette } from '../assets/alabasterAssets';
 import Celebration from '../components/Celebration';
 import PressableScale from '../components/PressableScale';
 import Reveal from '../components/motion/Reveal';
@@ -31,20 +30,20 @@ import { underMapGenerationSignature } from '../utils/underMapGeneration';
 import { analytics } from '../services/AnalyticsService';
 import { FIELD_NOTES } from '../data/fieldNotes';
 import FieldNoteCard from '../components/FieldNoteCard';
-import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 
 const KIND_META = {
-  [FRAGMENT_KIND.SYMBOL]: { icon: 'star-four-points-outline', color: COLORS.accentSecondary },
-  [FRAGMENT_KIND.PLACE]: { icon: 'map-marker-outline', color: COLORS.accentCyan },
-  [FRAGMENT_KIND.PERSON]: { icon: 'account-outline', color: COLORS.kindPerson },
-  [FRAGMENT_KIND.PHENOMENON]: { icon: 'shimmer', color: COLORS.accentViolet },
+  [FRAGMENT_KIND.SYMBOL]: { icon: 'star-four-points-outline', color: '#B5811F' },
+  [FRAGMENT_KIND.PLACE]: { icon: 'map-marker-outline', color: '#1E8C88' },
+  [FRAGMENT_KIND.PERSON]: { icon: 'account-outline', color: '#B22A2A' },
+  [FRAGMENT_KIND.PHENOMENON]: { icon: 'shimmer', color: '#6E56B0' },
 };
 const metaFor = (kind) => KIND_META[kind] || KIND_META[FRAGMENT_KIND.PHENOMENON];
 
-const BELIEF_TONES = [COLORS.amberLight, COLORS.underViolet, COLORS.underCyan];
+const BELIEF_TONES = ['#C89228', '#B22A2A', '#1E8C88'];
 const toneFor = (i) => BELIEF_TONES[i % BELIEF_TONES.length];
+const ROMAN_NUMERALS = ['I', 'II', 'III'];
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 const SUPPORT_STOPWORDS = new Set([
   'the', 'and', 'for', 'was', 'were', 'are', 'his', 'her', 'its', 'that', 'this',
@@ -102,25 +101,134 @@ function ThresholdHold({ active, reducedMotion }) {
   if (!active) return null;
   return (
     <View style={styles.crossingOverlay}>
-      <MaterialCommunityIcons name="door-open" size={26} color={COLORS.underViolet} />
-      <Text style={styles.crossingKicker}>CROSSING THE THRESHOLD</Text>
-      <Text style={styles.crossingLine}>{CROSSING_LINES[idx]}</Text>
+      <View style={styles.crossingCard}>
+        <MaterialCommunityIcons name="door-open" size={26} color="#B5811F" />
+        <Text style={styles.crossingKicker}>CROSSING THE THRESHOLD</Text>
+        <Text style={styles.crossingLine}>{CROSSING_LINES[idx]}</Text>
+      </View>
+    </View>
+  );
+}
+
+function EvidenceThreadDiagram({ fragments, active, sealed }) {
+  const items = useMemo(() => {
+    const src = Array.isArray(fragments) && fragments.length > 0
+      ? fragments.slice(0, 3)
+      : [
+          { id: 'def-0', label: 'The Cold Wax', kind: FRAGMENT_KIND.SYMBOL },
+          { id: 'def-1', label: 'The Harbor Fog', kind: FRAGMENT_KIND.PLACE },
+          { id: 'def-2', label: 'The Ledger Ink', kind: FRAGMENT_KIND.PHENOMENON },
+        ];
+    return src.map((f, i) => ({
+      id: f.id || `v-${i}`,
+      label: f.label || 'Case Clue',
+      roman: ROMAN_NUMERALS[i] || String(i + 1),
+      image: getClueVignette(f.kind, i),
+    }));
+  }, [fragments]);
+
+  const threadColor = sealed ? '#B22A2A' : '#D9A12B';
+  const threadGlow = sealed ? 'rgba(178, 42, 42, 0.22)' : 'rgba(217, 161, 43, 0.26)';
+
+  return (
+    <View style={styles.vignetteStage} testID="theory-evidence-vignettes">
+      <View style={styles.vignetteRow}>
+        {items.map((item) => (
+          <View key={item.id} style={styles.vignetteCard}>
+            <View style={styles.vignetteImgWrap}>
+              <Image
+                source={item.image}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                transition={180}
+              />
+              <View style={styles.romanPill}>
+                <Text style={styles.romanText}>{item.roman}</Text>
+              </View>
+            </View>
+            <Text style={styles.vignetteLabel} numberOfLines={2}>
+              {item.label}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Luminous liquid-gold curved SVG threads converging at a sculpted crimson wax pin */}
+      <View style={styles.threadSvgWrap} pointerEvents="none">
+        <Svg width="100%" height={46} viewBox="0 0 300 46" preserveAspectRatio="none">
+          <SvgPath
+            d="M 48 2 C 48 28, 130 22, 150 36"
+            stroke={threadGlow}
+            strokeWidth={6}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <SvgPath
+            d="M 150 2 C 150 18, 150 24, 150 36"
+            stroke={threadGlow}
+            strokeWidth={6}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <SvgPath
+            d="M 252 2 C 252 28, 170 22, 150 36"
+            stroke={threadGlow}
+            strokeWidth={6}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <SvgPath
+            d="M 48 2 C 48 28, 130 22, 150 36"
+            stroke={threadColor}
+            strokeWidth={active ? 2.4 : 1.8}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <SvgPath
+            d="M 150 2 C 150 18, 150 24, 150 36"
+            stroke={threadColor}
+            strokeWidth={active ? 2.4 : 1.8}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <SvgPath
+            d="M 252 2 C 252 28, 170 22, 150 36"
+            stroke={threadColor}
+            strokeWidth={active ? 2.4 : 1.8}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <SvgCircle cx={150} cy={36} r={8.5} fill="rgba(178, 42, 42, 0.22)" />
+          <SvgCircle cx={150} cy={36} r={5.5} fill="#B22A2A" />
+          <SvgCircle cx={148.5} cy={34.5} r={1.6} fill="rgba(255, 240, 232, 0.65)" />
+        </Svg>
+      </View>
     </View>
   );
 }
 
 function BeliefGlyph({ tone, on }) {
   const pts = [
-    { x: 26, y: 10 }, { x: 42, y: 34 }, { x: 10, y: 34 },
+    { x: 22, y: 8 }, { x: 36, y: 30 }, { x: 8, y: 30 },
   ];
   return (
-    <Svg width={52} height={52} style={{ flexShrink: 0 }}>
+    <Svg width={44} height={42} style={{ flexShrink: 0 }}>
       {pts.map((p, i) => {
         const q = pts[(i + 1) % pts.length];
-        return <SvgLine key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={on ? 'rgba(220,225,255,0.6)' : 'rgba(160,160,180,0.3)'} strokeWidth="1" />;
+        return (
+          <SvgLine
+            key={i}
+            x1={p.x}
+            y1={p.y}
+            x2={q.x}
+            y2={q.y}
+            stroke={on ? '#D9A12B' : 'rgba(31, 34, 36, 0.16)'}
+            strokeWidth={on ? '1.6' : '1'}
+          />
+        );
       })}
       {pts.map((p, i) => (
-        <SvgCircle key={`c${i}`} cx={p.x} cy={p.y} r={on ? 3 : 2.4} fill={tone} opacity={on ? 1 : 0.7} />
+        <SvgCircle key={`c${i}`} cx={p.x} cy={p.y} r={on ? 3.2 : 2.3} fill={tone} opacity={on ? 1 : 0.65} />
       ))}
     </Svg>
   );
@@ -450,35 +558,29 @@ export default function TheoryScreen({ navigation, route }) {
   const sealOpacity = sealAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
 
   return (
-    <ScreenSurface variant="default" glow="violet">
-      {!reducedMotion ? (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}><DustLayer /></View>
-      ) : null}
-      <View pointerEvents="none" style={styles.lightShaft} />
-
+    <ScreenSurface variant="paper">
       <View style={styles.header}>
-        <View style={styles.kickerRow}>
-          <MaterialCommunityIcons name="eye-circle-outline" size={18} color={COLORS.underViolet} />
+        <View style={styles.headerTopRow}>
           <Text style={styles.kicker}>THE THEORY{chapter ? ` · CHAPTER ${chapter}` : ''}</Text>
+          <View style={styles.progressDotsRow} accessibilityLabel="Investigation progress">
+            <View style={[styles.progressDot, styles.progressDotLit]} />
+            <View style={[styles.progressDot, styles.progressDotLit]} />
+            <View style={[styles.progressDot, sealed ? styles.progressDotWax : styles.progressDotLit]} />
+          </View>
         </View>
-        <Text style={styles.title}>What do you believe?</Text>
+        <Text style={styles.title}>Connect the Evidence</Text>
         <Text style={styles.lede}>
           {isFinale
             ? 'Your final reading closes the case.'
-            : 'Commit your theory. The next chapter bears it out, or proves how badly Marden can lie.'}
+            : 'Weigh what surfaced beneath Marden. The next chapter bears out what you seal.'}
         </Text>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <ComicPanelCard
-          source={COMIC_SCREENS.theory_header}
-          issueTag={chapter ? `CHAPTER ${String(chapter).padStart(2, '0')} · THRESHOLD` : 'THEORY BOARD'}
-          anomalyLevel="bleed"
-          aspectRatio={16 / 9}
-          fullBleed
-          compact
-          reducedMotion={reducedMotion}
-          style={{ marginBottom: SPACING.md }}
+        <EvidenceThreadDiagram
+          fragments={map.fragments}
+          active={Boolean(chosenBelief)}
+          sealed={sealed}
         />
 
         {lastResolved ? (
@@ -487,7 +589,7 @@ export default function TheoryScreen({ navigation, route }) {
               <MaterialCommunityIcons
                 name={lastResolved.correct ? 'check-decagram-outline' : 'alert-decagram-outline'}
                 size={16}
-                color={lastResolved.correct ? COLORS.accentSecondary : COLORS.bloodRed}
+                color={lastResolved.correct ? '#B5811F' : '#B22A2A'}
               />
               <Text style={styles.resolvedKicker}>{lastResolved.correct ? 'YOUR LAST READING HELD TRUE' : 'YOUR LAST READING WAS SUBVERTED'}</Text>
             </View>
@@ -497,7 +599,7 @@ export default function TheoryScreen({ navigation, route }) {
 
         {cl.resolved > 0 ? (
           <View style={styles.clarityRow}>
-            <MaterialCommunityIcons name="eye-outline" size={14} color={COLORS.accentSecondary} />
+            <MaterialCommunityIcons name="eye-outline" size={14} color="#B5811F" />
             <Text style={styles.clarityText}>
               Clarity: {cl.correct} of {cl.resolved} readings held true · {clarityLabel}
             </Text>
@@ -530,7 +632,12 @@ export default function TheoryScreen({ navigation, route }) {
                     reducedMotion={reducedMotion}
                     onPress={() => { if (!sealed) { setBeliefKey(b.key); setGenError(null); } }}
                     disabled={sealed}
-                    style={[styles.beliefCard, active && { borderColor: tone, backgroundColor: `${tone}1f` }, sealed && !active && { opacity: 0.4 }]}
+                    style={[
+                      styles.beliefCard,
+                      active && styles.beliefCardActive,
+                      active && { borderColor: tone },
+                      sealed && !active && { opacity: 0.42 },
+                    ]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     accessibilityLabel={b.title || 'A reading of the hidden world'}
@@ -538,7 +645,7 @@ export default function TheoryScreen({ navigation, route }) {
                     <View style={styles.beliefTop}>
                       <BeliefGlyph tone={tone} on={active} />
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.beliefTitle, active && { color: COLORS.offWhite }]}>{b.title || 'A reading of the hidden world'}</Text>
+                        <Text style={styles.beliefTitle}>{b.title || 'A reading of the hidden world'}</Text>
                         <View style={styles.beliefMetaRow}>
                           {evList.length > 0 ? (
                             <View
@@ -564,7 +671,7 @@ export default function TheoryScreen({ navigation, route }) {
                       <MaterialCommunityIcons
                         name={active ? 'radiobox-marked' : 'radiobox-blank'}
                         size={20}
-                        color={tone}
+                        color={active ? '#B22A2A' : '#7A828A'}
                         testID={`theory-radio-${b.key}`}
                       />
                     </View>
@@ -601,7 +708,13 @@ export default function TheoryScreen({ navigation, route }) {
 
         {sealed ? (
           <Animated.View style={[styles.sealedCard, { opacity: sealOpacity, transform: [{ scale: sealScale }] }]}>
-            <MaterialCommunityIcons name="seal-variant" size={26} color={COLORS.accentSecondary} />
+            <View style={styles.sealedWaxWrap}>
+              <Image
+                source={ALABASTER_ASSETS.wax_seal}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+              />
+            </View>
             <Text style={styles.sealedKicker}>THEORY SEALED</Text>
             {chosenBelief?.title ? <Text style={styles.sealedBelief}>“{chosenBelief.title}”</Text> : null}
             <Text style={styles.sealedText}>
@@ -618,7 +731,7 @@ export default function TheoryScreen({ navigation, route }) {
             <View style={styles.nodeList}>
               {surfacedNodes.slice(0, 3).map((n) => (
                 <View key={n.id} style={styles.nodeRow}>
-                  <MaterialCommunityIcons name="map-marker-star" size={15} color={COLORS.accentSecondary} />
+                  <MaterialCommunityIcons name="map-marker-star" size={15} color="#B5811F" />
                   <Text style={styles.nodeText}>{n.revelation}</Text>
                 </View>
               ))}
@@ -641,7 +754,7 @@ export default function TheoryScreen({ navigation, route }) {
                 <Pressable
                   key={f.id}
                   onPress={() => toggleExpand(f.id)}
-                  style={[styles.frag, { borderLeftColor: m.color, borderColor: COLORS.panelOutline }]}
+                  style={[styles.frag, { borderLeftColor: m.color }]}
                   accessibilityRole="button"
                   accessibilityLabel={f.label}
                   accessibilityHint="Tap to read the full clue"
@@ -650,7 +763,7 @@ export default function TheoryScreen({ navigation, route }) {
                     <MaterialCommunityIcons name={m.icon} size={14} color={m.color} />
                     {isMotif(f) ? (
                       <View style={[styles.motifBadge, { marginLeft: 'auto' }]}>
-                        <MaterialCommunityIcons name="refresh" size={10} color={COLORS.amberLight || COLORS.accentSecondary} />
+                        <MaterialCommunityIcons name="refresh" size={10} color="#B5811F" />
                         <Text style={styles.motifText}>×{f.seen}</Text>
                       </View>
                     ) : null}
@@ -670,7 +783,7 @@ export default function TheoryScreen({ navigation, route }) {
           size="compact"
           style={styles.footerSecondary}
           onPress={sealed ? handleReconsider : () => navigation.goBack()}
-          icon={<MaterialCommunityIcons name={sealed ? 'lock-open-variant-outline' : 'arrow-left'} size={16} color={COLORS.textSecondary} />}
+          icon={<MaterialCommunityIcons name={sealed ? 'lock-open-variant-outline' : 'arrow-left'} size={16} color="#525B63" />}
         />
         {!sealed ? (
           <PrimaryButton
@@ -678,7 +791,7 @@ export default function TheoryScreen({ navigation, route }) {
             style={styles.footerPrimary}
             onPress={sealTheory}
             disabled={beliefs.length === 0 || !chosenBelief}
-            icon={<MaterialCommunityIcons name="seal" size={18} color="#2a120c" />}
+            icon={<MaterialCommunityIcons name="seal" size={18} color="#B22A2A" />}
           />
         ) : (
           <PrimaryButton
@@ -686,7 +799,7 @@ export default function TheoryScreen({ navigation, route }) {
             style={styles.footerPrimary}
             onPress={crossThreshold}
             disabled={continuing}
-            icon={<MaterialCommunityIcons name="door-open" size={18} color="#2a120c" />}
+            icon={<MaterialCommunityIcons name="door-open" size={18} color="#B22A2A" />}
           />
         )}
       </View>
@@ -705,102 +818,254 @@ export default function TheoryScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   header: { marginBottom: SPACING.sm },
-  kickerRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  kicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.sm, letterSpacing: 3, color: COLORS.underViolet },
-  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
-  // which clips this glow to the text box. RN prepends its default, so this wins.
-  title: { overflow: 'visible', fontFamily: FONTS.secondaryBold, fontSize: FONT_SIZES.title, color: '#f3eeff', marginTop: SPACING.sm, textShadowColor: COLORS.underGlow, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 26 },
-  lede: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.sm, color: COLORS.textSecondary, marginTop: SPACING.xs, lineHeight: LINE_HEIGHTS.cozy },
+  headerTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  kicker: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 2.6, color: '#525B63' },
+  progressDotsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  progressDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: 'rgba(31, 34, 36, 0.16)' },
+  progressDotLit: { backgroundColor: '#C89228' },
+  progressDotWax: { backgroundColor: '#B22A2A' },
+  title: {
+    overflow: 'visible',
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 30,
+    lineHeight: 35,
+    color: '#1F2224',
+    marginTop: 6,
+  },
+  lede: { fontFamily: FONTS.primary, fontSize: 14, color: '#525B63', marginTop: 4, lineHeight: 21 },
   scroll: { flex: 1 },
-  body: { paddingVertical: SPACING.md, paddingBottom: SPACING.xl },
-  sectionLabel: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.xs, letterSpacing: 3, color: COLORS.textSecondary, marginBottom: SPACING.sm },
-  sectionHint: { fontFamily: FONTS.primary, fontSize: 12, color: COLORS.textMuted, marginTop: -SPACING.xs, marginBottom: SPACING.sm, lineHeight: 17 },
-  // The model's path-specific framing of the climax question: the scene's own
-  // voice, so it reads as prose rather than as UI copy.
+  body: { paddingVertical: SPACING.sm, paddingBottom: SPACING.xl },
+
+  // Watercolor evidence vignettes + liquid-gold SVG connector thread
+  vignetteStage: {
+    marginBottom: 8,
+  },
+  vignetteRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  vignetteCard: {
+    flex: 1,
+    backgroundColor: '#FDFBF7',
+    borderRadius: 14,
+    padding: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.09,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
+    gap: 5,
+  },
+  vignetteImgWrap: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#E7E0D2',
+    position: 'relative',
+  },
+  romanPill: {
+    position: 'absolute',
+    top: 5,
+    left: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(253, 251, 247, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.10)',
+  },
+  romanText: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 10,
+    color: '#1F2224',
+  },
+  vignetteLabel: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: '#1F2224',
+    textAlign: 'center',
+    paddingHorizontal: 2,
+    paddingBottom: 2,
+  },
+  threadSvgWrap: {
+    width: '100%',
+    height: 46,
+    marginTop: 2,
+  },
+
+  sectionLabel: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 2.6, color: '#525B63', marginBottom: SPACING.sm },
+  sectionHint: { fontFamily: FONTS.primary, fontSize: 13, color: '#7A828A', marginTop: -SPACING.xs, marginBottom: SPACING.sm, lineHeight: 19 },
   beliefIntro: {
     fontFamily: FONTS.secondaryItalic || FONTS.secondary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-    lineHeight: LINE_HEIGHTS.cozy,
+    fontSize: 15,
+    color: '#525B63',
+    lineHeight: 22,
     marginTop: -SPACING.xs,
-    marginBottom: SPACING.xs,
+    marginBottom: SPACING.sm,
   },
-  nodeMore: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.textMuted, marginTop: 2, marginLeft: 22 },
-  // Clarity / belief resolution (Move 3)
-  resolvedCard: { borderRadius: RADIUS.lg, borderWidth: 1, padding: SPACING.md, gap: SPACING.xs, marginBottom: SPACING.sm },
-  resolvedTrue: { backgroundColor: 'rgba(241,197,114,0.07)', borderColor: COLORS.accentSoft },
-  resolvedFalse: { backgroundColor: 'rgba(196,62,96,0.08)', borderColor: 'rgba(196,62,96,0.35)' },
+  nodeMore: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: '#7A828A', marginTop: 2, marginLeft: 22 },
+  resolvedCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 15,
+    gap: 5,
+    marginBottom: SPACING.sm,
+    backgroundColor: '#FDFBF7',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  resolvedTrue: { borderColor: 'rgba(200, 146, 40, 0.42)' },
+  resolvedFalse: { borderColor: 'rgba(178, 42, 42, 0.34)' },
   resolvedHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  resolvedKicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.xs, letterSpacing: 2, color: COLORS.textSecondary },
-  resolvedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.cozy },
-  clarityRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, marginBottom: SPACING.lg },
-  clarityText: { flex: 1, fontFamily: FONTS.sansItalic || FONTS.primary, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
-  // Nodes
+  resolvedKicker: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 1.8, color: '#525B63' },
+  resolvedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: 14.5, color: '#1F2224', lineHeight: 21 },
+  clarityRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, marginBottom: SPACING.md },
+  clarityText: { flex: 1, fontFamily: FONTS.sansItalic || FONTS.primary, fontSize: 12.5, color: '#525B63', lineHeight: 18 },
   nodeList: { gap: SPACING.sm },
   nodeRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm,
-    backgroundColor: 'rgba(241,197,114,0.06)', borderRadius: RADIUS.md, borderWidth: 1, borderColor: 'rgba(241,197,114,0.22)', padding: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+    backgroundColor: '#FDFBF7',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    padding: 14,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
-  nodeText: { flex: 1, fontFamily: FONTS.secondary, fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.cozy },
-  // Beliefs
-  beliefList: { gap: SPACING.sm },
+  nodeText: { flex: 1, fontFamily: FONTS.secondary, fontSize: 15, color: '#1F2224', lineHeight: 22 },
+  beliefList: { gap: 12 },
   beliefCard: {
-    backgroundColor: 'rgba(34,28,52,0.5)', borderRadius: 18, borderWidth: 1, borderColor: 'rgba(167,139,250,0.16)',
-    padding: 17, gap: SPACING.xs,
+    backgroundColor: '#FDFBF7',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    padding: 17,
+    gap: SPACING.xs,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.10,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
-  beliefCardActive: { borderColor: COLORS.underViolet, backgroundColor: 'rgba(167,139,250,0.12)' },
-  beliefTop: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  beliefTitle: { fontFamily: FONTS.secondaryBold, fontSize: 18, lineHeight: 21, color: COLORS.textPrimary },
+  beliefCardActive: {
+    backgroundColor: '#FFFDF8',
+    borderWidth: 1.5,
+  },
+  beliefTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  beliefTitle: { fontFamily: FONTS.secondaryBold, fontSize: 17.5, lineHeight: 22, color: '#1F2224' },
   beliefMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 },
-  supportPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
-  supportPillActive: { backgroundColor: 'rgba(212, 168, 87, 0.16)', borderColor: 'rgba(212, 168, 87, 0.55)' },
-  supportPillDim: { backgroundColor: 'rgba(167, 139, 250, 0.08)', borderColor: 'rgba(167, 139, 250, 0.28)' },
-  supportPillText: { fontFamily: FONTS.monoBold, fontSize: 9.5, letterSpacing: 0.9, color: COLORS.textMuted },
-  supportPillTextActive: { color: COLORS.amberLight },
-  beliefHint: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1, color: COLORS.textMuted, textTransform: 'uppercase' },
-  // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
-  // which clips this glow to the text box. RN prepends its default, so this wins.
-  beliefMark: { overflow: 'visible', fontSize: 16, marginLeft: 6, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 12 },
-  beliefBody: { fontFamily: FONTS.primary, fontSize: 13.5, lineHeight: 22, color: COLORS.textSecondary, marginTop: 12 },
-  // Evidence echoes: which surfaced truths a reading leans on (◆ mapped, ◇ never surfaced)
-  evidenceWrap: { marginTop: 12, paddingTop: 11, borderTopWidth: 1, borderTopColor: 'rgba(167,139,250,0.18)', gap: 7 },
-  evidenceKicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.6, color: COLORS.textMuted },
+  supportPill: { paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, borderWidth: 1 },
+  supportPillActive: { backgroundColor: 'rgba(200, 146, 40, 0.14)', borderColor: 'rgba(200, 146, 40, 0.50)' },
+  supportPillDim: { backgroundColor: 'rgba(31, 34, 36, 0.04)', borderColor: 'rgba(31, 34, 36, 0.12)' },
+  supportPillText: { fontFamily: FONTS.monoBold, fontSize: 9.5, letterSpacing: 0.8, color: '#7A828A' },
+  supportPillTextActive: { color: '#9E6E14' },
+  beliefHint: { fontFamily: FONTS.mono, fontSize: 9.5, letterSpacing: 1, color: '#7A828A', textTransform: 'uppercase' },
+  beliefBody: { fontFamily: FONTS.primary, fontSize: 14, lineHeight: 22, color: '#525B63', marginTop: 10 },
+  evidenceWrap: { marginTop: 12, paddingTop: 11, borderTopWidth: 1, borderTopColor: 'rgba(31, 34, 36, 0.08)', gap: 7 },
+  evidenceKicker: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 1.6, color: '#7A828A' },
   evidenceRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  evidenceMark: { fontSize: 11, lineHeight: 17 },
-  evidenceMarkOn: { color: COLORS.amberLight || COLORS.accentSecondary },
-  evidenceMarkOff: { color: COLORS.textMuted },
-  evidenceText: { flex: 1, fontFamily: FONTS.primary, fontSize: 12, lineHeight: 17, color: COLORS.textSecondary },
-  evidenceTextOff: { fontFamily: FONTS.sansItalic || FONTS.primary, color: COLORS.textMuted },
-  // Crossing hold (diegetic wait while the next chapter takes shape)
+  evidenceMark: { fontSize: 11, lineHeight: 18 },
+  evidenceMarkOn: { color: '#B5811F' },
+  evidenceMarkOff: { color: '#9BA2A8' },
+  evidenceText: { flex: 1, fontFamily: FONTS.primary, fontSize: 13, lineHeight: 18, color: '#1F2224' },
+  evidenceTextOff: { fontFamily: FONTS.sansItalic || FONTS.primary, color: '#7A828A' },
   crossingOverlay: {
-    ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: SPACING.sm,
-    backgroundColor: 'rgba(8,6,16,0.88)', zIndex: 60, paddingHorizontal: 36,
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(247, 243, 234, 0.92)',
+    zIndex: 60,
+    paddingHorizontal: 32,
   },
-  crossingKicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.xs, letterSpacing: 3.4, color: COLORS.underViolet },
-  crossingLine: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.md, lineHeight: LINE_HEIGHTS.relaxed, color: COLORS.offWhite, textAlign: 'center' },
-  lightShaft: { position: 'absolute', top: -60, alignSelf: 'center', width: 260, height: 360, borderRadius: 180, backgroundColor: 'rgba(167,139,250,0.06)' },
-  // Fragments
+  crossingCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: 20,
+    backgroundColor: '#FDFBF7',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    padding: 24,
+    alignItems: 'center',
+    gap: 10,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
+  crossingKicker: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 3, color: '#B5811F' },
+  crossingLine: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: 16, lineHeight: 24, color: '#1F2224', textAlign: 'center' },
   fragWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   frag: {
-    width: '47%', flexGrow: 1, backgroundColor: COLORS.surface, borderRadius: RADIUS.md,
-    borderWidth: 1, borderLeftWidth: 3, borderColor: COLORS.panelOutline, padding: SPACING.md, gap: 4,
+    width: '47%',
+    flexGrow: 1,
+    backgroundColor: '#FDFBF7',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderLeftWidth: 3,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    padding: 13,
+    gap: 4,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
   fragTop: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  motifBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 5, paddingVertical: 2, borderRadius: 4, backgroundColor: 'rgba(241,197,114,0.14)' },
-  motifText: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 0.4, color: COLORS.amberLight || COLORS.accentSecondary },
-  fragLabel: { fontFamily: FONTS.primarySemiBold, fontSize: FONT_SIZES.sm, color: COLORS.offWhite },
-  fragDetail: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.xs, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
-  muted: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.sm, color: COLORS.textMuted, lineHeight: LINE_HEIGHTS.cozy },
-  error: { fontFamily: FONTS.primary, fontSize: FONT_SIZES.xs, color: COLORS.bloodRed, marginTop: SPACING.md, textAlign: 'center' },
-  // Sealed
+  motifBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 5, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(200, 146, 40, 0.14)' },
+  motifText: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 0.4, color: '#9E6E14' },
+  fragLabel: { fontFamily: FONTS.secondaryBold, fontSize: 14, color: '#1F2224' },
+  fragDetail: { fontFamily: FONTS.primary, fontSize: 12.5, color: '#525B63', lineHeight: 18 },
+  muted: { fontFamily: FONTS.primary, fontSize: 14, color: '#7A828A', lineHeight: 21 },
+  error: { fontFamily: FONTS.primary, fontSize: 13, color: '#B22A2A', marginTop: SPACING.md, textAlign: 'center' },
   sealedCard: {
-    marginTop: SPACING.lg, alignItems: 'center', gap: SPACING.sm,
-    backgroundColor: 'rgba(241,197,114,0.07)', borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.accentSoft, padding: SPACING.lg,
+    marginTop: SPACING.lg,
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FDFBF7',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(178, 42, 42, 0.25)',
+    padding: 20,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.10,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
   },
-  sealedKicker: { fontFamily: FONTS.primaryBold, fontSize: FONT_SIZES.sm, letterSpacing: 3, color: COLORS.accentSecondary },
-  sealedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: FONT_SIZES.md, color: COLORS.offWhite, textAlign: 'center' },
-  sealedText: { fontFamily: FONTS.secondary, fontSize: FONT_SIZES.sm, color: COLORS.offWhite, lineHeight: LINE_HEIGHTS.relaxed, textAlign: 'center' },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: SPACING.sm, borderTopWidth: 1, borderTopColor: COLORS.panelOutline },
+  sealedWaxWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(178, 42, 42, 0.35)',
+  },
+  sealedKicker: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 2.8, color: '#B22A2A' },
+  sealedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: 16.5, color: '#1F2224', textAlign: 'center' },
+  sealedText: { fontFamily: FONTS.primary, fontSize: 14, color: '#525B63', lineHeight: 21, textAlign: 'center' },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(31, 34, 36, 0.08)',
+  },
   footerSecondary: { flexShrink: 0 },
   footerPrimary: { flex: 1, minWidth: 0 },
 });

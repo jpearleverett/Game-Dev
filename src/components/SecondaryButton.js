@@ -1,9 +1,8 @@
 import React, { useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as haptics from '../utils/haptics';
-import { COLORS } from '../constants/colors';
+import { ALABASTER } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
-import { RADIUS } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
 import { useAudioOptional } from '../context/AudioContext';
 
@@ -14,11 +13,14 @@ export default function SecondaryButton({
   icon,
   arrow = false,
   size = 'default',
+  variant = 'paper',
   disabled = false,
   fullWidth = false,
+  testID,
 }) {
-  const { moderateScale, scaleRadius, sizeClass } = useResponsiveLayout();
+  const { moderateScale, sizeClass } = useResponsiveLayout();
   const audio = useAudioOptional();
+  const isMist = variant === 'mist';
 
   const handlePress = useCallback(() => {
     if (disabled) return;
@@ -32,38 +34,26 @@ export default function SecondaryButton({
   }, [disabled, audio]);
 
   const responsiveStyles = useMemo(() => {
-    const paddingVerticalBase =
-      sizeClass === 'xsmall' ? 10 : sizeClass === 'small' ? 11 : 12;
-    const paddingHorizontalBase =
-      sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 14 : 18;
-    const letterSpacingBase = sizeClass === 'xsmall' ? 1.0 : 1.4;
-
+    const paddingVerticalBase = sizeClass === 'xsmall' ? 9 : 11;
+    const paddingHorizontalBase = sizeClass === 'xsmall' ? 14 : 18;
     const sizeFactor = size === 'compact' ? 0.85 : 1;
-    const fontSize = moderateScale(FONT_SIZES.sm) * sizeFactor;
-    const paddingVertical = paddingVerticalBase * sizeFactor;
-    const paddingHorizontal = paddingHorizontalBase * sizeFactor;
-    const letterSpacing = letterSpacingBase * (size === 'compact' ? 0.9 : 1);
-    const gap = size === 'compact' ? 6 : 8;
-
     return {
-      wrapper: {
-        borderRadius: scaleRadius(RADIUS.md),
-      },
       inner: {
-        borderRadius: scaleRadius(RADIUS.md),
-        paddingVertical,
-        paddingHorizontal,
-        gap,
+        paddingVertical: paddingVerticalBase * sizeFactor,
+        paddingHorizontal: paddingHorizontalBase * sizeFactor,
+        gap: size === 'compact' ? 6 : 8,
       },
       label: {
-        fontSize,
-        letterSpacing,
+        fontSize: moderateScale(FONT_SIZES.sm) * sizeFactor,
       },
       glyph: {
-        fontSize,
+        fontSize: moderateScale(15) * sizeFactor,
       },
     };
-  }, [moderateScale, scaleRadius, sizeClass, size]);
+  }, [moderateScale, sizeClass, size]);
+
+  const fgColor = isMist ? ALABASTER.mistIvory : ALABASTER.inkSlate;
+  const fgGlyph = isMist ? ALABASTER.mistIvorySoft : ALABASTER.inkMuted;
 
   return (
     <Pressable
@@ -73,9 +63,9 @@ export default function SecondaryButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
+      testID={testID}
       style={({ pressed }) => [
         styles.wrapper,
-        responsiveStyles.wrapper,
         fullWidth && styles.wrapperFull,
         style,
         pressed && !disabled && styles.wrapperPressed,
@@ -88,15 +78,20 @@ export default function SecondaryButton({
             styles.inner,
             responsiveStyles.inner,
             fullWidth && styles.innerFull,
-            {
-              backgroundColor: pressed && !disabled ? 'rgba(30, 33, 42, 0.9)' : 'rgba(21, 24, 32, 0.85)',
-              borderColor: pressed && !disabled ? COLORS.panelOutline : COLORS.panelAperture,
-            },
+            isMist
+              ? {
+                backgroundColor: pressed && !disabled ? ALABASTER.mistGlassStrong : ALABASTER.mistGlass,
+                borderColor: ALABASTER.mistGlassBorder,
+              }
+              : {
+                backgroundColor: pressed && !disabled ? '#EFE9DD' : 'rgba(253, 251, 247, 0.82)',
+                borderColor: pressed && !disabled ? 'rgba(31, 34, 36, 0.22)' : 'rgba(31, 34, 36, 0.12)',
+              },
           ]}
         >
           {arrow ? (
             <Text
-              style={[styles.glyph, responsiveStyles.glyph, { color: COLORS.textMuted }]}
+              style={[styles.glyph, responsiveStyles.glyph, { color: fgGlyph }]}
               adjustsFontSizeToFit
               numberOfLines={1}
             >
@@ -105,18 +100,18 @@ export default function SecondaryButton({
           ) : null}
           {icon ? (
             typeof icon === 'string' ? (
-              <Text style={[styles.glyph, responsiveStyles.glyph, { color: COLORS.textSecondary }]}>{icon}</Text>
+              <Text style={[styles.glyph, responsiveStyles.glyph, { color: fgColor }]}>{icon}</Text>
             ) : (
               <View style={styles.iconWrapper}>{icon}</View>
             )
           ) : null}
           <Text
-            style={[styles.label, responsiveStyles.label]}
+            style={[styles.label, responsiveStyles.label, { color: fgColor }]}
             adjustsFontSizeToFit
             numberOfLines={1}
-            minimumFontScale={0.72}
+            minimumFontScale={0.78}
           >
-            {String(label || '').toUpperCase()}
+            {String(label || '')}
           </Text>
         </View>
       )}
@@ -126,7 +121,7 @@ export default function SecondaryButton({
 
 const styles = StyleSheet.create({
   wrapper: {
-    borderRadius: RADIUS.md,
+    borderRadius: 999,
     alignSelf: 'flex-start',
     overflow: 'hidden',
     flexShrink: 1,
@@ -138,36 +133,29 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   wrapperPressed: {
-    transform: [{ translateY: 1 }],
+    transform: [{ scale: 0.98 }],
   },
   inner: {
+    minHeight: 44,
+    borderRadius: 999,
     borderWidth: 1,
-    borderRadius: RADIUS.md,
-    backgroundColor: 'rgba(21, 24, 32, 0.85)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
-    minWidth: 0,
-    gap: 8,
   },
   innerFull: {
     width: '100%',
-    justifyContent: 'center',
   },
   iconWrapper: {
-    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: {
-    fontFamily: FONTS.primarySemiBold,
-    color: COLORS.textSecondary,
-    flexShrink: 1,
-  },
   glyph: {
     fontFamily: FONTS.primaryBold,
-    color: COLORS.textMuted,
-    flexShrink: 0,
+  },
+  label: {
+    fontFamily: FONTS.secondaryBold,
+    letterSpacing: 0.4,
+    textAlign: 'center',
   },
 });

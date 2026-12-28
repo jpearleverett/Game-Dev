@@ -10,8 +10,9 @@ import Svg, { Line, Circle } from 'react-native-svg';
 
 import PressableScale from '../components/PressableScale';
 import Stagger from '../components/motion/Stagger';
-import { COMIC_SCREENS } from '../assets/comicAssets';
-import { COLORS } from '../constants/colors';
+import AtmosphereLayer from '../components/AtmosphereLayer';
+import AlabasterHubScene from '../components/three/AlabasterHubScene';
+import { ALABASTER, COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 import {
   normalizeUnderMap,
@@ -891,7 +892,7 @@ export default function DeskScreen({
       : !caseRead
         ? ((fragments > 0 || truths > 0) && returningRecap
           ? returningRecap
-          : 'A sealed letter waits under the desk lamp. Follow where the ink leads.')
+          : 'A sealed letter waits in the watchtower rain. Follow where the ink leads.')
         : upperLetter === 'C'
           ? 'The signs are on the table. Commit the theory Marden must answer next.'
           : 'You pulled clues from the scene. Link matching symbols on the Under-Map.';
@@ -920,10 +921,21 @@ export default function DeskScreen({
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   const startingRef = useRef(false);
+  const [stageLayout, setStageLayout] = useState({ width: 380, height: 340 });
+  const [projectedAnchors, setProjectedAnchors] = useState(null);
 
   useEffect(() => {
     setStartError(null);
   }, [caseNumber]);
+
+  // Also sync asyncCachedTitle immediately whenever a pre-generated chapter lands in storyCacheVersion
+  useEffect(() => {
+    if (!isDynamicChapter(caseNumber)) return;
+    const synced = validTitle(getStoryEntry(caseNumber, pathKey, previousBranchingPath)?.title);
+    if (synced && asyncCachedTitle.title !== synced) {
+      setAsyncCachedTitle({ caseNumber, title: synced });
+    }
+  }, [caseNumber, pathKey, previousBranchingPath, storyCacheVersion, asyncCachedTitle.title]);
 
   const runPrimary = useCallback(async (cb) => {
     if (startingRef.current) return;
@@ -962,6 +974,26 @@ export default function DeskScreen({
     || validTitle(activeCase?.title)
     || 'Untitled Case File';
   const casebookAction = onOpenArchive || onOpenCodex || onOpenChapterSelect || onOpenStoryCampaign;
+
+  // Serene Daily Map completion / streak hint on the 3D callout pin
+  const effectiveDailyStreak = Math.max(
+    mappingStreak,
+    Number(underMap?.bestDailyStreak) || 0,
+    masteryCounts.dailyCompletedCount || 0,
+  );
+  const dailyPinLabel = masteryCounts.dailyCompletedToday
+    ? (effectiveDailyStreak >= 2 ? `DAILY MAP · ${effectiveDailyStreak}d ✓` : 'DAILY MAP · ✓')
+    : effectiveDailyStreak >= 1
+      ? `DAILY MAP · ${effectiveDailyStreak}d`
+      : 'DAILY MAP';
+
+  const casePinLabel = activeStoryResume
+    ? `CASE ${String(storyChapter).padStart(3, '0')} · RESUME MAP`
+    : campaignDone
+      ? 'SEASON COMPLETE'
+      : completedCaseNumbers.length > 0 || caseRead
+        ? `CASE ${String(storyChapter).padStart(3, '0')} · CONTINUE`
+        : `CASE ${String(storyChapter).padStart(3, '0')} · OPEN`;
 
   // Sync header clock to active chapter's in-story timestamp (falls back to 2:14 AM only on fresh start)
   const deskClockTime = useMemo(() => {
@@ -1006,209 +1038,267 @@ export default function DeskScreen({
     onOpenCaseBoard?.();
   });
 
+  const handleAnchorsProjected = useCallback((anchors) => {
+    setProjectedAnchors(anchors);
+  }, []);
+
+  const stageW = Math.max(280, stageLayout.width || 380);
+  const stageH = Math.max(260, stageLayout.height || 340);
+
+  // Subtle leader endpoints from live 3D monuments to the 3 whisper-clean edge callout pins
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const casePt = projectedAnchors?.caseAnchor?.visible
+    ? { x: clamp(projectedAnchors.caseAnchor.x, 40, stageW - 40), y: clamp(projectedAnchors.caseAnchor.y, 40, stageH - 40) }
+    : { x: stageW * 0.42, y: stageH * 0.28 };
+  const dailyPt = projectedAnchors?.dailyAnchor?.visible
+    ? { x: clamp(projectedAnchors.dailyAnchor.x, 40, stageW - 40), y: clamp(projectedAnchors.dailyAnchor.y, 40, stageH - 40) }
+    : { x: stageW * 0.64, y: stageH * 0.56 };
+  const archivePt = projectedAnchors?.archiveAnchor?.visible
+    ? { x: clamp(projectedAnchors.archiveAnchor.x, 40, stageW - 40), y: clamp(projectedAnchors.archiveAnchor.y, 40, stageH - 40) }
+    : { x: stageW * 0.34, y: stageH * 0.68 };
+
+  const romanIssue = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][Math.max(0, Math.min(11, storyChapter - 1))] || String(storyChapter);
   const topInset = Math.max(insets?.top || 0, 12);
   const bottomInset = Math.max(insets?.bottom || 0, 16);
 
   return (
     <View style={styles.root}>
+      {/* Coastal Twilight Mist Backdrop */}
+      <AtmosphereLayer variant="mist" rain reducedMotion={reducedMotion} />
+
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.container, { paddingBottom: bottomInset + 20 }]}
+        contentContainerStyle={[
+          styles.container,
+          { paddingTop: topInset + 8, paddingBottom: bottomInset + 16 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* 1. Atmospheric Noir Desk Artwork Header */}
-        <View style={styles.heroWindow}>
-          <Image
-            source={COMIC_SCREENS.desk_window}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            pointerEvents="none"
-          />
-          <LinearGradient
-            colors={['rgba(16,13,10,0.72)', 'rgba(16,13,10,0.16)', 'rgba(16,13,10,0.52)', '#100D0A']}
-            locations={[0, 0.34, 0.74, 1]}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
-
-          <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
-            <View style={styles.locationTagScrim}>
-              <Text style={styles.locationTag} numberOfLines={1} testID="desk-clock-tag">
-                {`MARDEN · ${deskClockTime}`}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.masthead} pointerEvents="none">
-            <Text style={styles.mastheadKicker}>
-              {`ISSUE ${String(storyChapter).padStart(2, '0')} · RAY COYLE`}
+        {/* 1. Airy Top Editorial Masthead */}
+        <View style={styles.mastheadHeader}>
+          <View style={styles.clockRow}>
+            <Text style={styles.clockTag} numberOfLines={1} testID="desk-clock-tag">
+              {`MARDEN · ${deskClockTime}`}
             </Text>
-            <Text style={styles.mastheadTitle}>Dead Letters</Text>
           </View>
+          <Text style={styles.issueKicker}>{`ISSUE ${romanIssue} · MARDEN`}</Text>
+          <Text style={styles.mastheadTitle}>DEAD LETTERS</Text>
         </View>
 
-        <Stagger reducedMotion={reducedMotion} step={55} style={styles.bodyStack}>
-          {/* 2. Hero Active Case Dossier Card */}
-          <View style={styles.sectionPad}>
-            <View style={styles.dossierCard} testID="desk-case-dossier-card">
-              <View style={styles.dossierTopHighlight} pointerEvents="none" />
-              <View style={styles.dossierHeader}>
-                <View style={styles.waxStamp}>
-                  <Text style={styles.waxStampText}>
-                    {`CASE ${String(storyChapter).padStart(3, '0')}`}
-                  </Text>
-                </View>
-                <Text style={styles.dossierPartLabel}>
-                  {campaignDone
-                    ? 'SEASON COMPLETE'
-                    : solved
-                      ? `PART ${upperLetter} · CLOSED`
-                      : storyLocked
-                        ? `PART ${upperLetter} · SEALED`
-                        : `PART ${upperLetter} · OPEN`}
-                </Text>
-              </View>
+        {/* 2. Center Live Interactive 3D Carved Alabaster Watchtower Island + 3 Tethered Mist Pins */}
+        <View
+          style={styles.islandStage}
+          onLayout={(ev) => {
+            const { width, height } = ev?.nativeEvent?.layout || {};
+            if (width > 0 && height > 0) {
+              setStageLayout((prev) => (prev.width === Math.round(width) && prev.height === Math.round(height)
+                ? prev
+                : { width: Math.round(width), height: Math.round(height) }));
+            }
+          }}
+        >
+          <AlabasterHubScene
+            sceneName="desk_hub"
+            reducedMotion={reducedMotion}
+            interactive
+            autoRotateSpeed={0.07}
+            cameraDistance={13.0}
+            cameraY={7.1}
+            lookAtY={1.1}
+            onAnchorsProjected={handleAnchorsProjected}
+            testID="desk-alabaster-3d"
+          />
 
-              <Text style={styles.dossierTitle} numberOfLines={2}>
-                {dossierTitle}
+          {/* Thin architectural hairline leader lines connecting monuments to whisper pins */}
+          <Svg
+            pointerEvents="none"
+            width={stageW}
+            height={stageH}
+            style={StyleSheet.absoluteFill}
+          >
+            <Line
+              x1={casePt.x}
+              y1={casePt.y}
+              x2={92}
+              y2={20}
+              stroke="rgba(250, 247, 240, 0.44)"
+              strokeWidth="1"
+            />
+            <Circle cx={casePt.x} cy={casePt.y} r="3" fill={ALABASTER.wax} stroke={ALABASTER.mistIvory} strokeWidth="1" />
+
+            <Line
+              x1={dailyPt.x}
+              y1={dailyPt.y}
+              x2={stageW - 68}
+              y2={stageH * 0.64}
+              stroke="rgba(250, 247, 240, 0.44)"
+              strokeWidth="1"
+            />
+            <Circle cx={dailyPt.x} cy={dailyPt.y} r="3" fill={ALABASTER.cyan} stroke={ALABASTER.mistIvory} strokeWidth="1" />
+
+            <Line
+              x1={archivePt.x}
+              y1={archivePt.y}
+              x2={64}
+              y2={stageH - 22}
+              stroke="rgba(250, 247, 240, 0.44)"
+              strokeWidth="1"
+            />
+            <Circle cx={archivePt.x} cy={archivePt.y} r="3" fill={ALABASTER.amber} stroke={ALABASTER.mistIvory} strokeWidth="1" />
+          </Svg>
+
+          {/* Pin 1: Watchtower -> Active Case (clean open sky above roof apex) */}
+          <Pressable
+            onPress={handlePrimaryPress}
+            style={[styles.mistPin, styles.pinTopLeft]}
+            accessibilityRole="button"
+            accessibilityLabel={casePinLabel}
+            testID="desk-pin-case"
+          >
+            <View style={[styles.pinDot, { backgroundColor: ALABASTER.wax }]} />
+            <Text style={styles.mistPinText} numberOfLines={1}>{casePinLabel}</Text>
+          </Pressable>
+
+          {/* Pin 2: Sea-Glass Reflecting Pool -> Daily Map (clean lower-right open sky) */}
+          <Pressable
+            onPress={onDailyStirPress}
+            style={[styles.mistPin, styles.pinMidRight, { top: Math.round(stageH * 0.64) - 18 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Open Daily Map"
+            testID="desk-daily-map-card"
+          >
+            <View style={[styles.pinDot, { backgroundColor: ALABASTER.cyan }]} />
+            <Text style={styles.mistPinText} numberOfLines={1}>{dailyPinLabel}</Text>
+          </Pressable>
+
+          {/* Pin 3: Crimson Obelisk -> Archive / Casebook */}
+          <Pressable
+            onPress={tap(casebookAction)}
+            style={[styles.mistPin, styles.pinBottomLeft]}
+            accessibilityRole="button"
+            accessibilityLabel="Open Casebook"
+            testID="desk-footer-casebook"
+          >
+            <View style={[styles.pinDot, { backgroundColor: ALABASTER.amber }]} />
+            <Text style={styles.mistPinText} numberOfLines={1}>ARCHIVE</Text>
+          </Pressable>
+        </View>
+
+        {/* 3. Subtle Single-Line Active Case Caption & Sculptural Floating Warm-Ivory Primary Pill */}
+        <Stagger reducedMotion={reducedMotion} step={45} style={styles.lowerStack}>
+          <View style={styles.caseCaptionWrap} testID="desk-case-dossier-card">
+            <View style={styles.caseMetaLine}>
+              <Text style={styles.caseCodeText}>{`CASE ${String(storyChapter).padStart(3, '0')}`}</Text>
+              <Text style={styles.caseDotSep}>·</Text>
+              <Text style={styles.casePartText}>
+                {campaignDone
+                  ? 'SEASON COMPLETE'
+                  : solved
+                    ? `PART ${upperLetter} · CLOSED`
+                    : storyLocked
+                      ? `PART ${upperLetter} · SEALED`
+                      : `PART ${upperLetter} · OPEN`}
               </Text>
-              <Text style={styles.dossierHook} numberOfLines={2}>
-                {teaser}
-              </Text>
-
-              <PressableScale
-                onPress={handlePrimaryPress}
-                disabled={starting}
-                reducedMotion={reducedMotion}
-                style={[styles.brassCtaWrap, starting && { opacity: 0.65 }]}
-                haptic={false}
-                accessibilityRole="button"
-                accessibilityLabel={starting ? 'Opening the file' : primaryLabel}
-                testID={activeStoryResume ? 'desk-resume-undermap-btn' : 'desk-primary-cta'}
-              >
-                <LinearGradient
-                  colors={['#E9BE6E', '#D4A24E', '#B48030']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 0, y: 1 }}
-                  style={styles.brassCta}
-                >
-                  <View style={styles.brassCtaHighlight} pointerEvents="none" />
-                  <Text style={styles.brassCtaText}>
-                    {starting ? 'Opening the file…' : primaryLabel}
-                  </Text>
-                  <MaterialCommunityIcons
-                    name={starting ? 'dots-horizontal' : 'arrow-right'}
-                    size={19}
-                    color="#140F0A"
-                  />
-                </LinearGradient>
-              </PressableScale>
-
-              {startError ? (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{startError}</Text>
-                  <Pressable
-                    onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
-                    style={styles.retryBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel="Retry opening case file"
-                  >
-                    <Text style={styles.retryBtnText}>RETRY</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {storyLocked && countdown ? (
-                <Text style={styles.lockNote}>
-                  {latestTheory?.interpretation
-                    ? `The city answers in ${countdown}`
-                    : `Next chapter unlocks in ${countdown}`}
-                </Text>
-              ) : null}
-              {storyLocked && !fullUnlockOwned && onBribe ? (
-                <Pressable
-                  onPress={tap(onBribe)}
-                  style={styles.bribeTouch}
-                  accessibilityRole="button"
-                  accessibilityLabel="Bribe the clerk to rush it for 99 cents"
-                >
-                  <Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text>
-                </Pressable>
-              ) : null}
             </View>
-          </View>
 
-          {/* 3. Tactile Daily Map Card */}
-          <View style={styles.sectionPad}>
+            <Text style={styles.dossierTitle} numberOfLines={1}>
+              {dossierTitle}
+            </Text>
+            <Text style={styles.dossierHook} numberOfLines={2}>
+              {teaser}
+            </Text>
+
             <PressableScale
-              onPress={onDailyStirPress}
+              onPress={handlePrimaryPress}
+              disabled={starting}
               reducedMotion={reducedMotion}
-              style={styles.dailyMapCard}
+              style={[styles.ivoryCta, starting && { opacity: 0.7 }]}
               haptic={false}
               accessibilityRole="button"
-              accessibilityLabel="Open Daily Map"
-              testID="desk-daily-map-card"
+              accessibilityLabel={starting ? 'Opening the file' : primaryLabel}
+              testID={activeStoryResume ? 'desk-resume-undermap-btn' : 'desk-primary-cta'}
             >
-              <View style={styles.dailyMapTopHighlight} pointerEvents="none" />
-              <View style={styles.pipeEmblem}>
-                <Svg width={48} height={44}>
-                  <Line x1="12" y1="31" x2="24" y2="31" stroke="rgba(227, 180, 98, 0.32)" strokeWidth="8" strokeLinecap="round" />
-                  <Line x1="24" y1="31" x2="24" y2="13" stroke="rgba(227, 180, 98, 0.32)" strokeWidth="8" strokeLinecap="round" />
-                  <Line x1="24" y1="13" x2="36" y2="13" stroke="rgba(227, 180, 98, 0.32)" strokeWidth="8" strokeLinecap="round" />
-                  <Line x1="12" y1="31" x2="24" y2="31" stroke="#E3B462" strokeWidth="3.5" strokeLinecap="round" />
-                  <Line x1="24" y1="31" x2="24" y2="13" stroke="#E3B462" strokeWidth="3.5" strokeLinecap="round" />
-                  <Line x1="24" y1="13" x2="36" y2="13" stroke="#E3B462" strokeWidth="3.5" strokeLinecap="round" />
-                  <Circle cx="12" cy="31" r="6" fill="#181410" stroke="#E3B462" strokeWidth="2" />
-                  <Circle cx="12" cy="31" r="2.6" fill="#F5C463" />
-                  <Circle cx="36" cy="13" r="6" fill="#181410" stroke="#E3B462" strokeWidth="2" />
-                  <Circle cx="36" cy="13" r="2.6" fill="#F5C463" />
-                </Svg>
-              </View>
-              <View style={styles.dailyMapCopy}>
-                <Text style={styles.dailyMapTitle}>Daily Map</Text>
-                <Text style={styles.dailyMapSub} numberOfLines={1}>
-                  Daily grid · Standard & Hard
-                </Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={22} color="#D4A857" />
+              <View style={styles.ivoryTopLip} pointerEvents="none" />
+              <View style={styles.ivoryWaxDot} />
+              <Text style={styles.ivoryCtaText}>
+                {starting ? 'Opening the file…' : primaryLabel}
+              </Text>
+              <MaterialCommunityIcons
+                name={starting ? 'dots-horizontal' : 'chevron-right'}
+                size={19}
+                color={ALABASTER.ink}
+              />
             </PressableScale>
-          </View>
 
-          {/* 4. Quiet Minimal Footer Links Row */}
-          <View style={styles.footerWrap}>
-            <View style={styles.footerRule} />
-            <View style={styles.footerRow}>
-              <Pressable
-                onPress={tap(casebookAction)}
-                style={styles.footerLink}
-                accessibilityRole="button"
-                accessibilityLabel="Open Casebook"
-                testID="desk-footer-casebook"
-              >
-                <MaterialCommunityIcons name="book-open-page-variant-outline" size={16} color="#C8BEB0" />
-                <Text style={styles.footerLinkText}>Casebook</Text>
-              </Pressable>
+            {startError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{startError}</Text>
+                <Pressable
+                  onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
+                  style={styles.retryBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry opening case file"
+                >
+                  <Text style={styles.retryBtnText}>RETRY</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
-              <View style={styles.footerDot} />
-
-              <Pressable
-                onPress={tap(onOpenSettings)}
-                style={styles.footerLink}
-                accessibilityRole="button"
-                accessibilityLabel="Settings"
-                testID="desk-footer-settings"
-              >
-                <MaterialCommunityIcons name="cog-outline" size={16} color="#C8BEB0" />
-                <Text style={styles.footerLinkText}>Settings</Text>
-              </Pressable>
-            </View>
-
-            {nativeBuildBadge ? (
-              <Text testID="desk-native-build-badge" style={styles.buildBadge}>
-                {nativeBuildBadge}
+            {storyLocked && countdown ? (
+              <Text style={styles.lockNote}>
+                {latestTheory?.interpretation
+                  ? `The city answers in ${countdown}`
+                  : `Next chapter unlocks in ${countdown}`}
               </Text>
             ) : null}
+            {storyLocked && !fullUnlockOwned && onBribe ? (
+              <Pressable
+                onPress={tap(onBribe)}
+                style={styles.bribeTouch}
+                accessibilityRole="button"
+                accessibilityLabel="Bribe the clerk to rush it for 99 cents"
+              >
+                <Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text>
+              </Pressable>
+            ) : null}
           </View>
+
+          {/* 4. Minimal Bottom Corner Utility Icons (Audio/Manual & Settings) + Native-Only Build Badge */}
+          <View style={styles.cornerBar}>
+            <Pressable
+              onPress={tap(onOpenMenu || casebookAction)}
+              style={styles.cornerBtn}
+              accessibilityRole="button"
+              accessibilityLabel={onOpenMenu ? 'Audio and Field Manual' : 'Open Casebook'}
+              testID="desk-footer-audio"
+            >
+              <MaterialCommunityIcons
+                name={onOpenMenu ? 'volume-high' : 'book-open-page-variant-outline'}
+                size={17}
+                color={ALABASTER.mistIvory}
+              />
+              <Text style={styles.cornerBtnText}>{onOpenMenu ? 'Audio' : 'Casebook'}</Text>
+            </Pressable>
+
+            <Text style={styles.orbitHint}>Drag to orbit</Text>
+
+            <Pressable
+              onPress={tap(onOpenSettings)}
+              style={styles.cornerBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              testID="desk-footer-settings"
+            >
+              <MaterialCommunityIcons name="cog-outline" size={17} color={ALABASTER.mistIvory} />
+              <Text style={styles.cornerBtnText}>Settings</Text>
+            </Pressable>
+          </View>
+
+          {nativeBuildBadge ? (
+            <Text testID="desk-native-build-badge" style={styles.buildBadge}>
+              {nativeBuildBadge}
+            </Text>
+          ) : null}
         </Stagger>
       </ScrollView>
     </View>
@@ -1218,319 +1308,269 @@ export default function DeskScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#100D0A',
+    backgroundColor: ALABASTER.mistTop,
   },
   scroll: {
     flex: 1,
   },
   container: {
     flexGrow: 1,
-  },
-  heroWindow: {
-    position: 'relative',
-    height: 236,
-    width: '100%',
     justifyContent: 'space-between',
-    overflow: 'hidden',
   },
-  topBar: {
-    flexDirection: 'row',
+  mastheadHeader: {
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 20,
-    zIndex: 5,
+    paddingBottom: 4,
   },
-  locationTagScrim: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(16, 13, 10, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.2)',
+  clockRow: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginBottom: 8,
   },
-  locationTag: {
+  clockTag: {
     fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 1.9,
-    color: '#F1E5D0',
-    overflow: 'visible',
+    fontSize: 10,
+    letterSpacing: 2.2,
+    color: ALABASTER.mistIvorySoft,
   },
-  masthead: {
-    paddingHorizontal: 22,
-    paddingBottom: 18,
-    zIndex: 4,
-  },
-  mastheadKicker: {
+  issueKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
-    letterSpacing: 2.6,
-    color: '#E3B462',
-    marginBottom: 4,
+    letterSpacing: 3,
+    color: 'rgba(250, 247, 240, 0.84)',
+    marginBottom: 3,
   },
   mastheadTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 34,
-    lineHeight: 38,
-    color: '#F6ECDB',
-    textShadowColor: 'rgba(0, 0, 0, 0.78)',
+    fontSize: 32,
+    letterSpacing: 3.6,
+    color: ALABASTER.mistIvory,
+    textAlign: 'center',
+    textShadowColor: 'rgba(32, 46, 58, 0.3)',
     textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 12,
+    textShadowRadius: 10,
     overflow: 'visible',
   },
-  bodyStack: {
-    gap: 16,
-    paddingTop: 6,
-  },
-  sectionPad: {
-    paddingHorizontal: 20,
-  },
-  dossierCard: {
+  islandStage: {
     position: 'relative',
-    backgroundColor: '#1E1914',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.18)',
-    borderTopColor: 'rgba(241, 197, 114, 0.34)',
-    padding: 22,
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.52,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 10,
+    width: '100%',
+    height: 348,
+    marginVertical: 2,
   },
-  dossierTopHighlight: {
+  mistPin: {
     position: 'absolute',
-    top: 0,
-    left: 20,
-    right: 20,
-    height: 1.5,
-    backgroundColor: 'rgba(248, 224, 174, 0.28)',
-  },
-  dossierHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  waxStamp: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: '#A62B2B',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 36,
+    borderRadius: 999,
+    backgroundColor: ALABASTER.mistGlassStrong,
     borderWidth: 1,
-    borderColor: 'rgba(248, 210, 175, 0.34)',
-    shadowColor: '#5B1111',
-    shadowOpacity: 0.45,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    borderColor: ALABASTER.mistGlassBorder,
+    shadowColor: '#25323E',
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
-  waxStampText: {
+  pinTopLeft: {
+    top: 2,
+    left: 14,
+  },
+  pinMidRight: {
+    right: 14,
+  },
+  pinBottomLeft: {
+    bottom: 4,
+    left: 14,
+  },
+  pinDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  mistPinText: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
-    letterSpacing: 1.6,
-    color: '#F9ECE4',
+    letterSpacing: 1.3,
+    color: ALABASTER.mistIvory,
   },
-  dossierPartLabel: {
-    fontFamily: FONTS.mono,
-    fontSize: 10.5,
+  lowerStack: {
+    paddingHorizontal: 22,
+    gap: 12,
+  },
+  caseCaptionWrap: {
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: 22,
+    backgroundColor: 'rgba(250, 247, 240, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 251, 247, 0.28)',
+  },
+  caseMetaLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  caseCodeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
     letterSpacing: 1.8,
-    color: '#B8AD9E',
+    color: ALABASTER.mistIvory,
+  },
+  caseDotSep: {
+    color: ALABASTER.mistIvorySoft,
+    fontSize: 11,
+  },
+  casePartText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: 1.6,
+    color: ALABASTER.mistIvorySoft,
   },
   dossierTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 25,
-    lineHeight: 31,
-    color: '#F6ECDB',
-    marginBottom: 8,
+    fontSize: 22,
+    lineHeight: 27,
+    color: ALABASTER.mistIvory,
+    textAlign: 'center',
+    marginBottom: 4,
   },
   dossierHook: {
     fontFamily: FONTS.primary,
-    fontSize: 14.5,
-    lineHeight: 22,
-    color: '#C8BEB0',
-    marginBottom: 20,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: 'rgba(250, 247, 240, 0.86)',
+    textAlign: 'center',
+    marginBottom: 14,
+    maxWidth: 310,
   },
-  brassCtaWrap: {
-    borderRadius: 12,
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.42,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  brassCta: {
-    minHeight: 52,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: 12,
+  ivoryCta: {
+    width: '100%',
+    minHeight: 50,
+    borderRadius: 999,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+    backgroundColor: ALABASTER.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 236, 184, 0.42)',
+    borderColor: 'rgba(255, 255, 255, 0.82)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 9,
+    shadowColor: '#25323E',
+    shadowOpacity: 0.22,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 7,
+    overflow: 'hidden',
   },
-  brassCtaHighlight: {
+  ivoryTopLip: {
     position: 'absolute',
     top: 0,
-    left: 10,
-    right: 10,
+    left: 24,
+    right: 24,
     height: 1,
-    backgroundColor: 'rgba(255, 248, 224, 0.6)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
-  brassCtaText: {
+  ivoryWaxDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: ALABASTER.wax,
+  },
+  ivoryCtaText: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 16.5,
+    fontSize: 16,
     letterSpacing: 0.3,
-    color: '#140F0A',
+    color: ALABASTER.ink,
   },
   errorBox: {
-    marginTop: 14,
+    marginTop: 12,
+    width: '100%',
     padding: 12,
-    borderRadius: 10,
-    backgroundColor: 'rgba(166, 43, 43, 0.18)',
+    borderRadius: 14,
+    backgroundColor: 'rgba(253, 251, 247, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(224, 108, 92, 0.42)',
+    borderColor: 'rgba(178, 42, 42, 0.36)',
     gap: 8,
   },
   errorText: {
     fontFamily: FONTS.primary,
     fontSize: 12.5,
     lineHeight: 18,
-    color: '#F5CFC8',
+    color: ALABASTER.ink,
+    textAlign: 'center',
   },
   retryBtn: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 14,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
     paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#E3B462',
+    borderRadius: 999,
+    backgroundColor: ALABASTER.wax,
   },
   retryBtnText: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 1.4,
-    color: '#140F0A',
+    color: ALABASTER.card,
   },
   lockNote: {
     fontFamily: FONTS.mono,
-    fontSize: 11.5,
+    fontSize: 11,
     letterSpacing: 0.8,
-    color: '#D4A857',
+    color: ALABASTER.mistIvory,
     textAlign: 'center',
-    marginTop: 14,
+    marginTop: 10,
   },
   bribeTouch: {
-    marginTop: 8,
-    paddingVertical: 6,
+    marginTop: 6,
+    paddingVertical: 4,
     alignItems: 'center',
   },
   bribeNote: {
     fontFamily: FONTS.primary,
     fontSize: 12.5,
-    color: '#E07A5F',
+    color: ALABASTER.amber,
     textDecorationLine: 'underline',
   },
-  dailyMapCard: {
-    position: 'relative',
+  cornerBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
-    borderRadius: 16,
-    backgroundColor: '#17151C',
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.16)',
-    borderTopColor: 'rgba(241, 197, 114, 0.28)',
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.4,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    justifyContent: 'space-between',
+    paddingTop: 2,
   },
-  dailyMapTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 18,
-    right: 18,
-    height: 1,
-    backgroundColor: 'rgba(248, 224, 174, 0.22)',
-  },
-  pipeEmblem: {
-    width: 48,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: '#110E14',
-    borderWidth: 1,
-    borderColor: 'rgba(227, 180, 98, 0.24)',
+  cornerBtn: {
+    minHeight: 44,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
+    gap: 6,
   },
-  dailyMapCopy: {
-    flex: 1,
-    minWidth: 0,
-    paddingRight: 8,
-    gap: 3,
-  },
-  dailyMapTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 19,
-    color: '#F6ECDB',
-  },
-  dailyMapSub: {
+  cornerBtnText: {
     fontFamily: FONTS.primary,
     fontSize: 13,
-    color: '#B8AD9E',
+    letterSpacing: 0.3,
+    color: ALABASTER.mistIvory,
   },
-  footerWrap: {
-    paddingHorizontal: 28,
-    paddingTop: 10,
-    alignItems: 'center',
-  },
-  footerRule: {
-    width: '100%',
-    height: 1,
-    backgroundColor: 'rgba(241, 197, 114, 0.14)',
-    marginBottom: 12,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 20,
-  },
-  footerLink: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  footerLinkText: {
-    fontFamily: FONTS.primary,
-    fontSize: 13.5,
-    letterSpacing: 0.4,
-    color: '#C8BEB0',
-  },
-  footerDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: 'rgba(227, 180, 98, 0.45)',
+  orbitHint: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 1.6,
+    color: 'rgba(250, 247, 240, 0.62)',
+    textTransform: 'uppercase',
   },
   buildBadge: {
     fontFamily: FONTS.mono,
     fontSize: 10,
     letterSpacing: 1.1,
-    color: '#8E8778',
+    color: 'rgba(250, 247, 240, 0.68)',
     textAlign: 'center',
-    marginTop: 8,
-    marginBottom: 4,
+    marginTop: 2,
   },
 });

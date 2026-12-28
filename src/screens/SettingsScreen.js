@@ -155,7 +155,7 @@ export default function SettingsScreen({
   };
 
   return (
-    <ScreenSurface variant="default" accentColor={COLORS.accentPrimary} contentStyle={styles.surface}>
+    <ScreenSurface variant="paper" contentStyle={styles.surface}>
       <View style={styles.stickyHeader} testID="settings-sticky-header">
         <SecondaryButton label="Back" arrow size="compact" onPress={onBack} />
         <Text style={styles.stickyHeaderTitle} numberOfLines={1}>SETTINGS</Text>
@@ -358,13 +358,13 @@ export default function SettingsScreen({
             <PrimaryButton
               label="Reset Progress"
               onPress={handleConfirmReset}
-              icon={<MaterialCommunityIcons name="trash-can-outline" size={18} color="#2a120c" />}
+              icon={<MaterialCommunityIcons name="trash-can-outline" size={18} color="#B22A2A" />}
             />
           </View>
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>About</Text>
-            <Text style={styles.metaText}>Dead Letters v1.0.0</Text>
+            <Text style={styles.metaText}>Dead Letters v1.1.0</Text>
             <Text style={styles.metaText}>Built for iOS, Android, and web via Expo.</Text>
             <Text style={styles.metaText}>Support: support@deadletters.app</Text>
           </View>
@@ -521,8 +521,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.sm,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(245, 230, 205, 0.12)',
-    backgroundColor: 'rgba(13, 11, 10, 0.88)',
+    borderBottomColor: 'rgba(31, 34, 36, 0.08)',
+    backgroundColor: '#F7F3EA',
     zIndex: 10,
   },
   stickyHeaderTitle: {
@@ -531,7 +531,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: FONT_SIZES.xs,
     letterSpacing: 3,
-    color: COLORS.accentSecondary,
+    color: '#525B63',
   },
   stickyHeaderSpacer: {
     width: 68,
@@ -546,38 +546,43 @@ const styles = StyleSheet.create({
   },
   container: {
     flexGrow: 1,
-    gap: SPACING.xl,
+    gap: SPACING.lg,
   },
   titleBlock: {
     gap: 2,
   },
   eyebrow: {
     fontFamily: FONTS.monoBold,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 4,
-    color: COLORS.accentSecondary,
+    fontSize: 10,
+    letterSpacing: 3.4,
+    color: '#B5811F',
     textTransform: 'uppercase',
   },
   title: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.display,
-    color: COLORS.textPrimary,
-    letterSpacing: 3,
+    fontSize: 30,
+    color: '#1F2224',
+    letterSpacing: 1.4,
     textTransform: 'uppercase',
   },
   section: {
-    borderRadius: RADIUS.lg,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: COLORS.panelOutline,
-    backgroundColor: COLORS.surfaceAlt,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    backgroundColor: '#FDFBF7',
     padding: SPACING.lg,
     gap: SPACING.sm,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
   sectionTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.lg,
-    color: COLORS.textPrimary,
-    letterSpacing: 2,
+    fontSize: 19,
+    color: '#1F2224',
+    letterSpacing: 0.6,
   },
   controlRow: {
     flexDirection: 'row',
@@ -588,18 +593,18 @@ const styles = StyleSheet.create({
     flexBasis: 120,
     flexShrink: 1,
     fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
+    fontSize: 14.5,
+    color: '#1F2224',
   },
   stepper: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'stretch',
-    borderRadius: RADIUS.md,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: COLORS.panelOutline,
+    borderColor: 'rgba(31, 34, 36, 0.12)',
     overflow: 'hidden',
-    backgroundColor: 'rgba(21, 24, 32, 0.82)',
+    backgroundColor: '#F7F3EA',
   },
   stepperValueContainer: {
     paddingHorizontal: SPACING.md,
@@ -607,14 +612,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderLeftWidth: 1,
     borderRightWidth: 1,
-    borderColor: 'rgba(246, 236, 219, 0.1)',
+    borderColor: 'rgba(31, 34, 36, 0.08)',
     minWidth: 72,
   },
   stepperValue: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.accentSecondary,
-    letterSpacing: 1.4,
+    fontFamily: FONTS.monoBold,
+    fontSize: 13.5,
+    color: '#9E6E14',
+    letterSpacing: 1,
   },
   adjustButton: {
     flex: 1,
@@ -626,64 +631,64 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   adjustButtonLeft: {
-    borderTopLeftRadius: RADIUS.md,
-    borderBottomLeftRadius: RADIUS.md,
+    borderTopLeftRadius: 999,
+    borderBottomLeftRadius: 999,
   },
   adjustButtonRight: {
-    borderTopRightRadius: RADIUS.md,
-    borderBottomRightRadius: RADIUS.md,
+    borderTopRightRadius: 999,
+    borderBottomRightRadius: 999,
   },
   adjustButtonPressed: {
-    backgroundColor: 'rgba(30, 33, 42, 0.9)',
+    backgroundColor: '#ECE6D8',
   },
   adjustButtonDisabled: {
     backgroundColor: 'transparent',
-    opacity: 0.45,
+    opacity: 0.4,
   },
   adjustLabel: {
     fontFamily: FONTS.secondaryBold,
     fontSize: FONT_SIZES.lg,
-    color: COLORS.textPrimary,
+    color: '#1F2224',
     textAlign: 'center',
     letterSpacing: 0,
   },
   adjustLabelDisabled: {
-    color: COLORS.textMuted,
+    color: '#7A828A',
   },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.md,
-    minHeight: 44,
+    minHeight: 46,
   },
   toggleLabelCol: {
     flex: 1,
-    gap: 2,
+    gap: 3,
   },
   toggleLabel: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 14.5,
+    color: '#1F2224',
   },
   toggleSubtitle: {
     fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.xs,
-    lineHeight: LINE_HEIGHTS.tight,
-    color: COLORS.textMuted,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#525B63',
   },
   toggleDisabled: {
     fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textMuted,
-    letterSpacing: 1.4,
+    fontSize: 13,
+    color: '#7A828A',
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   switchPill: {
     minWidth: 78,
     minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: RADIUS.md,
+    borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -691,12 +696,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   switchPillOn: {
-    backgroundColor: 'rgba(241, 197, 114, 0.2)',
-    borderColor: COLORS.amberLight,
+    backgroundColor: 'rgba(200, 146, 40, 0.16)',
+    borderColor: '#C89228',
   },
   switchPillOff: {
-    backgroundColor: 'rgba(16, 13, 10, 0.72)',
-    borderColor: 'rgba(246, 236, 219, 0.2)',
+    backgroundColor: '#F7F3EA',
+    borderColor: 'rgba(31, 34, 36, 0.14)',
   },
   switchPillPressed: {
     opacity: 0.85,
@@ -707,62 +712,61 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   switchDotOn: {
-    backgroundColor: COLORS.amberLight,
+    backgroundColor: '#B22A2A',
   },
   switchDotOff: {
-    backgroundColor: COLORS.textMuted,
+    backgroundColor: '#9BA2A8',
   },
   switchText: {
     fontFamily: FONTS.monoBold,
     fontSize: 11.5,
-    letterSpacing: 1.4,
+    letterSpacing: 1.2,
   },
   switchTextOn: {
-    color: COLORS.amberLight,
+    color: '#1F2224',
   },
   switchTextOff: {
-    color: COLORS.textMuted,
+    color: '#7A828A',
   },
   feedbackText: {
     fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.xs,
-    lineHeight: LINE_HEIGHTS.tight,
+    fontSize: 14,
+    lineHeight: 20,
     marginTop: 2,
   },
   feedbackOk: {
-    color: COLORS.successGreen,
+    color: '#176F6B',
   },
   feedbackWarn: {
-    color: COLORS.amberLight,
+    color: '#B22A2A',
   },
   metaText: {
     fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-    lineHeight: LINE_HEIGHTS.relaxed,
+    fontSize: 14.5,
+    color: '#525B63',
+    lineHeight: 22,
   },
-  // LLM Configuration Styles
   llmStatus: {
-    backgroundColor: 'rgba(46, 125, 50, 0.2)',
-    borderRadius: RADIUS.md,
-    padding: SPACING.md,
+    backgroundColor: 'rgba(30, 140, 136, 0.10)',
+    borderRadius: 999,
+    padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(46, 125, 50, 0.5)',
+    borderColor: 'rgba(30, 140, 136, 0.36)',
     alignItems: 'center',
   },
   llmStatusError: {
-    backgroundColor: 'rgba(181, 28, 28, 0.2)',
-    borderColor: 'rgba(181, 28, 28, 0.5)',
+    backgroundColor: 'rgba(178, 42, 42, 0.08)',
+    borderColor: 'rgba(178, 42, 42, 0.35)',
   },
   llmStatusText: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.md,
-    color: '#4CAF50',
-    letterSpacing: 1,
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    color: '#176F6B',
+    letterSpacing: 1.4,
     textTransform: 'uppercase',
   },
   llmStatusTextError: {
-    color: '#ef5350',
+    color: '#B22A2A',
   },
   proseSizeBlock: {
     marginBottom: SPACING.sm,
@@ -771,8 +775,8 @@ const styles = StyleSheet.create({
   proseSizeLabel: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
-    letterSpacing: 1.3,
-    color: COLORS.textSecondary,
+    letterSpacing: 1.4,
+    color: '#525B63',
     marginBottom: 8,
   },
   proseSizeRow: {
@@ -781,26 +785,26 @@ const styles = StyleSheet.create({
   },
   proseSizeBtn: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: RADIUS.sm,
+    minHeight: 44,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.16)',
-    backgroundColor: 'rgba(20, 17, 15, 0.72)',
+    borderColor: 'rgba(31, 34, 36, 0.12)',
+    backgroundColor: '#F7F3EA',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
   proseSizeBtnActive: {
-    borderColor: COLORS.amberLight,
-    backgroundColor: 'rgba(212, 168, 87, 0.2)',
+    borderColor: '#C89228',
+    backgroundColor: 'rgba(200, 146, 40, 0.16)',
   },
   proseSizeBtnText: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 1.1,
-    color: COLORS.textMuted,
+    color: '#525B63',
   },
   proseSizeBtnTextActive: {
-    color: COLORS.amberLight,
+    color: '#1F2224',
   },
 });

@@ -162,6 +162,16 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(tree.root.findAllByProps({ testID: 'hud-gold-pill' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'skip-remaining-btn' })).toHaveLength(0);
 
+    // Alabaster 3D controls: pair-progress dots, 90-deg rotate button, and Undo button a11y always says "Undo last move"
+    expect(tree.root.findByProps({ testID: 'pair-progress-dots' })).toBeTruthy();
+    const rotateBtn = tree.root.findByProps({ testID: 'header-rotate-btn' });
+    expect(rotateBtn.props.accessibilityRole).toBe('button');
+    act(() => {
+      rotateBtn.props.onPress();
+    });
+    const undoBtn = tree.root.findByProps({ testID: 'header-undo-btn' });
+    expect(undoBtn.props.accessibilityLabel).toBe('Undo last move');
+
     // First-move Pair A invite halo & calm contextual whisper
     expect(tree.root.findByProps({ testID: 'tier1-invite-halo' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'board-cartography-underlay' })).toBeTruthy();
@@ -221,13 +231,15 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(setAchievementToastSuppressed).toHaveBeenLastCalledWith(false);
   });
 
-  test('Tier 2 (001B) introduces slow 1-tile red ink + ONLY one tactile brass Freeze tool', () => {
+  test('Tier 2 (001B) introduces slow 1-tile red ink + ONLY one tactile Freeze pill with exact live count sync', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: true, caseNumber: '001B', caseId: 'case_001_b' },
     });
 
     expect(tree.root.findByProps({ testID: 'undermap-tool-tray' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'tool-btn-freeze' })).toBeTruthy();
+    const freezeBtn = tree.root.findByProps({ testID: 'tool-btn-freeze' });
+    expect(freezeBtn).toBeTruthy();
+    expect(freezeBtn.props.accessibilityLabel).toBe('Freeze, 2 left');
     expect(tree.root.findAllByProps({ testID: 'tool-btn-bridge' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'tool-btn-clear' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'tool-btn-purge' })).toHaveLength(0);
@@ -235,14 +247,17 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(getAllText(tree)).toContain('Red ink spreads 1 tile after each pipe. Block its path, or tap Freeze.');
 
     act(() => {
-      tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
+      freezeBtn.props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'freeze-board-shimmer' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'tool-impact-ring' })).toBeTruthy();
     expect(triggerMedium).toHaveBeenCalled();
+    // Visible count stays 100% synced with live remaining charges (never showing stale cooldown suffix)
+    expect(tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.accessibilityLabel).toBe('Freeze, 1 left');
+    expect(getAllText(tree)).toContain('Freeze · 1');
   });
 
-  test('Daily Map exposes accessible Standard (Tier 3: Freeze + Bridge) and Hard (Tier 4: all 4 tools) toggle', () => {
+  test('Daily Map exposes Standard (Tier 3: Freeze + Bridge <= 2 + breach speed pill) and Hard (Tier 4: all 4 tools + Signal Relay guide)', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: false, mode: 'daily' },
     });
@@ -253,14 +268,18 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(hardBtn.props.accessibilityRole).toBe('button');
     expect(stdBtn.props.accessibilityState).toEqual({ selected: true });
     expect(hardBtn.props.accessibilityState).toEqual({ selected: false });
+    expect(tree.root.findByProps({ testID: 'breach-speed-pill' })).toBeTruthy();
+    expect(getAllText(tree)).toContain('2 tiles / turn');
 
-    // Tier 3 Standard: Freeze & Bridge ONLY
+    // Tier 3 Standard: Freeze & Bridge ONLY (Bridge cleanly capped at 2!)
     expect(tree.root.findByProps({ testID: 'tool-btn-freeze' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'tool-btn-bridge' })).toBeTruthy();
+    const bridgeBtn = tree.root.findByProps({ testID: 'tool-btn-bridge' });
+    expect(bridgeBtn).toBeTruthy();
+    expect(bridgeBtn.props.accessibilityLabel).toBe('Bridge, 2 left');
     expect(tree.root.findAllByProps({ testID: 'tool-btn-clear' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'tool-btn-purge' })).toHaveLength(0);
 
-    // Switch to Tier 4 Hard: 7x7 + all 4 tools!
+    // Switch to Tier 4 Hard: 7x7 + all 4 tools + Signal Relay in Field Guide!
     act(() => {
       hardBtn.props.onPress();
     });
@@ -269,6 +288,12 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(tree.root.findByProps({ testID: 'tool-btn-clear' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'tool-btn-freeze' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'tool-btn-purge' })).toBeTruthy();
+
+    // Open Field Guide on Hard -> Signal Relay entry present!
+    act(() => {
+      tree.root.findByProps({ testID: 'undermap-legend-btn' }).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('Signal Relay');
   });
 
   test('? Field Guide shows ONLY active mechanics for the current tier (zero Tier 3/4 spoilers on Tier 1)', () => {
@@ -281,10 +306,11 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     });
     const t1Texts = getAllText(tree);
     expect(t1Texts).toContain('Connect Matching Symbols');
-    expect(t1Texts).toContain('Stone Walls');
+    expect(t1Texts).toContain('Alabaster Towers');
     expect(t1Texts).not.toContain('Red Ink & Freeze');
-    expect(t1Texts).not.toContain('Bridge Overpass');
+    expect(t1Texts).not.toContain('Arched Bridge');
     expect(t1Texts).not.toContain('Clear & Purge');
+    expect(t1Texts).not.toContain('Signal Relay');
   });
 
   test('Crimson landmark claim fires playFailure + error haptic (never success haptic), and Return to Desk commits completion', async () => {

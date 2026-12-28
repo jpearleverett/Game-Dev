@@ -159,16 +159,17 @@ describe('DeskScreen', () => {
     jest.clearAllMocks();
   });
 
-  test('renders active dossier 001A "The Letter He Never Wrote" as OPEN and draws daily stir on mount', () => {
+  test('renders active dossier 001A "The Letter He Never Wrote" as OPEN with 3D Alabaster Hub and draws daily stir on mount', () => {
     const { tree, handlers } = mountDesk();
     const texts = getAllText(tree);
 
+    expect(tree.root.findByProps({ testID: 'desk-alabaster-3d' })).toBeTruthy();
     expect(texts).toContain('CASE 001');
     expect(texts).toContain('PART A · OPEN');
     expect(texts).toContain('The Letter He Never Wrote');
     expect(texts).toContain('Open Case');
-    expect(texts).toContain('Daily Map');
-    expect(texts).toContain('Casebook');
+    expect(texts).toContain('DAILY MAP');
+    expect(texts).toContain('ARCHIVE');
     expect(texts).toContain('Settings');
     expect(handlers.onDrawDailyStir).toHaveBeenCalledTimes(1);
 

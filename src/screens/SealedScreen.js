@@ -1,41 +1,17 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, Easing, Image as RNImage, ScrollView } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { View, Text, StyleSheet, Animated, ScrollView } from 'react-native';
+import { Image } from 'expo-image';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
 import SecondaryButton from '../components/SecondaryButton';
-import ComicPanelCard from '../components/ComicPanelCard';
-import { COMIC_SCREENS } from '../assets/comicAssets';
+import AlabasterLighthouseScene from '../components/three/AlabasterLighthouseScene';
+import { ALABASTER_ASSETS } from '../assets/alabasterAssets';
 import { useGame } from '../context/GameContext';
 import { normalizeUnderMap } from '../data/underMap';
 import { parseCaseNumber } from '../data/storyContent';
-import { COLORS } from '../constants/colors';
+import { ALABASTER } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 import { hasFullUnlock } from '../utils/gameLogic';
-
-const NOISE = require('../../assets/images/ui/backgrounds/noise-texture.png');
-
-/** A rising ember mote. */
-function Ember({ left, delay, dur, drift, reducedMotion }) {
-  const t = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (reducedMotion) return undefined;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(Math.max(0, delay)),
-        Animated.timing(t, { toValue: 1, duration: dur, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [t, dur, delay, reducedMotion]);
-  const translateY = t.interpolate({ inputRange: [0, 1], outputRange: [0, -150] });
-  const translateX = t.interpolate({ inputRange: [0, 1], outputRange: [0, drift] });
-  const opacity = t.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 1, 0] });
-  return (
-    <Animated.View pointerEvents="none" style={[styles.ember, { left, opacity, transform: [{ translateY }, { translateX }] }]} />
-  );
-}
 
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
@@ -154,6 +130,7 @@ export default function SealedScreen({ navigation, route }) {
     || (map.theories[0] && map.theories[0].interpretation)
     || 'A reading of the hidden world';
   const beliefTitle = String(rawBeliefTitle).trim().replace(/[.?!]+$/, '');
+
   const surfacedTruths = useMemo(
     () => readSyncSealedTruthCount(map.nodes, campaignStartedAt),
     [map.nodes, campaignStartedAt],
@@ -166,30 +143,13 @@ export default function SealedScreen({ navigation, route }) {
   const stamp = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   useEffect(() => {
     if (reducedMotion) { stamp.setValue(1); return undefined; }
-    const a = Animated.spring(stamp, { toValue: 1, friction: 5, tension: 70, useNativeDriver: true });
+    const a = Animated.spring(stamp, { toValue: 1, friction: 6, tension: 72, useNativeDriver: true });
     a.start();
     return () => a.stop();
   }, [stamp, reducedMotion]);
-  const aura = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (reducedMotion) return undefined;
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(aura, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(aura, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [aura, reducedMotion]);
 
-  const embers = useMemo(() => Array.from({ length: 12 }).map((_, i) => {
-    const r = ((i * 2654435761) % 1000) / 1000;
-    return { key: i, left: `${(22 + r * 56).toFixed(0)}%`, dur: 3000 + r * 3000, delay: Math.round(r * 1600), drift: r * 30 - 15 };
-  }), []);
-
-  const sealScale = stamp.interpolate({ inputRange: [0, 1], outputRange: [2.0, 1] });
+  const sealScale = stamp.interpolate({ inputRange: [0, 1], outputRange: [1.45, 1] });
   const sealOpacity = stamp.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
-  const auraScale = aura.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
-  const auraOpacity = aura.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] });
 
   const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
   const fullUnlockOwned = hasFullUnlock(progress);
@@ -204,56 +164,44 @@ export default function SealedScreen({ navigation, route }) {
   const goDesk = () => navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
 
   return (
-    <ScreenSurface variant="desk" glow="amber" contentStyle={styles.surface}>
+    <ScreenSurface variant="dawn" contentStyle={styles.surface}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <ComicPanelCard
-          source={COMIC_SCREENS.sealed_dossier}
-          issueTag={`CHAPTER ${String(sealedChapter).padStart(2, '0')} · SEALED`}
-          anomalyLevel="subtle"
-          aspectRatio={4 / 3}
-          fullBleed
-          compact
-          reducedMotion={reducedMotion}
-          style={styles.panelBanner}
-        />
+        <Text style={styles.kicker}>{`CHAPTER ${String(sealedChapter).padStart(2, '0')} · DAWN AT MARDEN`}</Text>
+        <Text style={styles.heading}>Case Sealed</Text>
 
-        <View style={styles.sealStage}>
-          {embers.map(({ key, ...rest }) => <Ember key={key} {...rest} reducedMotion={reducedMotion} />)}
-          <Animated.View pointerEvents="none" style={[styles.sealAura, { opacity: auraOpacity, transform: [{ scale: auraScale }] }]} />
+        {/* Live Real-Time 3D Carved Alabaster Coastal Lighthouse & Sweeping Beam */}
+        <View style={styles.lighthouseStage}>
+          <AlabasterLighthouseScene
+            sceneName="sealed_lighthouse"
+            reducedMotion={reducedMotion}
+            testID="sealed-lighthouse-3d"
+          />
           <Animated.View
-            style={[styles.sealBrassBezelOuter, { opacity: sealOpacity, transform: [{ scale: sealScale }] }]}
+            style={[styles.sealMedallionWrap, { opacity: sealOpacity, transform: [{ scale: sealScale }] }]}
             testID="sealed-brass-bezel"
           >
-            <View style={styles.sealBrassBezelInner}>
-              <View style={styles.sealWax}>
-                <LinearGradient
-                  colors={['#e8744f', '#c44a32', '#8f2c1c', '#6f1f12']}
-                  locations={[0, 0.42, 0.78, 1]}
-                  start={{ x: 0.32, y: 0.22 }}
-                  end={{ x: 0.82, y: 0.9 }}
-                  style={StyleSheet.absoluteFill}
-                />
-                <RNImage source={NOISE} style={styles.waxTex} resizeMode="repeat" pointerEvents="none" />
-                <View style={styles.waxHighlight} pointerEvents="none" />
-                <View style={styles.waxInnerGroove} pointerEvents="none" />
-                <View style={styles.emboss}>
-                  <Text style={styles.sealCh}>CH</Text>
-                  <Text style={styles.sealNum}>{String(sealedChapter).padStart(3, '0')}</Text>
-                </View>
-              </View>
+            <View style={styles.sealInnerRing}>
+              <Image
+                source={ALABASTER_ASSETS.wax_seal}
+                style={styles.waxImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+              />
             </View>
-          </Animated.View>
-          <Animated.View style={[styles.sealStamp, { opacity: sealOpacity }]}>
-            <Text style={styles.sealStampText}>SEALED</Text>
           </Animated.View>
         </View>
 
-        <Text style={styles.kicker}>BELIEF COMMITTED</Text>
         <Text style={styles.quote}>“{beliefTitle}.”</Text>
-        <Text style={styles.sub}>The Under-Map holds your reading. It will bend the next chapter toward what you believe.</Text>
+        <Text style={styles.sub}>
+          The Under-Map holds your reading. The next chapter will shape itself around what you sealed.
+        </Text>
 
         <View style={styles.statRow} testID="sealed-stat-row">
-          {[[totalClues, 'CLUES'], [surfacedTruths, 'TRUTHS'], ['▸', `CHAPTER ${String(nextChapter).padStart(3, '0')}`]].map(([n, l]) => (
+          {[
+            [totalClues, 'CLUES'],
+            [surfacedTruths, 'TRUTHS'],
+            ['▸', `CHAPTER ${String(nextChapter).padStart(3, '0')}`],
+          ].map(([n, l]) => (
             <View key={l} style={styles.stat}>
               <Text style={styles.statNum}>{n}</Text>
               <Text style={styles.statLabel}>{l}</Text>
@@ -264,19 +212,21 @@ export default function SealedScreen({ navigation, route }) {
         <View style={styles.actions}>
           {gateHolds ? (
             <Text style={styles.gateLine}>
-              Marden is still working through your reading. Come back to the desk when it answers.
+              Marden is still working through your reading. Return to the harbor when the tide turns.
             </Text>
           ) : null}
           <PrimaryButton
             label={nextCaseNumber && !gateHolds
-              ? `Cross into Chapter ${String(nextChapter).padStart(3, '0')}`
-              : 'Return to the desk'}
+              ? `Begin Case ${String(nextChapter).padStart(3, '0')}`
+              : 'Return to Harbor'}
             onPress={goNext}
+            fullWidth
           />
           {nextCaseNumber && !gateHolds ? (
             <SecondaryButton
-              label="Return to the desk"
+              label="Return to Harbor"
               onPress={goDesk}
+              fullWidth
               style={styles.returnDeskBtn}
             />
           ) : null}
@@ -287,78 +237,130 @@ export default function SealedScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  gateLine: { color: COLORS.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: 14, paddingHorizontal: 8 },
   surface: { paddingHorizontal: 0 },
-  body: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 24 },
-  panelBanner: { width: '100%', maxWidth: 320, marginBottom: 18 },
-
-  sealStage: { width: 172, height: 172, alignItems: 'center', justifyContent: 'center' },
-  sealAura: { position: 'absolute', width: 182, height: 182, borderRadius: 91, backgroundColor: 'rgba(224,90,60,0.28)' },
-  sealBrassBezelOuter: {
-    width: 148,
-    height: 148,
-    borderRadius: 74,
-    padding: 4,
-    backgroundColor: 'rgba(212, 168, 87, 0.24)',
-    borderWidth: 2,
-    borderColor: '#D4A857',
+  body: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#D4A857',
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 14,
+    paddingHorizontal: 24,
+    paddingVertical: 18,
   },
-  sealBrassBezelInner: {
-    width: 138,
-    height: 138,
-    borderRadius: 69,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: 'rgba(247, 217, 152, 0.65)',
-    backgroundColor: '#24140D',
+  kicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 2.6,
+    color: ALABASTER.inkSlate,
+  },
+  heading: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 34,
+    lineHeight: 40,
+    color: ALABASTER.ink,
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  lighthouseStage: {
+    width: '100%',
+    maxWidth: 360,
+    height: 250,
+    marginTop: 8,
+    marginBottom: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
-  sealWax: {
-    width: 130, height: 130, overflow: 'hidden',
-    borderTopLeftRadius: 64, borderTopRightRadius: 67, borderBottomRightRadius: 63, borderBottomLeftRadius: 66,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  waxTex: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.18 },
-  waxHighlight: { position: 'absolute', top: 12, left: 18, width: 48, height: 34, borderRadius: 26, backgroundColor: 'rgba(255,190,160,0.35)' },
-  waxInnerGroove: {
+  sealMedallionWrap: {
     position: 'absolute',
-    top: 8,
-    left: 8,
-    right: 8,
-    bottom: 8,
-    borderRadius: 58,
+    bottom: 6,
+    right: 22,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    padding: 3,
+    backgroundColor: ALABASTER.card,
+    borderWidth: 1.5,
+    borderColor: 'rgba(200, 146, 40, 0.55)',
+    shadowColor: '#25323E',
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  sealInnerRing: {
+    flex: 1,
+    borderRadius: 31,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 210, 185, 0.32)',
+    borderColor: 'rgba(178, 42, 42, 0.32)',
   },
-  emboss: { alignItems: 'center', justifyContent: 'center' },
-  sealCh: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3.4, color: '#f7cab8', opacity: 0.9 },
-  sealNum: { fontFamily: FONTS.secondaryBold, fontSize: 40, lineHeight: 42, color: '#fbdccf' },
-  sealStamp: {
-    position: 'absolute', bottom: 4, right: -4, transform: [{ rotate: '-9deg' }],
-    backgroundColor: 'rgba(120,30,20,0.72)', borderWidth: 1, borderColor: 'rgba(241, 197, 114, 0.72)', borderRadius: 4,
-    paddingHorizontal: 9, paddingVertical: 3,
+  waxImage: {
+    width: '100%',
+    height: '100%',
   },
-  sealStampText: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 3.4, color: '#ffe7df' },
-
-  ember: { position: 'absolute', bottom: 40, width: 3, height: 3, borderRadius: 2, backgroundColor: '#ffb27a', shadowColor: '#ff9a55', shadowOpacity: 0.8, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
-
-  kicker: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 3, color: COLORS.coral, marginTop: 22 },
-  quote: { fontFamily: FONTS.secondaryBold, fontSize: 23, lineHeight: 28, color: COLORS.textPrimary, textAlign: 'center', marginTop: 10, maxWidth: 300 },
-  sub: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.4, color: COLORS.textMuted, textAlign: 'center', marginTop: 14, lineHeight: 18, maxWidth: 280 },
-
-  statRow: { flexDirection: 'row', gap: 22, marginVertical: 24 },
+  quote: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 22,
+    lineHeight: 29,
+    color: ALABASTER.ink,
+    textAlign: 'center',
+    maxWidth: 310,
+  },
+  sub: {
+    fontFamily: FONTS.primary,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: ALABASTER.inkSlate,
+    textAlign: 'center',
+    marginTop: 10,
+    maxWidth: 300,
+  },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 24,
+    marginVertical: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 22,
+    borderRadius: 18,
+    backgroundColor: ALABASTER.card,
+    borderWidth: 1,
+    borderColor: ALABASTER.cardBorder,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
   stat: { alignItems: 'center' },
-  statNum: { fontFamily: FONTS.secondaryBold, fontSize: 22, color: COLORS.amberLight },
-  statLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.2, color: COLORS.textMuted, marginTop: 3 },
-
-  actions: { width: '100%', maxWidth: 320, alignItems: 'stretch' },
-  returnDeskBtn: { marginTop: 10, width: '100%', alignSelf: 'stretch' },
+  statNum: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 22,
+    color: ALABASTER.ink,
+  },
+  statLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    color: ALABASTER.inkMuted,
+    marginTop: 3,
+  },
+  gateLine: {
+    color: ALABASTER.inkSlate,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 14,
+    paddingHorizontal: 8,
+  },
+  actions: {
+    width: '100%',
+    maxWidth: 320,
+    alignItems: 'stretch',
+  },
+  returnDeskBtn: {
+    marginTop: 10,
+    width: '100%',
+    alignSelf: 'stretch',
+  },
 });

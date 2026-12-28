@@ -2,23 +2,36 @@ import React, { useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as haptics from '../utils/haptics';
-import { COLORS } from '../constants/colors';
+import { ALABASTER } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
-import { RADIUS } from '../constants/layout';
 import useResponsiveLayout from '../hooks/useResponsiveLayout';
 import { useAudioOptional } from '../context/AudioContext';
 
 const VARIANTS = {
   primary: {
-    // btn-coral from the design: coral-bright -> coral, dark-ink label.
-    idle: [COLORS.coralBright, COLORS.coral],
-    pressed: [COLORS.coral, '#b14e3f'],
-    disabled: ['#2b2a32', '#242329'],
-    shadow: 'rgba(224,113,95,0.34)',
-    text: '#2a120c',
-    textDisabled: 'rgba(246, 236, 219, 0.5)',
-    glyph: '#2a120c',
-    glyphDisabled: 'rgba(214, 201, 186, 0.52)',
+    // Sculptural raised warm-ivory pill on gallery paper or coastal mist
+    idle: ['#FDFBF7', '#F4EFE5'],
+    pressed: ['#EFE9DD', '#E5DDD0'],
+    disabled: ['#ECE7DE', '#E4DED4'],
+    border: 'rgba(31, 34, 36, 0.11)',
+    shadow: 'rgba(31, 34, 36, 0.16)',
+    text: ALABASTER.ink,
+    textDisabled: 'rgba(31, 34, 36, 0.42)',
+    glyph: ALABASTER.ink,
+    glyphDisabled: 'rgba(31, 34, 36, 0.36)',
+    waxDot: ALABASTER.wax,
+  },
+  wax: {
+    idle: ['#C43535', '#A62727'],
+    pressed: ['#A62727', '#8A1F1F'],
+    disabled: ['#C9A9A6', '#BC9C99'],
+    border: 'rgba(178, 42, 42, 0.32)',
+    shadow: 'rgba(130, 28, 28, 0.24)',
+    text: '#FDFBF7',
+    textDisabled: 'rgba(253, 251, 247, 0.65)',
+    glyph: '#FDFBF7',
+    glyphDisabled: 'rgba(253, 251, 247, 0.55)',
+    waxDot: '#F2C249',
   },
 };
 
@@ -29,10 +42,12 @@ export default function PrimaryButton({
   disabled = false,
   icon,
   arrow = true,
+  waxDot = true,
   tone = 'primary',
   fullWidth = false,
+  testID,
 }) {
-  const { moderateScale, scaleRadius, sizeClass } = useResponsiveLayout();
+  const { moderateScale, sizeClass } = useResponsiveLayout();
   const audio = useAudioOptional();
 
   const palette = VARIANTS[tone] || VARIANTS.primary;
@@ -61,60 +76,33 @@ export default function PrimaryButton({
   }, [icon]);
 
   const showTrailingArrow = Boolean(arrow) && !isArrowIcon;
-
   const normalizedLabel = String(label || '');
-  const isLongLabel = normalizedLabel.length >= 18;
+  const isLongLabel = normalizedLabel.length >= 22;
 
   const responsiveStyles = useMemo(() => {
-    const paddingVertical = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 13 : sizeClass === 'medium' ? 14 : 16;
-    const paddingHorizontal = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 13 : sizeClass === 'medium' ? 14 : 20;
-    const arrowSpacing = showTrailingArrow ? (sizeClass === 'xsmall' ? 3 : 5) : 0;
-    const contentGap = sizeClass === 'xsmall' ? 5 : sizeClass === 'small' ? 6 : 7;
-
-    const baseFontSize =
-      sizeClass === 'xsmall'
-        ? 13
-        : sizeClass === 'small'
-          ? (isLongLabel ? 13 : 14)
-          : sizeClass === 'medium'
-            ? (isLongLabel ? 13.5 : 14.5)
-            : (isLongLabel ? 15 : 16);
-    const letterSpacing =
-      sizeClass === 'xsmall'
-        ? 0.5
-        : sizeClass === 'small'
-          ? (isLongLabel ? 0.5 : 0.7)
-          : sizeClass === 'medium'
-            ? (isLongLabel ? 0.55 : 0.8)
-            : (isLongLabel ? 0.8 : 1.1);
-
+    const paddingVertical = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 13 : 14;
+    const paddingHorizontal = sizeClass === 'xsmall' ? 18 : 24;
+    const baseFontSize = sizeClass === 'xsmall'
+      ? 14
+      : isLongLabel
+        ? 14.5
+        : 15.5;
     return {
-      wrapper: {
-        borderRadius: scaleRadius(RADIUS.lg),
-        shadowRadius: sizeClass === 'xsmall' ? 8 : 14,
-        shadowOffset: { width: 0, height: sizeClass === 'xsmall' ? 6 : 10 },
-      },
       gradient: {
         paddingVertical,
         paddingHorizontal,
-        borderRadius: scaleRadius(RADIUS.lg),
       },
       label: {
         fontSize: moderateScale(baseFontSize),
-        letterSpacing,
       },
       icon: {
-        fontSize: moderateScale(isLongLabel ? FONT_SIZES.md : FONT_SIZES.lg),
+        fontSize: moderateScale(FONT_SIZES.md),
       },
       arrow: {
-        fontSize: moderateScale(isLongLabel ? FONT_SIZES.md : FONT_SIZES.lg),
-        marginLeft: arrowSpacing,
-      },
-      content: {
-        gap: contentGap,
+        fontSize: moderateScale(16),
       },
     };
-  }, [showTrailingArrow, isLongLabel, moderateScale, scaleRadius, sizeClass]);
+  }, [isLongLabel, moderateScale, sizeClass]);
 
   const iconColor = disabled ? palette.glyphDisabled : palette.glyph;
 
@@ -143,109 +131,133 @@ export default function PrimaryButton({
       onPressIn={handlePressIn}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={normalizedLabel}
       accessibilityState={{ disabled }}
+      testID={testID}
       style={({ pressed }) => [
         styles.wrapper,
-        responsiveStyles.wrapper,
-        style,
-        fullWidth && styles.wrapperFull,
         { shadowColor: palette.shadow },
+        fullWidth && styles.wrapperFull,
+        style,
         pressed && !disabled && styles.wrapperPressed,
         disabled && styles.wrapperDisabled,
       ]}
     >
-      {({ pressed }) => {
-        const colors = disabled ? palette.disabled : pressed ? palette.pressed : palette.idle;
-        return (
-          <LinearGradient
-            colors={colors}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[styles.gradient, responsiveStyles.gradient]}
-          >
-            <View style={styles.gloss} pointerEvents="none" />
-            <View style={[styles.content, responsiveStyles.content]}>
-              {renderedIcon}
+      {({ pressed }) => (
+        <LinearGradient
+          colors={disabled ? palette.disabled : pressed ? palette.pressed : palette.idle}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={[
+            styles.gradient,
+            responsiveStyles.gradient,
+            { borderColor: palette.border },
+          ]}
+        >
+          <View style={styles.topLip} pointerEvents="none" />
+          <View style={styles.content}>
+            {waxDot && !renderedIcon ? (
+              <View
+                style={[
+                  styles.waxDot,
+                  { backgroundColor: disabled ? 'rgba(178, 42, 42, 0.35)' : palette.waxDot },
+                ]}
+              />
+            ) : null}
+            {renderedIcon}
+            <Text
+              style={[
+                styles.label,
+                responsiveStyles.label,
+                { color: disabled ? palette.textDisabled : palette.text },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {normalizedLabel}
+            </Text>
+            {showTrailingArrow ? (
               <Text
-                style={[styles.label, responsiveStyles.label, { color: disabled ? palette.textDisabled : palette.text }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.68}
+                style={[
+                  styles.arrow,
+                  responsiveStyles.arrow,
+                  { color: disabled ? palette.glyphDisabled : palette.glyph },
+                ]}
               >
-                {String(label || '').toUpperCase()}
+                ›
               </Text>
-              {showTrailingArrow ? (
-                <Text
-                  style={[styles.arrow, responsiveStyles.arrow, { color: iconColor }]}
-                >
-                  ›
-                </Text>
-              ) : null}
-            </View>
-          </LinearGradient>
-        );
-      }}
+            ) : null}
+          </View>
+        </LinearGradient>
+      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   wrapper: {
-    borderRadius: RADIUS.lg,
-    overflow: 'hidden',
-    elevation: 6,
+    borderRadius: 999,
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
+    alignSelf: 'stretch',
     flexShrink: 1,
     minWidth: 0,
-    maxWidth: '100%',
-    minHeight: 44,
   },
   wrapperFull: {
-    alignSelf: 'stretch',
-    flexGrow: 1,
+    width: '100%',
   },
   wrapperPressed: {
-    transform: [{ translateY: 1 }],
-    opacity: 0.96,
+    transform: [{ scale: 0.985 }],
+    shadowOpacity: 0.12,
   },
   wrapperDisabled: {
-    elevation: 0,
+    opacity: 0.72,
+    elevation: 1,
   },
   gradient: {
-    borderRadius: RADIUS.lg,
+    minHeight: 50,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 0,
+    overflow: 'hidden',
+  },
+  topLip: {
+    position: 'absolute',
+    top: 0,
+    left: 20,
+    right: 20,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 1,
-    minWidth: 0,
+    gap: 9,
+  },
+  waxDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  label: {
+    fontFamily: FONTS.secondaryBold,
+    letterSpacing: 0.3,
+    textAlign: 'center',
   },
   iconWrapper: {
-    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: {
-    fontFamily: FONTS.primaryBold,
-    flexShrink: 1,
-  },
   icon: {
     fontFamily: FONTS.primaryBold,
-    flexShrink: 0,
   },
   arrow: {
     fontFamily: FONTS.primaryBold,
-    flexShrink: 0,
-  },
-  gloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 10,
-    backgroundColor: 'rgba(255, 240, 222, 0.18)',
+    marginLeft: 2,
   },
 });

@@ -1,11 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS } from '../constants/colors';
-import { FONTS, FONT_SIZES } from '../constants/typography';
-import { COMIC_SCREENS } from '../assets/comicAssets';
+import { ALABASTER } from '../constants/colors';
+import { FONTS } from '../constants/typography';
+import AtmosphereLayer from '../components/AtmosphereLayer';
+import AlabasterHubScene from '../components/three/AlabasterHubScene';
 import { getNativeBuildBadge } from '../utils/buildInfo';
 import { useAudioOptional } from '../context/AudioContext';
 import { triggerMedium } from '../utils/haptics';
@@ -24,7 +23,7 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
     }
     const anim = Animated.timing(enter, {
       toValue: 1,
-      duration: 500,
+      duration: 560,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
@@ -40,8 +39,8 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 1300, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 1500, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 1500, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       ]),
     );
     loop.start();
@@ -64,11 +63,11 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
   const promptOpacity = reducedMotion
     ? (bootReady ? 1 : 0.85)
     : bootReady
-      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] })
-      : enter.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.88] });
+      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] })
+      : enter.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.85] });
   const promptScale = reducedMotion || !bootReady
     ? 1
-    : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.025] });
+    : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.992, 1.018] });
   const promptRise = reducedMotion ? 0 : enter.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
   return (
@@ -79,21 +78,23 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
       accessibilityRole="button"
       accessibilityLabel="Begin Dead Letters"
     >
-      <Image
-        source={COMIC_SCREENS.splash_cover}
-        style={styles.image}
-        contentFit="cover"
-        transition={0}
-        priority="high"
-        cachePolicy="memory-disk"
-        pointerEvents="none"
-      />
-      <LinearGradient
-        colors={['rgba(7,5,4,0.82)', 'rgba(7,5,4,0.18)', 'rgba(7,5,4,0.20)', 'rgba(7,5,4,0.90)']}
-        locations={[0, 0.26, 0.60, 1]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
+      {/* Serene twilight coastal mist sky */}
+      <AtmosphereLayer variant="mist" rain reducedMotion={reducedMotion} />
+
+      {/* Center live gently orbiting carved alabaster watchtower island */}
+      <View style={styles.stageWrap} pointerEvents="none">
+        <AlabasterHubScene
+          sceneName="splash_hub"
+          reducedMotion={reducedMotion}
+          interactive={false}
+          autoRotateSpeed={0.14}
+          cameraDistance={16.6}
+          cameraY={7.6}
+          lookAtY={1.55}
+          testID="splash-alabaster-3d"
+        />
+      </View>
+
       <View
         style={[
           styles.content,
@@ -120,27 +121,22 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
         <Animated.View
           testID="splash-enter-cta"
           style={[
-            styles.promptContainer,
-            !bootReady && styles.promptContainerDisabled,
+            styles.promptPill,
+            !bootReady && styles.promptPillDisabled,
             { opacity: promptOpacity, transform: [{ scale: promptScale }, { translateY: promptRise }] },
           ]}
         >
-          <LinearGradient
-            colors={bootReady ? ['#E3B462', '#D29E47', '#B88433'] : ['#2B241D', '#221C16']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.promptGrad}
+          <View style={styles.promptTopLip} pointerEvents="none" />
+          <View style={[styles.waxDot, !bootReady && styles.waxDotDisabled]} />
+          <Text
+            style={[styles.promptText, !bootReady && styles.promptTextDisabled]}
+            accessibilityRole="text"
           >
-            {bootReady ? <View style={styles.promptGloss} pointerEvents="none" /> : null}
-            <Text
-              style={[styles.promptText, !bootReady && styles.promptTextDisabled]}
-              accessibilityRole="text"
-            >
-              {bootReady ? 'Tap to Enter the Case' : 'Opening the case…'}
-            </Text>
-          </LinearGradient>
+            {bootReady ? 'Tap to Enter the Case' : 'Opening the case…'}
+          </Text>
         </Animated.View>
       </View>
+
       {nativeBuildBadge ? (
         <Text
           testID="splash-native-build-badge"
@@ -157,11 +153,10 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#100D0A',
+    backgroundColor: ALABASTER.mistTop,
   },
-  image: {
+  stageWrap: {
     ...StyleSheet.absoluteFill,
-    opacity: 1,
   },
   content: {
     flex: 1,
@@ -175,78 +170,81 @@ const styles = StyleSheet.create({
   },
   issueKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 3,
-    color: '#D2C8B9',
-    textShadowColor: 'rgba(0, 0, 0, 0.9)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
+    fontSize: 10.5,
+    letterSpacing: 3.2,
+    color: ALABASTER.mistIvorySoft,
     overflow: 'visible',
   },
   title: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 42,
-    letterSpacing: 3.6,
-    color: '#F6ECDB',
+    fontSize: 40,
+    letterSpacing: 4.2,
+    color: ALABASTER.mistIvory,
     textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.95)',
-    textShadowOffset: { width: 0, height: 3 },
+    textShadowColor: 'rgba(34, 48, 60, 0.35)',
+    textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 12,
     overflow: 'visible',
   },
   genreSubtitle: {
     fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 2.2,
-    color: '#E3B462',
+    fontSize: 10,
+    letterSpacing: 2.6,
+    color: 'rgba(250, 247, 240, 0.72)',
     textAlign: 'center',
     marginTop: 2,
-    textShadowColor: 'rgba(0, 0, 0, 0.95)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 8,
     overflow: 'visible',
   },
-  promptContainer: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 236, 194, 0.45)',
-    shadowColor: '#000000',
-    shadowOpacity: 0.72,
-    shadowOffset: { width: 0, height: 10 },
-    shadowRadius: 22,
-    elevation: 14,
-  },
-  promptContainerDisabled: {
-    borderColor: 'rgba(157, 150, 141, 0.25)',
-    shadowOpacity: 0.25,
-    elevation: 2,
-  },
-  promptGrad: {
-    paddingHorizontal: 30,
-    paddingVertical: 16,
+  promptPill: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: 28,
+    paddingVertical: 15,
+    borderRadius: 999,
+    backgroundColor: ALABASTER.card,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.75)',
+    shadowColor: '#25323E',
+    shadowOpacity: 0.24,
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 22,
+    elevation: 10,
+    overflow: 'hidden',
   },
-  promptGloss: {
+  promptPillDisabled: {
+    backgroundColor: 'rgba(253, 251, 247, 0.7)',
+    shadowOpacity: 0.1,
+    elevation: 2,
+  },
+  promptTopLip: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-    height: 11,
-    backgroundColor: 'rgba(255, 245, 224, 0.24)',
+    left: 22,
+    right: 22,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+  },
+  waxDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: ALABASTER.wax,
+  },
+  waxDotDisabled: {
+    backgroundColor: 'rgba(178, 42, 42, 0.38)',
   },
   promptText: {
-    fontFamily: FONTS.primaryBold,
-    fontSize: FONT_SIZES.lg,
-    letterSpacing: 1.6,
-    color: '#140F0A',
-    textTransform: 'uppercase',
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 16,
+    letterSpacing: 0.6,
+    color: ALABASTER.ink,
     textAlign: 'center',
     overflow: 'visible',
   },
   promptTextDisabled: {
-    color: '#9D968D',
+    color: ALABASTER.inkMuted,
   },
   buildBadge: {
     position: 'absolute',
@@ -255,8 +253,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.mono,
     fontSize: 10,
     letterSpacing: 1.2,
-    color: '#9A9282',
-    opacity: 0.78,
+    color: 'rgba(250, 247, 240, 0.72)',
     textAlign: 'center',
   },
 });

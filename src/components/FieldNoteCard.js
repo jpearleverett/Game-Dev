@@ -39,12 +39,18 @@ export default function FieldNoteCard({ note, visible, onDismiss, reducedMotion 
       >
         <View style={styles.pin} />
         <View style={styles.head}>
-          <MaterialCommunityIcons name={note.icon || 'notebook-outline'} size={20} color={COLORS.underCyan} />
+          <MaterialCommunityIcons name={note.icon || 'notebook-outline'} size={19} color="#B22A2A" />
           <Text style={styles.kicker}>FIELD NOTE</Text>
         </View>
         <Text style={styles.title}>{note.title}</Text>
         <Text style={styles.body}>{note.body}</Text>
-        <Pressable style={styles.btn} onPress={handleDismiss} accessibilityRole="button" accessibilityLabel="Dismiss field note">
+        <Pressable
+          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+          onPress={handleDismiss}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss field note"
+        >
+          <View style={styles.btnDot} />
           <Text style={styles.btnText}>Noted</Text>
         </Pressable>
         <Text style={styles.hint}>Re-read any field note in the Codex.</Text>
@@ -55,23 +61,63 @@ export default function FieldNoteCard({ note, visible, onDismiss, reducedMotion 
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFill, zIndex: 80,
-    backgroundColor: 'rgba(7,6,14,0.78)', alignItems: 'center', justifyContent: 'center', padding: 26,
+    ...StyleSheet.absoluteFill,
+    zIndex: 80,
+    backgroundColor: 'rgba(31, 34, 36, 0.44)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 26,
   },
   card: {
-    width: '100%', maxWidth: 380, borderRadius: 20, padding: 24, gap: 10, overflow: 'hidden',
-    backgroundColor: 'rgba(22,18,36,0.97)', borderWidth: 1, borderColor: 'rgba(125,211,252,0.4)',
-    shadowColor: COLORS.underCyan, shadowOpacity: 0.35, shadowRadius: 34, shadowOffset: { width: 0, height: 10 },
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 20,
+    padding: 24,
+    gap: 10,
+    overflow: 'hidden',
+    backgroundColor: '#FDFBF7',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 10,
   },
-  pin: { position: 'absolute', top: 0, left: 0, right: 0, height: 2, backgroundColor: 'rgba(125,211,252,0.55)' },
+  pin: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: '#B22A2A',
+  },
   head: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  kicker: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 3.4, color: COLORS.underCyan },
-  title: { fontFamily: FONTS.secondaryBold, fontSize: 22, lineHeight: 26, color: '#f3eeff', marginTop: 2 },
-  body: { fontFamily: FONTS.primary, fontSize: 14.5, lineHeight: 23, color: COLORS.textSecondary },
+  kicker: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 2.8, color: '#B22A2A' },
+  title: { fontFamily: FONTS.secondaryBold, fontSize: 22, lineHeight: 27, color: '#1F2224', marginTop: 2 },
+  body: { fontFamily: FONTS.primary, fontSize: 15, lineHeight: 24, color: '#525B63' },
   btn: {
-    marginTop: 8, minHeight: 44, justifyContent: 'center', paddingVertical: 14, borderRadius: 12, alignItems: 'center',
-    backgroundColor: '#D4A857',
+    marginTop: 10,
+    minHeight: 46,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: 999,
+    alignItems: 'center',
+    backgroundColor: '#F7F3EA',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.12)',
   },
-  btnText: { fontFamily: FONTS.primarySemiBold, fontWeight: '700', fontSize: 14, color: '#12101A' },
-  hint: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1, color: COLORS.textSubtle, textAlign: 'center' },
+  btnPressed: {
+    backgroundColor: '#EFE9DC',
+  },
+  btnDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#B22A2A',
+  },
+  btnText: { fontFamily: FONTS.primaryBold, fontSize: 14, letterSpacing: 0.8, color: '#1F2224' },
+  hint: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.8, color: '#7A828A', textAlign: 'center', marginTop: 2 },
 });

@@ -203,27 +203,48 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
     : null
   );
   const venue = detectVenue(tailSlice) || detectVenue(proseLower) || "this block";
+  const normalizeSlot = (s) => String(s || "").toLowerCase().replace(/^the\s+/, "").trim();
+  const overlapsVenue = (label, v) => {
+    const a = normalizeSlot(label);
+    const b = normalizeSlot(v);
+    if (!a || !b || b === "this block" || b === "this district") return false;
+    return a === b || a.includes(b) || b.includes(a);
+  };
 
-  const clueA = withNaturalArticle(pool[0]?.label);
-  const clueB = withNaturalArticle(pool[1]?.label || pool[0]?.label);
+  // Prefer distinct non-venue clues so we NEVER produce "staged Fulton Exchange around Fulton Exchange"
+  const nonVenuePool = pool.filter((f) => !overlapsVenue(f.label, venue));
+  const pickedA = nonVenuePool[0] || pool[0];
+  const pickedB =
+    nonVenuePool.find((f) => f !== pickedA && normalizeSlot(f.label) !== normalizeSlot(pickedA?.label))
+    || pool.find((f) => f !== pickedA && normalizeSlot(f.label) !== normalizeSlot(pickedA?.label))
+    || pickedA;
+
+  const clueA = withNaturalArticle(pickedA?.label);
+  const clueB = withNaturalArticle(pickedB?.label);
+  const safeVenueA = overlapsVenue(pickedA?.label, venue) ? "this district" : venue;
+  const safeVenueB = overlapsVenue(pickedB?.label, venue) ? "this district" : venue;
+  const safeVenueBoth =
+    overlapsVenue(pickedA?.label, venue) || overlapsVenue(pickedB?.label, venue)
+      ? "this district"
+      : venue;
 
   // All 3 hypotheses are balanced, comparable-length noir theories using natural verbs and determiner-safe grammar.
   const rawOptions = [
     {
       id: "evidence_match",
-      label: `Both ${clueA} and ${clueB} at ${venue} mark an active seam where Marden's hidden under-streets press against the surface`,
+      label: `Both ${clueA} and ${clueB} at ${safeVenueBoth} mark an active seam where Marden's hidden under-streets press against the surface`,
       correct: true,
-      reaction: `Sharp call. Ray connects what surfaced at ${venue} and carries a focused tactical edge onto The Under\u2011Map.`,
+      reaction: `Sharp call. Ray connects what surfaced at ${safeVenueBoth} and brings a clear read onto The Under\u2011Map.`,
     },
     {
       id: "broker_leverage",
-      label: `An unnamed intermediary staged ${clueA} around ${venue} as a deliberate warning to steer Ray away from an older harbor debt`,
+      label: `An unnamed intermediary staged ${clueA} around ${safeVenueA} as a deliberate warning to steer Ray away from an older harbor debt`,
       correct: false,
-      reaction: `Plausible street angle, yet an ordinary warning at ${venue} does not explain anomalies that defy light, temperature, or memory.`,
+      reaction: `Plausible street angle, yet an ordinary warning at ${safeVenueA} does not explain anomalies that defy light, temperature, or memory.`,
     },
     {
       id: "rival_investigator",
-      label: `Someone who worked ${venue} before Ray linked ${clueB} to an unindexed survey to keep Marden's quietest borders off the books`,
+      label: `Someone who worked ${safeVenueB} before Ray linked ${clueB} to an unindexed survey to keep Marden's quietest borders off the books`,
       correct: false,
       reaction: `Sharp instinct, yet an old cover-up alone cannot account for fresh physical traces still shifting right in front of Ray.`,
     },
@@ -234,7 +255,7 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
 
   return {
-    prompt: `Ray weighs what turned up at ${venue} before descending into The Under\u2011Map. Which reading holds up?`,
+    prompt: `Ray weighs what turned up at ${venue} before opening The Under\u2011Map. Which reading holds up?`,
     bonusTool,
     options,
   };
@@ -2836,12 +2857,12 @@ export default function CaseFileScreen({
     const chNum = String(chapter || 1).padStart(3, '0');
     return isStoryMode ? `CASE ${chNum}` : (caseDisplayCode || 'CASE FILE');
   }, [chapter, isStoryMode, caseDisplayCode]);
-  const clueDotTotal = Math.min(Math.max(anomalyProgress.total || 0, 0), 6);
+  const clueDotTotal = Math.max(anomalyProgress.total || 0, 0);
   const clueDotFilled = Math.min(anomalyProgress.found || 0, clueDotTotal);
 
   return (
     <View style={styles.root}>
-      {/* Ultra-minimal 46px warm walnut reading header — ZERO wireframe boxes or tool chrome! */}
+      {/* Ultra-minimal 46px warm gallery-paper reading header — ZERO dark header bars! */}
       <View
         onLayout={(e) => {
           const h = e?.nativeEvent?.layout?.height;
@@ -2857,7 +2878,7 @@ export default function CaseFileScreen({
           accessibilityRole="button"
           accessibilityLabel={isStoryMode ? "Desk" : "Back"}
         >
-          <MaterialCommunityIcons name="chevron-left" size={19} color="#D2C8B9" />
+          <MaterialCommunityIcons name="chevron-left" size={20} color="#1F2224" />
           <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
         </Pressable>
 
@@ -2865,7 +2886,7 @@ export default function CaseFileScreen({
 
         {clueDotTotal > 0 ? (
           <View
-            style={styles.clueDotsRow}
+            style={[styles.clueDotsRow, clueDotTotal > 6 && { gap: 4.5 }]}
             testID="clue-progress-dots"
             accessibilityLabel={`${anomalyProgress.found} of ${anomalyProgress.total} clues noted`}
           >
@@ -2875,7 +2896,11 @@ export default function CaseFileScreen({
                 <View
                   key={idx}
                   testID={`clue-dot-${idx}`}
-                  style={[styles.clueDot, lit ? styles.clueDotLit : styles.clueDotDim]}
+                  style={[
+                    styles.clueDot,
+                    clueDotTotal > 6 && { width: 6, height: 6, borderRadius: 3 },
+                    lit ? styles.clueDotLit : styles.clueDotDim,
+                  ]}
                 />
               );
             })}
@@ -2897,7 +2922,7 @@ export default function CaseFileScreen({
         <LinearGradient
           testID="casefile-top-scroll-fade"
           pointerEvents="none"
-          colors={['rgba(16, 13, 10, 0.92)', 'rgba(16, 13, 10, 0)']}
+          colors={['rgba(247, 243, 234, 0.94)', 'rgba(247, 243, 234, 0)']}
           style={styles.topScrollFade}
         />
 
@@ -3185,45 +3210,28 @@ export default function CaseFileScreen({
                 accessibilityRole="button"
                 accessibilityLabel={storyPromptConfig.actionLabel}
                 style={({ pressed }) => [
-                  styles.brassPrimaryCtaWrap,
-                  !storyPromptConfig.onPress && styles.brassPrimaryCtaDisabled,
-                  pressed && styles.brassPrimaryCtaPressed,
+                  styles.ivoryPrimaryCtaPill,
+                  !storyPromptConfig.onPress && styles.ivoryPrimaryCtaDisabled,
+                  pressed && styles.ivoryPrimaryCtaPressed,
                 ]}
               >
-                {({ pressed }) => (
-                  <LinearGradient
-                    colors={
-                      !storyPromptConfig.onPress
-                        ? ['#2A231C', '#211B15']
-                        : pressed
-                          ? ['#C99743', '#A37228']
-                          : ['#E3B462', '#D29E47', '#B88433']
-                    }
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.brassPrimaryCtaGrad}
-                  >
-                    {storyPromptConfig.onPress ? (
-                      <View style={styles.brassPrimaryCtaGloss} pointerEvents="none" />
-                    ) : null}
-                    <Text
-                      style={[
-                        styles.brassPrimaryCtaText,
-                        !storyPromptConfig.onPress && styles.brassPrimaryCtaTextDisabled,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {String(storyPromptConfig.actionLabel || 'OPEN THE UNDER-MAP')
-                        .replace(/descend into the under[-\u2011]map/i, 'OPEN THE UNDER-MAP')
-                        .toUpperCase()}
-                    </Text>
-                    <MaterialCommunityIcons
-                      name="arrow-right"
-                      size={19}
-                      color={storyPromptConfig.onPress ? '#140F0A' : '#8C8173'}
-                    />
-                  </LinearGradient>
-                )}
+                <View style={[styles.ivoryCtaWaxDot, !storyPromptConfig.onPress && { opacity: 0.35 }]} />
+                <Text
+                  style={[
+                    styles.ivoryPrimaryCtaText,
+                    !storyPromptConfig.onPress && styles.ivoryPrimaryCtaTextDisabled,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {String(storyPromptConfig.actionLabel || 'OPEN THE UNDER-MAP')
+                    .replace(/descend into the under[-\u2011]map/i, 'OPEN THE UNDER-MAP')
+                    .toUpperCase()}
+                </Text>
+                <MaterialCommunityIcons
+                  name="arrow-right"
+                  size={18}
+                  color={storyPromptConfig.onPress ? '#1F2224' : '#7A828A'}
+                />
               </Pressable>
             </View>
           )}
@@ -3320,7 +3328,7 @@ export default function CaseFileScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#100D0A',
+    backgroundColor: '#F7F3EA',
   },
   scrollContainer: {
     flex: 1,
@@ -3417,18 +3425,17 @@ const styles = StyleSheet.create({
   },
   deduceCard: {
     marginTop: 26,
-    backgroundColor: '#1E1914',
-    borderRadius: 16,
+    backgroundColor: '#FDFBF7',
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.22)',
-    borderTopColor: 'rgba(245, 230, 205, 0.28)',
-    padding: 18,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    padding: 20,
     gap: 12,
-    shadowColor: '#000000',
-    shadowOpacity: 0.45,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.10,
     shadowRadius: 14,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
   deduceHeaderRow: {
     flexDirection: 'row',
@@ -3439,20 +3446,20 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#A62B2B',
+    backgroundColor: '#B22A2A',
   },
   deduceKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 1.8,
-    color: '#E3B462',
+    color: '#B22A2A',
     flexShrink: 1,
   },
   deducePrompt: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 17,
-    lineHeight: 23,
-    color: '#F6ECDB',
+    fontSize: 17.5,
+    lineHeight: 24,
+    color: '#1F2224',
   },
   deduceOptionList: {
     gap: 8,
@@ -3644,70 +3651,70 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   deduceOptionBtn: {
-    minHeight: 44,
-    paddingVertical: 11,
-    paddingHorizontal: 13,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#F7F3EA',
     borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.16)',
+    borderColor: 'rgba(31, 34, 36, 0.10)',
     justifyContent: 'center',
   },
   deduceOptionCorrect: {
-    backgroundColor: 'rgba(241, 197, 114, 0.16)',
-    borderColor: '#F1C572',
+    backgroundColor: 'rgba(200, 146, 40, 0.14)',
+    borderColor: '#C89228',
   },
   deduceOptionWrong: {
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
-    borderColor: 'rgba(248, 113, 113, 0.65)',
+    backgroundColor: 'rgba(178, 42, 42, 0.10)',
+    borderColor: 'rgba(178, 42, 42, 0.55)',
   },
   deduceOptionDim: {
     opacity: 0.48,
   },
   deduceOptionText: {
     fontFamily: FONTS.primary,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: '#EFE6D8',
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#1F2224',
   },
   deduceOptionTextCorrect: {
     fontFamily: FONTS.primarySemiBold,
-    color: '#FEF3C7',
+    color: '#1F2224',
   },
   deduceOptionTextWrong: {
-    color: '#FECACA',
+    color: '#7F1D1D',
   },
   deduceResultBox: {
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     borderWidth: 1,
     gap: 4,
   },
   deduceResultRight: {
-    backgroundColor: 'rgba(241, 197, 114, 0.12)',
-    borderColor: 'rgba(241, 197, 114, 0.5)',
+    backgroundColor: 'rgba(200, 146, 40, 0.12)',
+    borderColor: 'rgba(200, 146, 40, 0.45)',
   },
   deduceResultWrong: {
-    backgroundColor: 'rgba(148, 163, 184, 0.1)',
-    borderColor: 'rgba(148, 163, 184, 0.28)',
+    backgroundColor: 'rgba(82, 91, 99, 0.08)',
+    borderColor: 'rgba(82, 91, 99, 0.24)',
   },
   deduceResultKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
-    letterSpacing: 1.2,
+    letterSpacing: 1.4,
   },
   deduceResultKickerRight: {
-    color: COLORS.amberLight,
+    color: '#A9741A',
   },
   deduceResultKickerWrong: {
-    color: COLORS.textSecondary,
+    color: '#525B63',
   },
   deduceResultText: {
     fontFamily: FONTS.primary,
-    fontSize: 13,
-    lineHeight: 19,
-    color: '#E6DCC8',
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: '#1F2224',
   },
   topBar: {
     minHeight: 46,
@@ -3716,9 +3723,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 10,
-    backgroundColor: '#120E0B',
+    backgroundColor: '#F7F3EA',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(241, 197, 114, 0.14)',
+    borderBottomColor: 'rgba(31, 34, 36, 0.08)',
     zIndex: 10,
   },
   clueDotsRow: {
@@ -3734,16 +3741,12 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   clueDotLit: {
-    backgroundColor: '#E3B462',
-    shadowColor: '#E3B462',
-    shadowOpacity: 0.8,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 0 },
+    backgroundColor: '#C89228',
   },
   clueDotDim: {
     backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: 'rgba(210, 200, 185, 0.35)',
+    borderColor: 'rgba(31, 34, 36, 0.22)',
   },
   underMapStrip: {
     position: 'relative',
@@ -4006,16 +4009,16 @@ const styles = StyleSheet.create({
   },
   topBackText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    letterSpacing: 1,
-    color: COLORS.offWhite,
+    fontSize: 11.5,
+    letterSpacing: 1.2,
+    color: '#1F2224',
     textTransform: 'uppercase',
   },
   topIssueLabel: {
     fontFamily: FONTS.mono,
     fontSize: 11,
-    letterSpacing: 1.8,
-    color: COLORS.textSecondary,
+    letterSpacing: 2,
+    color: '#525B63',
     flexShrink: 1,
   },
   topRightSpacer: {
@@ -4026,23 +4029,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(103, 232, 249, 0.12)',
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.36)',
+    borderColor: 'rgba(31, 34, 36, 0.10)',
     alignItems: 'center',
   },
   clueCounterPillDone: {
-    backgroundColor: 'rgba(241, 197, 114, 0.18)',
-    borderColor: 'rgba(241, 197, 114, 0.5)',
+    backgroundColor: 'rgba(200, 146, 40, 0.14)',
+    borderColor: '#C89228',
   },
   clueCounterText: {
     fontFamily: FONTS.monoBold,
     fontSize: 11,
     letterSpacing: 0.8,
-    color: COLORS.underCyan,
+    color: '#525B63',
   },
   clueCounterTextDone: {
-    color: COLORS.amberLight,
+    color: '#A9741A',
   },
   scroll: {
     flex: 1,
@@ -4051,9 +4054,9 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   masthead: {
-    paddingHorizontal: 22,
-    paddingTop: 18,
-    paddingBottom: 16,
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 18,
     gap: 6,
   },
   mastheadMetaRow: {
@@ -4065,74 +4068,84 @@ const styles = StyleSheet.create({
   },
   mastheadKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 2.2,
-    color: COLORS.amberLight,
+    fontSize: 10,
+    letterSpacing: 2.4,
+    color: '#525B63',
   },
   sceneProgressPill: {
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: 'rgba(103, 232, 249, 0.08)',
+    backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.24)',
+    borderColor: 'rgba(31, 34, 36, 0.10)',
   },
   sceneProgressText: {
     fontFamily: FONTS.monoBold,
     fontSize: 9,
     letterSpacing: 0.7,
-    color: COLORS.underCyan,
+    color: '#525B63',
   },
   mastheadTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 28,
-    lineHeight: 33,
-    color: COLORS.offWhite,
+    fontSize: 30,
+    lineHeight: 35,
+    color: '#1F2224',
   },
   mastheadRule: {
     width: 44,
     height: 2,
     borderRadius: 2,
-    backgroundColor: COLORS.amberLight,
+    backgroundColor: '#C89228',
     marginTop: 6,
-    opacity: 0.8,
+    opacity: 0.72,
   },
   paddedBlock: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
   },
   signalCard: {
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.25)',
-    backgroundColor: '#161210',
-    padding: 14,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    backgroundColor: '#FDFBF7',
+    padding: 16,
     gap: 4,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
   },
   signalLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
+    fontSize: 10,
     letterSpacing: 2,
-    color: COLORS.amberLight,
+    color: '#B5811F',
   },
   signalBody: {
     fontFamily: FONTS.primary,
     fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.textSecondary,
+    lineHeight: 21,
+    color: '#525B63',
   },
   verdictCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     gap: 6,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.09,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
   verdictTrue: {
-    backgroundColor: 'rgba(28, 22, 12, 0.9)',
-    borderColor: 'rgba(241, 197, 114, 0.4)',
+    backgroundColor: '#FDFBF7',
+    borderColor: 'rgba(200, 146, 40, 0.45)',
   },
   verdictFalse: {
-    backgroundColor: 'rgba(28, 12, 14, 0.9)',
-    borderColor: 'rgba(220, 98, 89, 0.45)',
+    backgroundColor: '#FDF8F7',
+    borderColor: 'rgba(178, 42, 42, 0.35)',
   },
   verdictKicker: {
     fontFamily: FONTS.monoBold,
@@ -4142,123 +4155,117 @@ const styles = StyleSheet.create({
   },
   verdictBelief: {
     fontFamily: FONTS.secondaryItalic || FONTS.secondary,
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.textSecondary,
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#525B63',
   },
   verdictLine: {
     fontFamily: FONTS.primary,
     fontSize: 14.5,
     lineHeight: 22,
-    color: COLORS.offWhite,
+    color: '#1F2224',
   },
   echoCard: {
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.28)',
-    backgroundColor: '#14111F',
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    backgroundColor: '#FDFBF7',
     padding: 14,
     gap: 4,
   },
   echoKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
+    fontSize: 10,
     letterSpacing: 1.6,
-    color: COLORS.underViolet,
+    color: '#B5811F',
   },
   echoFrom: {
     fontFamily: FONTS.secondaryItalic || FONTS.secondary,
     fontSize: 14,
     lineHeight: 20,
-    color: COLORS.offWhite,
+    color: '#1F2224',
   },
   narrativeSection: {
     position: 'relative',
     width: '100%',
   },
   bottomStack: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    gap: 14,
+    paddingHorizontal: 24,
+    paddingTop: 10,
+    gap: 16,
   },
   actionCard: {
     gap: 10,
   },
   storyPromptCard: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.24)',
-    borderTopColor: 'rgba(245, 230, 205, 0.30)',
-    backgroundColor: '#1E1914',
-    padding: 20,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    backgroundColor: '#FDFBF7',
+    padding: 22,
     gap: 12,
-    shadowColor: '#000000',
-    shadowOpacity: 0.48,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.10,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 7,
+    elevation: 5,
   },
   storyPromptLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
+    fontSize: 10,
     letterSpacing: 2.2,
-    color: '#E3B462',
+    color: '#B5811F',
     textTransform: 'uppercase',
   },
   storyPromptBody: {
-    fontFamily: FONTS.primary,
-    fontSize: 15.5,
-    lineHeight: 23,
-    color: '#F6ECDB',
+    fontFamily: FONTS.secondary,
+    fontSize: 16,
+    lineHeight: 24,
+    color: '#1F2224',
   },
-  brassPrimaryCtaWrap: {
-    marginTop: 4,
+  ivoryPrimaryCtaPill: {
+    marginTop: 6,
     width: '100%',
-    minHeight: 52,
-    borderRadius: 14,
-    overflow: 'hidden',
+    minHeight: 54,
+    borderRadius: 999,
+    backgroundColor: '#F7F3EA',
     borderWidth: 1,
-    borderColor: 'rgba(255, 236, 194, 0.45)',
-    shadowColor: '#000000',
-    shadowOpacity: 0.55,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  brassPrimaryCtaDisabled: {
-    borderColor: 'rgba(157, 150, 141, 0.2)',
-    shadowOpacity: 0.15,
-    elevation: 1,
-  },
-  brassPrimaryCtaPressed: {
-    transform: [{ translateY: 1 }],
-    opacity: 0.95,
-  },
-  brassPrimaryCtaGrad: {
-    minHeight: 52,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    borderColor: 'rgba(31, 34, 36, 0.14)',
+    paddingHorizontal: 22,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 10,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.10,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
-  brassPrimaryCtaGloss: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 11,
-    backgroundColor: 'rgba(255, 245, 224, 0.24)',
+  ivoryPrimaryCtaDisabled: {
+    backgroundColor: '#EFEBE1',
+    borderColor: 'rgba(31, 34, 36, 0.06)',
+    shadowOpacity: 0.03,
+    elevation: 0,
   },
-  brassPrimaryCtaText: {
+  ivoryPrimaryCtaPressed: {
+    transform: [{ translateY: 1 }],
+    backgroundColor: '#EFE9DC',
+  },
+  ivoryCtaWaxDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#B22A2A',
+  },
+  ivoryPrimaryCtaText: {
     fontFamily: FONTS.primaryBold,
-    fontSize: 15,
-    letterSpacing: 1.2,
-    color: '#140F0A',
+    fontSize: 14.5,
+    letterSpacing: 1.3,
+    color: '#1F2224',
   },
-  brassPrimaryCtaTextDisabled: {
-    color: '#8C8173',
+  ivoryPrimaryCtaTextDisabled: {
+    color: '#7A828A',
   },
   storyPromptHint: {
     fontFamily: FONTS.mono,

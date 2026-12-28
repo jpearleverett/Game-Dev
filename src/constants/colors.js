@@ -67,17 +67,73 @@ export const COLORS = {
   glassBorder: 'rgba(245, 230, 205, 0.12)',
   glassEdge: 'rgba(167, 139, 250, 0.32)',
   glassEdgeAmber: 'rgba(241, 197, 114, 0.34)',
-  hair: 'rgba(245, 230, 205, 0.12)',
-  hairStrong: 'rgba(245, 230, 205, 0.20)',
+  hair: 'rgba(31, 34, 36, 0.10)',
+  hairStrong: 'rgba(31, 34, 36, 0.18)',
+  // Pack 1: Alabaster & Rain semantic accents
+  alabasterPaper: '#F7F3EA',
+  alabasterCard: '#FDFBF7',
+  alabasterStoneLit: '#EFE8DC',
+  alabasterStoneMid: '#CFC4B2',
+  alabasterStoneShadow: '#A59A89',
+  alabasterInk: '#1F2224',
+  alabasterSlate: '#525B63',
+  alabasterMuted: '#7B858E',
+  alabasterWax: '#B22A2A',
+  alabasterAmber: '#F2C249',
+  alabasterGoldInk: '#C89228',
+  alabasterCyan: '#44E2D9',
+  alabasterMistTop: '#394A5A',
+  alabasterMistMid: '#6D8599',
+  alabasterMistLow: '#B8C8D5',
 };
 
-// Signature gradient stops (matched to the design's warm / cold atmosphere bases).
+export const ALABASTER = {
+  // Gallery-paper graphic novel surfaces
+  paper: '#F7F3EA',
+  paperWarm: '#EFE9DD',
+  card: '#FDFBF7',
+  cardShadow: 'rgba(31, 34, 36, 0.10)',
+  cardBorder: 'rgba(31, 34, 36, 0.08)',
+  ink: '#1F2224',
+  inkSlate: '#525B63',
+  inkMuted: '#7B858E',
+  // Carved sculptural alabaster stone values (3D monuments)
+  stoneLit: '#EFE8DC',
+  stoneMid: '#CFC4B2',
+  stoneShadow: '#A59A89',
+  stoneDeep: '#7D7366',
+  // Coastal twilight & morning dawn mists
+  mistTop: '#394A5A',
+  mistMid: '#6D8599',
+  mistLow: '#B8C8D5',
+  dawnTop: '#D8E2E9',
+  dawnMid: '#EFF0EC',
+  dawnLow: '#F6F0E4',
+  // Translucent mist-glass overlays (3D stage whisper HUD)
+  mistGlass: 'rgba(247, 243, 234, 0.16)',
+  mistGlassStrong: 'rgba(247, 243, 234, 0.24)',
+  mistGlassBorder: 'rgba(253, 251, 247, 0.34)',
+  mistIvory: '#FAF7F0',
+  mistIvorySoft: 'rgba(250, 247, 240, 0.78)',
+  // Luminous liquid-light canals, brass clues & crimson wax
+  amber: '#F2C249',
+  amberDeep: '#C89228',
+  cyan: '#44E2D9',
+  seaGlass: '#56B8B8',
+  wax: '#B22A2A',
+  waxSoft: 'rgba(178, 42, 42, 0.14)',
+};
+
+// Signature gradient stops (Pack 1 Alabaster & Rain + preserved legacy keys).
 export const GRADIENTS = {
-  inkDepth: ['#221d17', '#16120d', '#0c0907', '#070504'],
-  warmBase: ['#221d17', '#16120d', '#0c0907', '#070504'],
-  coldBase: ['#1a1530', '#0e0b1c', '#07060f', '#040308'],
-  underBeam: ['rgba(167,139,250,0.0)', 'rgba(167,139,250,0.18)', 'rgba(103,232,249,0.10)'],
-  amberDesk: ['#d9b78b', '#c68f57', '#ab6b34'],
+  mistSky: ['#394A5A', '#566E82', '#7E96AA', '#B8C8D5'],
+  dawnMist: ['#D8E2E9', '#E9ECEB', '#F3EFE6', '#F7F3EA'],
+  galleryPaper: ['#FAF7F1', '#F7F3EA', '#F2ECE0'],
+  inkDepth: ['#394A5A', '#566E82', '#7E96AA', '#B8C8D5'],
+  warmBase: ['#FAF7F1', '#F7F3EA', '#F2ECE0'],
+  coldBase: ['#394A5A', '#536A7E', '#6D8599', '#9DB3C4'],
+  underBeam: ['rgba(68,226,217,0.0)', 'rgba(68,226,217,0.18)', 'rgba(242,194,73,0.12)'],
+  amberDesk: ['#F5D072', '#E2AE3F', '#C89228'],
 };
 
 export const CARD_STATES = {
