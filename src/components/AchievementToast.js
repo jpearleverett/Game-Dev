@@ -100,7 +100,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       style={[
         styles.wrap,
         {
-          top: topInset + 8,
+          top: topInset + 58,
           opacity,
           transform: [{ translateY }],
         },

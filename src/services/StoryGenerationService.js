@@ -257,33 +257,81 @@ export function stripOffScreenPropsFromVisualBeat(visualBeat) {
   };
 }
 
-const COHERENT_LOCATION_DIRECTIVE =
-  'SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Draw ONLY physical props inside the current room; NEVER draw off-screen or downstairs items mentioned in passing (never put an office desk inside a bar, never put a downstairs jukebox inside Ray\'s upstairs office, never put archive filing cabinets inside a cellar or street, and never spoil later rooms or unseen characters).';
+const OFFICE_CONTEXT_RE = /\b(?:above\s+tully(?:'s|\u2019s)?(?:\s+bar)?|ray(?:'s|\u2019s)?\s+office|coyle(?:'s|\u2019s)?\s+office|third-floor\s+office)\b/i;
+const ABOVE_TULLY_MENTION_RE = /\b(?:(?:his\s+|ray(?:'s|\u2019s)?\s+)?(?:third-floor\s+)?office\s+)?above\s+tully(?:'s|\u2019s)?(?:\s+bar)?\b|\btully(?:'s|\u2019s)?\s+bar\b/gi;
+const NAMED_STREET_RE = /\b((?:Callow|Tanner|Acheron|Grafton|Cutler|Pell|Corliss|Mercer|Harbor|Canal|Foundry|Station|Fulton)\s+(?:Street|Avenue|Row|Lane|Road|Way|Wharf))\b/;
+const OFFICE_ART_REPLACEMENT =
+  "Ray Coyle's cramped third-floor detective office overlooking rainy harbor cranes, wooden desk with green banker's lamp";
+const OFFICE_NEGATIVE_DIRECTIVE =
+  "Ray Coyle's cramped third-floor detective office overlooking rainy harbor cranes, wooden desk with green banker's lamp. STRICTLY NO barroom, NO bar counter, NO tavern stools, NO jukebox, NO extra floating hands or cropped limbs near bottom edges.";
 
 /**
- * Append the single-coherent-location, in-room-only & non-spoiler directive cleanly to
- * a visualBeat before sending it to Nano Banana 3 image generation (deduped so it never repeats).
+ * Whenever a visualBeat is set in Ray's office (including "ABOVE TULLY'S BAR"),
+ * strip/replace any "Tully's Bar" mention from subject/action/lighting and enforce
+ * strict office-only framing so Nano Banana 3 never renders a barroom or floating edge hands.
+ */
+export function sanitizeOfficeArtBeat(visualBeat) {
+  if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const loc = String(visualBeat.locationKey || '').trim().toLowerCase();
+  const combined = `${visualBeat.caption || ''} ${visualBeat.subject || ''} ${visualBeat.action || ''}`;
+  const isOfficeScene = loc === 'office' || OFFICE_CONTEXT_RE.test(combined);
+  if (!isOfficeScene) return visualBeat;
+
+  const replaceBarRef = (val) => {
+    if (typeof val !== 'string' || !val.trim()) return val;
+    return val
+      .replace(ABOVE_TULLY_MENTION_RE, OFFICE_ART_REPLACEMENT)
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  };
+
+  const nextSubject = replaceBarRef(visualBeat.subject);
+  const nextAction = replaceBarRef(visualBeat.action);
+  const baseLighting = String(visualBeat.lighting || '').includes('STRICTLY NO barroom')
+    ? String(visualBeat.lighting || '').trim()
+    : replaceBarRef(visualBeat.lighting);
+  const nextLighting = baseLighting && baseLighting.includes('STRICTLY NO barroom')
+    ? baseLighting
+    : baseLighting
+      ? `${baseLighting}. ${OFFICE_NEGATIVE_DIRECTIVE}`
+      : OFFICE_NEGATIVE_DIRECTIVE;
+
+  return {
+    ...visualBeat,
+    locationKey: 'office',
+    ...(visualBeat.subject !== undefined ? { subject: nextSubject } : {}),
+    ...(visualBeat.action !== undefined ? { action: nextAction } : {}),
+    lighting: nextLighting,
+  };
+}
+
+const COHERENT_LOCATION_DIRECTIVE =
+  "SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Draw ONLY physical props inside the current room; NEVER draw off-screen or downstairs items mentioned in passing (never put an office desk inside a bar, never put a downstairs jukebox inside Ray's upstairs office, never put archive filing cabinets inside a cellar or street, NO extra floating hands or cropped limbs near bottom edges, and never spoil later rooms or unseen characters).";
+
+/**
+ * Append the single-coherent-location, in-room-only, anti-barroom-office & non-spoiler
+ * directive cleanly to a visualBeat before sending it to Nano Banana 3 image generation.
  */
 export function withCoherentLocationDirective(visualBeat) {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
   const rawLighting = String(visualBeat.lighting || '').trim();
   if (rawLighting.includes('SINGLE COHERENT LOCATION ONLY')) return visualBeat;
-  const cleaned = stripOffScreenPropsFromVisualBeat(visualBeat);
-  const lighting = String(cleaned.lighting || '').trim();
+  const officeSafe = sanitizeOfficeArtBeat(stripOffScreenPropsFromVisualBeat(visualBeat));
+  const lighting = String(officeSafe.lighting || '').trim();
   return {
-    ...cleaned,
+    ...officeSafe,
     lighting: lighting ? `${lighting}. ${COHERENT_LOCATION_DIRECTIVE}` : COHERENT_LOCATION_DIRECTIVE,
   };
 }
 
 /**
  * Resolve a visualBeat's locationKey, caption, and visible characters faithfully to the scene's active setting:
- * - Strips off-screen / downstairs sensory props ("below the floorboards", "jukebox below", etc.).
+ * - Strips off-screen / downstairs sensory props and prevents ABOVE TULLY'S BAR barroom bleed.
  * - Trusts explicit caption venues FIRST (TULLY'S, CELLAR, HATCH, FULTON EXCHANGE, STOOP,
  *   STREET, GATE, ALLEY, ARCHIVE, OFFICE) so departure phrases ("stairs down from Ray's office")
  *   NEVER hijack exterior Fulton streets, Tully's Bar, or cellar hatches.
- * - Prevents Fulton Exchange cellar stairs / stoop / alley / Tully's cellar hatch from
- *   ever being mislabeled "MARDEN CIVIC ARCHIVE" or "RAY'S OFFICE".
+ * - Prevents Callow Street / named street scenes, Fulton Exchange cellar stairs / stoop / alley,
+ *   or Tully's cellar hatch from ever being mislabeled "MARDEN CIVIC ARCHIVE" or "RAY'S OFFICE".
  * - Prevents opening panel art from spoiling an unintroduced character (e.g. Margot Perrin)
  *   who has not appeared in the opening paragraph yet.
  */
@@ -314,15 +362,25 @@ export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
   }
   visualBeat = baseBeat;
 
-  // Step 1: If opening prose places Ray at Tully's Bar / cellar hatch or Fulton Exchange's
-  // cellar stairs / stoop / alley / gate (without entering Civic Archive), NEVER let
-  // it stay mislabeled as "MARDEN CIVIC ARCHIVE".
+  // Step 1: If opening prose places Ray on a named exterior street (e.g. Callow Street),
+  // at Tully's Bar / cellar hatch, or at Fulton Exchange's cellar stairs / stoop / alley / gate
+  // (without entering Civic Archive), NEVER let it stay mislabeled as "MARDEN CIVIC ARCHIVE".
   const inCivicArchiveExplicit = /\b(?:entered|stepped\s+into|inside|basement\s+of|reading\s+room\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(proseHead);
   if (
     proseHead
     && !inCivicArchiveExplicit
     && (String(visualBeat.locationKey || '').toLowerCase() === 'civic_archive' || ARCHIVE_CAPTION_RE.test(caption))
   ) {
+    const streetMatch = para1.replace(DEPARTURE_CLAUSE_RE, ' ').match(NAMED_STREET_RE);
+    if (streetMatch && !/\b(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(para1.replace(DEPARTURE_CLAUSE_RE, ' '))) {
+      const streetUpper = streetMatch[1].toUpperCase();
+      let nextCaption = caption;
+      if (ARCHIVE_CAPTION_RE.test(caption)) {
+        const tsPrefix = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
+        nextCaption = tsPrefix ? `${tsPrefix[1]}${streetUpper}` : caption.replace(ARCHIVE_CAPTION_RE, streetUpper);
+      }
+      return { ...visualBeat, locationKey: 'threshold_rain', caption: nextCaption };
+    }
     if (TULLY_OR_CELLAR_PROSE_RE.test(proseHead) && !/\bfulton\s+exchange\b/i.test(proseHead)) {
       const targetDisplay = /\bcellar|hatch|basement\b/i.test(proseHead) ? "TULLY'S CELLAR" : "TULLY'S BAR";
       let nextCaption = caption;
@@ -345,9 +403,12 @@ export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
     }
   }
 
-  // Step 2: Trust an explicit caption venue FIRST (preventing "RAY'S OFFICE" or "MARDEN CIVIC ARCHIVE"
-  // plates from rendering under a Tully's Bar, Cellar, Fulton Exchange, or Street caption).
+  // Step 2: Trust an explicit caption venue FIRST (checking "ABOVE TULLY'S BAR" as Ray's office
+  // BEFORE generic "TULLY'S" so Ray's upstairs office never pulls Tully's Bar artwork).
   if (caption) {
+    if (OFFICE_CONTEXT_RE.test(caption)) {
+      return sanitizeOfficeArtBeat({ ...visualBeat, locationKey: 'office' });
+    }
     if (/\btully(?:'s|\u2019s)?\b|\bcellar\s+hatch\b|\bback\s+booth\b|\bbarroom\b/i.test(caption)) {
       return visualBeat.locationKey === 'tullys_bar' ? visualBeat : { ...visualBeat, locationKey: 'tullys_bar' };
     }
@@ -368,7 +429,9 @@ export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
   // Step 3: For generic exterior plates whose caption/subject describes an indoor spot
   // (without an exterior street caption), route cleanly to the matching indoor plate.
   const loc = String(visualBeat.locationKey || '').trim().toLowerCase();
-  if (loc && !EXTERIOR_KEYS.has(loc)) return visualBeat;
+  if (loc && !EXTERIOR_KEYS.has(loc)) {
+    return loc === 'office' ? sanitizeOfficeArtBeat(visualBeat) : visualBeat;
+  }
 
   const probe = `${caption} ${visualBeat.subject || ''} ${visualBeat.action || ''}`
     .replace(DEPARTURE_CLAUSE_RE, ' ')

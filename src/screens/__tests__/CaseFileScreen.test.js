@@ -541,11 +541,12 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper with ZERO Under-Map jargon
+    // Fresh Screen 3: 1 crisp line top hint (zero orphan wrap) + SCENE 1 OF 3 · UNDER-MAP AHEAD beat pill
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('◆ Tap colored phrases to gather clues & tactical tools');
-    expect(getAllText(tree).join(' ')).not.toContain('Under-Map');
+    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools');
+    expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
+    expect(getAllText(tree)).toContain('SCENE 1 OF 3 · UNDER\u2011MAP AHEAD');
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
@@ -581,7 +582,7 @@ describe('CaseFileScreen', () => {
     );
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(38);
 
-    // Tapping a pill before entering grid renders floating absolute popover with 44x44 close button & plain-English copy
+    // Tapping a pill renders floating absolute popover with 44x44 close button & unified Crimson Drift copy
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
     act(() => {
       purgePill.props.onPress();
@@ -589,7 +590,7 @@ describe('CaseFileScreen', () => {
     const popoverNode = tree.root.findByProps({ testID: 'undermap-tool-popover' });
     expect(StyleSheet.flatten(popoverNode.props.style).position).toBe('absolute');
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
-    expect(tooltipNode.props.children).toContain('PURGE · Cleanses red rival ink or rescues a claimed clue.');
+    expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a claimed landmark.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
     const closePreviewBtn = findButton(tree, 'Close tool preview');
     const closePreviewStyle = StyleSheet.flatten(
@@ -639,7 +640,7 @@ describe('CaseFileScreen', () => {
       });
     });
     expect(
-      getAllText(tree).some((t) => t.includes('✦ Tools ready for the grid · tap to preview')),
+      getAllText(tree).some((t) => t.includes('✦ Tools ready for The Under\u2011Map · tap to preview')),
     ).toBe(true);
 
     act(() => tree.unmount());
@@ -1350,8 +1351,9 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
-    // True floating overlay (ZERO 40px flex layout shift!)
+    // True floating overlay docked below top header (ZERO 40px flex shift & never overlaps < DESK / ? / UNDO!)
     expect(wrapStyle.position).toBe('absolute');
+    expect(wrapStyle.top).toBeGreaterThanOrEqual(58);
     expect(wrapStyle.left).toBe(16);
     expect(wrapStyle.right).toBe(16);
     expect(wrapStyle.zIndex).toBe(1000);

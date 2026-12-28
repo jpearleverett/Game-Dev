@@ -436,6 +436,31 @@ describe('StoryGenerationService path-scoped context', () => {
     expect(officeBeat.subject).not.toMatch(/jukebox|floorboards|downstairs/i);
     expect(officeBeat.action).not.toMatch(/street below/i);
     expect(officeBeat.lighting).toContain('Draw ONLY physical props inside the current room');
+    expect(officeBeat.lighting).toContain('STRICTLY NO barroom');
+    expect(officeBeat.lighting).toContain('NO extra floating hands or cropped limbs near bottom edges');
+
+    // ABOVE TULLY'S BAR replaces Tully's Bar in subject/action and resolves locationKey to office
+    const aboveTully = withCoherentLocationDirective(
+      ensureIndoorVisualBeat({
+        locationKey: 'tullys_bar',
+        caption: "5:04 PM, OFFICE ABOVE TULLY'S BAR",
+        subject: "Ray pacing above Tully's Bar beside the window",
+        action: "glancing down toward Tully's Bar while opening the file",
+        lighting: 'sodium rain glare',
+      }),
+    );
+    expect(aboveTully.locationKey).toBe('office');
+    expect(aboveTully.subject).not.toMatch(/Tully's Bar/i);
+    expect(aboveTully.action).not.toMatch(/Tully's Bar/i);
+    expect(aboveTully.lighting).toContain('STRICTLY NO barroom');
+
+    // Callow Street scene never stays mislabeled MARDEN CIVIC ARCHIVE
+    const callowBeat = ensureIndoorVisualBeat(
+      { locationKey: 'civic_archive', caption: '6:14 PM, MARDEN CIVIC ARCHIVE' },
+      'Ray stood on Callow Street in the cold drizzle, watching the sodium lamp flicker across the wet pavement.',
+    );
+    expect(callowBeat.locationKey).toBe('threshold_rain');
+    expect(callowBeat.caption).toBe('6:14 PM, CALLOW STREET');
   });
 });
 

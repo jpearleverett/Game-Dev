@@ -185,8 +185,8 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/NEVER contradict confirmed mapped truths/i);
     expect(sys).toMatch(/NEVER write templated formulas like "X is what wakes Y"/i);
     expect(sys).toMatch(/NEVER paste raw capitalized clue titles verbatim mid-sentence/i);
-    expect(sys).toMatch(/NEVER write trivial prankster/i);
-    expect(sys).toMatch(/EXACT physical location where Ray stands in paragraph 1/i);
+    expect(sys).toMatch(/prankster, overdue-tab, or clerical-error/i);
+    expect(sys).toMatch(/bind every "visualBeat\.caption"/i);
     expect(sys).toMatch(/SINGLE COHERENT LOCATION/i);
     expect(sys).toMatch(/NEVER paste raw metadata clue-label strings/i);
     expect(sys).toMatch(/METHODICAL or OBSERVANT, NEVER BOLD/i);
@@ -195,6 +195,9 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/Same-day elapsed-time phrasing/i);
     expect(sys).toMatch(/Non-spoiler opening beat & Scene 2 prop focus/i);
     expect(sys).toMatch(/Draw ONLY physical props inside the current room/i);
+    expect(sys).toMatch(/equally plausible, noir-grounded detective hypotheses/i);
+    expect(sys).toMatch(/NEVER render extra floating hands or cropped limbs/i);
+    expect(sys).toMatch(/CALLOW STREET/i);
     expect(sys).toMatch(/never attach an unrelated date-stamp truth/i);
     expect(sys).toMatch(/never repeat a "deduction\.options\[\]\.reaction"/i);
     expect(sys).toMatch(/deduction \(optional\)/i);

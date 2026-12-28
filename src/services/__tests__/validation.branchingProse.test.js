@@ -520,5 +520,27 @@ describe('branching narrative prose cleaning', () => {
 
     const sheetRel = groundedRels.find((r) => r.aLabel === 'Sheet Nineteen' || r.bLabel === 'Sheet Nineteen');
     expect(sheetRel.revelation).not.toBe(deductionReply);
+
+    // Dangling phrase snap, strict 1-highlight-per-clue dedupe, and Callow Street caption rebind
+    const wave11Seg = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'Ray paused along Callow Street in the mist, checking the blank slot beside a tiny brass notch. He noted November 28th on the margin and repeated November 28th aloud.',
+        details: [
+          { phrase: 'blank slot beside a tiny', note: 'Cut cleanly.', kind: 'place', evidenceCard: 'Blank Slot' },
+          { phrase: 'November 28th', note: 'Future date.', kind: 'phenomenon', evidenceCard: 'November 28th' },
+          { phrase: 'November 28th', note: 'Duplicate mention.', kind: 'phenomenon', evidenceCard: 'November 28th' },
+        ],
+        visualBeat: {
+          locationKey: 'civic_archive',
+          caption: '6:14 PM, MARDEN CIVIC ARCHIVE',
+        },
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+    expect(wave11Seg.opening.details).toHaveLength(2);
+    expect(wave11Seg.opening.details[0].phrase).toBe('blank slot beside a tiny brass notch');
+    expect(wave11Seg.opening.visualBeat.locationKey).toBe('threshold_rain');
+    expect(wave11Seg.opening.visualBeat.caption).toBe('6:14 PM, CALLOW STREET');
   });
 });

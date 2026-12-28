@@ -275,19 +275,67 @@ class ValidationMethods {
     };
 
     const cleanPhrase = (t) => this._cleanBranchingProse(t, { ensureTerminalPunctuation: false });
+    const TRAILING_DANGLING_RE = /\b(?:a|an|the|tiny|small|old|new|thin|cold|warm|dark|wet|pale|red|black|white|gray|fresh|dry|heavy|empty|narrow|broken|torn|missing|faint|sharp|loose|single|double|brass|iron|steel|silver|copper|bronze|chalk|wax|ink|stone|glass|paper|wooden|brick|leather|beside|near|from|with|into|onto|of|on|in|at|by|for|to|their|his|her)$/i;
+    const snapDetailPhrase = (phrase, proseText) => {
+      const raw = String(phrase || '').trim();
+      if (!raw || typeof proseText !== 'string' || !proseText) return raw;
+      if (!TRAILING_DANGLING_RE.test(raw)) return raw;
+      // Locate verbatim in prose and extend smoothly by 1-2 noun words up to punctuation
+      const idx = proseText.toLowerCase().indexOf(raw.toLowerCase());
+      if (idx >= 0) {
+        const after = proseText.slice(idx + raw.length);
+        const nounExt = after.match(/^(\s+[a-zA-Z0-9'-]+(?:\s+[a-zA-Z0-9'-]+)?)/);
+        if (nounExt) {
+          const words = nounExt[1].trim().split(/\s+/);
+          // Take first word if it completes the noun, or 2 words if first is another modifier
+          const ext = TRAILING_DANGLING_RE.test(words[0]) && words[1]
+            ? `${words[0]} ${words[1]}`
+            : words[0];
+          const candidate = `${proseText.slice(idx, idx + raw.length)} ${ext}`.replace(/[.,;:!?]+$/, '').trim();
+          if (candidate.split(/\s+/).length <= 7 && !TRAILING_DANGLING_RE.test(candidate)) {
+            return candidate;
+          }
+        }
+      }
+      // Fallback: trim dangling trailing modifiers back to the preceding complete noun
+      const trimmedWords = raw.split(/\s+/);
+      while (trimmedWords.length > 2 && TRAILING_DANGLING_RE.test(trimmedWords[trimmedWords.length - 1])) {
+        trimmedWords.pop();
+      }
+      return trimmedWords.join(' ');
+    };
+
     // A detail's `phrase` is looked up verbatim in the cleaned prose, so it has
-    // to be cleaned identically (without forcing a trailing period) or the reader
-    // can never highlight it.
-    const cleanDetails = (details) => (Array.isArray(details)
-      ? details.map((d) => {
-        if (!d || typeof d !== 'object') return d;
-        const nextPhrase = typeof d.phrase === 'string' ? cleanPhrase(d.phrase) : d.phrase;
+    // to be cleaned identically (without forcing a trailing period), snapped to a
+    // complete noun phrase, and strictly deduplicated (1 highlight per clue per scene).
+    const cleanDetails = (details, segmentProse = '') => {
+      if (!Array.isArray(details)) return details;
+      const seenPhrases = new Set();
+      const seenCards = new Set();
+      const out = [];
+      for (const d of details) {
+        if (!d || typeof d !== 'object') continue;
+        const cleanedPhrase = typeof d.phrase === 'string' ? cleanPhrase(d.phrase) : d.phrase;
+        const snappedPhrase = typeof cleanedPhrase === 'string'
+          ? snapDetailPhrase(cleanedPhrase, segmentProse)
+          : cleanedPhrase;
         const nextCard = typeof d.evidenceCard === 'string' && d.evidenceCard.trim()
           ? this._titleCaseIfLowercase(d.evidenceCard)
           : d.evidenceCard;
-        return { ...d, phrase: nextPhrase, ...(nextCard !== undefined ? { evidenceCard: nextCard } : {}) };
-      })
-      : details);
+        const phraseKey = String(snappedPhrase || '').trim().toLowerCase();
+        const cardKey = String(nextCard || '').trim().toLowerCase();
+        if (phraseKey && seenPhrases.has(phraseKey)) continue;
+        if (cardKey && seenCards.has(cardKey)) continue;
+        if (phraseKey) seenPhrases.add(phraseKey);
+        if (cardKey) seenCards.add(cardKey);
+        out.push({
+          ...d,
+          phrase: snappedPhrase,
+          ...(nextCard !== undefined ? { evidenceCard: nextCard } : {}),
+        });
+      }
+      return out;
+    };
     const cleanSegment = (t, cleanedDetails) => {
       const base = this._cleanBranchingProse(t, { ensureTerminalPunctuation: true });
       return this._repairClueSpanBoundaries(base, cleanedDetails);
@@ -299,7 +347,8 @@ class ValidationMethods {
     );
 
     // Clean the shared opening prose (preserving paragraph structure) and visualBeat.
-    const openingDetails = cleanDetails(branchingNarrative.opening?.details);
+    const openingBase = this._cleanBranchingProse(branchingNarrative.opening?.text, { ensureTerminalPunctuation: true });
+    const openingDetails = cleanDetails(branchingNarrative.opening?.details, openingBase);
     const openingText = cleanSegment(branchingNarrative.opening?.text, openingDetails);
     const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat, openingText);
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
@@ -314,7 +363,10 @@ class ValidationMethods {
     const firstChoice = branchingNarrative.firstChoice || {};
     const firstOptions = Array.isArray(firstChoice.options) ? firstChoice.options : [];
     const normalizedFirstOptions = firstOptions.map((opt, idx) => {
-      const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details) : undefined;
+      const respBase = typeof opt?.response === 'string'
+        ? this._cleanBranchingProse(opt.response, { ensureTerminalPunctuation: true })
+        : '';
+      const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase) : undefined;
       const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
       const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
       return {
@@ -331,7 +383,10 @@ class ValidationMethods {
       const afterChoice = normalizeFirstKey(sc?.afterChoice, scIdx);
       const options = Array.isArray(sc?.options) ? sc.options : [];
       const normalizedOptions = options.map((opt, optIdx) => {
-        const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details) : undefined;
+        const respBase = typeof opt?.response === 'string'
+          ? this._cleanBranchingProse(opt.response, { ensureTerminalPunctuation: true })
+          : '';
+        const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase) : undefined;
         const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
         const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
         return {
@@ -1727,6 +1782,27 @@ class ValidationMethods {
     );
     const captionMatchedSpec = SETTING_SPECS.find((s) => s.captionRe.test(captionWithoutRelative)) || null;
     const captionIsExteriorStreet = /\b(?:street|alley|stoop|gate|curb|dock|pier|lot|rain)\b/i.test(captionWithoutRelative);
+
+    // If paragraph 1 places Ray on a named exterior street (e.g. Callow Street) without entering
+    // Civic Archive, never leave a stale MARDEN CIVIC ARCHIVE caption attached to the scene.
+    const namedStreetMatch = openingSlice.match(/\b((?:Callow|Tanner|Acheron|Grafton|Cutler|Pell|Corliss|Mercer|Harbor|Canal|Foundry|Station)\s+(?:Street|Avenue|Row|Lane|Road|Way|Wharf))\b/);
+    const explicitArchiveEntry = /\b(?:entered|stepped\s+into|inside|reading\s+room\s+of|basement\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(openingSlice);
+    if (
+      namedStreetMatch
+      && !explicitArchiveEntry
+      && (visualBeat.locationKey === 'civic_archive' || captionMatchedSpec?.key === 'civic_archive')
+    ) {
+      const streetUpper = namedStreetMatch[1].toUpperCase();
+      const tsPrefixMatch = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
+      const nextCaption = captionMatchedSpec
+        ? (tsPrefixMatch ? `${tsPrefixMatch[1]}${streetUpper}` : caption.replace(captionMatchedSpec.captionRe, streetUpper))
+        : caption;
+      return {
+        ...visualBeat,
+        locationKey: 'threshold_rain',
+        caption: nextCaption,
+      };
+    }
 
     const matchedProseSpecs = SETTING_SPECS.filter((s) => s.proseRe.test(openingSlice));
     if (matchedProseSpecs.length !== 1) return visualBeat;

@@ -118,7 +118,7 @@ export default function UnderMapBoard({
     return () => loop.stop();
   }, [pulse, reducedMotion]);
 
-  // Crisp 320ms circuit-lock / rival-contained kinetic gold burst
+  // Crisp 350ms circuit-lock / rival-contained luminous gold burst
   useEffect(() => {
     if (!lockedPulsePairId && !containedPulse) {
       lockBurst.setValue(0);
@@ -130,8 +130,8 @@ export default function UnderMapBoard({
     }
     lockBurst.setValue(0);
     const anim = Animated.sequence([
-      Animated.timing(lockBurst, { toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(lockBurst, { toValue: 0, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      Animated.timing(lockBurst, { toValue: 1, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(lockBurst, { toValue: 0, duration: 190, easing: Easing.in(Easing.quad), useNativeDriver: true }),
     ]);
     anim.start();
     return () => anim.stop();
@@ -359,21 +359,45 @@ export default function UnderMapBoard({
     return Object.values(byKey);
   }, [effectiveTelegraph?.projectedThawSteps, telegraph?.projectedThawSteps, telegraphStepByKey]);
 
+  // Apply solid Red Square Outline STRICTLY to landmarks targeted on the next lock (step 1 or 2), NEVER distant 3+ step landmarks!
   const threatenedPairIds = useMemo(() => {
     const set = new Set();
-    if (effectiveTelegraph?.threatenedPairId) set.add(effectiveTelegraph.threatenedPairId);
-    if (effectiveTelegraph?.threatensPairId) set.add(effectiveTelegraph.threatensPairId);
-    (effectiveTelegraph?.threatenedPairIds || []).forEach((pid) => {
-      if (pid) set.add(pid);
-    });
-    (effectiveTelegraph?.breachTelegraphs || []).forEach((bt) => {
-      if (bt && !bt.stunned && bt.targetPairId) set.add(bt.targetPairId);
-    });
+    if (effectiveTelegraph?.willClaimPairId) set.add(effectiveTelegraph.willClaimPairId);
     telegraphSteps.forEach((s) => {
-      if (s.willClaimPairId) set.add(s.willClaimPairId);
+      if ((s.order === 1 || s.order === 2) && s.willClaimPairId) {
+        set.add(s.willClaimPairId);
+      }
     });
     return set;
-  }, [effectiveTelegraph, telegraphSteps]);
+  }, [effectiveTelegraph?.willClaimPairId, telegraphSteps]);
+
+  const validDraftNeighbors = useMemo(() => {
+    if (!draft || !Array.isArray(draft.path) || draft.path.length < 1 || activeTool) return [];
+    const tip = draft.path[draft.path.length - 1];
+    const activePair = pairById[draft.pairId];
+    if (!tip || !activePair) return [];
+    const inDraft = new Set(draft.path.map((pt) => cellKey(pt.r, pt.c)));
+    const lockedOcc = new Set();
+    Object.values(lockedPaths || {}).forEach((pts) => {
+      (pts || []).forEach((pt) => lockedOcc.add(cellKey(pt.r, pt.c)));
+    });
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const out = [];
+    for (const [dr, dc] of dirs) {
+      const nr = tip.r + dr;
+      const nc = tip.c + dc;
+      if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+      const nk = cellKey(nr, nc);
+      if (inDraft.has(nk)) continue;
+      const cellType = cells?.[nr]?.[nc];
+      if (cellType === CELL.BLOCKED || cellType === CELL.BREACH || cellType === CELL.CRIMSON) continue;
+      const anchor = getAnchorAt(puzzle, nr, nc);
+      if (anchor && anchor.pair.pairId !== draft.pairId) continue;
+      if (lockedOcc.has(nk) && !bridges?.[nk]) continue;
+      out.push({ r: nr, c: nc, key: nk, color: activePair.color, isTarget: Boolean(anchor && anchor.pair.pairId === draft.pairId) });
+    }
+    return out;
+  }, [activeTool, bridges, cells, draft, lockedPaths, pairById, puzzle, size]);
 
   const dangerLandmarkKeySet = useMemo(() => {
     const set = new Set();
@@ -972,30 +996,76 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Crisp Active Trace Tip Scale-Pop Ring */}
+            {/* Tap-to-Trace Anticipation: Glowing Anchor Halo + Valid Neighbor Step Dots + Tip Scale-Pop */}
             {draft && Array.isArray(draft.path) && draft.path.length >= 1 ? (() => {
+              const startPt = draft.path[0];
               const tip = draft.path[draft.path.length - 1];
               const tipPair = pairById[draft.pairId];
               if (!tip || !tipPair) return null;
+              const haloSize = Math.round(medallionSize + 10);
               const popSize = Math.max(18, Math.round(cellSize * 0.42));
+              const startCx = (startPt.c + 0.5) * cellSize;
+              const startCy = (startPt.r + 0.5) * cellSize;
               const cx = (tip.c + 0.5) * cellSize;
               const cy = (tip.r + 0.5) * cellSize;
               return (
-                <Animated.View
-                  testID="draft-tip-pop"
-                  style={[
-                    styles.draftTipPopRing,
-                    {
-                      width: popSize,
-                      height: popSize,
-                      borderRadius: popSize / 2,
-                      left: cx - popSize / 2,
-                      top: cy - popSize / 2,
-                      borderColor: tipPair.color,
-                      transform: [{ scale: draftTipPop }],
-                    },
-                  ]}
-                />
+                <>
+                  <Animated.View
+                    testID="draft-anchor-halo"
+                    style={[
+                      styles.draftAnchorHalo,
+                      {
+                        width: haloSize,
+                        height: haloSize,
+                        borderRadius: haloSize / 2,
+                        left: startCx - haloSize / 2,
+                        top: startCy - haloSize / 2,
+                        borderColor: tipPair.color,
+                        backgroundColor: `${tipPair.color}24`,
+                        opacity: targetPulseOpacity,
+                      },
+                    ]}
+                  />
+                  {validDraftNeighbors.map((nb) => {
+                    const dotSize = nb.isTarget ? Math.max(16, Math.round(cellSize * 0.36)) : Math.max(11, Math.round(cellSize * 0.24));
+                    const nx = (nb.c + 0.5) * cellSize;
+                    const ny = (nb.r + 0.5) * cellSize;
+                    return (
+                      <Animated.View
+                        key={`nb-${nb.key}`}
+                        testID={`valid-neighbor-dot-${nb.r}-${nb.c}`}
+                        style={[
+                          styles.validNeighborDot,
+                          {
+                            width: dotSize,
+                            height: dotSize,
+                            borderRadius: dotSize / 2,
+                            left: nx - dotSize / 2,
+                            top: ny - dotSize / 2,
+                            borderColor: nb.color,
+                            backgroundColor: nb.isTarget ? `${nb.color}55` : `${nb.color}38`,
+                            opacity: targetPulseOpacity,
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                  <Animated.View
+                    testID="draft-tip-pop"
+                    style={[
+                      styles.draftTipPopRing,
+                      {
+                        width: popSize,
+                        height: popSize,
+                        borderRadius: popSize / 2,
+                        left: cx - popSize / 2,
+                        top: cy - popSize / 2,
+                        borderColor: tipPair.color,
+                        transform: [{ scale: draftTipPop }],
+                      },
+                    ]}
+                  />
+                </>
               );
             })() : null}
 
@@ -1453,6 +1523,14 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 4,
+  },
+  draftAnchorHalo: {
+    position: 'absolute',
+    borderWidth: 2.5,
+  },
+  validNeighborDot: {
+    position: 'absolute',
+    borderWidth: 1.5,
   },
   draftTipPopRing: {
     position: 'absolute',

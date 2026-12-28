@@ -326,7 +326,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 4, 4)).toBeTruthy();
   });
 
-  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with tappable ★ GOLD · 0/2 USED tooltip and Part B BREACH CUT + RELAY SURGE chips', () => {
+  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with 4/LOCK · 2 BREACHES alert, tappable ★ GOLD · 0 USED tooltip, and Part B chips', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: true, caseNumber: '001B' },
       gameOverrides: {
@@ -339,15 +339,16 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 5, 5)).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('001·B');
+    expect(texts).toContain('4/LOCK · 2 BREACHES');
     const parTracker = tree.root.findByProps({ testID: 'hud-par-tracker' });
     expect(parTracker).toBeTruthy();
-    expect(texts).toContain('★ GOLD · 0/2 USED');
-    // Tapping ★ GOLD · 0/2 USED reveals inline Gold criteria tooltip!
+    expect(texts).toContain('★ GOLD · 0 USED');
+    // Tapping ★ GOLD · 0 USED reveals inline Gold criteria tooltip!
     act(() => {
       parTracker.props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'gold-par-tooltip' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('★ Gold Mastery: lock all pairs with 0 claims, 0 Undos, and <= 2 tools.');
+    expect(getAllText(tree)).toContain('★ Gold Mastery: 0 Landmark Claims · 0 Undos (spend earned Clue Tools freely!).');
     expect(texts).toContain('0/4');
     expect(texts).toContain('06');
     // Part B Choice 1A -> BREACH CUT + Choice 2A -> RELAY SURGE rendered cleanly!
@@ -483,7 +484,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'primer-gold-criteria' })).toBeTruthy();
     const texts = getAllText(tree);
-    expect(texts).toContain('★ GOLD MASTERY: ≤ 1 tool · 0 Claims · 0 Undos');
+    expect(texts).toContain('★ GOLD MASTERY: 0 Landmark Claims · 0 Undos');
     expect(texts).toContain('Trace Lines');
     expect(texts).toContain('Crimson Drift');
     expect(
@@ -503,7 +504,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findAllByProps({ testID: 'undermap-primer-overlay' })).toHaveLength(0);
   });
 
-  test('opens compact unclipped Tactical Legend modal with Red Square Outline, Dashed Amber Ring, Signal Relay freeze cooldown, and ★ Gold Mastery & Tool Caps', () => {
+  test('opens compact unclipped Tactical Legend modal with Red Square Outline, Dashed Amber Ring, Signal Relay freeze/purge cooldown, and ★ Gold Mastery & Tool Caps', () => {
     const { tree } = mountUnderMap();
 
     act(() => {
@@ -527,11 +528,15 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).toContain('Within 2 steps of Crimson. Defend soon!');
     expect(texts).toContain('Barricade');
     expect(texts).toContain('Signal Relay (+1 Clue Tool)');
-    expect(texts.some((t) => t.includes("Freeze cools down 1 lock and won't self-refund on the same turn"))).toBe(true);
+    expect(
+      texts.some((t) => t.includes("Freeze & Purge breach-stun cool down 1 lock and won't self-refund on the same turn")),
+    ).toBe(true);
     expect(texts).toContain('Bridge Overpass');
     expect(tree.root.findByProps({ testID: 'legend-gold-caps-row' })).toBeTruthy();
     expect(texts).toContain('★ Gold Mastery & Tool Caps');
-    expect(texts.some((t) => t.includes('max 3 charges/tool') && t.includes('No-Tool Purist = 0 tools'))).toBe(true);
+    expect(
+      texts.some((t) => t.includes('0 Landmark Claims and 0 Undos') && t.includes('max 3 charges/tool') && t.includes('No-Tool Purist = 0 tools')),
+    ).toBe(true);
     expect(texts).toContain('BRIDGE');
     expect(texts).toContain('CLEAR');
     expect(texts).toContain('FREEZE');
@@ -691,14 +696,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       jest.advanceTimersByTime(300);
     });
 
-    // Over-par tool clear (2 tools on 5x5 where Par = 1) displays ✓ CASE SEALED + 3-check Gold breakdown!
+    // 2-tool 0-claim 0-undo run now awards ★ GOLD MASTERY (Tool-vs-Gold paradox resolved!) with strict pairId truth binding!
     const summaryTexts = getAllText(tree);
-    expect(summaryTexts).toContain('2/1 USED · PAR 1');
-    expect(summaryTexts).toContain('✓ CASE SEALED');
-    expect(summaryTexts).not.toContain('★ GOLD MASTERY');
-    expect(summaryTexts).toContain('2 TOOLS · 0 UNDOS · PAR 1');
-    expect(tree.root.findByProps({ testID: 'gold-breakdown-strip' })).toBeTruthy();
-    expect(summaryTexts).toContain('✓ 0 Undos  ·  ✗ 2/1 Par  ·  ✓ 0 Claims');
+    expect(summaryTexts).toContain('★ GOLD · 2 USED');
+    expect(summaryTexts).toContain('★ GOLD MASTERY');
+    expect(summaryTexts).toContain('0 LANDMARK CLAIMS · 0 UNDOS · 2 TOOLS');
+    expect(tree.root.findByProps({ testID: 'descent-summary-card' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'summary-truth-pair-A' })).toBeTruthy();
     expect(summaryTexts.some((t) => t.includes('✦ ✦'))).toBe(false);
     expect(summaryTexts).toContain('↓ Scroll for all truths');
     expect(summaryTexts).toContain('Continue Story →');
@@ -738,12 +742,12 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('undermap_active_story_001A');
     expect(game.recordUnderMapDescent).toHaveBeenCalledWith(
-      expect.objectContaining({ caseNumber: '001A', goldMastery: false, hadMisstep: true, used: true }),
+      expect.objectContaining({ caseNumber: '001A', goldMastery: true, hadMisstep: false, used: true }),
     );
     expect(navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '001B' });
   });
 
-  test('shows "Skip remaining ›" consistently once >= 1 pair is locked, and DescentHold Return to Desk navigates cleanly', async () => {
+  test('shows "Skip remaining ›" with inline confirmation strip once >= 1 pair is locked, and DescentHold Return to Desk navigates cleanly', async () => {
     const pendingPromise = new Promise(() => {});
     const { tree, game, navigation } = mountUnderMap({
       gameOverrides: {
@@ -762,17 +766,32 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     // At 0 locked: Skip remaining stays hidden
     expect(getAllText(tree)).not.toContain('Skip remaining ›');
 
-    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · 1/1 USED AND "Skip remaining ›" appears!
+    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · 1 USED AND "Skip remaining ›" appears!
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });
     tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
     const midTexts = getAllText(tree);
-    expect(midTexts).toContain('★ GOLD · 1/1 USED');
+    expect(midTexts).toContain('★ GOLD · 1 USED');
     expect(midTexts).toContain('Skip remaining ›');
 
+    // Tapping Skip remaining opens inline confirmation strip first (Cancel keeps playing!)
     act(() => {
-      findButton(tree, 'Continue Story').props.onPress();
+      tree.root.findByProps({ testID: 'skip-remaining-btn' }).props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'skip-confirm-bar' })).toBeTruthy();
+    expect(getAllText(tree)).toContain("Skip remaining pairs? Unlinked pairs won't surface truths or Gold Mastery.");
+    act(() => {
+      findButton(tree, 'Cancel skip remaining').props.onPress();
+    });
+    expect(tree.root.findAllByProps({ testID: 'skip-confirm-bar' })).toHaveLength(0);
+
+    // Re-open and confirm Skip Now -> DescentHold opens!
+    act(() => {
+      tree.root.findByProps({ testID: 'skip-remaining-btn' }).props.onPress();
+    });
+    act(() => {
+      tree.root.findByProps({ testID: 'confirm-skip-remaining-btn' }).props.onPress();
     });
 
     expect(tree.root.findByProps({ testID: 'descent-hold-overlay' })).toBeTruthy();
@@ -838,7 +857,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
 
     const summaryTexts = getAllText(tree);
     expect(summaryTexts).toContain('★ GOLD MASTERY');
-    expect(summaryTexts).toContain('0/1 PAR TOOLS · 0 UNDOS');
+    expect(summaryTexts).toContain('0 LANDMARK CLAIMS · 0 UNDOS · 0 TOOLS');
     expect(tree.root.findByProps({ testID: 'purist-bonus-pill' })).toBeTruthy();
     expect(summaryTexts).toContain('NO-TOOL PURIST · 0 CLUE TOOLS USED');
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_pure_mastery_count_v1', '1');
@@ -1324,11 +1343,16 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     ).toBe(true);
   });
 
-  test('CLEAR shatters barricade with callout and Fast-Seal Final Pair seals remaining pair cleanly for ★ GOLD MASTERY once rival is contained', () => {
+  test('CLEAR shatters barricade with callout, tap-to-trace shows halo & neighbor dots, and Fast-Seal Final Pair seals cleanly for ★ GOLD MASTERY + UNDER PAR', () => {
     const { tree } = mountUnderMap();
-    // Signature 001A 5x5: Lock Pair A -> CLEAR barricade (3,2) -> Lock Pair C containment wall -> Fast-Seal Final Pair!
+    // Start tap-to-trace on Pair A (1,0) -> glowing anchor halo & valid neighbor step dots appear!
+    act(() => {
+      findCell(tree, 1, 0).props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'draft-anchor-halo' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'valid-neighbor-dot-1-1' })).toBeTruthy();
+    // Complete Pair A cleanly!
     tapPath(tree, [
-      { r: 1, c: 0 },
       { r: 1, c: 1 },
       { r: 1, c: 2 },
       { r: 1, c: 3 },
@@ -1365,11 +1389,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       fastSealBtn.props.onPress();
     });
     act(() => {
-      jest.advanceTimersByTime(260);
+      jest.advanceTimersByTime(100);
     });
     const summaryTexts = getAllText(tree);
     expect(summaryTexts).toContain('★ GOLD MASTERY');
-    expect(summaryTexts).toContain('1/1 PAR TOOLS · 0 UNDOS');
+    expect(summaryTexts).toContain('0 LANDMARK CLAIMS · 0 UNDOS · 1 TOOL');
+    expect(tree.root.findByProps({ testID: 'under-par-bonus-pill' })).toBeTruthy();
+    expect(summaryTexts).toContain('✦ UNDER PAR · 1/1 TOOL');
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('dead_letters_case_mastery_v1', expect.any(String));
   });
 

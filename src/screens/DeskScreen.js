@@ -226,32 +226,63 @@ function readSyncDailyBonusConsumedToday(dateKey) {
   return false;
 }
 
-function readSyncDailyCompletedToday(dateKey) {
-  const key = String(dateKey || '').trim();
-  if (!key) return false;
-  const hasKey = (arr) => Array.isArray(arr) && arr.some((d) => String(d || '').trim() === key);
+function readSyncDailyCompletedDates() {
+  const out = new Set();
+  const addList = (arr) => {
+    if (Array.isArray(arr)) {
+      arr.forEach((d) => {
+        const clean = String(d || '').trim();
+        if (clean) out.add(clean);
+      });
+    }
+  };
   try {
-    if (hasKey(globalThis?.__DEAD_LETTERS_DAILY_DATES__)) return true;
+    addList(globalThis?.__DEAD_LETTERS_DAILY_DATES__);
   } catch (_e) {
     // Ignore unavailable global
   }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const raw = window.localStorage.getItem(DAILY_COMPLETED_DATES_KEY);
-      if (raw && hasKey(JSON.parse(raw))) return true;
+      if (raw) addList(JSON.parse(raw));
     }
   } catch (_e) {
     // Ignore restricted/malformed storage
   }
-  return false;
+  return Array.from(out);
+}
+
+function readSyncDailyCompletedToday(dateKey) {
+  const key = String(dateKey || '').trim();
+  if (!key) return false;
+  return readSyncDailyCompletedDates().includes(key);
 }
 
 const FALLBACK_DAILY_MODIFIERS = [
-  { id: 'high_tide', label: 'HIGH TIDE · 2 SIGNAL RELAYS' },
-  { id: 'iron_fog', label: 'IRON FOG · +2 BARRICADES · +1 CLEAR' },
-  { id: 'dual_surge', label: 'DUAL SURGE · 3-TILE SURGE · +1 FREEZE' },
-  { id: 'crossing_night', label: 'CROSSING NIGHT · +1 BRIDGE' },
+  { id: 'crossing_night', label: 'CROSSING NIGHT · +1 BRIDGE · EXTRA CROSSINGS' },
+  { id: 'iron_blockade', label: 'IRON BLOCKADE · +1 CLEAR · EXTRA BARRICADES' },
+  { id: 'cold_snap', label: 'COLD SNAP · +1 FREEZE · TWIN SURGE' },
+  { id: 'relay_surge', label: 'RELAY SURGE · RELAYS RECHARGE +2' },
 ];
+
+function extractClockTimeFromEntry(entry) {
+  const TIME_RE = /\b(1[0-2]|0?[1-9]:[0-5]\d\s*(?:AM|PM))\b/i;
+  const fullRe = /\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b/i;
+  const check = (str) => {
+    if (typeof str !== 'string' || !str) return null;
+    const m = str.match(fullRe);
+    return m ? `${m[1]}:${m[2]} ${m[3].toUpperCase()}` : null;
+  };
+  if (!entry || typeof entry !== 'object') return null;
+  const bn = entry.branchingNarrative;
+  return (
+    check(bn?.opening?.visualBeat?.caption)
+    || check(bn?.opening?.text?.slice(0, 220))
+    || check(entry.openingCaption)
+    || check(entry.timeLabel)
+    || (TIME_RE.test(String(entry.subtitle || '')) ? check(entry.subtitle) : null)
+  );
+}
 
 function resolveDailyModifier(dateKey) {
   if (typeof underMapGrid?.getDailyDriftModifier === 'function') {
@@ -365,10 +396,27 @@ export default function DeskScreen({
     const frags = underMap.fragments;
     const rels = underMap.relations;
     if (!rels.length) return 0;
-    const fragIds = new Set(frags.map((f) => f?.id).filter(Boolean));
+    const isPartCOnly = (cn) => /C$/i.test(String(cn || '').trim());
+    const fragById = new Map();
+    frags.forEach((f) => {
+      if (f?.id) fragById.set(f.id, f);
+    });
+    const isNonGridPartCFrag = (f) => {
+      if (!f) return false;
+      const cases = [];
+      if (f.caseNumber) cases.push(f.caseNumber);
+      if (Array.isArray(f.discoveredInCases)) cases.push(...f.discoveredInCases);
+      return cases.length > 0 && cases.every(isPartCOnly);
+    };
     const uniquePairs = new Set();
     rels.forEach((r) => {
-      if (!r || !fragIds.has(r.a) || !fragIds.has(r.b)) return;
+      if (!r) return;
+      if (r.caseNumber && isPartCOnly(r.caseNumber)) return;
+      const fa = fragById.get(r.a);
+      const fb = fragById.get(r.b);
+      if (!fa || !fb) return;
+      // Exclude non-grid Part C Theory relations so Part A (3) + Part B (4) shows 7/7, never 7/8
+      if (isNonGridPartCFrag(fa) || isNonGridPartCFrag(fb)) return;
       uniquePairs.add([String(r.a), String(r.b)].sort().join('::'));
     });
     return uniquePairs.size;
@@ -392,18 +440,22 @@ export default function DeskScreen({
   const fullUnlockOwned = hasFullUnlock(progress);
   const nextStoryUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const [countdown, setCountdown] = useState(formatCountdown(nextStoryUnlockAt));
-  const [masteryCounts, setMasteryCounts] = useState(() => ({
-    hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
-    pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
-    flawless: Math.max(
-      readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
-      readSyncCaseMasteryGoldCount(campaignStartedAt),
-    ),
-    dailyCompletedToday: readSyncDailyCompletedToday(todayDateKey),
-    dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
-    pinnedClueCount: readSyncPinnedClueCount(campaignStartedAt),
-    storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
-  }));
+  const [masteryCounts, setMasteryCounts] = useState(() => {
+    const syncDailyDates = readSyncDailyCompletedDates();
+    return {
+      hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
+      pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
+      flawless: Math.max(
+        readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
+        readSyncCaseMasteryGoldCount(campaignStartedAt),
+      ),
+      dailyCompletedToday: syncDailyDates.includes(todayDateKey),
+      dailyCompletedCount: syncDailyDates.length,
+      dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
+      pinnedClueCount: readSyncPinnedClueCount(campaignStartedAt),
+      storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
+    };
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -414,7 +466,7 @@ export default function DeskScreen({
         readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
         readSyncCaseMasteryGoldCount(campaignStartedAt),
       );
-      let dailyCompletedToday = readSyncDailyCompletedToday(todayDateKey);
+      const dailyDateSet = new Set(readSyncDailyCompletedDates());
       let dailyBonusConsumedToday = readSyncDailyBonusConsumedToday(todayDateKey);
       let pinnedClueCount = readSyncPinnedClueCount(campaignStartedAt);
       let storyTruthEntries = readSyncStoryTruths(campaignStartedAt);
@@ -450,10 +502,13 @@ export default function DeskScreen({
           const parsedGoldFromCase = extractCaseMasteryGoldCount(JSON.parse(rawCaseMastery), campaignStartedAt);
           if (parsedGoldFromCase > flawless) flawless = parsedGoldFromCase;
         }
-        if (!dailyCompletedToday && rawDates) {
+        if (rawDates) {
           const parsedDates = JSON.parse(rawDates);
-          if (Array.isArray(parsedDates) && parsedDates.some((d) => String(d || '').trim() === todayDateKey)) {
-            dailyCompletedToday = true;
+          if (Array.isArray(parsedDates)) {
+            parsedDates.forEach((d) => {
+              const clean = String(d || '').trim();
+              if (clean) dailyDateSet.add(clean);
+            });
           }
         }
         if (!dailyBonusConsumedToday && String(rawConsumed || '').trim() === todayDateKey) {
@@ -476,17 +531,29 @@ export default function DeskScreen({
       } catch (_e) {
         // Ignore unavailable AsyncStorage
       }
+      const dailyCompletedToday = dailyDateSet.has(todayDateKey);
+      const dailyCompletedCount = dailyDateSet.size;
       if (!cancelled) {
         setMasteryCounts((prev) => (
           prev.hard === hard
           && prev.pure === pure
           && prev.flawless === flawless
           && prev.dailyCompletedToday === dailyCompletedToday
+          && prev.dailyCompletedCount === dailyCompletedCount
           && prev.dailyBonusConsumedToday === dailyBonusConsumedToday
           && prev.pinnedClueCount === pinnedClueCount
           && prev.storyTruthEntries.length === storyTruthEntries.length
             ? prev
-            : { hard, pure, flawless, dailyCompletedToday, dailyBonusConsumedToday, pinnedClueCount, storyTruthEntries }
+            : {
+              hard,
+              pure,
+              flawless,
+              dailyCompletedToday,
+              dailyCompletedCount,
+              dailyBonusConsumedToday,
+              pinnedClueCount,
+              storyTruthEntries,
+            }
         ));
       }
     };
@@ -733,6 +800,7 @@ export default function DeskScreen({
     || 'Untitled Case File';
   const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
   const hasDailyStir = Boolean(stirFragment && !stir?.resolved);
+  const isTheoryPart = upperLetter === 'C';
   const bankedBonusCount = masteryCounts.dailyBonusConsumedToday
     ? 0
     : Math.max(
@@ -741,9 +809,40 @@ export default function DeskScreen({
     );
   const bankedToolBadge = bankedBonusCount <= 0
     ? null
-    : bankedBonusCount % 2 === 1
-      ? '+1 PURGE READY'
-      : '+1 BRIDGE READY';
+    : isTheoryPart
+      ? (bankedBonusCount % 2 === 1
+        ? '+1 PURGE BANKED · READY FOR NEXT UNDER-MAP'
+        : '+1 BRIDGE BANKED · READY FOR NEXT UNDER-MAP')
+      : (bankedBonusCount % 2 === 1
+        ? '+1 PURGE READY'
+        : '+1 BRIDGE READY');
+  const effectiveDailyStreak = Math.max(
+    mappingStreak,
+    Number(underMap?.bestDailyStreak) || 0,
+    masteryCounts.dailyCompletedCount || 0,
+  );
+  // Sync header clock to active chapter's in-story timestamp (falls back to 2:14 AM only on fresh start)
+  const deskClockTime = useMemo(() => {
+    const fromEntry = extractClockTimeFromEntry(cachedStoryEntry)
+      || extractClockTimeFromEntry(activeCase)
+      || extractClockTimeFromEntry(getCaseByNumber(caseNumber));
+    if (fromEntry) return fromEntry;
+    const hasProgress = completedCaseNumbers.length > 0 || fragments > 0 || truths > 0 || caseRead;
+    if (!hasProgress) return '2:14 AM';
+    if (upperLetter === 'C') return '5:49 PM';
+    if (upperLetter === 'B') return '5:04 PM';
+    return '4:47 PM';
+  }, [cachedStoryEntry, activeCase, caseNumber, completedCaseNumbers.length, fragments, truths, caseRead, upperLetter]);
+
+  // Exclude non-grid Part C Theory relations from denominator when Parts A & B are mapped
+  const prevPartACase = formatCaseNumber(storyChapter, 1);
+  const prevPartBCase = formatCaseNumber(storyChapter, 2);
+  const effectiveRelationDenominator = isTheoryPart
+    && completedCaseNumbers.includes(prevPartACase)
+    && completedCaseNumbers.includes(prevPartBCase)
+    ? truths
+    : Math.max(truths, unlockedRelationCount);
+
   const topInset = Math.max(insets?.top || 0, 12);
   const bottomInset = Math.max(insets?.bottom || 0, 14);
 
@@ -771,7 +870,9 @@ export default function DeskScreen({
 
           {/* Top utility bar */}
           <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
-            <Text style={styles.locationTag} numberOfLines={1}>MARDEN · 2:14 AM</Text>
+            <Text style={styles.locationTag} numberOfLines={1} testID="desk-clock-tag">
+              {`MARDEN · ${deskClockTime}`}
+            </Text>
             <View style={styles.topActions}>
               {onOpenMenu ? (
                 <Pressable
@@ -848,7 +949,7 @@ export default function DeskScreen({
                 })}
               </View>
 
-              {bankedBonusCount > 0 && !campaignDone ? (
+              {bankedBonusCount > 0 && !campaignDone && !isTheoryPart ? (
                 <View style={styles.caseBankedBonusPill} testID="desk-case-banked-bonus-pill">
                   <Text style={styles.caseBankedBonusText}>
                     {bankedBonusCount === 1
@@ -932,6 +1033,13 @@ export default function DeskScreen({
                   <Text style={[styles.underMapKicker, hasDailyStir && { color: COLORS.underCyan }]} numberOfLines={1}>
                     {hasDailyStir ? '◆ DAILY MARDEN DRIFT' : 'LEY-LINE GRID'}
                   </Text>
+                  {effectiveDailyStreak >= 1 ? (
+                    <View style={styles.dailyStreakBadge} testID="desk-daily-streak-badge">
+                      <Text style={styles.dailyStreakBadgeText}>
+                        {`${effectiveDailyStreak} DAY STREAK`}
+                      </Text>
+                    </View>
+                  ) : null}
                   {bankedToolBadge ? (
                     <View style={styles.bankedToolBadge} testID="desk-banked-tool-badge">
                       <Text style={styles.bankedToolBadgeText}>{bankedToolBadge}</Text>
@@ -942,8 +1050,8 @@ export default function DeskScreen({
                 <Text style={styles.underMapSub} numberOfLines={1}>
                   {hasDailyStir
                     ? '6×6 & 7×7 · +1 bonus tool'
-                    : unlockedRelationCount > 0
-                      ? `${truths}/${Math.max(truths, unlockedRelationCount)} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
+                    : effectiveRelationDenominator > 0
+                      ? `${truths}/${effectiveRelationDenominator} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
                       : truths > 0
                         ? `${truths} ${truths === 1 ? 'truth' : 'truths'} mapped · Issue ${String(storyChapter).padStart(2, '0')}`
                         : `${fragments} clues pinned · practice open`}
@@ -1352,6 +1460,20 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 1.6,
     color: COLORS.underViolet,
+  },
+  dailyStreakBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(103, 232, 249, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(103, 232, 249, 0.45)',
+  },
+  dailyStreakBadgeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.9,
+    color: COLORS.underCyan,
   },
   bankedToolBadge: {
     paddingHorizontal: 7,

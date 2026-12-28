@@ -408,8 +408,8 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           textUnderlineOffset: '3px',
           paddingTop: '6px',
           paddingBottom: '6px',
-          paddingLeft: '5px',
-          paddingRight: '5px',
+          paddingLeft: '3px',
+          paddingRight: '3px',
           borderRadius: '4px',
           boxDecorationBreak: 'clone',
           WebkitBoxDecorationBreak: 'clone',
@@ -617,8 +617,8 @@ const PART_B_FIRST_CHOICE_EDGES = {
   },
   stalled: {
     key: 'stalled',
-    tag: 'STALLED · BREACH DELAYED 1 LOCK',
-    insight: '✦ CLUE INSIGHT · Freezes Crimson Drift on Lock 1.',
+    tag: 'STALLED · 1 BREACH DELAYED',
+    insight: '✦ CLUE INSIGHT · Stuns the closest Crimson Drift breach on Lock 1.',
   },
 };
 const PART_B_FIRST_CHOICE_ORDER = ['barricade_breach', 'fortified', 'stalled'];
@@ -742,6 +742,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   onSelect,
   normalizeOptionKey,
   scenePinnedCount = 0,
+  uncollectedAboveCount = 0,
   decisionStage = 'first',
   caseNumber = '001A',
   reducedMotion = false,
@@ -783,6 +784,13 @@ const DecisionBlock = React.memo(function DecisionBlock({
         <Text style={styles.decisionKicker}>{kicker}</Text>
         <View style={styles.decisionRule} />
       </View>
+      {uncollectedAboveCount > 0 ? (
+        <View style={styles.uncollectedHintPill} testID="uncollected-clues-hint">
+          <Text style={styles.uncollectedHintText}>
+            ◆ {uncollectedAboveCount} uncollected clue{uncollectedAboveCount === 1 ? '' : 's'} above
+          </Text>
+        </View>
+      ) : null}
       {prompt ? <Text style={styles.decisionPrompt}>{prompt}</Text> : null}
       <View style={styles.decisionList}>
         {(options || []).map((option, idx) => {
@@ -980,7 +988,7 @@ export const ObservationToast = React.memo(function ObservationToast({
         ) : null}
 
         {detail.note ? (
-          <Text style={styles.obsWhisperNote} numberOfLines={2}>
+          <Text style={styles.obsWhisperNote}>
             {detail.note}
           </Text>
         ) : null}
@@ -1779,7 +1787,7 @@ export default function BranchingNarrativeReader({
             {anomalyProgress.found === 0
               ? (isTheoryPart
                 ? '◆ Tap colored phrases to pin theory evidence.'
-                : '◆ Tap colored phrases to gather clues & tactical tools')
+                : '◆ Tap colored clues to arm tools')
               : anomalyProgress.found >= anomalyProgress.total
                 ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
                 : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
@@ -1795,7 +1803,7 @@ export default function BranchingNarrativeReader({
         dropCap
         colorBlindMode={colorBlindMode}
         highContrast={highContrast}
-        afterParagraphIndex={0}
+        afterParagraphIndex={1}
         afterParagraphElement={
           showScene1MicroMap ? (
             <SealMicroMap
@@ -1816,6 +1824,7 @@ export default function BranchingNarrativeReader({
           onSelect={handleFirstChoice}
           normalizeOptionKey={normalizeFirstKey}
           scenePinnedCount={anomalyProgress.openingFound}
+          uncollectedAboveCount={Math.max(0, (anomalyProgress.openingTotal || 0) - (anomalyProgress.openingFound || 0))}
           decisionStage="first"
           caseNumber={caseNumber}
           reducedMotion={reducedMotion}
@@ -1865,6 +1874,7 @@ export default function BranchingNarrativeReader({
           onSelect={handleSecondChoice}
           normalizeOptionKey={normalizeSecondKey}
           scenePinnedCount={anomalyProgress.found}
+          uncollectedAboveCount={Math.max(0, (anomalyProgress.total || 0) - (anomalyProgress.found || 0))}
           decisionStage="second"
           caseNumber={caseNumber}
           reducedMotion={reducedMotion}
@@ -2060,8 +2070,8 @@ const styles = StyleSheet.create({
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 31,
-    lineHeight: 35,
+    fontSize: 26,
+    lineHeight: 34,
     color: COLORS.amberLight,
   },
   inlinePhrase: {
@@ -2101,6 +2111,22 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 2.4,
+    color: COLORS.amberLight,
+  },
+  uncollectedHintPill: {
+    alignSelf: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(212, 168, 87, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.28)',
+    marginBottom: 10,
+  },
+  uncollectedHintText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: 0.4,
     color: COLORS.amberLight,
   },
   decisionPrompt: {

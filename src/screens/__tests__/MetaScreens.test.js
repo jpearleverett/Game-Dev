@@ -1508,9 +1508,12 @@ describe('Meta Screens', () => {
       expect(tree.root.findByProps({ testID: 'desk-daily-modifier-badge' })).toBeTruthy();
       expect(tree.root.findByProps({ testID: 'desk-branch-archive-btn' })).toBeTruthy();
       expect(texts).toContain('BRANCH ARCHIVE');
-      expect(texts).toContain('+1 PURGE READY');
-      expect(tree.root.findByProps({ testID: 'desk-case-banked-bonus-pill' })).toBeTruthy();
-      expect(texts).toContain('✦ +1 PURGE BANKED FROM DAILY DRIFT');
+      // On Part C (Theory, no Under-Map), banked bonus moves cleanly onto Daily Marden Drift card
+      expect(tree.root.findAllByProps({ testID: 'desk-case-banked-bonus-pill' })).toHaveLength(0);
+      expect(texts).toContain('+1 PURGE BANKED · READY FOR NEXT UNDER-MAP');
+      expect(tree.root.findByProps({ testID: 'desk-daily-streak-badge' })).toBeTruthy();
+      expect(texts).toContain('1 DAY STREAK');
+      expect(texts).toContain('MARDEN · 5:49 PM');
       expect(texts).toContain('GOLD ★1');
       expect(texts).toContain('PURIST ★3');
       expect(texts).toContain('7×7 HARD ★2');
@@ -2061,6 +2064,8 @@ describe('Meta Screens', () => {
       const roadmapText = roadmapNode.findAllByType(Text).map((t) => t.props.children).join(' ');
       expect(roadmapText).toContain('ISSUE 01 · PARTS A, B, C');
       expect(roadmapText).toContain('4 / 18 routes explored');
+      expect(roadmapText).toContain('Replay any branch freely · your main Issue 01 progress stays safe');
+      expect(archiveTree.root.findByProps({ testID: 'archive-replay-reassurance' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-gold-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-purist-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findAllByProps({ testID: 'archive-gold-badge-001B' })).toHaveLength(0);

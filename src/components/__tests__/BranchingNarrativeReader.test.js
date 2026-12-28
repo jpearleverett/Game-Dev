@@ -329,20 +329,28 @@ describe('BranchingNarrativeReader', () => {
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
 
-    // Teaches 2 tiles per lock (1->2) and explicit Drag or tap controls with zero premature jargon
+    // Uncollected clues hint surfaces cleanly above Choice 1 when clues remain unpinned
+    expect(tree.root.findByProps({ testID: 'uncollected-clues-hint' })).toBeTruthy();
+
+    // Teaches Crimson Drift + 2 tiles each time you lock a pair (1->2) + Drag or tap controls
     const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)
       .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
       .join(' ');
-    expect(microTexts).toContain('TRACE THE LINE · 3×3');
+    expect(microTexts).toContain('TRACE THE UNDER\u2011MAP · 3×3');
+    expect(microTexts).toContain('Crimson Drift spreads 2 tiles each time you lock a pair (1→2)');
     expect(microTexts).toContain('Drag or tap A → A across 1');
 
-    // Bypassing tile 1 via (0,1)->(1,1)->(1,2)->(2,2) lets Crimson Drift slip through!
+    // Starting tap-to-trace lights up active anchor halo & valid-neighbor step dot
     const tapCell = (r, c) => {
       act(() => {
         tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
       });
     };
     tapCell(0, 1);
+    expect(tree.root.findByProps({ testID: 'micro-active-halo' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'micro-next-dot-1-1' })).toBeTruthy();
+
+    // Bypassing tile 1 via (0,1)->(1,1)->(1,2)->(2,2) lets Crimson Drift slip through!
     tapCell(1, 1);
     tapCell(1, 2);
     tapCell(2, 2);
@@ -350,12 +358,12 @@ describe('BranchingNarrativeReader', () => {
     expect(tree.root.findByProps({ testID: 'micro-slip-warning' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-crimson-surged' })).toBeTruthy();
 
-    // Auto-resets cleanly after 900ms so player can route across tile 1 to block Red Drift
+    // Auto-resets cleanly after 900ms so player can route across tile 1 to block Crimson Drift
     act(() => {
       jest.advanceTimersByTime(950);
     });
 
-    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Red Drift!
+    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
     tapCell(0, 1);
     tapCell(0, 2);
     tapCell(1, 0);
@@ -368,7 +376,7 @@ describe('BranchingNarrativeReader', () => {
       const c = n.props.children;
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
-    expect(allTexts.some((t) => t.includes('RED DRIFT BLOCKED · SEAL LOCKED'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('CRIMSON DRIFT BLOCKED · SEAL LOCKED'))).toBe(true);
     expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
 
     // Tap Choice 1A -> Scene 2 unfolds with distinct Choice 2 prep badges
@@ -417,7 +425,7 @@ describe('BranchingNarrativeReader', () => {
     const textsB = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
     expect(textsB).toContain('BREACH CUT · -2 BARRICADES · +1 CLEAR');
     expect(textsB).toContain('FORTIFIED · +1 BRIDGE · +1 PURGE');
-    expect(textsB).toContain('STALLED · BREACH DELAYED 1 LOCK');
+    expect(textsB).toContain('STALLED · 1 BREACH DELAYED');
 
     const firstBtn = partBTree.root.findAll(
       (n) => typeof n.props?.onPress === 'function' && String(n.props?.accessibilityLabel || '').includes('Follow it down'),

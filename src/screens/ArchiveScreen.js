@@ -444,6 +444,9 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
               </View>
             ))}
           </View>
+          <Text style={styles.roadmapReassurance} testID="archive-replay-reassurance">
+            {`Replay any branch freely · your main Issue ${String(Math.max(1, Number(storyCampaign?.chapter) || 1)).padStart(2, '0')} progress stays safe`}
+          </Text>
         </View>
 
         <ComicPanelCard
@@ -696,6 +699,13 @@ const styles = StyleSheet.create({
   roadmapPartTextOpen: {
     fontFamily: FONTS.monoBold,
     color: COLORS.amberLight,
+  },
+  roadmapReassurance: {
+    fontFamily: FONTS.primary,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   caseStack: {
     gap: SPACING.md,

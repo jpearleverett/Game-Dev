@@ -156,19 +156,20 @@ export const STORY_PREP_LABELS = {
 
 export const DAILY_DRIFT_MODIFIERS = [
   {
-    id: 'high_tide',
-    name: 'HIGH TIDE',
-    label: 'HIGH TIDE · 2 SIGNAL RELAYS',
-    shortDesc: 'Two Signal Relays pulse across the district.',
+    id: 'relay_surge',
+    name: 'RELAY SURGE',
+    label: 'RELAY SURGE · RELAYS RECHARGE +2',
+    shortDesc: 'Two Signal Relays pulse across the district, each recharging +2 tool charges.',
     minRelays: 2,
     extraBarricades: 0,
     minBreaches: 0,
+    relayCharges: 2,
     bonusTool: null,
   },
   {
-    id: 'iron_fog',
-    name: 'IRON FOG',
-    label: 'IRON FOG · +2 BARRICADES · +1 CLEAR',
+    id: 'iron_blockade',
+    name: 'IRON BLOCKADE',
+    label: 'IRON BLOCKADE · +1 CLEAR · EXTRA BARRICADES',
     shortDesc: 'Heavy barricades seal two extra alleys. Start with +1 CLEAR.',
     minRelays: 0,
     extraBarricades: 2,
@@ -176,10 +177,10 @@ export const DAILY_DRIFT_MODIFIERS = [
     bonusTool: 'clear',
   },
   {
-    id: 'dual_surge',
-    name: 'DUAL SURGE',
-    label: 'DUAL SURGE · 3-TILE SURGE · +1 FREEZE',
-    shortDesc: 'Crimson Drift surges 3 tiles per lock from 2 breaches. Start with +1 FREEZE.',
+    id: 'cold_snap',
+    name: 'COLD SNAP',
+    label: 'COLD SNAP · +1 FREEZE · TWIN SURGE',
+    shortDesc: 'Two Crimson Breaches surge across the district at once. Start with +1 FREEZE.',
     minRelays: 0,
     extraBarricades: 0,
     minBreaches: 2,
@@ -189,14 +190,17 @@ export const DAILY_DRIFT_MODIFIERS = [
   {
     id: 'crossing_night',
     name: 'CROSSING NIGHT',
-    label: 'CROSSING NIGHT · +1 BRIDGE',
-    shortDesc: 'Tangled waterfront corridors. Start with +1 BRIDGE.',
+    label: 'CROSSING NIGHT · +1 BRIDGE · EXTRA CROSSINGS',
+    shortDesc: 'Interleaved waterfront corridors reward bold overpasses. Start with +1 BRIDGE.',
     minRelays: 0,
     extraBarricades: 0,
     minBreaches: 0,
+    extraCrossings: true,
     bonusTool: 'bridge',
   },
 ];
+
+export const DAILY_MODIFIERS = DAILY_DRIFT_MODIFIERS;
 
 /**
  * Deterministic rotating Daily Drift modifier for a given `dateKey` (e.g. '2026-12-27').
@@ -1046,6 +1050,7 @@ export function computeCaseToolDetails(map, {
   deductionBonusTool = null,
   pinnedLabels = null,
   allCluesFound = false,
+  dossierLockedReady = true,
 } = {}) {
   const m = normalizeUnderMap(map);
   const allFrags = Array.isArray(m.fragments) ? m.fragments : [];
@@ -1205,9 +1210,9 @@ export function computeCaseToolDetails(map, {
     deductionOverflowedFrom = rec?.overflowedFrom || null;
   }
 
-  // Full Dossier Bonus (`allCluesFound === true` OR `{ foundCount >= totalCount && totalCount >= 5 }`):
-  // Grants +1 charge into the lowest-charged tool < 3 so pinning every chapter clue feels rewarding!
-  const hasFullDossier = mode === 'story' && (
+  // Full Dossier Bonus (`allCluesFound` AND `dossierLockedReady !== false`):
+  // Evaluated strictly AFTER Sharp Deduction so Deduction's named tool grant is NEVER retroactively mutated!
+  const hasFullDossier = mode === 'story' && dossierLockedReady !== false && (
     allCluesFound === true
     || (
       allCluesFound
@@ -1330,8 +1335,8 @@ export const computeChapterToolLoadout = computeCaseToolDetails;
 
 /**
  * Look up the exact 1:1 tool grant for a specific pinned fragment (by label, id, or fragment object).
- * Accepts and forwards `storyEdge`, `storyPrep`, `deductionBonusTool`, `pinnedLabels`, and `allCluesFound`
- * so ObservationToast caps ALWAYS match the CaseFileScreen header pills 1:1!
+ * Accepts and forwards `storyEdge`, `storyPrep`, `deductionBonusTool`, `pinnedLabels`, `allCluesFound`,
+ * and `dossierLockedReady` so ObservationToast caps ALWAYS match the CaseFileScreen header pills 1:1!
  */
 export function getFragmentToolGrant(map, fragLabelOrId, {
   dailyBonus = 0,
@@ -1343,6 +1348,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
   deductionBonusTool = null,
   pinnedLabels = null,
   allCluesFound = false,
+  dossierLockedReady = true,
 } = {}) {
   const details = computeCaseToolDetails(map, {
     dailyBonus,
@@ -1354,6 +1360,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
     deductionBonusTool,
     pinnedLabels,
     allCluesFound,
+    dossierLockedReady,
   });
   if (!fragLabelOrId) return null;
 
@@ -1451,6 +1458,7 @@ export function computeToolLoadout(map, {
   deductionBonusTool = null,
   pinnedLabels = null,
   allCluesFound = false,
+  dossierLockedReady = true,
 } = {}) {
   return computeCaseToolDetails(map, {
     dailyBonus,
@@ -1462,6 +1470,7 @@ export function computeToolLoadout(map, {
     deductionBonusTool,
     pinnedLabels,
     allCluesFound,
+    dossierLockedReady,
   }).tools;
 }
 
@@ -2268,6 +2277,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairId: null,
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
+      activeBreachCount: 0,
+      tilesPerLock: 0,
     };
   }
 
@@ -2307,6 +2318,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairId: null,
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
+      activeBreachCount: 0,
+      tilesPerLock: 0,
     };
   }
 
@@ -2486,6 +2499,8 @@ export function computeRivalTelegraph(state) {
         threatenedPairId: null,
         threatenedPairIds: [],
         threatenedPairGlyphs: [],
+        activeBreachCount: 0,
+        tilesPerLock: 0,
       };
     }
     const fullPath = bfsShortestPath(size, orphanCrimson, targetSet, wallSet);
@@ -2502,6 +2517,8 @@ export function computeRivalTelegraph(state) {
         threatenedPairId: null,
         threatenedPairIds: [],
         threatenedPairGlyphs: [],
+        activeBreachCount: 0,
+        tilesPerLock: 0,
       };
     }
     const steps = fullPath
@@ -2534,6 +2551,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: claimed.ids,
       threatenedPairGlyphs: claimed.glyphs,
       distanceToAnchor: fullPath.length,
+      activeBreachCount: 1,
+      tilesPerLock: surgeSteps,
     };
   }
 
@@ -2570,6 +2589,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairId: null,
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
+      activeBreachCount: 0,
+      tilesPerLock: 0,
     };
   }
 
@@ -2588,6 +2609,8 @@ export function computeRivalTelegraph(state) {
   );
   const claimed = collectClaimedPairSummary(allSteps);
   const projectedThawSteps = buildStunnedProjectedThawSteps(stepByKey);
+  const activeBreachCount = activeTelegraphs.length;
+  const tilesPerLock = activeBreachCount * surgeSteps;
 
   const primary = activeTelegraphs[0];
   return {
@@ -2603,6 +2626,8 @@ export function computeRivalTelegraph(state) {
     threatenedPairIds: claimed.ids,
     threatenedPairGlyphs: claimed.glyphs,
     distanceToAnchor: primary.distance,
+    activeBreachCount,
+    tilesPerLock,
   };
 }
 
@@ -2611,7 +2636,7 @@ export function computeRivalTelegraph(state) {
  * `state.draft.path.length >= 2`, simulates locking `state.draft.pairId` along
  * `state.draft.path` and runs `computeRivalTelegraph` on that hypothetical board.
  *
- * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, willClaimPairId, willClaimGlyph, projectedThawSteps, ...telegraph }`.
+ * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, willClaimPairId, willClaimGlyph, projectedThawSteps, activeBreachCount, tilesPerLock, ...telegraph }`.
  */
 export function computeDraftPreviewTelegraph(state) {
   const baseTelegraph = state?.telegraph || (state ? computeRivalTelegraph(state) : {
@@ -2626,6 +2651,8 @@ export function computeDraftPreviewTelegraph(state) {
     threatenedPairId: null,
     threatenedPairIds: [],
     threatenedPairGlyphs: [],
+    activeBreachCount: 0,
+    tilesPerLock: 0,
   });
 
   if (
@@ -2832,6 +2859,7 @@ export function buildUnderMapPuzzle({
   deductionBonusTool = null,
   pinnedLabels = null,
   allCluesFound = false,
+  dossierLockedReady = true,
 } = {}) {
   const m = normalizeUnderMap(map);
   const unmappedCount = m.relations.filter((rel) => {
@@ -2845,9 +2873,6 @@ export function buildUnderMapPuzzle({
   const normalizedStoryPrep = normalizeStoryPrep(storyPrep);
   const storyPrepLabel = normalizedStoryPrep ? STORY_PREP_LABELS[normalizedStoryPrep] : null;
   const normalizedDeductionTool = normalizeToolId(deductionBonusTool);
-  const deductionBonusLabel = normalizedDeductionTool
-    ? `DEDUCTION · +1 ${TOOL_META[normalizedDeductionTool].label}`
-    : null;
 
   const toolDetails = computeCaseToolDetails(m, {
     dailyBonus,
@@ -2859,7 +2884,12 @@ export function buildUnderMapPuzzle({
     deductionBonusTool: normalizedDeductionTool,
     pinnedLabels,
     allCluesFound,
+    dossierLockedReady,
   });
+  const effectiveDeductionTool = toolDetails.deductionBonusGrantedTool || normalizedDeductionTool;
+  const deductionBonusLabel = effectiveDeductionTool
+    ? `DEDUCTION · +1 ${TOOL_META[effectiveDeductionTool].label}`
+    : null;
   const bonusRelayFromClues = Boolean(mode === 'story' && toolDetails.bonusRelayFromClues);
   const fullDossierBonusTool = mode === 'story' ? (toolDetails.fullDossierBonusTool || null) : null;
   const fullDossierBonusLabel = mode === 'story' ? (toolDetails.fullDossierBonusLabel || null) : null;
@@ -3243,6 +3273,7 @@ export function buildUnderMapPuzzle({
     parTools: getParToolsForBoard(spec.size),
     zeroToolBonus: false,
     goldMastery: false,
+    parBonus: false,
     puristBonus: false,
     cleanNoUndoMastery: false,
     flawlessMastery: false,
@@ -3253,7 +3284,7 @@ export function buildUnderMapPuzzle({
     storyEdgeLabel: effectiveStoryEdgeLabel,
     storyPrep: normalizedStoryPrep,
     storyPrepLabel,
-    deductionBonusTool: normalizedDeductionTool,
+    deductionBonusTool: effectiveDeductionTool,
     deductionBonusLabel,
     fullDossierBonusTool,
     fullDossierBonusLabel,
@@ -3267,6 +3298,8 @@ export function buildUnderMapPuzzle({
     awaitingRescueDecision: false,
     relaySkippedFreezeCooldown: false,
     lastLockRelaySkippedFreeze: false,
+    relaySkippedPurgeCooldown: false,
+    lastLockRelaySkippedPurge: false,
     cells,
     pairs,
     breaches,
@@ -3282,6 +3315,8 @@ export function buildUnderMapPuzzle({
     tools,
     rivalFrozenTurns: initialFrozenTurns,
     usedFreezeThisTurn: false,
+    usedPurgeStunThisTurn: false,
+    purgeStunCooldownLock: false,
     turnsTaken: 0,
     toolsUsed: 0,
     undosUsed: 0,
@@ -3558,6 +3593,8 @@ function captureUndoSnapshot(state) {
     },
     rivalFrozenTurns: state.rivalFrozenTurns || 0,
     usedFreezeThisTurn: Boolean(state.usedFreezeThisTurn),
+    usedPurgeStunThisTurn: Boolean(state.usedPurgeStunThisTurn || state.purgeStunCooldownLock),
+    purgeStunCooldownLock: Boolean(state.purgeStunCooldownLock || state.usedPurgeStunThisTurn),
     everClaimedLandmark: Boolean(state.everClaimedLandmark),
     turnsTaken: state.turnsTaken || 0,
     toolsUsed: state.toolsUsed || 0,
@@ -3600,6 +3637,8 @@ export function undoLastMove(state) {
     tools: { ...(prev.tools || {}) },
     rivalFrozenTurns: prev.rivalFrozenTurns || 0,
     usedFreezeThisTurn: Boolean(prev.usedFreezeThisTurn),
+    usedPurgeStunThisTurn: Boolean(prev.usedPurgeStunThisTurn || prev.purgeStunCooldownLock),
+    purgeStunCooldownLock: Boolean(prev.purgeStunCooldownLock || prev.usedPurgeStunThisTurn),
     everClaimedLandmark: Boolean(prev.everClaimedLandmark),
     turnsTaken: prev.turnsTaken || 0,
     toolsUsed: prev.toolsUsed || 0,
@@ -3638,6 +3677,7 @@ export function advanceRivalSurge(state, {
   pairId = null,
   relayAwarded = null,
   relaySkippedFreezeCooldown = false,
+  relaySkippedPurgeCooldown = false,
 } = {}) {
   const unresolved = state.pairs.filter(
     (p) => !state.lockedPaths?.[p.pairId] && !state.claimedByRival?.[p.pairId],
@@ -3656,12 +3696,19 @@ export function advanceRivalSurge(state, {
 
   // Global FREEZE skips all breach surges for this lock
   if ((state.rivalFrozenTurns || 0) > 0) {
-    const frozenMsg = relaySkippedFreezeCooldown
+    const cooldownNote = relaySkippedFreezeCooldown && relaySkippedPurgeCooldown
+      ? 'Freeze & Purge cool down 1 lock'
+      : relaySkippedFreezeCooldown
+        ? 'Freeze cools down 1 lock'
+        : relaySkippedPurgeCooldown
+          ? 'Purge stun cools down 1 lock'
+          : null;
+    const frozenMsg = cooldownNote
       ? (relayAwarded
-        ? `Relay recharged ${relayAwarded} (Freeze cools down 1 lock).`
-        : 'Circuit locked · Freeze cools down 1 lock.')
+        ? `Relay recharged ${relayAwarded} (${cooldownNote}).`
+        : `Circuit locked · ${cooldownNote}.`)
       : (relayAwarded
-        ? `Circuit locked · Relay charged +1 ${relayAwarded}!`
+        ? `Circuit locked · Relay charged ${relayAwarded}!`
         : 'Circuit locked · Crimson Drift stayed frozen.');
     return finalizeStatus({
       ...state,
@@ -3673,6 +3720,7 @@ export function advanceRivalSurge(state, {
         tone: 'cyan',
         relayAwarded,
         relaySkippedFreezeCooldown,
+        relaySkippedPurgeCooldown,
         message: frozenMsg,
       },
     });
@@ -3689,6 +3737,13 @@ export function advanceRivalSurge(state, {
 
   if (activeBreaches.length === 0 && !hasSyntheticSteps) {
     const anyWasStunned = (surgePlan.breachTelegraphs || []).some((bt) => bt.stunned);
+    const stunnedMsg = relaySkippedPurgeCooldown
+      ? (relayAwarded
+        ? `Relay recharged ${relayAwarded} (Purge stun cools down 1 lock).`
+        : 'Circuit locked · Stunned breach held back (Purge cools down 1 lock).')
+      : (relayAwarded
+        ? `Circuit locked · Relay charged ${relayAwarded}! Stunned breach held back.`
+        : 'Circuit locked · Stunned breach held back.');
     return finalizeStatus({
       ...state,
       stunnedBreaches: nextStunned,
@@ -3699,7 +3754,8 @@ export function advanceRivalSurge(state, {
             tone: 'violet',
             relayAwarded,
             relaySkippedFreezeCooldown,
-            message: 'Circuit locked · Stunned breach held back.',
+            relaySkippedPurgeCooldown,
+            message: stunnedMsg,
           }
         : {
             type: 'rival_contained',
@@ -3707,6 +3763,7 @@ export function advanceRivalSurge(state, {
             tone: 'amber',
             relayAwarded,
             relaySkippedFreezeCooldown,
+            relaySkippedPurgeCooldown,
             message: 'Rival Breach walled off! Route the remaining streets freely.',
           },
     });
@@ -3759,6 +3816,24 @@ export function advanceRivalSurge(state, {
 }
 
 /**
+ * Group recharged tool IDs into crisp human-readable labels:
+ *   ['clear'] -> '+1 CLEAR'
+ *   ['clear', 'clear'] -> '+2 CLEAR' (never '+1 CLEAR & CLEAR'!)
+ *   ['purge', 'bridge'] -> '+1 PURGE & +1 BRIDGE'
+ */
+function formatRelayAwardedLabel(rechargedToolIds) {
+  if (!Array.isArray(rechargedToolIds) || rechargedToolIds.length === 0) return null;
+  const counts = new Map();
+  for (const tid of rechargedToolIds) {
+    counts.set(tid, (counts.get(tid) || 0) + 1);
+  }
+  const parts = Array.from(counts.entries()).map(
+    ([tid, cnt]) => `+${cnt} ${TOOL_META[tid].label}`,
+  );
+  return parts.join(' & ');
+}
+
+/**
  * Lock a completed circuit, push an undo snapshot, check Relay bonuses, then execute
  * Crimson Drift's telegraphed surge via `advanceRivalSurge`!
  */
@@ -3770,23 +3845,32 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   };
   const nextClaimedRelays = { ...state.claimedRelays };
   const nextTools = { ...state.tools };
-  const rechargedLabels = [];
+  const rechargedToolIds = [];
   let relaySkippedFreezeCooldown = false;
-  const chargesPerRelay = state.storyPrep === 'relay_surge' ? 2 : 1;
+  let relaySkippedPurgeCooldown = false;
+  const excludeFreeze = Boolean(state.usedFreezeThisTurn);
+  const excludePurge = Boolean(state.usedPurgeStunThisTurn || state.purgeStunCooldownLock);
+  const chargesPerRelay = (
+    state.storyPrep === 'relay_surge' || state.dailyModifier === 'relay_surge'
+  ) ? 2 : 1;
 
   // Check if the locked route passed through any unclaimed Signal Relay!
-  // Patch FREEZE + Signal Relay infinite stun loophole: if FREEZE was activated this turn,
-  // exclude 'freeze' from Relay recharge candidates and expose explicit cooldown feedback!
+  // Patch BOTH FREEZE and PURGE breach-stun + Signal Relay same-turn self-refund loopholes:
+  // exclude 'freeze' if FREEZE was activated this turn, and exclude 'purge' if PURGE stunned
+  // a Crimson Breach on this turn!
   for (const pt of completedPath) {
     const k = cellKey(pt.r, pt.c);
     if (state.cells[pt.r][pt.c] === CELL.RELAY && !nextClaimedRelays[k]) {
       nextClaimedRelays[k] = pair.pairId;
-      if (state.usedFreezeThisTurn && (nextTools.freeze || 0) < STORY_TOOL_MAX_CAP) {
+      if (excludeFreeze && (nextTools.freeze || 0) < STORY_TOOL_MAX_CAP) {
         relaySkippedFreezeCooldown = true;
       }
-      const relayOrder = state.usedFreezeThisTurn
-        ? ['purge', 'bridge', 'clear']
-        : ['purge', 'bridge', 'freeze', 'clear'];
+      if (excludePurge && (nextTools.purge || 0) < STORY_TOOL_MAX_CAP) {
+        relaySkippedPurgeCooldown = true;
+      }
+      const relayOrder = ['purge', 'bridge', 'freeze', 'clear'].filter(
+        (id) => !(id === 'freeze' && excludeFreeze) && !(id === 'purge' && excludePurge),
+      );
       for (let chargeIdx = 0; chargeIdx < chargesPerRelay; chargeIdx += 1) {
         const eligible = relayOrder.filter((id) => (nextTools[id] || 0) < STORY_TOOL_MAX_CAP);
         if (eligible.length === 0) break;
@@ -3795,19 +3879,26 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
           eligible[0],
         );
         nextTools[pick] = Math.min(STORY_TOOL_MAX_CAP, (nextTools[pick] || 0) + 1);
-        rechargedLabels.push(TOOL_META[pick].label);
+        rechargedToolIds.push(pick);
       }
     }
   }
 
-  const relayAwarded = rechargedLabels.length > 0 ? rechargedLabels.join(' & ') : null;
+  const relayAwarded = formatRelayAwardedLabel(rechargedToolIds);
+  const cooldownNote = relaySkippedFreezeCooldown && relaySkippedPurgeCooldown
+    ? 'Freeze & Purge cool down 1 lock'
+    : relaySkippedFreezeCooldown
+      ? 'Freeze cools down 1 lock'
+      : relaySkippedPurgeCooldown
+        ? 'Purge stun cools down 1 lock'
+        : null;
 
-  const lockMessage = relaySkippedFreezeCooldown
+  const lockMessage = cooldownNote
     ? (relayAwarded
-      ? `Relay recharged ${relayAwarded} (Freeze cools down 1 lock).`
-      : 'Circuit locked · Relay held (Freeze cools down 1 lock).')
+      ? `Relay recharged ${relayAwarded} (${cooldownNote}).`
+      : `Circuit locked · Relay held (${cooldownNote}).`)
     : (relayAwarded
-      ? `Circuit locked · Relay charged +1 ${relayAwarded}!`
+      ? `Circuit locked · Relay charged ${relayAwarded}!`
       : 'Circuit locked · Truth surfaced.');
 
   const nextState = {
@@ -3818,8 +3909,12 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     undoStack: nextUndoStack,
     canUndo: nextUndoStack.length > 0,
     usedFreezeThisTurn: false,
+    usedPurgeStunThisTurn: false,
+    purgeStunCooldownLock: false,
     relaySkippedFreezeCooldown,
     lastLockRelaySkippedFreeze: relaySkippedFreezeCooldown,
+    relaySkippedPurgeCooldown,
+    lastLockRelaySkippedPurge: relaySkippedPurgeCooldown,
     draft: null,
     turnsTaken: state.turnsTaken + 1,
     lastEvent: {
@@ -3828,6 +3923,7 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
       tone: 'success',
       relayAwarded,
       relaySkippedFreezeCooldown,
+      relaySkippedPurgeCooldown,
       message: lockMessage,
     },
   };
@@ -3836,13 +3932,15 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     pairId: pair.pairId,
     relayAwarded,
     relaySkippedFreezeCooldown,
+    relaySkippedPurgeCooldown,
   });
 }
 
 /**
- * Check whether all pairs are resolved and compute final rank, parTools, strict goldMastery
- * (`0 Claims · 0 Undos · <= Par Tools`), puristBonus, cleanNoUndoMastery, bankedToolLabel,
- * and last-chance PURGE rescue window.
+ * Check whether all pairs are resolved and compute final rank:
+ *  - `goldMastery`: flawless execution using your earned kit (`status === 'mastery' && undosUsed === 0 && !everClaimedLandmark`)
+ *  - `parBonus`: extra efficiency callout (`goldMastery && toolsUsed <= parTools`)
+ *  - `puristBonus`: hardcore optional prestige medal (`goldMastery && toolsUsed === 0`)
  *
  * When `activeUnclaimed === 0` AND `rivalCount > 0` AND `tools.purge > 0` (and not `forceFinish`),
  * keeps `status: 'playing'` with `awaitingRescueDecision: true` so the player can spend PURGE
@@ -3884,9 +3982,10 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
     ? Math.max(1, Math.floor(state.parTools))
     : getParToolsForBoard(state.size);
   const zeroToolBonus = status === 'mastery' && toolsUsed === 0;
-  const cleanNoUndoMastery = status === 'mastery' && undosUsed === 0 && !everClaimedLandmark;
-  const goldMastery = status === 'mastery' && undosUsed === 0 && !everClaimedLandmark && toolsUsed <= parTools;
-  const puristBonus = status === 'mastery' && toolsUsed === 0 && undosUsed === 0 && !everClaimedLandmark;
+  const goldMastery = status === 'mastery' && undosUsed === 0 && !everClaimedLandmark;
+  const parBonus = goldMastery && toolsUsed <= parTools;
+  const puristBonus = goldMastery && toolsUsed === 0;
+  const cleanNoUndoMastery = goldMastery;
   const flawlessMastery = puristBonus;
   let bankedToolId = null;
   let bankedToolLabel = null;
@@ -3909,6 +4008,7 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
     everClaimedLandmark,
     zeroToolBonus,
     goldMastery,
+    parBonus,
     puristBonus,
     cleanNoUndoMastery,
     flawlessMastery,
@@ -4178,6 +4278,8 @@ export function applyToolAt(state, r, c) {
         undoStack: nextUndoStack,
         canUndo: nextUndoStack.length > 0,
         stunnedBreaches: nextStunned,
+        usedPurgeStunThisTurn: true,
+        purgeStunCooldownLock: true,
         lastEvent: {
           type: 'tool_purge',
           breachKey: k,
@@ -4555,6 +4657,8 @@ function sanitizeUndoSnapshot(rawSnap, size, pairIds) {
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(rawSnap.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(rawSnap.usedFreezeThisTurn),
+    usedPurgeStunThisTurn: Boolean(rawSnap.usedPurgeStunThisTurn || rawSnap.purgeStunCooldownLock),
+    purgeStunCooldownLock: Boolean(rawSnap.purgeStunCooldownLock || rawSnap.usedPurgeStunThisTurn),
     everClaimedLandmark: Boolean(rawSnap.everClaimedLandmark || Object.keys(claimedByRival).length > 0),
     turnsTaken: Math.max(0, Math.floor(Number(rawSnap.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(rawSnap.toolsUsed) || 0)),
@@ -4562,8 +4666,15 @@ function sanitizeUndoSnapshot(rawSnap, size, pairIds) {
   };
 }
 
+const LEGACY_DAILY_MODIFIER_ALIASES = {
+  high_tide: 'relay_surge',
+  iron_fog: 'iron_blockade',
+  dual_surge: 'cold_snap',
+};
+
 function normalizeDailyModifierId(modId) {
-  const key = String(modId || '').trim().toLowerCase();
+  const rawKey = String(modId || '').trim().toLowerCase();
+  const key = LEGACY_DAILY_MODIFIER_ALIASES[rawKey] || rawKey;
   const hit = DAILY_DRIFT_MODIFIERS.find((m) => m.id === key);
   return hit ? hit.id : null;
 }
@@ -4668,6 +4779,8 @@ export function serializePuzzleState(puzzle) {
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(puzzle.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(puzzle.usedFreezeThisTurn),
+    usedPurgeStunThisTurn: Boolean(puzzle.usedPurgeStunThisTurn || puzzle.purgeStunCooldownLock),
+    purgeStunCooldownLock: Boolean(puzzle.purgeStunCooldownLock || puzzle.usedPurgeStunThisTurn),
     everClaimedLandmark: Boolean(puzzle.everClaimedLandmark || Object.keys(puzzle.claimedByRival || {}).length > 0),
     bonusRelayFromClues: Boolean(puzzle.bonusRelayFromClues),
     turnsTaken: Math.max(0, Math.floor(Number(puzzle.turnsTaken) || 0)),
@@ -4678,6 +4791,7 @@ export function serializePuzzleState(puzzle) {
     awaitingRescueDecision: Boolean(puzzle.awaitingRescueDecision),
     zeroToolBonus: Boolean(puzzle.zeroToolBonus),
     goldMastery: Boolean(puzzle.goldMastery),
+    parBonus: Boolean(puzzle.parBonus),
     puristBonus: Boolean(puzzle.puristBonus),
     cleanNoUndoMastery: Boolean(puzzle.cleanNoUndoMastery),
     flawlessMastery: Boolean(puzzle.flawlessMastery),
@@ -4922,11 +5036,15 @@ export function restorePuzzleState(saved) {
     awaitingRescueDecision: Boolean(raw.awaitingRescueDecision),
     relaySkippedFreezeCooldown: false,
     lastLockRelaySkippedFreeze: false,
+    relaySkippedPurgeCooldown: false,
+    lastLockRelaySkippedPurge: false,
     draft: null,
     activeTool: null,
     tools,
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(raw.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(raw.usedFreezeThisTurn),
+    usedPurgeStunThisTurn: Boolean(raw.usedPurgeStunThisTurn || raw.purgeStunCooldownLock),
+    purgeStunCooldownLock: Boolean(raw.purgeStunCooldownLock || raw.usedPurgeStunThisTurn),
     turnsTaken: Math.max(0, Math.floor(Number(raw.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(raw.toolsUsed) || 0)),
     undosUsed: Math.max(0, Math.floor(Number(raw.undosUsed) || 0)),

@@ -384,6 +384,21 @@ export default function SealMicroMap({
 
   const pathKeys = useMemo(() => new Set(path.map(([r, c]) => cellKey(r, c))), [path]);
   const tipKey = path.length > 0 ? cellKey(path[path.length - 1][0], path[path.length - 1][1]) : null;
+  const legalNextKeys = useMemo(() => {
+    const out = new Set();
+    if (solved || crimsonSlipped || path.length === 0) return out;
+    const [tr, tc] = path[path.length - 1];
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (const [dr, dc] of dirs) {
+      const nr = tr + dr;
+      const nc = tc + dc;
+      if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) continue;
+      const nk = cellKey(nr, nc);
+      if (BARRICADE_KEYS.has(nk) || nk === SPARK_KEY || pathKeys.has(nk)) continue;
+      out.add(nk);
+    }
+    return out;
+  }, [solved, crimsonSlipped, path, pathKeys]);
 
   // Build glowing neon connector segments between consecutive path cells (Layer 1, behind solid badges)
   const pathSegments = useMemo(() => {
@@ -440,7 +455,7 @@ export default function SealMicroMap({
             color={solved ? COLORS.amberLight : COLORS.underCyan}
           />
           <Text style={[styles.kicker, solved && styles.kickerSolved]}>
-            {solved ? 'SEAL LOCKED' : 'TRACE THE LINE · 3×3'}
+            {solved ? 'SEAL LOCKED' : 'TRACE THE UNDER\u2011MAP · 3×3'}
           </Text>
         </View>
 
@@ -453,7 +468,7 @@ export default function SealMicroMap({
             hitSlop={8}
             style={({ pressed }) => [styles.skipBtn, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
-            accessibilityLabel="Skip seal trace"
+            accessibilityLabel="Skip Under-Map trace"
           >
             <Text style={styles.skipText}>Skip ›</Text>
           </Pressable>
@@ -462,8 +477,8 @@ export default function SealMicroMap({
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
         {solved
-          ? (blockedCreep ? '✦ RED DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
-          : 'Red Drift claims 2 tiles per lock (1→2). Drag or tap A → A across 1 to wall it off!'}
+          ? (blockedCreep ? '✦ CRIMSON DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
+          : 'Crimson Drift spreads 2 tiles each time you lock a pair (1→2). Drag or tap A → A across 1 to wall it off!'}
       </Text>
 
       <View
@@ -489,6 +504,7 @@ export default function SealMicroMap({
                 const isSparkStep2 = !solved && k === END_KEY && !pathKeys.has(SPARK_TARGET_KEY);
                 const inPath = pathKeys.has(k);
                 const isTip = !solved && tipKey === k;
+                const isLegalNext = legalNextKeys.has(k);
                 return (
                   <View
                     key={k}
@@ -500,6 +516,7 @@ export default function SealMicroMap({
                       isSparkStep2 && styles.cellSparkTarget,
                       inPath && !isEndpointKey(k) && styles.cellLit,
                       inPath && solved && styles.cellSolved,
+                      isLegalNext && styles.cellLegalNext,
                       isTip && styles.cellTip,
                     ]}
                   />
@@ -554,9 +571,14 @@ export default function SealMicroMap({
                 const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
                 const showStep2Danger = !solved && isEnd && !pathKeys.has(SPARK_TARGET_KEY);
                 const inPath = pathKeys.has(k);
+                const isTip = !solved && tipKey === k;
+                const isLegalNext = legalNextKeys.has(k);
 
                 return (
                   <View key={k} style={styles.cellOverlay}>
+                    {isTip ? (
+                      <View testID="micro-active-halo" style={styles.activeTipHalo} />
+                    ) : null}
                     {isStart || isEnd ? (
                       <View
                         style={[
@@ -609,9 +631,14 @@ export default function SealMicroMap({
                           <Text style={styles.sparkStepText}>1</Text>
                         </View>
                         <MaterialCommunityIcons name="arrow-right-bold" size={16} color="#F87171" />
+                        {isLegalNext ? (
+                          <View testID={`micro-next-dot-${r}-${c}`} style={styles.legalNextRing} />
+                        ) : null}
                       </View>
                     ) : inPath ? (
                       <View style={[styles.pathDot, { backgroundColor: lineColor }]} />
+                    ) : isLegalNext ? (
+                      <View testID={`micro-next-dot-${r}-${c}`} style={styles.legalNextDot} />
                     ) : (
                       <View style={styles.openDot} />
                     )}
@@ -920,6 +947,35 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: 'rgba(148, 163, 184, 0.26)',
+  },
+  cellLegalNext: {
+    backgroundColor: 'rgba(103, 232, 249, 0.08)',
+  },
+  activeTipHalo: {
+    position: 'absolute',
+    width: 68,
+    height: 64,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: 'rgba(103, 232, 249, 0.85)',
+    backgroundColor: 'rgba(103, 232, 249, 0.1)',
+  },
+  legalNextDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: 'rgba(103, 232, 249, 0.45)',
+    borderWidth: 1.5,
+    borderColor: '#67E8F9',
+  },
+  legalNextRing: {
+    position: 'absolute',
+    width: 48,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(103, 232, 249, 0.72)',
   },
   pathDot: {
     width: 11,

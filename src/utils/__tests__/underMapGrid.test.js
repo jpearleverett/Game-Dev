@@ -2,6 +2,7 @@ import {
   CASE_001_STORY_FALLBACK_PAIRS,
   CELL,
   DAILY_DRIFT_MODIFIERS,
+  DAILY_MODIFIERS,
   DRIFT_REVELATION_POOLS,
   DRIFT_REVELATION_TEMPLATES,
   MAX_PERSISTED_UNDO,
@@ -219,28 +220,32 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(purist.puristBonus).toBe(true);
     expect(purist.flawlessMastery).toBe(true);
 
-    // 1 tool (within 5x5 par=1), 0 undos -> goldMastery: true, puristBonus: false!
+    // 1 tool (within 5x5 par=1), 0 undos -> goldMastery: true, parBonus: true, puristBonus: false!
     const withinPar = solveAll({ ...initial, toolsUsed: 1 });
     expect(withinPar.goldMastery).toBe(true);
+    expect(withinPar.parBonus).toBe(true);
     expect(withinPar.puristBonus).toBe(false);
     expect(withinPar.cleanNoUndoMastery).toBe(true);
 
-    // 2 tools (over 5x5 par=1), 0 undos -> goldMastery: false, cleanNoUndoMastery: true!
+    // 2 earned tools (over 5x5 par=1), 0 undos, 0 claims -> STILL goldMastery: true (parBonus: false)!
     const overPar = solveAll({ ...initial, toolsUsed: 2 });
-    expect(overPar.goldMastery).toBe(false);
+    expect(overPar.goldMastery).toBe(true);
+    expect(overPar.parBonus).toBe(false);
     expect(overPar.puristBonus).toBe(false);
     expect(overPar.cleanNoUndoMastery).toBe(true);
 
     // 0 tools, 1 undo -> goldMastery: false!
     const withUndo = solveAll({ ...initial, undosUsed: 1 });
     expect(withUndo.goldMastery).toBe(false);
+    expect(withUndo.parBonus).toBe(false);
     expect(withUndo.puristBonus).toBe(false);
     expect(withUndo.cleanNoUndoMastery).toBe(false);
 
-    // Persists parTools, goldMastery, puristBonus across reload
+    // Persists parTools, goldMastery, parBonus, puristBonus across reload
     const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(withinPar)));
     expect(restored.parTools).toBe(1);
     expect(restored.goldMastery).toBe(true);
+    expect(restored.parBonus).toBe(true);
     expect(restored.puristBonus).toBe(false);
   });
 
@@ -351,7 +356,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(afterRelay.tools.purge).toBe(2);
     expect(afterRelay.relaySkippedFreezeCooldown).toBe(true);
     expect(afterRelay.lastLockRelaySkippedFreeze).toBe(true);
-    expect(afterRelay.lastEvent?.message).toBe('Relay recharged PURGE (Freeze cools down 1 lock).');
+    expect(afterRelay.lastEvent?.message).toBe('Relay recharged +1 PURGE (Freeze cools down 1 lock).');
   });
 
   test('WAVE 6 PART B DISTINCT STORY EDGES: barricade_breach, fortified, stalled, and scouted apply & persist cleanly', () => {
@@ -866,7 +871,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     const afterSurge = extendDraftTo(extendDraftTo(startDraftAt(restoredSurge, 0, 0), 0, 1), 0, 2);
     expect(afterSurge.tools.purge).toBe(1);
     expect(afterSurge.tools.bridge).toBe(1);
-    expect(afterSurge.lastEvent?.relayAwarded).toBe('PURGE & BRIDGE');
+    expect(afterSurge.lastEvent?.relayAwarded).toBe('+1 PURGE & +1 BRIDGE');
   });
 
   test('WAVE 7 PART B PAIR RELEVANCE: synthesizes from unpaired 001B fragments BEFORE Case 001 fallbacks and deprioritizes 3:00 AM Brass Horn on Part B', () => {
@@ -1150,11 +1155,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
   });
 
   test('WAVE 9 BOLDER DUAL SURGE (3-TILE SURGE), CLEAN WORD-BY-WORD CASING, AND PART B CURRENT-CHAPTER PRIORITY', () => {
-    // 1. dual_surge Daily Drift standard 6x6 surges 3 tiles per lock!
+    // 1. cold_snap Daily Drift standard 6x6 opens 2 breaches with 3-tile twin surge!
     const dates = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'];
-    const dualDate = dates.find((d) => getDailyDriftModifier(d).id === 'dual_surge');
+    const dualDate = dates.find((d) => getDailyDriftModifier(d).id === 'cold_snap');
     expect(dualDate).toBeTruthy();
-    expect(getDailyDriftModifier(dualDate).label).toBe('DUAL SURGE · 3-TILE SURGE · +1 FREEZE');
+    expect(getDailyDriftModifier(dualDate).label).toBe('COLD SNAP · +1 FREEZE · TWIN SURGE');
 
     const dualBoard = buildUnderMapPuzzle({
       map: makeRichMap(),
@@ -1389,7 +1394,189 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(finished.status).toBe('mastery');
     expect(finished.goldMastery).toBe(true);
   });
+
+  test('WAVE 11 TOOL-VS-GOLD FIX (goldMastery + parBonus + puristBonus) & FULL DOSSIER dossierLockedReady GUARD', () => {
+    const map = makeRichMap();
+    // 1. dossierLockedReady: false prevents premature Full Dossier grant before final scene / deduction!
+    const preReady = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      allCluesFound: true,
+      dossierLockedReady: false,
+    });
+    expect(preReady.fullDossierBonusTool).toBeNull();
+    expect(preReady.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
+
+    // 2. Once Deduction grants +1 BRIDGE and dossierLockedReady: true, Deduction ALWAYS grants its exact
+    //    named tool ('bridge' -> 2) and Full Dossier evaluates strictly AFTER ('clear' -> 2)!
+    const postReady = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      deductionBonusTool: 'bridge',
+      allCluesFound: true,
+      dossierLockedReady: true,
+    });
+    expect(postReady.deductionBonusGrantedTool).toBe('bridge');
+    expect(postReady.tools.bridge).toBe(2);
+    expect(postReady.fullDossierBonusTool).toBe('clear');
+    expect(postReady.tools.clear).toBe(2);
+
+    // 3. Spending earned tools (3 tools used > parTools=1) with 0 claims & 0 undos STILL earns goldMastery: true!
+    const initial = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    let sim = { ...initial, rivalFrozenTurns: 10, toolsUsed: 3 };
+    initial.pairs.forEach((pair) => {
+      sim = startDraftAt(sim, pair.a.r, pair.a.c);
+      for (let i = 1; i < pair.solutionRoute.length; i += 1) {
+        sim = extendDraftTo(sim, pair.solutionRoute[i].r, pair.solutionRoute[i].c);
+      }
+    });
+    expect(sim.status).toBe('mastery');
+    expect(sim.goldMastery).toBe(true);
+    expect(sim.parBonus).toBe(false);
+    expect(sim.puristBonus).toBe(false);
+  });
+
+  test('WAVE 11 PURGE BREACH-STUN SAME-TURN SIGNAL RELAY SELF-REFUND LOOPHOLE CLOSED', () => {
+    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+    cells[0][1] = CELL.RELAY;
+    cells[2][1] = CELL.RELAY;
+    cells[4][4] = CELL.BREACH;
+
+    const base = {
+      seed: 'purge_relay_cd_test',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 5,
+      actLabel: 'ISSUE 01·A · 5×5',
+      surgeSteps: 2,
+      parMoves: 2,
+      parTools: 1,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 0, c: 2 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 2, c: 0 }, b: { r: 2, c: 2 }, aLabel: 'Fulton', bLabel: 'Pier', solutionRoute: [] },
+      ],
+      breaches: [{ r: 4, c: 4 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 2, clear: 2, freeze: 2, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLock: false,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // 1. Spend PURGE (1 -> 0) to stun Breach at (4,4) -> sets purgeStunCooldownLock: true!
+    const stunned = applyToolAt(activateTool(base, 'purge'), 4, 4);
+    expect(stunned.tools.purge).toBe(0);
+    expect(stunned.stunnedBreaches['4,4']).toBe(1);
+    expect(stunned.usedPurgeStunThisTurn).toBe(true);
+    expect(stunned.purgeStunCooldownLock).toBe(true);
+
+    // Persists purgeStunCooldownLock across reload!
+    const restoredStunned = restorePuzzleState(JSON.stringify(serializePuzzleState(stunned)));
+    expect(restoredStunned.usedPurgeStunThisTurn).toBe(true);
+    expect(restoredStunned.purgeStunCooldownLock).toBe(true);
+
+    // 2. Lock Pair A across Relay (0,1) on the EXACT SAME TURN:
+    //    PURGE MUST stay 0 (self-refund blocked!), BRIDGE increments 2 -> 3 instead, cooldown resets!
+    const afterLock1 = extendDraftTo(extendDraftTo(startDraftAt(restoredStunned, 0, 0), 0, 1), 0, 2);
+    expect(afterLock1.tools.purge).toBe(0);
+    expect(afterLock1.tools.bridge).toBe(3);
+    expect(afterLock1.relaySkippedPurgeCooldown).toBe(true);
+    expect(afterLock1.usedPurgeStunThisTurn).toBe(false);
+    expect(afterLock1.purgeStunCooldownLock).toBe(false);
+    expect(afterLock1.lastEvent?.message).toMatch(/Purge stun cools down 1 lock/i);
+
+    // 3. On the NEXT lock (cooldown expired!), crossing Relay (2,1) recharges PURGE normally (0 -> 1)!
+    const afterLock2 = extendDraftTo(extendDraftTo(startDraftAt(afterLock1, 2, 0), 2, 1), 2, 2);
+    expect(afterLock2.tools.purge).toBe(1);
+  });
+
+  test('WAVE 11 +2 CLEAR RELAY GROUPING, MULTI-BREACH tilesPerLock & EXPANDED DAILY_MODIFIERS', () => {
+    // 1. Relay Surge landing BOTH charges on CLEAR formats '+2 CLEAR' (NEVER '+1 CLEAR & CLEAR'!)
+    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+    cells[0][1] = CELL.RELAY;
+    cells[4][4] = CELL.BREACH;
+    const surgeSameTool = {
+      seed: 'relay_2clear_test',
+      mode: 'daily',
+      dailyModifier: 'relay_surge',
+      difficulty: 'standard',
+      size: 5,
+      surgeSteps: 2,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 0, c: 2 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 2, c: 0 }, b: { r: 2, c: 2 }, aLabel: 'Fulton', bLabel: 'Pier', solutionRoute: [] },
+      ],
+      breaches: [{ r: 4, c: 4 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 3, clear: 0, freeze: 3, purge: 3 }, // ONLY clear is below cap -> gets BOTH charges (0 -> 2)!
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      usedPurgeStunThisTurn: false,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+    const after2Clear = extendDraftTo(extendDraftTo(startDraftAt(surgeSameTool, 0, 0), 0, 1), 0, 2);
+    expect(after2Clear.tools.clear).toBe(2);
+    expect(after2Clear.lastEvent?.relayAwarded).toBe('+2 CLEAR');
+    expect(after2Clear.lastEvent?.message).toBe('Circuit locked · Relay charged +2 CLEAR!');
+    expect(after2Clear.lastEvent?.message).not.toContain('CLEAR & CLEAR');
+
+    // 2. Multi-breach tilesPerLock & activeBreachCount in computeRivalTelegraph!
+    const map = makeRichMap();
+    const singleBreach = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    expect(singleBreach.telegraph.activeBreachCount).toBe(1);
+    expect(singleBreach.telegraph.tilesPerLock).toBe(2);
+
+    const frozenSingle = activateTool(singleBreach, 'freeze');
+    expect(frozenSingle.telegraph.activeBreachCount).toBe(0);
+    expect(frozenSingle.telegraph.tilesPerLock).toBe(0);
+
+    const dualBreach = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
+    expect(dualBreach.telegraph.activeBreachCount).toBe(2);
+    expect(dualBreach.telegraph.tilesPerLock).toBe(4);
+
+    // 3. Expanded DAILY_MODIFIERS (exported alias === DAILY_DRIFT_MODIFIERS, all 4 rule-bending mutators)
+    expect(DAILY_MODIFIERS).toBe(DAILY_DRIFT_MODIFIERS);
+    expect(DAILY_MODIFIERS.map((m) => m.id)).toEqual([
+      'relay_surge',
+      'iron_blockade',
+      'cold_snap',
+      'crossing_night',
+    ]);
+    DAILY_MODIFIERS.forEach((m) => {
+      expect(m.label).not.toContain('—');
+      expect(m.shortDesc).not.toContain('—');
+    });
+  });
 });
+
 
 
 

@@ -813,6 +813,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [legendVisible, setLegendVisible] = useState(false);
   const [retryConfirmVisible, setRetryConfirmVisible] = useState(false);
   const [undoConfirmVisible, setUndoConfirmVisible] = useState(false);
+  const [skipConfirmVisible, setSkipConfirmVisible] = useState(false);
   const [goldTooltipVisible, setGoldTooltipVisible] = useState(false);
   const [perksExpanded, setPerksExpanded] = useState(false);
   const [feedNotice, setFeedNotice] = useState(null);
@@ -841,6 +842,23 @@ export default function UnderMapScreen({ navigation, route }) {
   const entranceOpacity = entranceAnim.interpolate({ inputRange: [0, 1], outputRange: [0.15, 1] });
   const entranceTranslateY = entranceAnim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
+  const summaryScaleAnim = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!summaryVisible || reducedMotion) {
+      summaryScaleAnim.setValue(1);
+      return undefined;
+    }
+    summaryScaleAnim.setValue(0.94);
+    const anim = Animated.timing(summaryScaleAnim, {
+      toValue: 1,
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [reducedMotion, summaryScaleAnim, summaryVisible]);
+
   const showPrimer = !primerDismissed && !(progress?.seenLessons || {}).underMapBriefing;
 
   const lockedRecordedRef = useRef(new Set([
@@ -849,6 +867,10 @@ export default function UnderMapScreen({ navigation, route }) {
       .filter((c) => c && !c.unresolvedReading && !c.foilClaimed && c.a && c.b)
       .map((c) => [c.a, c.b].sort().join('::'))),
   ]));
+  const dailyBonusAlreadyBankedRef = useRef(
+    !asPuzzle && isDailyCompletedToday(todayKey) && !isDailyBonusConsumedToday(todayKey),
+  );
+  const fastFinishRef = useRef(false);
   const descentRecordedRef = useRef(false);
   const cancelledHoldRef = useRef(false);
   const userActedRef = useRef(false);
@@ -1073,19 +1095,15 @@ export default function UnderMapScreen({ navigation, route }) {
         || next.relaySkippedFreezeCooldown
         || next.lastLockRelaySkippedFreeze,
       );
-      if (relaySkippedFreeze) {
-        const rechargedLabel = next.lastEvent?.relayAwarded
-          ? String(next.lastEvent.relayAwarded).toUpperCase()
+      const relaySkippedPurge = Boolean(
+        next.lastEvent?.relaySkippedPurgeCooldown
+        || next.relaySkippedPurgeCooldown,
+      );
+      const relayCooldownNote = relaySkippedPurge
+        ? 'PURGE COOLDOWN'
+        : relaySkippedFreeze
+          ? 'FREEZE COOLDOWN'
           : null;
-        flashFeedNotice({
-          kicker: 'SIGNAL RELAY · COOLDOWN',
-          body: rechargedLabel
-            ? `Relay recharged ${rechargedLabel} (Freeze cools down 1 lock)`
-            : 'Relay skipped Freeze (Freeze cools down 1 lock)',
-          color: COLORS.underCyan,
-          icon: 'lightning-bolt',
-        }, 3600);
-      }
       newlyLocked.forEach((pairId) => {
         const pair = next.pairs.find((p) => p.pairId === pairId);
         if (!pair) return;
@@ -1101,6 +1119,7 @@ export default function UnderMapScreen({ navigation, route }) {
               revelation: pair.revelation,
               scope: pair.scope,
               relayAwarded: next.lastEvent?.relayAwarded || null,
+              relayCooldownNote,
               containedOnLock: newlyContained,
             },
             ...list,
@@ -1188,11 +1207,16 @@ export default function UnderMapScreen({ navigation, route }) {
       triggerSelection();
     }
 
-    // Trigger 1400ms mastery celebration or 1050ms claim/scarred settle beat before Summary opens!
+    // Trigger mastery celebration or claim/scarred settle beat before Summary opens (instant snappy sync on Fast-Seal/Finish Scarred)!
     if (prev.status === 'playing' && next.status !== 'playing') {
       setUndoConfirmVisible(false);
       setRetryConfirmVisible(false);
-      let summaryDelayMs = reducedMotion ? 260 : 1400;
+      setSkipConfirmVisible(false);
+      const isFastFinish = fastFinishRef.current;
+      fastFinishRef.current = false;
+      let summaryDelayMs = isFastFinish
+        ? (reducedMotion ? 80 : 260)
+        : (reducedMotion ? 260 : 1400);
       if (next.status === 'mastery') {
         audio?.playVictory?.();
         setFinishBanner({
@@ -1206,12 +1230,11 @@ export default function UnderMapScreen({ navigation, route }) {
             return nextCount;
           });
         }
-        const nextPar = Number(next.parTools ?? (next.size <= 5 ? 1 : next.size === 6 ? 2 : 3));
         const earnedGold = Boolean(
-          next.goldMastery ?? ((next.undosUsed || 0) === 0 && !next.everClaimedLandmark && (next.toolsUsed || 0) <= nextPar),
+          next.goldMastery ?? ((next.undosUsed || 0) === 0 && !next.everClaimedLandmark),
         );
         const earnedPurist = Boolean(
-          next.puristBonus ?? ((next.toolsUsed || 0) === 0 && (next.undosUsed || 0) === 0 && !next.everClaimedLandmark),
+          next.puristBonus ?? (earnedGold && (next.toolsUsed || 0) === 0),
         );
         // BEST STREAK counts strictly true Gold / 0-claim runs (non-Gold clears reset streak cleanly!)
         recordMasteryStreak(earnedGold);
@@ -1247,14 +1270,18 @@ export default function UnderMapScreen({ navigation, route }) {
             purist: false,
           });
         }
-        summaryDelayMs = reducedMotion ? 240 : 1050;
+        summaryDelayMs = isFastFinish
+          ? (reducedMotion ? 80 : 260)
+          : (reducedMotion ? 240 : 1050);
         setFinishBanner({
           tone: 'danger',
           text: 'CASE SEALED · SCARRED',
         });
       } else {
         recordMasteryStreak(false);
-        summaryDelayMs = reducedMotion ? 240 : 1050;
+        summaryDelayMs = isFastFinish
+          ? (reducedMotion ? 80 : 260)
+          : (reducedMotion ? 240 : 1050);
         setFinishBanner({
           tone: 'complete',
           text: '✦ DISTRICT MAPPED · TRUTHS SURFACED!',
@@ -1389,6 +1416,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const handleFinishScarred = useCallback(() => {
     triggerSelection();
+    fastFinishRef.current = true;
     applyTransition((prev) => finishScarredBoard(prev));
   }, [applyTransition]);
 
@@ -1415,6 +1443,7 @@ export default function UnderMapScreen({ navigation, route }) {
     writeSavedBoard(storageKeyRef.current, next);
     setRetryConfirmVisible(false);
     setUndoConfirmVisible(false);
+    setSkipConfirmVisible(false);
     setInspectedAnchor(null);
     setRevealedTruths(deriveRevealedTruths(next));
     flashFeedNotice({
@@ -1428,15 +1457,14 @@ export default function UnderMapScreen({ navigation, route }) {
   const handleUndoMove = useCallback(() => {
     const prev = puzzleRef.current;
     if (prev.status !== 'playing' || !prev.canUndo) return;
-    const parForBoard = Number(prev.parTools ?? (prev.size <= 5 ? 1 : prev.size === 6 ? 2 : 3));
     const claimedCnt = Object.keys(prev.claimedByRival || {}).length;
     const goldCurrentlyLive = !prev.everClaimedLandmark
       && claimedCnt === 0
-      && (prev.undosUsed || 0) === 0
-      && (prev.toolsUsed || 0) <= parForBoard;
+      && (prev.undosUsed || 0) === 0;
     if (goldCurrentlyLive) {
       triggerSelection();
       setRetryConfirmVisible(false);
+      setSkipConfirmVisible(false);
       setUndoConfirmVisible((vis) => !vis);
       return;
     }
@@ -1635,10 +1663,9 @@ export default function UnderMapScreen({ navigation, route }) {
 
     const hadRivalLoss = claimedPairIds.length > 0;
     const lockedCountNow = Object.keys(puzzle.lockedPaths || {}).length;
-    const parForContinue = Number(puzzle.parTools ?? (puzzle.size <= 5 ? 1 : puzzle.size === 6 ? 2 : 3));
     const earnedGoldNow = Boolean(
       puzzle.status === 'mastery'
-      && (puzzle.goldMastery ?? ((puzzle.undosUsed || 0) === 0 && !puzzle.everClaimedLandmark && (puzzle.toolsUsed || 0) <= parForContinue)),
+      && (puzzle.goldMastery ?? ((puzzle.undosUsed || 0) === 0 && !puzzle.everClaimedLandmark)),
     );
     if (!descentRecordedRef.current) {
       descentRecordedRef.current = true;
@@ -1689,8 +1716,6 @@ export default function UnderMapScreen({ navigation, route }) {
     puzzle.goldMastery,
     puzzle.lockedPaths,
     puzzle.pairs,
-    puzzle.parTools,
-    puzzle.size,
     puzzle.status,
     puzzle.toolsUsed,
     puzzle.undosUsed,
@@ -1714,6 +1739,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const handleFastSealFinalPair = useCallback(() => {
     if (!cleanupPath || !Array.isArray(cleanupPath.path) || cleanupPath.path.length < 2) return;
     triggerSelection();
+    fastFinishRef.current = true;
     applyTransition((cur) => {
       if (cur.status !== 'playing') return cur;
       const pts = cleanupPath.path;
@@ -1787,18 +1813,24 @@ export default function UnderMapScreen({ navigation, route }) {
   const undosUsedCount = Number(puzzle.undosUsed || 0);
   const parTools = Number(puzzle.parTools ?? (puzzle.size <= 5 ? 1 : puzzle.size === 6 ? 2 : 3));
   const everClaimed = Boolean(puzzle.everClaimedLandmark);
-  const goldStillLive = !everClaimed && rivalCount === 0 && undosUsedCount === 0 && toolsUsedCount <= parTools;
+  const goldStillLive = !everClaimed && rivalCount === 0 && undosUsedCount === 0;
   const isGoldMastery = Boolean(
     puzzle.status === 'mastery'
-    && (puzzle.goldMastery ?? (undosUsedCount === 0 && !everClaimed && toolsUsedCount <= parTools)),
+    && (puzzle.goldMastery ?? (undosUsedCount === 0 && !everClaimed)),
   );
   const isPuristBonus = Boolean(
     puzzle.status === 'mastery'
-    && (puzzle.puristBonus ?? (toolsUsedCount === 0 && undosUsedCount === 0 && !everClaimed)),
+    && (puzzle.puristBonus ?? (isGoldMastery && toolsUsedCount === 0)),
+  );
+  const isUnderParBonus = Boolean(
+    puzzle.status === 'mastery'
+    && isGoldMastery
+    && !isPuristBonus
+    && (puzzle.parBonus ?? (toolsUsedCount <= parTools)),
   );
   const noUnlinkedPairsLeft = lockedCount + rivalCount >= totalPairs && rivalCount > 0 && puzzle.status === 'playing';
 
-  // Honest Rival live status badge text & tone
+  // Honest Rival live status badge text & tone (accurately shows multi-breach tilesPerLock!)
   const rivalBadge = useMemo(() => {
     if (puzzle.status === 'mastery') {
       if (isGoldMastery) {
@@ -1858,6 +1890,17 @@ export default function UnderMapScreen({ navigation, route }) {
       };
     }
     const dist = puzzle.telegraph?.distanceToAnchor;
+    if (activeEntries.length >= 2) {
+      const tilesPerLock = Number(puzzle.telegraph?.tilesPerLock || activeEntries.length * (puzzle.surgeSteps || 2));
+      const anyInRange = dist != null && dist <= puzzle.surgeSteps;
+      return {
+        label: `${tilesPerLock}/LOCK · ${activeEntries.length} BREACHES`,
+        icon: anyInRange ? 'alert-outline' : 'flare',
+        color: anyInRange ? '#FF5A79' : '#FF7A93',
+        bg: anyInRange ? 'rgba(255,77,109,0.18)' : 'rgba(255,77,109,0.12)',
+        border: anyInRange ? 'rgba(255,77,109,0.55)' : 'rgba(255,77,109,0.34)',
+      };
+    }
     if (dist != null && dist <= puzzle.surgeSteps) {
       return { label: `${puzzle.surgeSteps}/LOCK · IN RANGE`, icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
     }
@@ -1872,6 +1915,13 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [awaitingRescue, isGoldMastery, lockedCount, noUnlinkedPairsLeft, puzzle.rivalFrozenTurns, puzzle.status, puzzle.storyEdge, puzzle.surgeSteps, puzzle.telegraph, rivalCount]);
 
   const latestTruth = revealedTruths[0] || null;
+  const revealedByPairId = useMemo(() => {
+    const mapById = new Map();
+    revealedTruths.forEach((item) => {
+      if (item && item.pairId) mapById.set(item.pairId, item);
+    });
+    return mapById;
+  }, [revealedTruths]);
   const activeToolMeta = puzzle.activeTool ? TOOL_META[puzzle.activeTool] : null;
   const summaryScrollMaxH = Math.min(340, Math.max(245, Math.floor(height * 0.37)));
   const legendScrollMaxH = Math.min(600, Math.max(380, Math.floor(height * 0.72)));
@@ -1884,8 +1934,8 @@ export default function UnderMapScreen({ navigation, route }) {
     || puzzle.bankedToolLabel
     || getBankedToolForDailyBonus(dailyBonus).label;
   const masteryMedalLabel = isGoldMastery
-    ? `${toolsUsedCount}/${parTools} PAR TOOLS · 0 UNDOS`
-    : `${toolsUsedCount} ${toolsUsedCount === 1 ? 'TOOL' : 'TOOLS'} · ${undosUsedCount} ${undosUsedCount === 1 ? 'UNDO' : 'UNDOS'} · PAR ${parTools}`;
+    ? `0 LANDMARK CLAIMS · 0 UNDOS · ${toolsUsedCount} ${toolsUsedCount === 1 ? 'TOOL' : 'TOOLS'}`
+    : `${toolsUsedCount} ${toolsUsedCount === 1 ? 'TOOL' : 'TOOLS'} · ${undosUsedCount} ${undosUsedCount === 1 ? 'UNDO' : 'UNDOS'}`;
   const storyPerkChips = useMemo(() => {
     const chips = [];
     if (puzzle.storyEdgeLabel) {
@@ -2097,8 +2147,8 @@ export default function UnderMapScreen({ navigation, route }) {
                   numberOfLines={1}
                 >
                   {goldStillLive
-                    ? `★ GOLD · ${toolsUsedCount}/${parTools} USED`
-                    : `${toolsUsedCount}/${parTools} USED · PAR ${parTools}`}
+                    ? `★ GOLD · ${toolsUsedCount} USED`
+                    : `GOLD LOST · ${toolsUsedCount} USED`}
                 </Text>
               </View>
             </Pressable>
@@ -2159,7 +2209,7 @@ export default function UnderMapScreen({ navigation, route }) {
         {goldTooltipVisible ? (
           <View testID="gold-par-tooltip" style={styles.goldTooltipBar}>
             <Text style={styles.goldTooltipText}>
-              {`★ Gold Mastery: lock all pairs with 0 claims, 0 Undos, and <= ${parTools} ${parTools === 1 ? 'tool' : 'tools'}.`}
+              ★ Gold Mastery: 0 Landmark Claims · 0 Undos (spend earned Clue Tools freely!).
             </Text>
             <Pressable
               testID="gold-par-tooltip-close"
@@ -2555,8 +2605,9 @@ export default function UnderMapScreen({ navigation, route }) {
           </Pressable>
         ) : latestTruth ? (
           <Pressable
+            testID="surfaced-truth-banner"
             onPress={() => setExpandedTruth(latestTruth)}
-            style={[styles.feedStrip, styles.feedStripFixed, { borderColor: `${latestTruth.color}55` }]}
+            style={[styles.feedStrip, styles.feedStripTruth, { borderColor: `${latestTruth.color}55` }]}
             accessibilityRole="button"
             accessibilityLabel="Read surfaced truth in full"
           >
@@ -2568,12 +2619,14 @@ export default function UnderMapScreen({ navigation, route }) {
                 {latestTruth.containedOnLock
                   ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · RIVAL CONTAINED`
                   : latestTruth.relayAwarded
-                    ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · +1 ${latestTruth.relayAwarded}`
-                    : `✦ TRUTH ${revealedTruths.length}/${totalPairs} SURFACED`}
+                    ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · ${String(latestTruth.relayAwarded).startsWith('+') ? latestTruth.relayAwarded : `+1 ${latestTruth.relayAwarded}`}`
+                    : latestTruth.relayCooldownNote
+                      ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · ${latestTruth.relayCooldownNote}`
+                      : `✦ TRUTH ${revealedTruths.length}/${totalPairs} SURFACED`}
               </Text>
               <Text style={styles.feedExpandHint}>TAP TO READ ›</Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={2}>{truncateWords(latestTruth.revelation, 108)}</Text>
+            <Text style={styles.feedBody} numberOfLines={4}>{latestTruth.revelation}</Text>
           </Pressable>
         ) : (
           <View style={[styles.feedStrip, styles.feedStripFixed]}>
@@ -2593,6 +2646,39 @@ export default function UnderMapScreen({ navigation, route }) {
         {genError ? <Text style={styles.genError}>{genError}</Text> : null}
 
         <View style={styles.bottomActions}>
+          {skipConfirmVisible && puzzle.status === 'playing' ? (
+            <View testID="skip-confirm-bar" style={styles.retryConfirmBar}>
+              <Text style={styles.undoConfirmText}>
+                Skip remaining pairs? Unlinked pairs won't surface truths or Gold Mastery.
+              </Text>
+              <View style={styles.retryConfirmActions}>
+                <Pressable
+                  onPress={() => {
+                    triggerSelection();
+                    setSkipConfirmVisible(false);
+                  }}
+                  style={styles.retryCancelBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel skip remaining"
+                >
+                  <Text style={styles.retryCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  testID="confirm-skip-remaining-btn"
+                  onPress={() => {
+                    setSkipConfirmVisible(false);
+                    handleContinueStory();
+                  }}
+                  style={styles.retryExecuteBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Confirm skip remaining"
+                >
+                  <Text style={styles.retryExecuteText}>Skip Now</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
           {cleanupPath && puzzle.status === 'playing' && !awaitingRescue ? (
             <Pressable
               testID="fast-seal-final-btn"
@@ -2632,7 +2718,13 @@ export default function UnderMapScreen({ navigation, route }) {
 
             {puzzle.status === 'playing' && canContinueNow && !awaitingRescue ? (
               <Pressable
-                onPress={handleContinueStory}
+                testID="skip-remaining-btn"
+                onPress={() => {
+                  triggerSelection();
+                  setRetryConfirmVisible(false);
+                  setUndoConfirmVisible(false);
+                  setSkipConfirmVisible((v) => !v);
+                }}
                 disabled={continuing}
                 style={[styles.earlyContinueLink, continuing && { opacity: 0.6 }]}
                 accessibilityRole="button"
@@ -2657,7 +2749,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
             <View testID="primer-gold-criteria" style={styles.primerGoldPill}>
               <Text style={styles.primerGoldText}>
-                {`★ GOLD MASTERY: ≤ ${parTools} ${parTools === 1 ? 'tool' : 'tools'} · 0 Claims · 0 Undos`}
+                ★ GOLD MASTERY: 0 Landmark Claims · 0 Undos
               </Text>
             </View>
 
@@ -2794,7 +2886,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
                   <Text style={styles.legendItemDesc}>
-                    Route through a Relay to recharge your lowest tool (Freeze cools down 1 lock and won't self-refund on the same turn).
+                    Route through a Relay to recharge your lowest tool (Freeze & Purge breach-stun cool down 1 lock and won't self-refund on the same turn).
                   </Text>
                 </View>
               </View>
@@ -2816,7 +2908,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>★ Gold Mastery & Tool Caps</Text>
                   <Text style={styles.legendItemDesc}>
-                    ★ Gold = lock all pairs with 0 claims, 0 Undos, and {'<='} Par tools (max 3 charges/tool). No-Tool Purist = 0 tools.
+                    ★ Gold = lock all pairs with 0 Landmark Claims and 0 Undos (max 3 charges/tool). Under Par = {'<='} Par tools. No-Tool Purist = 0 tools.
                   </Text>
                 </View>
               </View>
@@ -2932,15 +3024,18 @@ export default function UnderMapScreen({ navigation, route }) {
         </Pressable>
       </Modal>
 
-      {/* End-of-Board Descent Complete Summary Modal */}
+      {/* End-of-Board Descent Complete Summary Modal (instant opacity: 1 + crisp 140ms scale-in!) */}
       <Modal
         visible={summaryVisible}
         transparent
-        animationType={reducedMotion ? 'none' : 'fade'}
+        animationType="none"
         onRequestClose={() => setSummaryVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <Animated.View
+            testID="descent-summary-card"
+            style={[styles.modalCard, { transform: [{ scale: summaryScaleAnim }] }]}
+          >
             <View style={styles.summaryHead}>
               <View
                 style={[
@@ -2999,7 +3094,9 @@ export default function UnderMapScreen({ navigation, route }) {
               <View testID="daily-drift-bonus-card" style={styles.dailyBonusPill}>
                 <MaterialCommunityIcons name="calendar-star" size={14} color={COLORS.amberLight} />
                 <Text style={styles.dailyBonusText}>
-                  {`DAILY DRIFT BONUS · ${resolvedDailyBankedLabel} BANKED FOR NEXT CASE`}
+                  {dailyBonusAlreadyBankedRef.current
+                    ? '✦ DAILY BONUS BANKED (1/1 TODAY)'
+                    : `DAILY DRIFT BONUS · ${resolvedDailyBankedLabel} BANKED FOR NEXT CASE`}
                 </Text>
               </View>
             ) : null}
@@ -3033,9 +3130,17 @@ export default function UnderMapScreen({ navigation, route }) {
                 <Text style={styles.goldBreakdownText}>
                   {[
                     `${undosUsedCount === 0 ? '✓' : '✗'} ${undosUsedCount} ${undosUsedCount === 1 ? 'Undo' : 'Undos'}`,
-                    `${toolsUsedCount <= parTools ? '✓' : '✗'} ${toolsUsedCount}/${parTools} Par`,
-                    `${!everClaimed ? '✓ 0 Claims' : '✗ 1 Claim'}`,
+                    `${!everClaimed ? '✓ 0 Landmark Claims' : '✗ 1 Landmark Claim'}`,
                   ].join('  ·  ')}
+                </Text>
+              </View>
+            ) : null}
+
+            {isUnderParBonus ? (
+              <View testID="under-par-bonus-pill" style={styles.puristBonusPill}>
+                <MaterialCommunityIcons name="speedometer" size={14} color={COLORS.underCyan} />
+                <Text style={[styles.dailyBonusText, { color: COLORS.underCyan }]}>
+                  {`✦ UNDER PAR · ${toolsUsedCount}/${parTools} ${parTools === 1 ? 'TOOL' : 'TOOLS'}`}
                 </Text>
               </View>
             ) : null}
@@ -3080,9 +3185,11 @@ export default function UnderMapScreen({ navigation, route }) {
                 {puzzle.pairs.map((pair) => {
                   const locked = Boolean(puzzle.lockedPaths[pair.pairId]);
                   const claimed = Boolean(puzzle.claimedByRival[pair.pairId]);
+                  const boundTruth = pair.revelation || revealedByPairId.get(pair.pairId)?.revelation || '';
                   return (
                     <View
                       key={pair.pairId}
+                      testID={`summary-truth-pair-${pair.glyph}`}
                       style={[
                         styles.summaryTruthRow,
                         claimed && styles.summaryTruthRowScarred,
@@ -3112,7 +3219,7 @@ export default function UnderMapScreen({ navigation, route }) {
                       <Text style={styles.summaryTruthBody}>
                         {claimed
                           ? `Accepting this board lets ${rivalDisplayName} gain ground in Marden. Retry cleanly to reclaim it.`
-                          : pair.revelation}
+                          : boundTruth}
                       </Text>
                     </View>
                   );
@@ -3204,7 +3311,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 </>
               )}
             </View>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
@@ -3768,6 +3875,10 @@ const styles = StyleSheet.create({
     height: 82,
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  feedStripTruth: {
+    minHeight: 82,
+    justifyContent: 'center',
   },
   feedHead: {
     flexDirection: 'row',
