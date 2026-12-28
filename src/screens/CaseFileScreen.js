@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { NavigationContext } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
@@ -26,7 +27,6 @@ import NarrativePager from "../components/NarrativePager";
 import BranchingNarrativeReader, { ObservationToast } from "../components/BranchingNarrativeReader";
 import ComicPanelCard from "../components/ComicPanelCard";
 import { COMIC_SCREENS } from "../assets/comicAssets";
-import CaseSummary from "../components/case-file/CaseSummary";
 import DecisionPanel from "../components/case-file/DecisionPanel";
 import { useGame } from "../context/GameContext";
 import { FIELD_NOTES } from "../data/fieldNotes";
@@ -58,10 +58,137 @@ const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTO
 
 const FIRST_CHOICE_DRAFT_KEY = "dead_letters_first_choice_drafts_v1";
 const FIRST_CHOICE_MEMORY_DRAFTS = {};
+const CASE_PERKS_KEY = "dead_letters_case_perks_v1";
+
+function getGlobalCasePerksStore() {
+  if (!globalThis.__DEAD_LETTERS_CASE_PERKS__ || typeof globalThis.__DEAD_LETTERS_CASE_PERKS__ !== "object") {
+    globalThis.__DEAD_LETTERS_CASE_PERKS__ = {};
+  }
+  return globalThis.__DEAD_LETTERS_CASE_PERKS__;
+}
 
 function makeDraftKey(campaignStartedAt, cn) {
   if (!cn) return null;
   return `${campaignStartedAt || "default"}:${String(cn).toUpperCase()}`;
+}
+
+function readCasePerkSync(campaignStartedAt, cn) {
+  const upperCn = cn ? String(cn).toUpperCase() : null;
+  if (!upperCn) return null;
+  const scopedKey = makeDraftKey(campaignStartedAt, upperCn);
+  const mem = getGlobalCasePerksStore();
+  if (scopedKey && mem[scopedKey]) return mem[scopedKey];
+  if (!campaignStartedAt && mem[upperCn]) return mem[upperCn];
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(CASE_PERKS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const found = (scopedKey && parsed?.[scopedKey]) || (!campaignStartedAt && parsed?.[upperCn]) || null;
+        if (found && typeof found === "object") {
+          if (scopedKey) mem[scopedKey] = found;
+          mem[upperCn] = found;
+          return found;
+        }
+      }
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return null;
+}
+
+function writeCasePerk(campaignStartedAt, cn, patch) {
+  const upperCn = cn ? String(cn).toUpperCase() : null;
+  if (!upperCn || !patch || typeof patch !== "object") return null;
+  const scopedKey = makeDraftKey(campaignStartedAt, upperCn);
+  const prev = readCasePerkSync(campaignStartedAt, upperCn) || {};
+  const merged = { ...prev, ...patch };
+  const mem = getGlobalCasePerksStore();
+  if (scopedKey) mem[scopedKey] = merged;
+  mem[upperCn] = merged;
+
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(CASE_PERKS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      if (scopedKey) parsed[scopedKey] = merged;
+      parsed[upperCn] = merged;
+      window.localStorage.setItem(CASE_PERKS_KEY, JSON.stringify(parsed));
+    }
+  } catch (_e) { /* ignore web storage errors */ }
+  try {
+    AsyncStorage?.getItem?.(CASE_PERKS_KEY)
+      ?.then((raw) => {
+        const parsed = raw ? JSON.parse(raw) : {};
+        if (scopedKey) parsed[scopedKey] = merged;
+        parsed[upperCn] = merged;
+        return AsyncStorage?.setItem?.(CASE_PERKS_KEY, JSON.stringify(parsed));
+      })
+      ?.catch(() => {});
+  } catch (_e) { /* ignore native storage errors */ }
+  return merged;
+}
+
+function stableHashInt(str) {
+  const s = String(str || "");
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, realizedProse) {
+  const frags = Array.isArray(sceneFragments) ? sceneFragments.filter((f) => f?.label) : [];
+  const proseLower = String(realizedProse || "").toLowerCase();
+  const realizedFrags = proseLower
+    ? frags.filter((f) => f.phrase && proseLower.includes(String(f.phrase).toLowerCase()))
+    : frags;
+  const pool = realizedFrags.length >= 2 ? realizedFrags : frags;
+  if (pool.length === 0) return null;
+
+  const rels = Array.isArray(sceneRelations) ? sceneRelations.filter((r) => r?.aLabel && r?.bLabel && r?.revelation) : [];
+  const matchedRel = rels.find((r) => {
+    const aOk = pool.some((f) => f.label.toLowerCase() === String(r.aLabel).toLowerCase());
+    const bOk = pool.some((f) => f.label.toLowerCase() === String(r.bLabel).toLowerCase());
+    return aOk && bOk;
+  }) || rels[0] || null;
+
+  const primaryA = matchedRel?.aLabel || pool[0]?.label || "the sealed mark";
+  const primaryB = matchedRel?.bLabel || pool[1]?.label || "the missing filing";
+  const kindToTool = { symbol: "bridge", place: "clear", person: "freeze", phenomenon: "purge" };
+  const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
+
+  const rawOptions = [
+    {
+      id: "evidence_match",
+      label: `${primaryA} connects directly to ${primaryB}, pointing toward a deliberate cover-up in Marden`,
+      correct: true,
+      reaction: `Sharp call. ${primaryA} and ${primaryB} belong to the same handiwork, and Marden's paper trail confirms it.`,
+    },
+    {
+      id: "clerical_noise",
+      label: "Routine municipal misfiling and harbor damp account for every oddity Ray spotted",
+      correct: false,
+      reaction: `Not quite. Look closer at ${primaryA}: clerical mistakes do not leave matching marks across two records.`,
+    },
+    {
+      id: "dock_prank",
+      label: "A dockside prankster staged the trail without leaving any real tie to the city records",
+      correct: false,
+      reaction: `Not quite. Look closer at ${primaryB}: somebody with real access to Marden's index laid this thread.`,
+    },
+  ];
+
+  // Deterministic order per caseNumber so the right answer isn't always option 1
+  const shift = stableHashInt(caseNumber || "001B") % rawOptions.length;
+  const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
+
+  return {
+    prompt: `Before stepping onto the city grid, which link holds up under Ray's evidence?`,
+    bonusTool,
+    options,
+  };
 }
 
 function readFirstChoiceDraftSync(draftKey) {
@@ -139,6 +266,8 @@ const PRE_MAP_TOOL_TIPS = {
   purge: 'PURGE · Cleanses rival ink or rescues a lost pair on the city grid.',
 };
 
+const TOOL_CATEGORY_MAP_KEY = 'Symbol -> Bridge · Place -> Clear · Person -> Freeze · Phenomenon -> Purge';
+
 function useSafeInsetsOptional() {
   try {
     return useSafeAreaInsets();
@@ -176,7 +305,7 @@ export default function CaseFileScreen({
   const { width: screenWidth, sizeClass, moderateScale, scaleSpacing, scaleRadius } = useResponsiveLayout();
   const compact = sizeClass === "xsmall" || sizeClass === "small";
   const navigation = useContext(NavigationContext);
-  const { progress: gameProgress, markLessonSeen, clearUnderMapBlockedPairs } = useGame();
+  const { progress: gameProgress, updateProgress, markLessonSeen, clearUnderMapBlockedPairs } = useGame();
   const reducedMotion = !!gameProgress?.settings?.reducedMotion;
   const [anomalyProgress, setAnomalyProgress] = useState({
     found: 0,
@@ -190,6 +319,15 @@ export default function CaseFileScreen({
   const [activeToolTipId, setActiveToolTipId] = useState(null);
   const [sealMicroMapSolved, setSealMicroMapSolved] = useState(false);
   const [hydratedFirstChoiceDraft, setHydratedFirstChoiceDraft] = useState(null);
+  const [casePerks, setCasePerks] = useState(() => readCasePerkSync(storyCampaign?.startedAt, activeCase?.caseNumber) || {});
+  const [selectedDeductionId, setSelectedDeductionId] = useState(null);
+  const pillPulseAnimsRef = useRef({
+    bridge: new Animated.Value(1),
+    clear: new Animated.Value(1),
+    freeze: new Animated.Value(1),
+    purge: new Animated.Value(1),
+  });
+  const prevLoadoutRef = useRef(null);
 
   // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
   // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
@@ -402,18 +540,12 @@ export default function CaseFileScreen({
     });
   }, [storyMeta, activeCase?.caseNumber, onIngestFragments]);
 
+  // Completed prior-part recap ONLY (never unread bridgeText or synopsis that spoils Scene 1!)
   const storySummary = useMemo(() => {
     if (!storyMeta) return null;
-    const subchapterIndex = Number(storyMeta.subchapter);
-    
-    if (subchapterIndex === 1 && typeof storyMeta.previously === "string" && storyMeta.previously.trim()) {
+    if (typeof storyMeta.previously === "string" && storyMeta.previously.trim()) {
       const lines = splitSummaryLines(storyMeta.previously);
       if (lines.length) return { lines, kind: "previously" };
-    }
-    
-    if (subchapterIndex > 1 && typeof storyMeta.bridgeText === "string" && storyMeta.bridgeText.trim()) {
-      const lines = splitSummaryLines(storyMeta.bridgeText);
-      if (lines.length) return { lines, kind: "bridgeText" };
     }
     return null;
   }, [storyMeta]);
@@ -426,17 +558,21 @@ export default function CaseFileScreen({
     if (storySummary?.lines?.length) {
       return {
         type: "storyMeta",
+        kicker: "PREVIOUSLY IN MARDEN",
         lines: storySummary.lines,
         focus: null,
         slug: null,
         showSlugSeparately: false,
       };
     }
+    // In story mode, NEVER fall back to unread caseSummary/synopsis that leaks Scene 1 clues
+    if (isStoryMode) return null;
     if (dailyIntro) {
       const { slug, focus, lines } = dailyIntro;
       if (!slug && !focus && !lines.length) return null;
       return {
         type: "dailyIntro",
+        kicker: slug || "CASE BRIEF",
         lines,
         focus,
         slug,
@@ -446,10 +582,10 @@ export default function CaseFileScreen({
     if (caseSummary) {
       const lines = splitSummaryLines(caseSummary);
       if (!lines.length) return null;
-      return { type: "caseSummary", lines, focus: null };
+      return { type: "caseSummary", kicker: "CASE BRIEF", lines, focus: null };
     }
     return null;
-  }, [activeCase?.caseNumber, caseSummary, dailyIntro, storySummary]);
+  }, [activeCase?.caseNumber, caseSummary, dailyIntro, storySummary, isStoryMode]);
 
   // Check if we have branching narrative (new interactive format)
   const sourceBranchingNarrative = useMemo(() => {
@@ -632,27 +768,106 @@ export default function CaseFileScreen({
       }));
   }, [sceneFragments]);
 
-  // Merge the examinables into every segment's details. parseTextWithDetails only
-  // highlights phrases actually present in a given page, so appending everywhere is
-  // safe — a fragment lights up only on the page whose prose contains its phrase.
+  // Scope examinables strictly per node text AND preserve any branch-authored note on
+  // phrase collision so Branch B's clue note NEVER leaks onto Branch A's prose!
   const examinableBranchingNarrative = useMemo(() => {
     if (!branchingNarrative) return branchingNarrative;
     if (!examinableDetails.length) return branchingNarrative;
-    const fragmentPhrases = new Set(examinableDetails.map((d) => d.phrase.toLowerCase()));
-    // A fragment examinable takes precedence over a plain observation on the same
-    // phrase, so the anomaly is collectable (not just flavor). Drop colliding originals.
-    const withExtra = (details) => [
-      ...(Array.isArray(details) ? details : []).filter(
-        (d) => !(d && typeof d.phrase === "string" && fragmentPhrases.has(d.phrase.toLowerCase())),
-      ),
-      ...examinableDetails,
-    ];
+
+    const fragmentByPhrase = new Map();
+    for (const frag of examinableDetails) {
+      const key = frag.phrase.toLowerCase();
+      if (!fragmentByPhrase.has(key)) {
+        fragmentByPhrase.set(key, []);
+      }
+      fragmentByPhrase.get(key).push(frag);
+    }
+
+    const pickMatchingFrag = (candidates, nodeTextLower, nodeKey) => {
+      if (!candidates || candidates.length === 0) return null;
+      if (candidates.length === 1) return candidates[0];
+      const normKey = String(nodeKey || "").toLowerCase();
+      if (normKey) {
+        const byBranch = candidates.find(
+          (c) => String(c.branchKey || c.nodeKey || "").toLowerCase() === normKey,
+        );
+        if (byBranch) return byBranch;
+      }
+      // Prefer candidate whose note shares vocabulary with this node's prose
+      let best = candidates[0];
+      let bestHits = -1;
+      for (const cand of candidates) {
+        const words = String(cand.note || "").toLowerCase().match(/[a-z]{5,}/g) || [];
+        let hits = 0;
+        for (const w of words) {
+          if (nodeTextLower.includes(w)) hits += 1;
+        }
+        if (hits > bestHits) {
+          bestHits = hits;
+          best = cand;
+        }
+      }
+      return best;
+    };
+
+    const withScopedExtra = (details, nodeText, nodeKey = "") => {
+      const nodeTextLower = String(nodeText || "").toLowerCase();
+      const origList = Array.isArray(details) ? details : [];
+      const seenPhrases = new Set();
+      const out = [];
+
+      // 1. Keep every node-authored detail FIRST; if it matches a scene fragment phrase,
+      // promote it as collectible (__fragment: true) while preserving this branch's own note!
+      for (const d of origList) {
+        if (!d || typeof d.phrase !== "string" || !d.phrase.trim()) continue;
+        const pKey = d.phrase.trim().toLowerCase();
+        seenPhrases.add(pKey);
+        const matchingFrag = pickMatchingFrag(fragmentByPhrase.get(pKey), nodeTextLower, nodeKey);
+        if (matchingFrag) {
+          out.push({
+            ...matchingFrag,
+            ...d,
+            note: (d.note && String(d.note).trim()) ? d.note : matchingFrag.note,
+            evidenceCard: matchingFrag.evidenceCard || d.evidenceCard,
+            kind: matchingFrag.kind || d.kind || "phenomenon",
+            __fragment: true,
+          });
+        } else {
+          out.push(d);
+        }
+      }
+
+      // 2. Append remaining scene fragments whose phrase actually appears in THIS node's text
+      for (const [pKey, candidates] of fragmentByPhrase.entries()) {
+        if (seenPhrases.has(pKey)) continue;
+        if (nodeTextLower && !nodeTextLower.includes(pKey)) continue;
+        const chosen = pickMatchingFrag(candidates, nodeTextLower, nodeKey);
+        if (chosen) {
+          seenPhrases.add(pKey);
+          out.push(chosen);
+        }
+      }
+
+      return out;
+    };
+
     const mapOptions = (options) =>
-      (Array.isArray(options) ? options : []).map((opt) => ({ ...opt, details: withExtra(opt?.details) }));
+      (Array.isArray(options) ? options : []).map((opt) => ({
+        ...opt,
+        details: withScopedExtra(opt?.details, opt?.response || opt?.text, opt?.key),
+      }));
+
     return {
       ...branchingNarrative,
       opening: branchingNarrative.opening
-        ? { ...branchingNarrative.opening, details: withExtra(branchingNarrative.opening.details) }
+        ? {
+          ...branchingNarrative.opening,
+          details: withScopedExtra(
+            branchingNarrative.opening.details,
+            branchingNarrative.opening.text,
+            "opening",
+          ),
+        }
         : branchingNarrative.opening,
       firstChoice: branchingNarrative.firstChoice
         ? { ...branchingNarrative.firstChoice, options: mapOptions(branchingNarrative.firstChoice.options) }
@@ -901,31 +1116,55 @@ export default function CaseFileScreen({
 
   useEffect(() => {
     setSealMicroMapSolved(false);
+    setSelectedDeductionId(null);
+    const savedPerks = readCasePerkSync(storyCampaign?.startedAt, caseNumber);
+    setCasePerks(savedPerks || {});
+    if (savedPerks?.selectedDeductionId) {
+      setSelectedDeductionId(savedPerks.selectedDeductionId);
+    }
     if (!firstChoiceDraftKey) {
       setHydratedFirstChoiceDraft(null);
       return undefined;
     }
     const syncVal = readFirstChoiceDraftSync(firstChoiceDraftKey);
     setHydratedFirstChoiceDraft(syncVal);
-    if (syncVal) return undefined;
 
     let cancelled = false;
     try {
-      AsyncStorage?.getItem?.(FIRST_CHOICE_DRAFT_KEY)
-        ?.then((raw) => {
-          if (cancelled || !raw) return;
-          const parsed = JSON.parse(raw);
-          const stored = parsed?.[firstChoiceDraftKey];
-          if (typeof stored === 'string' && /^1[ABC]$/i.test(stored)) {
-            const norm = stored.toUpperCase();
-            FIRST_CHOICE_MEMORY_DRAFTS[firstChoiceDraftKey] = norm;
-            setHydratedFirstChoiceDraft(norm);
-          }
-        })
-        ?.catch(() => {});
+      if (!syncVal) {
+        AsyncStorage?.getItem?.(FIRST_CHOICE_DRAFT_KEY)
+          ?.then((raw) => {
+            if (cancelled || !raw) return;
+            const parsed = JSON.parse(raw);
+            const stored = parsed?.[firstChoiceDraftKey];
+            if (typeof stored === 'string' && /^1[ABC]$/i.test(stored)) {
+              const norm = stored.toUpperCase();
+              FIRST_CHOICE_MEMORY_DRAFTS[firstChoiceDraftKey] = norm;
+              setHydratedFirstChoiceDraft(norm);
+            }
+          })
+          ?.catch(() => {});
+      }
+      if (!savedPerks && caseNumber) {
+        AsyncStorage?.getItem?.(CASE_PERKS_KEY)
+          ?.then((raw) => {
+            if (cancelled || !raw) return;
+            const parsed = JSON.parse(raw);
+            const upperCn = String(caseNumber).toUpperCase();
+            const found = parsed?.[firstChoiceDraftKey] || (!storyCampaign?.startedAt && parsed?.[upperCn]) || null;
+            if (found && typeof found === 'object') {
+              const mem = getGlobalCasePerksStore();
+              mem[firstChoiceDraftKey] = found;
+              mem[upperCn] = found;
+              setCasePerks(found);
+              if (found.selectedDeductionId) setSelectedDeductionId(found.selectedDeductionId);
+            }
+          })
+          ?.catch(() => {});
+      }
     } catch (_e) { /* ignore storage errors */ }
     return () => { cancelled = true; };
-  }, [firstChoiceDraftKey]);
+  }, [firstChoiceDraftKey, caseNumber, storyCampaign?.startedAt]);
 
   const branchingChoiceSeed = useMemo(() => {
     if (existingBranchingChoice?.firstChoice) {
@@ -1041,10 +1280,16 @@ export default function CaseFileScreen({
 
   const handleSecondChoice = useCallback((result) => {
     if (!result?.path) return;
+    if (caseNumber) {
+      const letter = String(result.path).slice(-1).toUpperCase();
+      const inferredPrep = result.secondPrep || ({ A: 'bridge', B: 'clear', C: 'purge' }[letter] || 'bridge');
+      const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, { secondPrep: inferredPrep });
+      if (next) setCasePerks(next);
+    }
     if (branchingChoiceComplete) return;
     clearFirstChoiceDraft(firstChoiceDraftKey);
     persistBranchingChoice(result, { isComplete: false });
-  }, [persistBranchingChoice, branchingChoiceComplete, firstChoiceDraftKey]);
+  }, [caseNumber, storyCampaign?.startedAt, persistBranchingChoice, branchingChoiceComplete, firstChoiceDraftKey]);
 
   useEffect(() => {
     if (!branchingProgress?.path) return;
@@ -1086,10 +1331,16 @@ export default function CaseFileScreen({
       .finally(() => setLazyLoadingFor(null));
   }, [onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, branchingPathKey]);
 
-  const handleFirstChoice = useCallback((firstChoiceKey) => {
+  const handleFirstChoice = useCallback((firstChoiceKey, firstApproach = null) => {
     if (firstChoiceKey && firstChoiceDraftKey) {
       writeFirstChoiceDraft(firstChoiceDraftKey, firstChoiceKey);
       setHydratedFirstChoiceDraft(String(firstChoiceKey).trim().toUpperCase());
+    }
+    if (firstChoiceKey && caseNumber) {
+      const letter = String(firstChoiceKey).slice(-1).toUpperCase();
+      const resolvedApproach = firstApproach || ({ A: 'methodical', B: 'bold', C: 'observant' }[letter] || 'methodical');
+      const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, { firstApproach: resolvedApproach });
+      if (next) setCasePerks(next);
     }
     if (
       typeof onEnsureSecondChoiceResponses === 'function' &&
@@ -1100,12 +1351,87 @@ export default function CaseFileScreen({
     ) {
       runEnsureSecondChoice(firstChoiceKey);
     }
-  }, [firstChoiceDraftKey, onEnsureSecondChoiceResponses, caseNumber, branchingNarrative, runEnsureSecondChoice]);
+  }, [firstChoiceDraftKey, caseNumber, storyCampaign?.startedAt, onEnsureSecondChoiceResponses, branchingNarrative, runEnsureSecondChoice]);
 
   const handleRetrySecondChoice = useCallback((firstChoiceKey) => {
     if (!firstChoiceKey) return;
     runEnsureSecondChoice(firstChoiceKey);
   }, [runEnsureSecondChoice]);
+
+  // 1-Tap Detective Deduction ("DEDUCE THE LEAD"): authored per chapter (001A / Gemini) or
+  // deterministically synthesized from this chapter's realized clues/relations.
+  const activeDeduction = useMemo(() => {
+    if (!isStoryMode || !hasBranchingNarrative) return null;
+    const authored = storyMeta?.deduction || activeCase?.deduction || null;
+    if (authored && authored.prompt && Array.isArray(authored.options) && authored.options.length >= 2) {
+      return {
+        prompt: String(authored.prompt).trim(),
+        bonusTool: TOOL_IDS.includes(authored.bonusTool) ? authored.bonusTool : 'bridge',
+        options: authored.options.map((opt, idx) => ({
+          id: String(opt.id || `opt_${idx}`),
+          label: String(opt.label || '').trim(),
+          correct: Boolean(opt.correct),
+          reaction: String(opt.reaction || '').trim(),
+        })).filter((o) => o.label),
+      };
+    }
+    const rf = branchingProgress?.firstChoice || existingBranchingChoice?.firstChoice || null;
+    const rs = branchingProgress?.path || branchingProgress?.secondChoice || existingBranchingChoice?.secondChoice || null;
+    const realized = branchingNarrative && rf && rs
+      ? buildRealizedNarrative(branchingNarrative, rf, rs)
+      : (branchingNarrative?.opening?.text || '');
+    return buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, realized);
+  }, [
+    isStoryMode,
+    hasBranchingNarrative,
+    storyMeta?.deduction,
+    activeCase?.deduction,
+    branchingProgress?.firstChoice,
+    branchingProgress?.path,
+    branchingProgress?.secondChoice,
+    existingBranchingChoice?.firstChoice,
+    existingBranchingChoice?.secondChoice,
+    branchingNarrative,
+    caseNumber,
+    sceneFragments,
+    sceneRelations,
+  ]);
+
+  const handleSelectDeduction = useCallback((option) => {
+    if (!option || !activeDeduction || selectedDeductionId) return;
+    setSelectedDeductionId(option.id);
+    const isRight = Boolean(option.correct);
+    const earnedTool = isRight ? (activeDeduction.bonusTool || 'bridge') : null;
+    if (isRight) {
+      triggerSuccess();
+    } else {
+      triggerSelection();
+    }
+    if (caseNumber) {
+      const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, {
+        selectedDeductionId: option.id,
+        deductionSolved: isRight,
+        deductionBonusTool: earnedTool,
+      });
+      if (next) setCasePerks(next);
+      if (typeof updateProgress === 'function') {
+        updateProgress((prev) => {
+          const prevCampaign = prev?.storyCampaign || {};
+          const prevMap = prevCampaign.deductionsByCase || {};
+          return {
+            ...prev,
+            storyCampaign: {
+              ...prevCampaign,
+              deductionsByCase: {
+                ...prevMap,
+                [caseNumber]: { solved: isRight, bonusTool: earnedTool },
+              },
+            },
+          };
+        });
+      }
+    }
+  }, [activeDeduction, selectedDeductionId, caseNumber, storyCampaign?.startedAt, updateProgress]);
 
   // Legacy linear narrative (for Chapter 1 or fallback)
   const narrative = useMemo(() => {
@@ -1595,16 +1921,23 @@ export default function CaseFileScreen({
     [storyCampaign?.underMap],
   );
 
+  const activeStoryEdge = casePerks?.firstApproach || null;
+  const activeStoryPrep = casePerks?.secondPrep || null;
+  const activeDeductionBonusTool = casePerks?.deductionSolved ? (casePerks.deductionBonusTool || null) : null;
+
   // Use applyFloor: false on CaseFileScreen so tapping Clue #1 (e.g. +1 FREEZE) displays
-  // FREEZE 1 ONLY — never spawning a phantom PURGE 1 that vanishes on Clue #2!
+  // FREEZE 1/1 ONLY — never spawning a phantom PURGE 1! Also reflects Choice perks + Deduction bonus 1:1.
   const toolDetails = useMemo(
     () => computeCaseToolDetails(previewUnderMap, {
       dailyBonus,
       mode: 'story',
       caseNumber: caseNumber || null,
       applyFloor: false,
+      storyEdge: activeStoryEdge,
+      storyPrep: activeStoryPrep,
+      deductionBonusTool: activeDeductionBonusTool,
     }),
-    [previewUnderMap, dailyBonus, caseNumber],
+    [previewUnderMap, dailyBonus, caseNumber, activeStoryEdge, activeStoryPrep, activeDeductionBonusTool],
   );
 
   const previewLoadout = toolDetails.tools;
@@ -1614,6 +1947,35 @@ export default function CaseFileScreen({
     person: toolDetails.rawEarned?.freeze || 0,
     phenomenon: toolDetails.rawEarned?.purge || 0,
   }), [toolDetails.rawEarned]);
+
+  // Fire a crisp 260ms scale/glow pulse on any tool pill whose charge just increased
+  useEffect(() => {
+    const prev = prevLoadoutRef.current;
+    prevLoadoutRef.current = { ...previewLoadout };
+    if (!prev || reducedMotion) return;
+    for (const id of TOOL_IDS) {
+      if ((previewLoadout[id] || 0) > (prev[id] || 0)) {
+        const animVal = pillPulseAnimsRef.current[id];
+        if (animVal) {
+          animVal.setValue(1);
+          Animated.sequence([
+            Animated.timing(animVal, {
+              toValue: 1.12,
+              duration: 130,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(animVal, {
+              toValue: 1,
+              duration: 130,
+              easing: Easing.inOut(Easing.quad),
+              useNativeDriver: true,
+            }),
+          ]).start();
+        }
+      }
+    }
+  }, [previewLoadout, reducedMotion]);
 
   // Compute exact primary / smart-overflow / maxed grant for ObservationToast via single source of truth
   const resolveClueToolFeedback = useCallback((detail) => {
@@ -1658,7 +2020,7 @@ export default function CaseFileScreen({
     || (subchapterLetter && subchapterLetter !== 'A'),
   );
   const showToolPills = Boolean(
-    casePinnedCount > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0,
+    casePinnedCount > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0 || chargedToolsCount > 0,
   );
 
   const showUnderMapStrip = Boolean(
@@ -1755,54 +2117,68 @@ export default function CaseFileScreen({
                   const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
                   const active = count > 0;
                   const selected = activeToolTipId === toolId;
+                  const pulseScale = pillPulseAnimsRef.current[toolId];
                   return (
-                    <Pressable
+                    <Animated.View
                       key={toolId}
-                      testID={`tool-pill-${toolId}`}
-                      onPress={() => handleToggleToolTip(toolId)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}`}
-                      accessibilityState={{ selected }}
-                      style={({ pressed }) => [
-                        styles.underMapToolChip,
-                        active && {
-                          backgroundColor: `${meta.color}1C`,
-                          borderColor: `${meta.color}66`,
-                        },
-                        selected && {
-                          borderColor: meta.color,
-                          backgroundColor: `${meta.color}2B`,
-                        },
-                        pressed && { opacity: 0.78 },
+                      style={[
+                        styles.underMapToolAnimWrap,
+                        pulseScale && { transform: [{ scale: pulseScale }] },
                       ]}
                     >
-                      <MaterialCommunityIcons
-                        name={meta.icon}
-                        size={12}
-                        color={active ? meta.color : COLORS.textMuted}
-                        style={!active && styles.underMapToolIconDim}
-                      />
-                      <Text
-                        style={[
-                          styles.underMapToolText,
-                          active && { color: meta.color },
+                      <Pressable
+                        testID={`tool-pill-${toolId}`}
+                        onPress={() => handleToggleToolTip(toolId)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}`}
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.underMapToolChip,
+                          { borderColor: active ? `${meta.color}66` : `${meta.color}2B` },
+                          active && {
+                            backgroundColor: `${meta.color}1C`,
+                          },
+                          selected && {
+                            borderColor: meta.color,
+                            backgroundColor: `${meta.color}2B`,
+                          },
+                          pressed && { opacity: 0.78 },
                         ]}
-                        numberOfLines={1}
                       >
-                        {meta.label}
-                      </Text>
-                      <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
+                        <View
+                          style={[
+                            styles.underMapToolDot,
+                            { backgroundColor: meta.color, opacity: active ? 1 : 0.65 },
+                          ]}
+                        />
+                        <MaterialCommunityIcons
+                          name={meta.icon}
+                          size={11}
+                          color={meta.color}
+                          style={!active && styles.underMapToolIconDim}
+                        />
                         <Text
                           style={[
-                            styles.underMapToolCount,
-                            active ? { color: meta.color } : styles.underMapToolCountDim,
+                            styles.underMapToolText,
+                            active && { color: meta.color },
                           ]}
+                          numberOfLines={1}
                         >
-                          {count}
+                          {meta.label}
                         </Text>
-                        <Text style={styles.underMapToolCap}>/{cap}</Text>
-                      </Text>
-                    </Pressable>
+                        <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
+                          <Text
+                            style={[
+                              styles.underMapToolCount,
+                              active ? { color: meta.color } : styles.underMapToolCountDim,
+                            ]}
+                          >
+                            {count}
+                          </Text>
+                          <Text style={styles.underMapToolCap}>/{cap}</Text>
+                        </Text>
+                      </Pressable>
+                    </Animated.View>
                   );
                 })}
               </View>
@@ -1824,6 +2200,9 @@ export default function CaseFileScreen({
               >
                 {activeTooltipCopy}
               </Text>
+              <Text style={styles.underMapTooltipMapKey}>
+                {TOOL_CATEGORY_MAP_KEY}
+              </Text>
             </View>
           ) : showFirstPinContext ? (
             <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={2}>
@@ -1838,6 +2217,15 @@ export default function CaseFileScreen({
           ) : null}
         </View>
       ) : null}
+
+      <View style={styles.scrollContainer}>
+        {/* 16px dark top scroll-fade mask directly below sticky header/tool strip */}
+        <LinearGradient
+          testID="casefile-top-scroll-fade"
+          pointerEvents="none"
+          colors={['rgba(13, 11, 10, 0.94)', 'rgba(13, 11, 10, 0)']}
+          style={styles.topScrollFade}
+        />
 
       <ScrollView
         ref={scrollRef}
@@ -1863,10 +2251,15 @@ export default function CaseFileScreen({
           <View style={styles.mastheadRule} />
         </View>
 
-        {/* Optional brief recap for later subchapters */}
+        {/* Dark obsidian-charcoal prior-part recap dossier card (never spoils unread scenes!) */}
         {summaryContent ? (
           <View style={styles.paddedBlock}>
-            <CaseSummary content={summaryContent} compact={compact} />
+            <View style={styles.noirRecapCard} testID="noir-recap-card">
+              <Text style={styles.noirRecapKicker}>{summaryContent.kicker || 'PREVIOUSLY IN MARDEN'}</Text>
+              {(summaryContent.lines || []).map((line, idx) => (
+                <Text key={idx} style={styles.noirRecapText}>{line}</Text>
+              ))}
+            </View>
           </View>
         ) : null}
 
@@ -2033,6 +2426,80 @@ export default function CaseFileScreen({
             </View>
           )}
 
+          {isStoryMode && hasBranchingNarrative && !isCaseSolved && (narrativeComplete || branchingChoiceComplete) && activeDeduction ? (
+            <View style={styles.deduceCard} testID="deduce-the-lead-card">
+              <View style={styles.deduceHeaderRow}>
+                <MaterialCommunityIcons name="magnify" size={15} color={COLORS.amberLight} />
+                <Text style={styles.deduceKicker}>DETECTIVE DEDUCTION · CONNECT THE EVIDENCE</Text>
+              </View>
+              <Text style={styles.deducePrompt}>{activeDeduction.prompt}</Text>
+              <View style={styles.deduceOptionList}>
+                {activeDeduction.options.map((opt) => {
+                  const isSelected = selectedDeductionId === opt.id;
+                  const answered = Boolean(selectedDeductionId);
+                  const showRight = answered && opt.correct;
+                  const showWrong = isSelected && !opt.correct;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      testID={`deduce-option-${opt.id}`}
+                      disabled={answered}
+                      onPress={() => handleSelectDeduction(opt)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Deduction option: ${opt.label}`}
+                      accessibilityState={{ selected: isSelected, disabled: answered }}
+                      style={({ pressed }) => [
+                        styles.deduceOptionBtn,
+                        showRight && styles.deduceOptionCorrect,
+                        showWrong && styles.deduceOptionWrong,
+                        answered && !showRight && !showWrong && styles.deduceOptionDim,
+                        pressed && !answered && { opacity: 0.85 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.deduceOptionText,
+                          showRight && styles.deduceOptionTextCorrect,
+                          showWrong && styles.deduceOptionTextWrong,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {selectedDeductionId ? (() => {
+                const chosen = activeDeduction.options.find((o) => o.id === selectedDeductionId);
+                if (!chosen) return null;
+                const bonusMeta = TOOL_META[activeDeduction.bonusTool] || TOOL_META.bridge;
+                return (
+                  <View
+                    testID="deduce-result-banner"
+                    style={[
+                      styles.deduceResultBox,
+                      chosen.correct ? styles.deduceResultRight : styles.deduceResultWrong,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.deduceResultKicker,
+                        chosen.correct ? styles.deduceResultKickerRight : styles.deduceResultKickerWrong,
+                      ]}
+                    >
+                      {chosen.correct
+                        ? `✦ SHARP DEDUCTION · +1 ${bonusMeta.label} EARNED`
+                        : 'RAY CHECKS HIS NOTES'}
+                    </Text>
+                    {chosen.reaction ? (
+                      <Text style={styles.deduceResultText}>{chosen.reaction}</Text>
+                    ) : null}
+                  </View>
+                );
+              })() : null}
+            </View>
+          ) : null}
+
           {storyPromptConfig && (
             <View style={styles.storyPromptCard}>
               <Text style={styles.storyPromptLabel}>{storyPromptConfig.title}</Text>
@@ -2121,6 +2588,7 @@ export default function CaseFileScreen({
         </View>
         </Pressable>
       </ScrollView>
+      </View>
 
       {/* Non-blocking clue observation toast docked above bottom safe area */}
       {ObservationToast ? (
@@ -2143,8 +2611,139 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0D0B0A',
   },
+  scrollContainer: {
+    flex: 1,
+    position: 'relative',
+  },
+  topScrollFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 16,
+    zIndex: 8,
+  },
   scrollTapCatcher: {
     flex: 1,
+  },
+  noirRecapCard: {
+    backgroundColor: '#131622',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(201, 162, 91, 0.22)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#C9A25B',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 14,
+    gap: 5,
+  },
+  noirRecapKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 1.6,
+    color: '#C9A25B',
+  },
+  noirRecapText: {
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: '#E6DCC8',
+  },
+  deduceCard: {
+    backgroundColor: '#15131C',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.42)',
+    padding: 16,
+    gap: 11,
+  },
+  deduceHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  deduceKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    color: COLORS.amberLight,
+    flexShrink: 1,
+  },
+  deducePrompt: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 16.5,
+    lineHeight: 22,
+    color: COLORS.offWhite,
+  },
+  deduceOptionList: {
+    gap: 8,
+  },
+  deduceOptionBtn: {
+    minHeight: 44,
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.16)',
+    justifyContent: 'center',
+  },
+  deduceOptionCorrect: {
+    backgroundColor: 'rgba(241, 197, 114, 0.16)',
+    borderColor: '#F1C572',
+  },
+  deduceOptionWrong: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderColor: 'rgba(248, 113, 113, 0.65)',
+  },
+  deduceOptionDim: {
+    opacity: 0.48,
+  },
+  deduceOptionText: {
+    fontFamily: FONTS.primary,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#EFE6D8',
+  },
+  deduceOptionTextCorrect: {
+    fontFamily: FONTS.primarySemiBold,
+    color: '#FEF3C7',
+  },
+  deduceOptionTextWrong: {
+    color: '#FECACA',
+  },
+  deduceResultBox: {
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    gap: 4,
+  },
+  deduceResultRight: {
+    backgroundColor: 'rgba(241, 197, 114, 0.12)',
+    borderColor: 'rgba(241, 197, 114, 0.5)',
+  },
+  deduceResultWrong: {
+    backgroundColor: 'rgba(148, 163, 184, 0.1)',
+    borderColor: 'rgba(148, 163, 184, 0.28)',
+  },
+  deduceResultKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+  },
+  deduceResultKickerRight: {
+    color: COLORS.amberLight,
+  },
+  deduceResultKickerWrong: {
+    color: COLORS.textSecondary,
+  },
+  deduceResultText: {
+    fontFamily: FONTS.primary,
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#E6DCC8',
   },
   topBar: {
     flexDirection: 'row',
@@ -2197,27 +2796,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  underMapToolAnimWrap: {
+    flex: 1,
+  },
   underMapToolChip: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2.5,
+    gap: 2,
     minHeight: 40,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.12)',
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
+  underMapToolDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    flexShrink: 0,
+  },
   underMapToolIconDim: {
-    opacity: 0.42,
+    opacity: 0.62,
   },
   underMapToolText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 8,
-    letterSpacing: 0.25,
+    fontSize: 7.5,
+    letterSpacing: 0.15,
     color: COLORS.textMuted,
   },
   underMapToolCountWrap: {
@@ -2226,7 +2834,7 @@ const styles = StyleSheet.create({
   },
   underMapToolCount: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
+    fontSize: 8.5,
     letterSpacing: 0,
   },
   underMapToolCountDim: {
@@ -2235,17 +2843,18 @@ const styles = StyleSheet.create({
   },
   underMapToolCap: {
     fontFamily: FONTS.mono,
-    fontSize: 8,
+    fontSize: 7.5,
     color: COLORS.textMuted,
     opacity: 0.65,
   },
   underMapTooltipBox: {
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 8,
     backgroundColor: 'rgba(26, 22, 38, 0.96)',
     borderWidth: 1,
     borderColor: 'rgba(212, 168, 87, 0.32)',
+    gap: 4,
   },
   underMapTooltipText: {
     fontFamily: FONTS.mono,
@@ -2253,6 +2862,13 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     letterSpacing: 0.25,
     color: '#F4F0FF',
+  },
+  underMapTooltipMapKey: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    lineHeight: 13,
+    letterSpacing: 0.2,
+    color: COLORS.amberLight,
   },
   underMapFirstPinText: {
     fontFamily: FONTS.mono,

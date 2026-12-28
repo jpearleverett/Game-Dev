@@ -470,20 +470,63 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
   );
 });
 
-const CHOICE_APPROACHES = [
-  {
-    tag: 'METHODICAL',
+const FIRST_CHOICE_EDGES = {
+  methodical: {
+    key: 'methodical',
+    tag: 'METHODICAL · +1 RELAY',
     insight: '✦ CLUE INSIGHT · Steady trace · Grants +1 Signal Relay on the city grid.',
   },
-  {
-    tag: 'BOLD',
-    insight: '✦ CLUE INSIGHT · Direct push · Grants +1 Clear charge on the city grid.',
+  bold: {
+    key: 'bold',
+    tag: 'BOLD · +1 CLEAR',
+    insight: '✦ CLUE INSIGHT · Direct push · Starts with +1 Clear charge on the city grid.',
   },
-  {
-    tag: 'OBSERVANT',
-    insight: '✦ CLUE INSIGHT · Careful read · Delays rival breach on the city grid.',
+  observant: {
+    key: 'observant',
+    tag: 'OBSERVANT · BREACH DELAYED',
+    insight: '✦ CLUE INSIGHT · Careful read · Delays rival spread for 1 lock on the city grid.',
   },
-];
+};
+const FIRST_CHOICE_ORDER = ['methodical', 'bold', 'observant'];
+
+const SECOND_CHOICE_PREPS = {
+  bridge: {
+    key: 'bridge',
+    tag: 'PREP · +1 BRIDGE',
+    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Bridge on the city grid.',
+  },
+  clear: {
+    key: 'clear',
+    tag: 'PREP · +1 CLEAR',
+    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Clear on the city grid.',
+  },
+  freeze: {
+    key: 'freeze',
+    tag: 'PREP · +1 FREEZE',
+    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Freeze on the city grid.',
+  },
+  purge: {
+    key: 'purge',
+    tag: 'PREP · +1 PURGE',
+    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Purge on the city grid.',
+  },
+};
+const SECOND_CHOICE_ORDER = ['bridge', 'clear', 'purge'];
+
+export function resolveChoiceBadge(option, idx, decisionStage = 'first') {
+  if (decisionStage === 'second') {
+    const rawPrep = String(option?.prep || '').trim().toLowerCase();
+    const prepKey = SECOND_CHOICE_PREPS[rawPrep]
+      ? rawPrep
+      : SECOND_CHOICE_ORDER[idx % SECOND_CHOICE_ORDER.length];
+    return SECOND_CHOICE_PREPS[prepKey];
+  }
+  const rawApproach = String(option?.approach || '').trim().toLowerCase();
+  const approachKey = FIRST_CHOICE_EDGES[rawApproach]
+    ? rawApproach
+    : FIRST_CHOICE_ORDER[idx % FIRST_CHOICE_ORDER.length];
+  return FIRST_CHOICE_EDGES[approachKey];
+}
 
 const DecisionBlock = React.memo(function DecisionBlock({
   kicker,
@@ -493,6 +536,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   onSelect,
   normalizeOptionKey,
   scenePinnedCount = 0,
+  decisionStage = 'first',
 }) {
   const letters = ['A', 'B', 'C'];
   const chosen = useMemo(() => {
@@ -503,6 +547,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   if (chosen) {
     const idx = Math.max(0, options.indexOf(chosen));
     const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
+    const badge = resolveChoiceBadge(chosen, idx, decisionStage);
     return (
       <View style={styles.chosenWrap}>
         <View style={[styles.chosenPill, { borderColor: `${accent}55` }]}>
@@ -510,7 +555,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
             <Text style={styles.chosenBadgeText}>{letters[idx] || '•'}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.chosenKicker}>YOU CHOSE</Text>
+            <Text style={styles.chosenKicker}>YOU CHOSE · {badge.tag}</Text>
             <Text style={styles.chosenLabel}>{chosen.label || chosen.title}</Text>
           </View>
           <MaterialCommunityIcons name="check-circle" size={18} color={accent} />
@@ -532,14 +577,14 @@ const DecisionBlock = React.memo(function DecisionBlock({
       <View style={styles.decisionList}>
         {(options || []).map((option, idx) => {
           const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
-          const approach = CHOICE_APPROACHES[idx % CHOICE_APPROACHES.length];
+          const badge = resolveChoiceBadge(option, idx, decisionStage);
           const labelText = option.label || option.title || `Option ${letters[idx] || idx + 1}`;
           return (
             <Pressable
               key={option.key || idx}
               onPress={() => {
                 hapticMedium();
-                onSelect(option);
+                onSelect(option, idx, badge.key);
               }}
               style={({ pressed }) => [
                 styles.choiceCard,
@@ -554,12 +599,12 @@ const DecisionBlock = React.memo(function DecisionBlock({
               </View>
               <View style={styles.choiceTextCol}>
                 <Text style={[styles.choiceApproachTag, { color: accent }]}>
-                  {approach.tag}
+                  {badge.tag}
                 </Text>
                 <Text style={styles.choiceCardText}>{labelText}</Text>
                 {showInsights ? (
                   <Text style={styles.choiceInsightText} testID={`choice-insight-${idx}`}>
-                    {approach.insight}
+                    {badge.insight}
                   </Text>
                 ) : null}
               </View>
@@ -635,7 +680,7 @@ export const ObservationToast = React.memo(function ObservationToast({
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
     : overflowMeta
-      ? `OVERFLOW -> +1 ${overflowMeta.tool} TOOL`
+      ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
       : detail.toolMaxed
         ? `${kindLabel} · ${baseToolMeta.tool} MAXED (${capCount}/${capCount})`
         : baseToolMeta.badgeText;
@@ -1321,23 +1366,26 @@ export default function BranchingNarrativeReader({
     }
   }, [resolveClueToolFeedback, clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
 
-  const handleFirstChoice = useCallback((option) => {
+  const handleFirstChoice = useCallback((option, idx = 0, approachKey = null) => {
     audio?.playPageFlip?.();
     emitObservation(null);
+    const resolvedApproach = approachKey || resolveChoiceBadge(option, idx, 'first').key;
     setFirstChoiceMade(option.key);
-    onFirstChoice?.(option.key);
+    onFirstChoice?.(option.key, resolvedApproach);
     onBeatRevealed?.('middle');
   }, [audio, emitObservation, onFirstChoice, onBeatRevealed]);
 
-  const handleSecondChoice = useCallback((option) => {
+  const handleSecondChoice = useCallback((option, idx = 0, prepKey = null) => {
     audio?.playPageFlip?.();
     emitObservation(null);
     const normalized = normalizePathKey(firstChoiceMade, option.key);
+    const resolvedPrep = prepKey || resolveChoiceBadge(option, idx, 'second').key;
     setSecondChoiceMade(normalized);
     onSecondChoice?.({
       path: normalized,
       firstChoice: firstChoiceMade,
       secondChoice: normalized,
+      secondPrep: resolvedPrep,
       rawSecondChoice: option?.key || null,
     });
     onBeatRevealed?.('ending');
@@ -1492,7 +1540,7 @@ export default function BranchingNarrativeReader({
         highContrast={highContrast}
       />
 
-      {/* CHOICE 1 */}
+      {/* CHOICE 1: District Edge */}
       {branchingNarrative.firstChoice?.options?.length ? (
         <DecisionBlock
           kicker="YOUR MOVE"
@@ -1502,10 +1550,11 @@ export default function BranchingNarrativeReader({
           onSelect={handleFirstChoice}
           normalizeOptionKey={normalizeFirstKey}
           scenePinnedCount={anomalyProgress.openingFound}
+          decisionStage="first"
         />
       ) : null}
 
-      {/* BEAT 2: INLINE 3x3 CALIBRATION HOOK (001A) + MIDDLE PANEL + PROSE */}
+      {/* BEAT 2: INLINE 3x3 INK TRACE HOOK (001A) + MIDDLE PANEL + PROSE */}
       {currentMiddleSegment ? (
         <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
           {showSealMicroMap ? (
@@ -1544,7 +1593,7 @@ export default function BranchingNarrativeReader({
         </BeatFadeIn>
       ) : null}
 
-      {/* CHOICE 2 */}
+      {/* CHOICE 2: Tactical Prep */}
       {currentMiddleSegment && currentSecondChoice?.options?.length ? (
         <DecisionBlock
           kicker="THE TURN"
@@ -1554,6 +1603,7 @@ export default function BranchingNarrativeReader({
           onSelect={handleSecondChoice}
           normalizeOptionKey={normalizeSecondKey}
           scenePinnedCount={anomalyProgress.found}
+          decisionStage="second"
         />
       ) : null}
 
@@ -2032,11 +2082,13 @@ const styles = StyleSheet.create({
   obsCloseBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
     flexShrink: 0,
-    minHeight: 32,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
     backgroundColor: 'rgba(245, 230, 205, 0.1)',
     borderWidth: 1,

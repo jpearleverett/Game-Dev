@@ -62,6 +62,7 @@ export default function UnderMapBoard({
   previewTelegraph = null,
   lockedPulsePairId = null,
   containedPulse = false,
+  toolImpact = null,
   onStartDrag,
   onDragEnter,
   onEndDrag,
@@ -96,6 +97,7 @@ export default function UnderMapBoard({
 
   const pulse = useRef(new Animated.Value(0)).current;
   const lockBurst = useRef(new Animated.Value(0)).current;
+  const impactAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reducedMotion) {
       pulse.setValue(0.5);
@@ -129,6 +131,27 @@ export default function UnderMapBoard({
     anim.start();
     return () => anim.stop();
   }, [containedPulse, lockBurst, lockedPulsePairId, reducedMotion]);
+
+  // Tactile 280ms radial ripple whenever BRIDGE, CLEAR, FREEZE, or PURGE fires
+  useEffect(() => {
+    if (!toolImpact) {
+      impactAnim.setValue(0);
+      return undefined;
+    }
+    if (reducedMotion) {
+      impactAnim.setValue(0.5);
+      return undefined;
+    }
+    impactAnim.setValue(0);
+    const anim = Animated.timing(impactAnim, {
+      toValue: 1,
+      duration: 280,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [impactAnim, reducedMotion, toolImpact]);
 
   const measureBoard = useCallback(() => {
     const node = gridRef.current;
@@ -342,6 +365,8 @@ export default function UnderMapBoard({
   const lockPulseScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [1, 1.2] });
   const lockRingScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.48] });
   const lockRingOpacity = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0, 0.95] });
+  const impactRingScale = impactAnim.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1.65] });
+  const impactRingOpacity = impactAnim.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0.95, 0.85, 0] });
   const [boardLayoutReady, setBoardLayoutReady] = useState(false);
 
   const handleLayout = useCallback(() => {
@@ -420,7 +445,7 @@ export default function UnderMapBoard({
                     : isBlocked
                       ? `Barricaded alley row ${r + 1} col ${c + 1}`
                       : isBreach
-                        ? `Crimson breach row ${r + 1} col ${c + 1}${isStunned ? `, stunned ${stunTurns} locks` : ''}`
+                        ? `Crimson breach row ${r + 1} col ${c + 1}${isStunned ? `, stunned ${stunTurns} ${stunTurns === 1 ? 'lock' : 'locks'}` : ''}`
                         : isCrimson
                           ? `Crimson ink row ${r + 1} col ${c + 1}`
                           : isRelay
@@ -832,6 +857,33 @@ export default function UnderMapBoard({
               );
             })}
 
+            {/* Tactile 280ms radial tool-impact ripple over target cell(s) */}
+            {toolImpact && Array.isArray(toolImpact.cells) ? toolImpact.cells.map((pt, idx) => {
+              const ringSize = Math.round(cellSize * 0.84);
+              const cx = (pt.c + 0.5) * cellSize;
+              const cy = (pt.r + 0.5) * cellSize;
+              return (
+                <Animated.View
+                  key={`impact-${toolImpact.key || 0}-${pt.r}-${pt.c}-${idx}`}
+                  testID={idx === 0 ? 'tool-impact-ring' : `tool-impact-ring-${idx}`}
+                  style={[
+                    styles.toolImpactRing,
+                    {
+                      width: ringSize,
+                      height: ringSize,
+                      borderRadius: ringSize / 2,
+                      left: cx - ringSize / 2,
+                      top: cy - ringSize / 2,
+                      borderColor: toolImpact.color || COLORS.amberLight,
+                      backgroundColor: `${toolImpact.color || COLORS.amberLight}26`,
+                      opacity: impactRingOpacity,
+                      transform: [{ scale: impactRingScale }],
+                    },
+                  ]}
+                />
+              );
+            }) : null}
+
             {/* Crisp 320ms golden shimmer pulse when RIVAL CONTAINED triggers */}
             {containedPulse && !celebrateMastery ? (
               <Animated.View
@@ -1073,6 +1125,10 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     borderColor: '#F1C572',
     backgroundColor: 'rgba(241, 197, 114, 0.22)',
+  },
+  toolImpactRing: {
+    position: 'absolute',
+    borderWidth: 2.5,
   },
   medallion: {
     position: 'absolute',

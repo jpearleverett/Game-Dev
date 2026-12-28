@@ -143,6 +143,8 @@ class ValidationMethods {
         beliefResolution: this._normalizeBeliefResolution(parsed.beliefResolution, requestUnderMap),
         // THE OTHER READER: the name the model gave the foil, if any.
         foilName: this._normalizeFoilName(parsed.foilName),
+        // OPTIONAL DETECTIVE DEDUCTION BEAT: grounded 1-tap inference before Under-Map.
+        deduction: this._normalizeDeduction(parsed.deduction),
         pathDecisions: null,
       };
 
@@ -590,50 +592,80 @@ class ValidationMethods {
   }
 
   /**
-   * CONNECT GUARANTEE: a bespoke chapter-grounded kind-bond relation between two
-   * real scene fragments, weaving in the chapter title and fragment notes rather
-   * than generic placeholders. Zero em dashes.
+   * Strip any accidental meta chapter-title leak (e.g. `in "Below the Boards"` or
+   * `in The Ledger at Fulton`) from a relation revelation so truths read 100% diegetic.
    */
-  _deriveBondRelation(fa, fb, { title = '' } = {}) {
+  _stripMetaChapterTitleFromRevelation(revelation, chapterTitle = '', fa = null, fb = null) {
+    const raw = String(revelation || '').trim();
+    if (!raw) return raw;
+    const cleanTitle = typeof chapterTitle === 'string' && chapterTitle.trim() && chapterTitle.trim() !== 'Untitled'
+      ? chapterTitle.trim()
+      : '';
+    if (!cleanTitle || cleanTitle.length < 4) return raw;
+
+    const escaped = cleanTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const inTitleRe = new RegExp(`\\s*(?:in|from|during|of)\\s+["'\u201C\u2018]?${escaped}["'\u201D\u2019]?`, 'gi');
+    const bareQuotedRe = new RegExp(`\\s*["'\u201C\u2018]${escaped}["'\u201D\u2019]`, 'gi');
+    const bareTitleRe = new RegExp(`\\b${escaped}\\b`, 'gi');
+
+    if (!inTitleRe.test(raw) && !bareTitleRe.test(raw)) return raw;
+
+    let cleaned = raw
+      .replace(inTitleRe, '')
+      .replace(bareQuotedRe, '')
+      .replace(/\s+([.,;:!?])/g, '$1')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    if (bareTitleRe.test(cleaned) || cleaned.length < 18) {
+      if (fa && fb) {
+        return this._deriveBondRelation(fa, fb).revelation;
+      }
+      cleaned = cleaned.replace(bareTitleRe, '').replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+    }
+    return cleaned;
+  }
+
+  /**
+   * CONNECT GUARANTEE: a diegetic kind-bond relation between two real scene fragments,
+   * referencing ONLY the two endpoints directly (zero meta chapter titles, zero em dashes).
+   */
+  _deriveBondRelation(fa, fb) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
     const byKind = (k) => (fa.kind === k ? fa.label : fb.label);
-    const cleanTitle = typeof title === 'string' && title.trim() && title.trim() !== 'Untitled'
-      ? title.trim()
-      : '';
-    const titleClause = cleanTitle ? ` in ${cleanTitle}` : '';
     let revelation;
     let falseReadings;
     switch (pairKey) {
       case 'place|symbol': {
         const sym = byKind('symbol');
         const place = byKind('place');
-        revelation = `${sym} is cut directly into ${place}${titleClause}. The mark and the threshold belong to the same hand.`;
+        revelation = `${sym} is cut straight into ${place}. Whoever left the mark claimed the doorway too.`;
         falseReadings = [`${sym} is only weathered graffiti left on ${place}.`, `${place} and ${sym} crossed paths by sheer chance.`];
         break;
       }
       case 'person|phenomenon': {
         const per = byKind('person');
         const phe = byKind('phenomenon');
-        revelation = `${phe} clings to ${per}${titleClause}. Wherever they step, the anomaly answers.`;
+        revelation = `${phe} clings to ${per}. Wherever they pass, the city bends out of true.`;
         falseReadings = [`${per} merely stood too close to ${phe}.`, `${phe} is ordinary coastal weather with no tie to ${per}.`];
         break;
       }
       case 'person|place': {
         const per = byKind('person');
         const place = byKind('place');
-        revelation = `${place} still holds the imprint of ${per}${titleClause}. Someone made sure their trail led back here.`;
+        revelation = `${place} still carries the print of ${per}. Their trail never left this threshold.`;
         falseReadings = [`${per} never set foot near ${place}.`, `Seeing ${per} and ${place} linked is a clerical mix-up.`];
         break;
       }
       case 'phenomenon|symbol': {
         const sym = byKind('symbol');
         const phe = byKind('phenomenon');
-        revelation = `${sym} triggers ${phe}${titleClause}. Once the mark is laid, the city bends around it.`;
+        revelation = `${sym} is what wakes ${phe}. Once the mark dries, the street answers.`;
         falseReadings = [`${phe} would happen with or without ${sym}.`, `${sym} is ornamental; ${phe} has a mundane cause.`];
         break;
       }
       default: {
-        revelation = `${fa.label} and ${fb.label} interlock across the ledger${titleClause}, two halves of the same hidden route.`;
+        revelation = `${fa.label} and ${fb.label} match across the night's ledger, two halves of the same hidden route.`;
         falseReadings = [`${fa.label} and ${fb.label} are unrelated scraps from the same night.`, `One explains the other through ordinary Marden paperwork.`];
       }
     }
@@ -641,10 +673,11 @@ class ValidationMethods {
   }
 
   /**
-   * Ensure up to `minCount` (default 4) bespoke relations resolve strictly among THIS
-   * scene's valid fragments (prioritizing shared-opening fragments so no player ever hits
-   * an unseen branch-only clue) and held Under-Map fragments. Drops phantom/boilerplate
-   * chapter relations when the scene has valid fragments.
+   * Ensure bespoke chapter relations resolve strictly among THIS scene's valid fragments
+   * (prioritizing shared-opening fragments) and held Under-Map fragments, with:
+   * - 0 phantom/unseen branch-only or boilerplate endpoints
+   * - 0 meta chapter-title leaks in revelations
+   * - strictly unique endpoints across pairs whenever >= 4 distinct fragments exist
    */
   _ensureConnectableRelations(fragments, relations, minCount = 4, options = {}) {
     const frags = (Array.isArray(fragments) ? fragments : []).filter((f) => f && f.label);
@@ -653,9 +686,12 @@ class ValidationMethods {
 
     const lc = (v) => String(v || '').trim().toLowerCase();
     const BOILERPLATE_RE = /^(?:field cable|vault index|catalog slip|dossier match)$/i;
+    const chapterTitle = options?.title || '';
     const heldList = Array.isArray(options?.heldFragments) ? options.heldFragments : [];
-    const sceneLabels = new Set(frags.map((f) => lc(f.label)));
-    const heldLabels = new Set(heldList.map((f) => lc(f?.label)).filter(Boolean));
+    const sceneFragByNorm = new Map(frags.map((f) => [lc(f.label), f]));
+    const heldFragByNorm = new Map(heldList.filter((f) => f?.label).map((f) => [lc(f.label), f]));
+    const sceneLabels = new Set(sceneFragByNorm.keys());
+    const heldLabels = new Set(heldFragByNorm.keys());
     const validLabels = new Set([...sceneLabels, ...heldLabels]);
 
     // Identify labels that appear in the shared opening (seen by 100% of branches).
@@ -666,17 +702,35 @@ class ValidationMethods {
         .filter(Boolean),
     );
     const isOpeningFragment = (f) => {
+      if (!f) return false;
       if (openingDetailLabels.has(lc(f.label))) return true;
       const p = lc(f.phrase);
       return Boolean(p && openingTextLower && openingTextLower.includes(p));
     };
 
+    const BOND = new Set(['place|symbol', 'person|phenomenon', 'person|place', 'phenomenon|symbol']);
+    const isBond = (a, b) => Boolean(a && b && BOND.has([a.kind, b.kind].sort().join('|')));
     const pairKey = (a, b) => [lc(a), lc(b)].sort().join('::');
 
-    // Strictly keep relations whose endpoints exist in this scene's valid fragments (or held map),
-    // preserving explicit arc-scoped relations while dropping unseen phantom/boilerplate labels.
+    const pickUnusedPartner = (anchorFrag, usedSet) => {
+      const candidates = frags.filter(
+        (f) => !usedSet.has(lc(f.label)) && lc(f.label) !== lc(anchorFrag.label),
+      );
+      if (!candidates.length) return null;
+      candidates.sort((a, b) => {
+        const score = (f) => (isOpeningFragment(f) ? 20 : 0) + (isBond(anchorFrag, f) ? 5 : 0);
+        return score(b) - score(a);
+      });
+      return candidates[0];
+    };
+
+    // Pass 1: filter phantom/boilerplate endpoints, strip meta chapter-title leaks,
+    // and enforce strictly unique endpoints across chapter pairs (swapping duplicate
+    // endpoints to unused chapter fragments when available).
     const seenPairs = new Set();
+    const usedEndpoints = new Set();
     const rels = [];
+
     for (const r of rawRels) {
       if (!r || !r.aLabel || !r.bLabel) continue;
       if (BOILERPLATE_RE.test(String(r.aLabel).trim()) || BOILERPLATE_RE.test(String(r.bLabel).trim())) {
@@ -686,28 +740,67 @@ class ValidationMethods {
       const bNorm = lc(r.bLabel);
       if (aNorm === bNorm) continue;
       const bothValid = validLabels.has(aNorm) && validLabels.has(bNorm);
-      if (!bothValid && r.scope !== 'arc') {
+      if (!bothValid && r.scope !== 'arc') continue;
+
+      const fa = sceneFragByNorm.get(aNorm) || heldFragByNorm.get(aNorm) || { label: r.aLabel, kind: 'phenomenon' };
+      const fb = sceneFragByNorm.get(bNorm) || heldFragByNorm.get(bNorm) || { label: r.bLabel, kind: 'phenomenon' };
+
+      if (r.scope === 'arc') {
+        const pk = pairKey(r.aLabel, r.bLabel);
+        if (!seenPairs.has(pk)) {
+          seenPairs.add(pk);
+          rels.push({
+            ...r,
+            revelation: this._stripMetaChapterTitleFromRevelation(r.revelation, chapterTitle, fa, fb),
+          });
+        }
         continue;
       }
-      const pk = pairKey(r.aLabel, r.bLabel);
-      if (seenPairs.has(pk)) continue;
-      seenPairs.add(pk);
-      rels.push(r);
+
+      const aUsed = usedEndpoints.has(aNorm);
+      const bUsed = usedEndpoints.has(bNorm);
+
+      if (!aUsed && !bUsed) {
+        const pk = pairKey(r.aLabel, r.bLabel);
+        if (!seenPairs.has(pk)) {
+          seenPairs.add(pk);
+          usedEndpoints.add(aNorm);
+          usedEndpoints.add(bNorm);
+          rels.push({
+            ...r,
+            revelation: this._stripMetaChapterTitleFromRevelation(r.revelation, chapterTitle, fa, fb),
+          });
+        }
+      } else if (aUsed !== bUsed) {
+        // One endpoint was repeated from an earlier pair: swap the duplicated endpoint to
+        // an unused valid fragment from this chapter so landmarks stay 100% unique.
+        const freshAnchor = aUsed ? fb : fa;
+        const swapPartner = pickUnusedPartner(freshAnchor, usedEndpoints);
+        if (swapPartner) {
+          const pk = pairKey(freshAnchor.label, swapPartner.label);
+          if (!seenPairs.has(pk)) {
+            seenPairs.add(pk);
+            usedEndpoints.add(lc(freshAnchor.label));
+            usedEndpoints.add(lc(swapPartner.label));
+            rels.push(this._deriveBondRelation(freshAnchor, swapPartner));
+          }
+        }
+      }
     }
 
     const resolvableInScene = (r) =>
       sceneLabels.has(lc(r.aLabel)) && sceneLabels.has(lc(r.bLabel)) && lc(r.aLabel) !== lc(r.bLabel);
     const have = new Set(rels.filter(resolvableInScene).map((r) => pairKey(r.aLabel, r.bLabel)));
-    const targetCount = Math.min(minCount, Math.floor((frags.length * (frags.length - 1)) / 2));
-    if (have.size >= targetCount) return rels;
 
-    const BOND = new Set(['place|symbol', 'person|phenomenon', 'person|place', 'phenomenon|symbol']);
-    const isBond = (a, b) => BOND.has([a.kind, b.kind].sort().join('|'));
+    // Strictly unique endpoint pairing whenever >= 4 distinct fragments exist;
+    // keep the 2-pair CONNECT floor for tiny 3-fragment fixtures.
+    const maxDisjointPairs = Math.floor(frags.length / 2);
+    const targetDisjointCount = Math.min(minCount, maxDisjointPairs);
+
     const pairs = [];
     for (let i = 0; i < frags.length; i += 1) {
       for (let j = i + 1; j < frags.length; j += 1) pairs.push([frags[i], frags[j]]);
     }
-    // Prefer shared-opening pairs first (100% realized-path visible), then bond-grammar pairs.
     const pairScore = ([a, b]) => {
       const openingScore = (isOpeningFragment(a) ? 2 : 0) + (isOpeningFragment(b) ? 2 : 0);
       const bondScore = isBond(a, b) ? 1 : 0;
@@ -715,15 +808,37 @@ class ValidationMethods {
     };
     pairs.sort((p, q) => pairScore(q) - pairScore(p));
 
+    // Pass 2: add strictly disjoint unused-endpoint pairs up to targetDisjointCount.
     let count = have.size;
     for (const [a, b] of pairs) {
-      if (count >= targetCount) break;
+      if (count >= targetDisjointCount) break;
+      const aNorm = lc(a.label);
+      const bNorm = lc(b.label);
+      if (usedEndpoints.has(aNorm) || usedEndpoints.has(bNorm)) continue;
       const key = pairKey(a.label, b.label);
       if (have.has(key)) continue;
       have.add(key);
-      rels.push(this._deriveBondRelation(a, b, { title: options?.title || '' }));
+      seenPairs.add(key);
+      usedEndpoints.add(aNorm);
+      usedEndpoints.add(bNorm);
+      rels.push(this._deriveBondRelation(a, b));
       count += 1;
     }
+
+    // Fallback floor ONLY for tiny 3-fragment fixtures where disjoint pairs <= 1.
+    const minFloor = Math.min(2, pairs.length);
+    if (count < minFloor) {
+      for (const [a, b] of pairs) {
+        if (count >= minFloor) break;
+        const key = pairKey(a.label, b.label);
+        if (have.has(key)) continue;
+        have.add(key);
+        seenPairs.add(key);
+        rels.push(this._deriveBondRelation(a, b));
+        count += 1;
+      }
+    }
+
     return rels;
   }
 
@@ -836,6 +951,35 @@ class ValidationMethods {
     const name = String(raw || '').trim();
     if (!name || name.length > 80) return null;
     return name;
+  }
+
+  /**
+   * OPTIONAL DETECTIVE DEDUCTION BEAT: normalize 1-tap inference prompt & 3 options
+   * grounded in this scene's clues so CaseFileScreen can render it seamlessly.
+   */
+  _normalizeDeduction(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const prompt = String(raw.prompt || '').replace(/\s*\u2014\s*/g, ', ').trim();
+    const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+    if (!prompt || rawOptions.length < 2) return null;
+    const options = rawOptions
+      .slice(0, 3)
+      .map((opt, idx) => {
+        if (!opt || typeof opt !== 'object') return null;
+        const label = String(opt.label || '').replace(/\s*\u2014\s*/g, ', ').trim();
+        if (!label) return null;
+        const id = String(opt.id || ['a', 'b', 'c'][idx] || `opt_${idx}`).trim();
+        const reaction = String(opt.reaction || '').replace(/\s*\u2014\s*/g, ', ').trim();
+        return {
+          id,
+          label,
+          correct: Boolean(opt.correct),
+          reaction,
+        };
+      })
+      .filter(Boolean);
+    if (options.length < 2 || !options.some((o) => o.correct)) return null;
+    return { prompt, options };
   }
 
   /**
@@ -1208,8 +1352,9 @@ class ValidationMethods {
 
   /**
    * Repair missing sentence boundaries directly after inline clue phrases
-   * (e.g. "a thin dusting of dry chalk dust Ray pinched" -> "a thin dusting of dry chalk dust. Ray pinched")
-   * while keeping every detail phrase 100% verbatim so inline highlighting always matches.
+   * (e.g. "missing 1953 survey sheet He brushed" -> "missing 1953 survey sheet. He brushed")
+   * while guaranteeing existing post-chip periods ("missing 1953 survey sheet. He brushed")
+   * are NEVER dropped and every detail phrase stays 100% verbatim for highlighting.
    */
   _repairClueSpanBoundaries(prose, details) {
     if (typeof prose !== 'string' || !prose || !Array.isArray(details) || !details.length) {
@@ -1220,18 +1365,29 @@ class ValidationMethods {
       'into', 'onto', 'over', 'under', 'through', 'near', 'past', 'above', 'below', 'between',
       'is', 'was', 'were', 'had', 'has', 'have', 'said', 'asked', 'told', 'called', 'named',
     ]);
+    const actionVerbs = 'brushed|pinched|stepped|turned|pulled|checked|stared|slid|reached|opened|folded|tucked|dropped|lifted|set|held|kept|pressed|wiped|tapped|shook|nodded|leaned|watched|listened|whispered|muttered|said|asked|pushed|grabbed|walked|crossed|stopped|glanced|paused|counted';
     let out = prose;
     for (const d of details) {
-      const phrase = String(d?.phrase || '').trim();
-      if (phrase.length < 4 || /[.?!,;:"'\u201D]$/.test(phrase)) continue;
+      const rawPhrase = String(d?.phrase || '').trim();
+      const phrase = rawPhrase.replace(/[.?!]+$/, '').trim();
+      if (phrase.length < 4 || /[,;:"'\u201D]$/.test(phrase)) continue;
       const lastWord = phrase.split(/\s+/).pop()?.toLowerCase() || '';
       if (skipTrailingWords.has(lastWord)) continue;
       const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // 1. Missing period before sentence starters (preserves existing punctuation if present)
       const boundaryRe = new RegExp(
-        `(${escaped}) +(He|She|They|It|Ray|Coyle|His|Her|Their|The|There|Then|In|On|At|Outside|Inside|Beneath|Nobody|Nothing|Someone|After|Before|When|Where) +([a-z]{2,})\\b`,
+        `(${escaped}) +(He|She|They|It|Ray|Coyle|His|Her|Their|The|There|Then|In|On|At|Outside|Inside|Beneath|Nobody|Nothing|Someone|After|Before|When|Where|Still|Even|Only|Now|Yet|Already|Instead|Slowly|Quietly|A|An) +([a-z]{2,})\\b`,
         'g',
       );
       out = out.replace(boundaryRe, '$1. $2 $3');
+      // 2. Missing period before a capitalized character subject + past-tense action verb
+      const actorRe = new RegExp(
+        `(${escaped}) +([A-Z][a-z]{2,}) +(${actionVerbs})\\b`,
+        'g',
+      );
+      out = out.replace(actorRe, '$1. $2 $3');
+      // 3. Tidy accidental double periods ("..") without ever dropping a single period
+      out = out.replace(new RegExp(`(${escaped})\\.\\.`, 'g'), '$1.');
     }
     return out;
   }
@@ -1964,7 +2120,7 @@ class ValidationMethods {
     // second-choice response bodies are intentionally generated on demand.
     if (bn && bn.opening && bn.firstChoice && bn.secondChoices && !isLayer1Partial(bn)) {
       const countWords = (text) => (text || '').split(/\s+/).filter(w => w.length > 0).length;
-      const MIN_SEGMENT_WORDS = 300;  // Warning floor per segment (target is 380-420). 3×300=900 word path minimum.
+      const MIN_SEGMENT_WORDS = 110;  // Warning floor per segment (target is 125-165 words for crisp mobile noir pacing).
       const MIN_PATH_WORDS = MIN_WORDS_PER_SUBCHAPTER;  // Each complete path should meet subchapter minimum
 
       // Validate opening

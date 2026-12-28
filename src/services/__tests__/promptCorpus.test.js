@@ -177,5 +177,11 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/Never caption a scene after a place Ray only passed/i);
     expect(sys).toMatch(/EXACTLY 4 bespoke story relations/i);
     expect(sys).toMatch(/SHARED OPENING/i);
+    expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
+    expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
+    expect(sys).toMatch(/125-165 words/i);
+    expect(sys).toMatch(/Spoiler-free "previously"/i);
+    expect(sys).toMatch(/deduction \(optional\)/i);
+    expect(sys).toMatch(/always pick an indoor locationKey/i);
   });
 });

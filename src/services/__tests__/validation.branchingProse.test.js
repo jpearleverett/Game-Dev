@@ -305,34 +305,46 @@ describe('branching narrative prose cleaning', () => {
     expect(out.opening.text).toContain('Ray checked the lock and opened the trunk.');
   });
 
-  test('repairs missing periods right after inline clue chips and ensures every paragraph ends with terminal punctuation', () => {
+  test('repairs missing periods right after inline clue chips, preserves existing post-chip periods, and ensures every paragraph ends with terminal punctuation', () => {
     const out = validationMethods._normalizeBranchingNarrative({
       opening: {
-        text: 'He traced a thin dusting of dry chalk dust Ray pinched it between his fingers\n\nDown the alley the streetlights buzzed,',
-        details: [{ phrase: 'dry chalk dust', note: 'Fresh chalk.', kind: 'phenomenon', evidenceCard: 'Dry Chalk Dust' }],
+        text: 'He traced a thin dusting of dry chalk dust Ray pinched it between his fingers\n\nHe uncovered the missing 1953 survey sheet. He brushed the margin.\n\nHe tapped the brass ledger latch Margot stepped back\n\nDown the alley the streetlights buzzed,',
+        details: [
+          { phrase: 'dry chalk dust', note: 'Fresh chalk.', kind: 'phenomenon', evidenceCard: 'Dry Chalk Dust' },
+          { phrase: 'missing 1953 survey sheet', note: 'Pulled sheet.', kind: 'symbol', evidenceCard: '1953 Survey Sheet' },
+          { phrase: 'brass ledger latch', note: 'Cold latch.', kind: 'symbol', evidenceCard: 'Brass Ledger Latch' },
+        ],
       },
       firstChoice: { options: [] },
       secondChoices: [],
     });
 
     expect(out.opening.text).toContain('a thin dusting of dry chalk dust. Ray pinched it between his fingers.');
+    // Existing period right after clue phrase MUST be preserved cleanly
+    expect(out.opening.text).toContain('the missing 1953 survey sheet. He brushed the margin.');
+    // Missing period before capitalized character + action verb repaired cleanly
+    expect(out.opening.text).toContain('the brass ledger latch. Margot stepped back.');
     expect(out.opening.text).toContain('Down the alley the streetlights buzzed.');
-    // Clue phrase remains 100% verbatim without forced period inside phrase
+    // Clue phrases remain 100% verbatim without forced periods inside phrase
     expect(out.opening.details[0].phrase).toBe('dry chalk dust');
     expect(out.opening.text).toContain(out.opening.details[0].phrase);
   });
 
-  test('filters unseen phantom/boilerplate relations and guarantees 4 bespoke chapter-themed relations from valid opening fragments', () => {
+  test('enforces strictly unique endpoints across pairs, filters phantom/boilerplate relations, strips meta chapter-title leaks, and parses optional deduction', () => {
     const content = {
-      title: 'The Ledger at Fulton',
+      title: 'Below the Boards',
       branchingNarrative: {
         opening: {
-          text: 'Ray found the brass tally mark beside Pier Four Gate while Margot Perrin watched the salt fog rise.',
+          text: 'Ray found the brass tally mark beside Pier Four Gate while Margot Perrin watched the salt fog rise near the cold iron hinge, old survey slip, harbor clerk, and cracked lantern.',
           details: [
             { phrase: 'brass tally mark', note: 'Four strokes', evidenceCard: 'Brass Tally Mark', kind: 'symbol' },
             { phrase: 'Pier Four Gate', note: 'Warm iron', evidenceCard: 'Pier Four Gate', kind: 'place' },
             { phrase: 'Margot Perrin', note: 'Watching quietly', evidenceCard: 'Margot Perrin', kind: 'person' },
             { phrase: 'salt fog rise', note: 'Cold haze', evidenceCard: 'Salt Fog', kind: 'phenomenon' },
+            { phrase: 'cold iron hinge', note: 'Unrusted pivot', evidenceCard: 'Cold Iron Hinge', kind: 'symbol' },
+            { phrase: 'old survey slip', note: '1953 print', evidenceCard: 'Old Survey Slip', kind: 'place' },
+            { phrase: 'harbor clerk', note: 'Shook his head', evidenceCard: 'Harbor Clerk', kind: 'person' },
+            { phrase: 'cracked lantern', note: 'Blue flame', evidenceCard: 'Cracked Lantern', kind: 'phenomenon' },
           ],
         },
         firstChoice: { options: [] },
@@ -341,17 +353,37 @@ describe('branching narrative prose cleaning', () => {
       relations: [
         { aLabel: 'Bone-Dry Interior Sill', bLabel: 'Brass Tally Mark', revelation: 'Unseen branch phantom.' },
         { aLabel: 'Field cable', bLabel: 'Vault index', revelation: 'Boilerplate pair.' },
-        { aLabel: 'Brass Tally Mark', bLabel: 'Pier Four Gate', revelation: 'The tally mark claims Pier Four Gate.' },
+        { aLabel: 'Margot Perrin', bLabel: 'Salt Fog', revelation: 'Margot Perrin walks ahead of Salt Fog in "Below the Boards".' },
+        { aLabel: 'Margot Perrin', bLabel: 'Pier Four Gate', revelation: 'Repeated Margot endpoint.' },
+        { aLabel: 'Margot Perrin', bLabel: 'Brass Tally Mark', revelation: 'Third repeated Margot endpoint.' },
       ],
+      deduction: {
+        prompt: 'Why did the survey slip match the tally mark?',
+        options: [
+          { id: 'a', label: 'The same hand filed the slip and cut the gate.', correct: true, reaction: 'Right on the money.' },
+          { id: 'b', label: 'Ordinary harbor weather.', correct: false, reaction: 'Look closer.' },
+          { id: 'c', label: 'A printer error from 1953.', correct: false, reaction: 'No ink smears like that.' },
+        ],
+      },
     };
 
     const out = validationMethods._parseGeneratedContent(content, false);
-    expect(out.relations.length).toBeGreaterThanOrEqual(4);
+    expect(out.relations).toHaveLength(4);
     expect(out.relations.some((r) => /Bone-Dry Interior Sill|Field cable|Vault index/i.test(`${r.aLabel} ${r.bLabel}`))).toBe(false);
-    // Synthesized relations cite the chapter title cleanly with zero em dashes
+
+    // Strictly unique endpoints across all 4 pairs (8 unique labels, 0 duplicates!)
+    const endpoints = out.relations.flatMap((r) => [r.aLabel.toLowerCase(), r.bLabel.toLowerCase()]);
+    expect(new Set(endpoints).size).toBe(endpoints.length);
+
+    // Zero em dashes and ZERO meta chapter-title leaks ("Below the Boards") in any revelation
     out.relations.forEach((r) => {
       expect(r.revelation).not.toContain('—');
+      expect(r.revelation).not.toMatch(/Below the Boards/i);
     });
-    expect(out.relations.some((r) => r.revelation.includes('The Ledger at Fulton'))).toBe(true);
+
+    // Deduction normalized cleanly
+    expect(out.deduction?.prompt).toContain('survey slip');
+    expect(out.deduction?.options).toHaveLength(3);
+    expect(out.deduction?.options.filter((o) => o.correct)).toHaveLength(1);
   });
 });

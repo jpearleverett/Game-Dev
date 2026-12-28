@@ -13,7 +13,15 @@ import Stagger from '../components/motion/Stagger';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
-import { mapDepth, foilPresence, dailyStirFragment, dailyStreak, pendingProbeBonus } from '../data/underMap';
+import {
+  mapDepth,
+  foilPresence,
+  dailyStirFragment,
+  dailyStreak,
+  pendingProbeBonus,
+  bestFlawlessStreak,
+} from '../data/underMap';
+import * as underMapGrid from '../utils/underMapGrid';
 import {
   getStoryEntry,
   getStoryEntryAsync,
@@ -29,6 +37,28 @@ import { triggerSelection } from '../utils/haptics';
 
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
+const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
+
+const FALLBACK_DAILY_MODIFIERS = [
+  { id: 'high_tide', label: 'HIGH TIDE · 2 SIGNAL RELAYS' },
+  { id: 'iron_fog', label: 'IRON FOG · +2 BARRICADES · +1 CLEAR' },
+  { id: 'dual_surge', label: 'DUAL SURGE · 2 BREACHES · +1 FREEZE' },
+  { id: 'crossing_night', label: 'CROSSING NIGHT · +1 BRIDGE' },
+];
+
+function resolveDailyModifier(dateKey) {
+  if (typeof underMapGrid?.getDailyDriftModifier === 'function') {
+    const mod = underMapGrid.getDailyDriftModifier(dateKey);
+    if (mod?.label) return mod;
+  }
+  const str = String(dateKey || '2026-01-01');
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return FALLBACK_DAILY_MODIFIERS[(h >>> 0) % FALLBACK_DAILY_MODIFIERS.length];
+}
 
 function readSyncMasteryCount(key) {
   try {
@@ -116,13 +146,22 @@ export default function DeskScreen({
   const fragments = underMap?.fragments?.length || 0;
   const truths = (underMap?.nodes || [])
     .filter((n) => n && !n.unresolvedReading && !n.foilClaimed).length;
-  const totalRelations = underMap?.relations?.length || 0;
+  const unlockedRelationCount = useMemo(() => {
+    const frags = Array.isArray(underMap?.fragments) ? underMap.fragments : [];
+    const rels = Array.isArray(underMap?.relations) ? underMap.relations : [];
+    if (!rels.length) return 0;
+    const fragIds = new Set(frags.map((f) => f?.id).filter(Boolean));
+    return rels.filter((r) => r && fragIds.has(r.a) && fragIds.has(r.b)).length;
+  }, [underMap?.fragments, underMap?.relations]);
+  const flawlessFromStory = bestFlawlessStreak(underMap);
   const depth = mapDepth(underMap);
   const depthPct = Math.round(depth.ratio * 100);
   const foilHeat = foilPresence(underMap);
   const stir = underMap?.dailyStir || null;
   const stirFragment = dailyStirFragment(underMap);
   const mappingStreak = dailyStreak(underMap);
+  const todayDateKey = stir?.date || new Date().toISOString().slice(0, 10);
+  const dailyModifier = useMemo(() => resolveDailyModifier(todayDateKey), [todayDateKey]);
   const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
   const fullUnlockOwned = hasFullUnlock(progress);
   const nextStoryUnlockAt = storyCampaign?.nextStoryUnlockAt;
@@ -130,6 +169,7 @@ export default function DeskScreen({
   const [masteryCounts, setMasteryCounts] = useState(() => ({
     hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
     pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
+    flawless: readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
   }));
 
   useEffect(() => {
@@ -137,20 +177,28 @@ export default function DeskScreen({
     const loadMastery = async () => {
       let hard = readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY);
       let pure = readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY);
+      let flawless = readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY);
       try {
-        const [rawHard, rawPure] = await Promise.all([
+        const [rawHard, rawPure, rawFlawless] = await Promise.all([
           AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
+          AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
         ]);
         const parsedHard = parseInt(rawHard || '0', 10);
         const parsedPure = parseInt(rawPure || '0', 10);
+        const parsedFlawless = parseInt(rawFlawless || '0', 10);
         if (Number.isFinite(parsedHard) && parsedHard > hard) hard = parsedHard;
         if (Number.isFinite(parsedPure) && parsedPure > pure) pure = parsedPure;
+        if (Number.isFinite(parsedFlawless) && parsedFlawless > flawless) flawless = parsedFlawless;
       } catch (_e) {
         // Ignore unavailable AsyncStorage
       }
       if (!cancelled) {
-        setMasteryCounts((prev) => (prev.hard === hard && prev.pure === pure ? prev : { hard, pure }));
+        setMasteryCounts((prev) => (
+          prev.hard === hard && prev.pure === pure && prev.flawless === flawless
+            ? prev
+            : { hard, pure, flawless }
+        ));
       }
     };
     loadMastery();
@@ -574,12 +622,24 @@ export default function DeskScreen({
                 <Text style={styles.underMapSub} numberOfLines={1}>
                   {hasDailyStir
                     ? '6×6 & 7×7 · +1 bonus tool'
-                    : totalRelations > 0
-                      ? `${truths}/${totalRelations} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
-                      : `${fragments} clues pinned · practice open`}
+                    : unlockedRelationCount > 0
+                      ? `${truths}/${Math.max(truths, unlockedRelationCount)} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
+                      : truths > 0
+                        ? `${truths} ${truths === 1 ? 'truth' : 'truths'} mapped · Issue ${String(storyChapter).padStart(2, '0')}`
+                        : `${fragments} clues pinned · practice open`}
                 </Text>
-                {(masteryCounts.hard > 0 || masteryCounts.pure > 0) ? (
+                {hasDailyStir && dailyModifier?.label ? (
+                  <View style={styles.dailyModifierBadge} testID="desk-daily-modifier-badge">
+                    <Text style={styles.dailyModifierText} numberOfLines={1}>{dailyModifier.label}</Text>
+                  </View>
+                ) : null}
+                {(masteryCounts.hard > 0 || masteryCounts.pure > 0 || Math.max(masteryCounts.flawless, flawlessFromStory) > 0) ? (
                   <View style={styles.masteryPillRow} testID="desk-mastery-pills">
+                    {Math.max(masteryCounts.flawless, flawlessFromStory) > 0 ? (
+                      <View style={styles.masteryPill} testID="desk-flawless-mastery-pill">
+                        <Text style={styles.masteryPillText}>FLAWLESS ★{Math.max(masteryCounts.flawless, flawlessFromStory)}</Text>
+                      </View>
+                    ) : null}
                     {masteryCounts.hard > 0 ? (
                       <View style={styles.masteryPill} testID="desk-hard-mastery-pill">
                         <Text style={styles.masteryPillText}>7×7 HARD ★{masteryCounts.hard}</Text>
@@ -960,6 +1020,22 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: COLORS.textSecondary,
     marginTop: 1,
+  },
+  dailyModifierBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(103, 232, 249, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(103, 232, 249, 0.36)',
+  },
+  dailyModifierText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.7,
+    color: COLORS.underCyan,
   },
   masteryPillRow: {
     flexDirection: 'row',

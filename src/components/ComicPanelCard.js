@@ -27,16 +27,26 @@ const LOCATION_ROTATION = [
   'fulton_exchange',
 ];
 
+const INDOOR_LOCATION_KEYS = [
+  'civic_archive',
+  'office',
+  'fulton_exchange',
+  'tullys_bar',
+  'perrin_penthouse',
+];
+
+const INDOOR_CUE_RE = /\b(archive|archives|rubbing|jamb|door|doorway|office|desk|hall|hallway|vault|bar|booth|cellar|basement|ledger|ledgers|survey|map|plat|plats|records?|filing|blotter|drawer|interior|room|corridor|lobby)\b/i;
+
 const LOCATION_KEYWORD_RULES = [
   {
     key: 'civic_archive',
-    strong: /\b(archive|archives|ledger|ledgers|civic|records|plat|plats|survey|vault|municipal|filing|deed|sheet)\b/gi,
-    soft: /\b(clerk|index|drawer|microfilm|cabinet|basement|stack|register)\b/gi,
+    strong: /\b(archive|archives|ledger|ledgers|civic|records|plat|plats|survey|map|vault|municipal|filing|deed|sheet|rubbing|cellar|basement)\b/gi,
+    soft: /\b(clerk|index|drawer|microfilm|cabinet|stack|register|hall|hallway)\b/gi,
   },
   {
     key: 'tullys_bar',
-    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub)\b/gi,
-    soft: /\b(stool|booth|neon|drink|club soda|pour|liquor|glasses)\b/gi,
+    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub|booth)\b/gi,
+    soft: /\b(stool|neon|drink|club soda|pour|liquor|glasses)\b/gi,
   },
   {
     key: 'perrin_penthouse',
@@ -46,7 +56,12 @@ const LOCATION_KEYWORD_RULES = [
   {
     key: 'office',
     strong: /\b(office|desk|blotter|benny|brass lamp|third floor)\b/gi,
-    soft: /\b(envelope|legal pad|typewriter|desktop|phone|windowpane|wall plat)\b/gi,
+    soft: /\b(envelope|legal pad|typewriter|desktop|phone|windowpane|wall plat|room)\b/gi,
+  },
+  {
+    key: 'fulton_exchange',
+    strong: /\b(fulton|exchange|cannery|canneries|padlock|soaped|jamb|door|doorway)\b/gi,
+    soft: /\b(1952|limestone|brick|warehouse|dead end|condemn|lobby|interior)\b/gi,
   },
   {
     key: 'underbridge_market',
@@ -55,13 +70,8 @@ const LOCATION_KEYWORD_RULES = [
   },
   {
     key: 'threshold_rain',
-    strong: /\b(threshold|hinge|hinges|alley|alleys|door|doors|doorway|stairwell|seam|curb|street)\b/gi,
+    strong: /\b(threshold|hinge|hinges|alley|alleys|stairwell|seam|curb|street)\b/gi,
     soft: /\b(rain|raining|rain-slick|puddle|reflection|wet street|corridor|fog|storm|sidewalk)\b/gi,
-  },
-  {
-    key: 'fulton_exchange',
-    strong: /\b(fulton|exchange|cannery|canneries|padlock|soaped)\b/gi,
-    soft: /\b(1952|limestone|brick|warehouse|dead end|condemn)\b/gi,
   },
 ];
 
@@ -92,7 +102,8 @@ function stableTextHash(input) {
  *  Priority 1: Explicit scene header/caption location match (stripping bypassed/above mentions).
  *  Priority 2: Prose keyword match after stripping negated/bypassed location phrases
  *              (so "past Tully's Bar without looking in" or "above Tully's Bar" never picks tullys_bar).
- *  Priority 3: Deterministic varied rotation strictly excluding already-used prior scene keys.
+ *  Priority 3: Deterministic varied rotation strictly excluding already-used prior scene keys,
+ *              and strictly honoring indoor plates whenever indoor/document/doorway cues appear.
  */
 export function pickLocationKeyFromContext({
   caption = '',
@@ -110,9 +121,17 @@ export function pickLocationKeyFromContext({
   const cleanedHeading = stripNegatedLocations(rawHeading);
   const cleanedProse = stripNegatedLocations(String(sceneText || '').slice(0, 1200));
   const normalizedHint = String(locationHint || '').trim().toLowerCase();
+  const preferIndoor =
+    INDOOR_CUE_RE.test(cleanedHeading)
+    || (INDOOR_CUE_RE.test(cleanedProse) && !/\b(curb|wet street|sidewalk|dock|pier|wharf|harbor|underbridge)\b/i.test(cleanedHeading));
 
+  const indoorSet = new Set(INDOOR_LOCATION_KEYS);
   const eligibleRules = LOCATION_KEYWORD_RULES.filter((rule) => !excluded.has(rule.key));
-  const candidateRules = eligibleRules.length > 0 ? eligibleRules : LOCATION_KEYWORD_RULES;
+  const indoorEligibleRules = eligibleRules.filter((rule) => indoorSet.has(rule.key));
+  const candidateRules =
+    preferIndoor && indoorEligibleRules.length > 0
+      ? indoorEligibleRules
+      : (eligibleRules.length > 0 ? eligibleRules : LOCATION_KEYWORD_RULES);
 
   // Priority 1: Explicit scene location header/caption FIRST
   let headingBestKey = null;
@@ -156,12 +175,14 @@ export function pickLocationKeyFromContext({
     }
   }
 
-  // Priority 3: Deterministic varied unused location fallback
+  // Priority 3: Deterministic varied unused location fallback (indoor-scoped when indoor cues present)
   if (!bestKey || bestScore <= 0) {
     const seed = stableTextHash(`${rawHeading}|${cleanedProse.slice(0, 120)}|${sceneIndex}`);
-    const available = LOCATION_ROTATION.filter((k) => !excluded.has(k));
-    const pool = available.length > 0 ? available : LOCATION_ROTATION;
-    bestKey = pool[(seed + Math.max(0, Number(sceneIndex) || 0)) % pool.length];
+    const baseRotation = preferIndoor ? INDOOR_LOCATION_KEYS : LOCATION_ROTATION;
+    const available = baseRotation.filter((k) => !excluded.has(k));
+    const pool = available.length > 0 ? available : LOCATION_ROTATION.filter((k) => !excluded.has(k));
+    const finalPool = pool.length > 0 ? pool : LOCATION_ROTATION;
+    bestKey = finalPool[(seed + Math.max(0, Number(sceneIndex) || 0)) % finalPool.length];
   }
 
   return bestKey;

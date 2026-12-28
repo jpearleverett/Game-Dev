@@ -18,9 +18,9 @@ import * as haptics from '../utils/haptics';
 const GRID_SIZE = 3;
 const CELL_SIZE = 72;
 const BOARD_PX = GRID_SIZE * CELL_SIZE; // 216x216px
-const START_KEY = '0,0';
+const START_KEY = '0,1';
 const END_KEY = '2,2';
-const BARRICADE_KEY = '1,1';
+const BARRICADE_KEYS = new Set(['0,2', '1,0']);
 const SPARK_KEY = '2,0';
 const SPARK_TARGET_KEY = '2,1';
 
@@ -36,11 +36,12 @@ function isCompletePath(path) {
 }
 
 /**
- * First-90-second inline 3x3 ley-line calibration micro-board for Case 001A Scene 2.
- * Non-blocking and self-contained:
- *  - Pair A: Cold Wax at (0,0) -> Silver Ink at (2,2)
- *  - Center barricade at (1,1)
- *  - Pulsing Crimson Spark at (2,0) with red "1 ->" arrow pointing east to (2,1)
+ * First-90-second inline 3x3 ink-trace calibration micro-board for Case 001A Scene 2.
+ * Non-blocking, diegetic noir (zero premature jargon):
+ *  - Pair A: Cold Wax at (0,1) -> Silver Ink at (2,2)
+ *  - Sealed barricades at (0,2) and (1,0)
+ *  - Pulsing Crimson Spark at (2,0) aiming East [1 ->] into (2,1)
+ *  - Natural 3-step path (0,1) -> (1,1) -> (2,1) -> (2,2) literally steps across (2,1) to wall off the red creep!
  *  - Layered strictly so the neon trail (zIndex 1) sits BEHIND solid opaque endpoint badges (zIndex 2)
  *  - Supports BOTH smooth web pointer drag (elementFromPoint + rect fallback) / PanResponder AND tap-to-step
  */
@@ -52,6 +53,7 @@ export default function SealMicroMap({
   const audio = useAudioOptional?.();
   const [path, setPath] = useState([]);
   const [solved, setSolved] = useState(false);
+  const [blockedCreep, setBlockedCreep] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [hint, setHint] = useState('');
 
@@ -97,8 +99,10 @@ export default function SealMicroMap({
   }, [solved, reducedMotion, sparkPulseAnim]);
 
   const triggerSolved = useCallback((finalPath) => {
+    const crossedTarget = finalPath.some(([r, c]) => cellKey(r, c) === SPARK_TARGET_KEY);
     setPath(finalPath);
     setSolved(true);
+    setBlockedCreep(crossedTarget);
     setHint('');
     webDraggingRef.current = false;
     (haptics.triggerSuccess || haptics.notificationHaptic)?.();
@@ -155,17 +159,17 @@ export default function SealMicroMap({
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
 
     const k = cellKey(r, c);
-    if (k === BARRICADE_KEY) {
+    if (BARRICADE_KEYS.has(k)) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('The center block is sealed. Route around the top-right.');
+        setHint('Blocked block. Route through the center toward the red [1 ->] tile.');
       }
       return;
     }
     if (k === SPARK_KEY) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('Crimson Spark at bottom-left. Route around the top-right to seal it off.');
+        setHint('Red creep spreads east. Trace through the [1 ->] tile to cut it off.');
       }
       return;
     }
@@ -181,11 +185,11 @@ export default function SealMicroMap({
         setHint('');
         return;
       }
-      // Forgiving starter: tapping an open tile right beside (0,0) anchors from (0,0)
-      if (!fromDrag && isAdjacent([0, 0], [r, c])) {
+      // Forgiving starter: tapping an open tile right beside (0,1) anchors from (0,1)
+      if (!fromDrag && isAdjacent([0, 1], [r, c])) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
         audio?.playSelect?.();
-        setPath([[0, 0], [r, c]]);
+        setPath([[0, 1], [r, c]]);
         setHint('');
         return;
       }
@@ -410,7 +414,7 @@ export default function SealMicroMap({
             color={solved ? COLORS.amberLight : COLORS.underCyan}
           />
           <Text style={[styles.kicker, solved && styles.kickerSolved]}>
-            {solved ? 'LEY-LINE CALIBRATED' : 'CALIBRATE THE SEAL · 3×3'}
+            {solved ? 'INK SEALED' : 'TRACE THE INK · 3×3'}
           </Text>
         </View>
 
@@ -423,7 +427,7 @@ export default function SealMicroMap({
             hitSlop={8}
             style={({ pressed }) => [styles.skipBtn, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
-            accessibilityLabel="Skip ley-line calibration"
+            accessibilityLabel="Skip ink trace"
           >
             <Text style={styles.skipText}>Skip ›</Text>
           </Pressable>
@@ -432,8 +436,8 @@ export default function SealMicroMap({
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
         {solved
-          ? '✦ CRIMSON CONTAINED · FIRST LEY-LINE SEALED · The Under-Map awaits!'
-          : 'Drag or tap from A (Cold Wax) to A (Silver Ink) to wall off the Crimson Spark.'}
+          ? (blockedCreep ? '✦ CREEP BLOCKED · INK SEALED' : '✦ INK SEALED · THREAD LOCKED')
+          : 'TRACE THE INK · Drag A to A to cut off the red creep.'}
       </Text>
 
       <View
@@ -453,7 +457,7 @@ export default function SealMicroMap({
             <View key={r} style={styles.row}>
               {[0, 1, 2].map((c) => {
                 const k = cellKey(r, c);
-                const isBarricade = k === BARRICADE_KEY;
+                const isBarricade = BARRICADE_KEYS.has(k);
                 const isSpark = k === SPARK_KEY;
                 const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
                 const inPath = pathKeys.has(k);
@@ -509,7 +513,7 @@ export default function SealMicroMap({
           ))}
         </View>
 
-        {/* LAYER 2: Solid opaque endpoint badges, barricade, Crimson Spark + east 1-> arrow (zIndex 2) */}
+        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Spark + east 1-> arrow (zIndex 2) */}
         <View style={[StyleSheet.absoluteFill, styles.layerBadges]} pointerEvents="none">
           {[0, 1, 2].map((r) => (
             <View key={r} style={styles.row}>
@@ -517,7 +521,7 @@ export default function SealMicroMap({
                 const k = cellKey(r, c);
                 const isStart = k === START_KEY;
                 const isEnd = k === END_KEY;
-                const isBarricade = k === BARRICADE_KEY;
+                const isBarricade = BARRICADE_KEYS.has(k);
                 const isSpark = k === SPARK_KEY;
                 const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
                 const inPath = pathKeys.has(k);
@@ -556,10 +560,10 @@ export default function SealMicroMap({
                           color={solved ? '#94A3B8' : '#FCA5A5'}
                         />
                         <Text style={[styles.sparkText, solved && styles.sparkTextContained]}>
-                          {solved ? 'HELD' : 'SPARK'}
+                          {solved ? 'HELD' : 'CREEP'}
                         </Text>
                       </Animated.View>
-                    ) : isSparkTarget ? (
+                    ) : isSparkTarget && !inPath ? (
                       <View testID="micro-spark-arrow" style={styles.sparkArrowWrap}>
                         <View style={styles.sparkStepBadge}>
                           <Text style={styles.sparkStepText}>1</Text>
@@ -586,7 +590,7 @@ export default function SealMicroMap({
                 const k = cellKey(r, c);
                 const isStart = k === START_KEY;
                 const isEnd = k === END_KEY;
-                const isBarricade = k === BARRICADE_KEY;
+                const isBarricade = BARRICADE_KEYS.has(k);
                 const isSpark = k === SPARK_KEY;
 
                 return (
@@ -604,9 +608,9 @@ export default function SealMicroMap({
                         : isEnd
                           ? 'Landmark A Silver Ink'
                           : isBarricade
-                            ? 'Sealed center barricade'
+                            ? 'Sealed barricade'
                             : isSpark
-                              ? 'Crimson Spark threat'
+                              ? 'Red creep threat'
                               : `Street tile row ${r + 1} column ${c + 1}`
                     }
                     style={styles.hitCell}
@@ -668,7 +672,7 @@ const styles = StyleSheet.create({
     color: COLORS.amberLight,
   },
   skipBtn: {
-    minHeight: 32,
+    minHeight: 44,
     minWidth: 44,
     paddingHorizontal: 8,
     alignItems: 'flex-end',
@@ -750,8 +754,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(220, 38, 38, 0.18)',
   },
   cellSparkTarget: {
-    backgroundColor: 'rgba(239, 68, 68, 0.09)',
-    borderColor: 'rgba(248, 113, 113, 0.35)',
+    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+    borderColor: 'rgba(248, 113, 113, 0.38)',
   },
   cellLit: {
     backgroundColor: 'rgba(103, 232, 249, 0.1)',

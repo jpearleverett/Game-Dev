@@ -203,6 +203,175 @@ function readPanelImageFromEntry(entry, nodeKey = 'opening') {
   return null;
 }
 
+const EXTERIOR_KEYS = new Set(['threshold_rain', 'underbridge_market']);
+const EXPLICIT_EXTERIOR_CAPTION_RE = /\b(?:street|alley|curb|dock|pier|wharf|harbor|rainstorm|sidewalk|viaduct|bridge|crosswalk|loading dock)\b/i;
+const INDOOR_RULES = [
+  { key: 'civic_archive', re: /\b(?:archive|records|ledger|survey|drawer|vault|microfilm|plat|annex|reading room|filing)\b/i },
+  { key: 'office', re: /\b(?:office|desk|blotter|typewriter|third-floor|cabinet|venetian blind)\b/i },
+  { key: 'tullys_bar', re: /\b(?:booth|cellar|basement|tully|tavern|barstool|barroom|whiskey|backroom)\b/i },
+  { key: 'perrin_penthouse', re: /\b(?:penthouse|high-rise|twelfth-floor|glass suite|slate floor)\b/i },
+  { key: 'fulton_exchange', re: /\b(?:graphite rubbing|front jamb|door jamb|jamb|lintel|doorway|brass hinge|interior door|fulton|hallway|stairwell|corridor|back hall|lobby)\b/i },
+];
+
+/**
+ * Guarantee indoor captions/beats ("GRAPHITE RUBBING", "FRONT JAMB", "ARCHIVE", "DESK",
+ * "CELLAR", "BOOTH") resolve to indoor visual plates instead of rainy exterior street stairs.
+ */
+export function ensureIndoorVisualBeat(visualBeat) {
+  if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const loc = String(visualBeat.locationKey || '').trim().toLowerCase();
+  if (loc && !EXTERIOR_KEYS.has(loc)) return visualBeat;
+
+  const caption = String(visualBeat.caption || '').trim();
+  if (EXPLICIT_EXTERIOR_CAPTION_RE.test(caption)) return visualBeat;
+
+  const probe = `${caption} ${visualBeat.subject || ''} ${visualBeat.action || ''}`.trim();
+  if (!probe) return visualBeat;
+
+  for (const rule of INDOOR_RULES) {
+    if (rule.re.test(probe)) {
+      return {
+        ...visualBeat,
+        locationKey: rule.key,
+      };
+    }
+  }
+  return visualBeat;
+}
+
+/**
+ * Strip Scene 1 spoilers from a generated chapter's `previously` field so it summarizes
+ * ONLY completed prior parts (never previewing unread clues or discoveries from this scene).
+ */
+export function sanitizePreviouslyRecap(entry, { underMap = null } = {}) {
+  if (!entry || typeof entry !== 'object') return '';
+  const rawPrev = typeof entry.previously === 'string' ? entry.previously.trim() : '';
+  if (!rawPrev) return '';
+
+  const prevLower = rawPrev.toLowerCase();
+  const heldLabels = new Set(
+    (Array.isArray(underMap?.fragments) ? underMap.fragments : [])
+      .map((f) => String(f?.label || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  // Gather brand-new unread clues introduced for the first time in this scene.
+  const newClues = [];
+  (Array.isArray(entry.fragments) ? entry.fragments : []).forEach((f) => {
+    const label = String(f?.label || '').trim();
+    const phrase = String(f?.phrase || '').trim();
+    if (label.length >= 6 && !heldLabels.has(label.toLowerCase())) newClues.push(label.toLowerCase());
+    if (phrase.length >= 8 && !heldLabels.has(phrase.toLowerCase())) newClues.push(phrase.toLowerCase());
+  });
+  (Array.isArray(entry.branchingNarrative?.opening?.details) ? entry.branchingNarrative.opening.details : []).forEach((d) => {
+    const card = String(d?.evidenceCard || '').trim();
+    const phrase = String(d?.phrase || '').trim();
+    if (card.length >= 6 && !heldLabels.has(card.toLowerCase())) newClues.push(card.toLowerCase());
+    if (phrase.length >= 8 && !heldLabels.has(phrase.toLowerCase())) newClues.push(phrase.toLowerCase());
+  });
+
+  const titleLower = String(entry.title || '').trim().toLowerCase();
+  const mentionsNewClue = newClues.some((c) => prevLower.includes(c));
+  const mentionsOwnTitle = titleLower.length >= 6 && prevLower.includes(titleLower);
+  const forwardSpoiler = /\b(?:tonight\s+ray\s+(?:will|discovers|uncovers|finds)|in\s+this\s+(?:chapter|scene)|next\s+ray\s+will)\b/i.test(rawPrev);
+
+  if (!mentionsNewClue && !mentionsOwnTitle && !forwardSpoiler) {
+    return rawPrev;
+  }
+
+  // Replace spoiled recap cleanly with the player's latest confirmed prior mapped truth (or omit).
+  const newest = selectNewestMappedTruths(underMap, 1)[0];
+  if (newest?.revelation) {
+    const cleanRev = String(newest.revelation).trim().replace(/[.!?]+$/, '');
+    return `From your last descent: ${cleanRev}.`;
+  }
+  return '';
+}
+
+/**
+ * Sanitize a freshly generated dynamic entry: enforce indoor visualBeat plates across all
+ * branching nodes and strip Scene 1 spoilers from `previously`.
+ */
+export function sanitizeGeneratedEntry(entry, { underMap = null } = {}) {
+  if (!entry || typeof entry !== 'object') return entry;
+  let changed = false;
+
+  const cleanPreviously = sanitizePreviouslyRecap(entry, { underMap });
+  if (cleanPreviously !== (entry.previously || '')) {
+    changed = true;
+  }
+
+  let bn = entry.branchingNarrative;
+  if (bn && typeof bn === 'object') {
+    let bnChanged = false;
+    let nextOpening = bn.opening;
+    if (bn.opening?.visualBeat) {
+      const fixed = ensureIndoorVisualBeat(bn.opening.visualBeat);
+      if (fixed !== bn.opening.visualBeat) {
+        nextOpening = { ...bn.opening, visualBeat: fixed };
+        bnChanged = true;
+      }
+    }
+
+    let nextFirst = bn.firstChoice;
+    if (Array.isArray(bn.firstChoice?.options)) {
+      let optChanged = false;
+      const mapped = bn.firstChoice.options.map((opt) => {
+        if (!opt?.visualBeat) return opt;
+        const fixed = ensureIndoorVisualBeat(opt.visualBeat);
+        if (fixed !== opt.visualBeat) {
+          optChanged = true;
+          return { ...opt, visualBeat: fixed };
+        }
+        return opt;
+      });
+      if (optChanged) {
+        nextFirst = { ...bn.firstChoice, options: mapped };
+        bnChanged = true;
+      }
+    }
+
+    let nextSecond = bn.secondChoices;
+    if (Array.isArray(bn.secondChoices)) {
+      let scChanged = false;
+      const mappedSc = bn.secondChoices.map((sc) => {
+        if (!Array.isArray(sc?.options)) return sc;
+        let innerChanged = false;
+        const inner = sc.options.map((opt) => {
+          if (!opt?.visualBeat) return opt;
+          const fixed = ensureIndoorVisualBeat(opt.visualBeat);
+          if (fixed !== opt.visualBeat) {
+            innerChanged = true;
+            return { ...opt, visualBeat: fixed };
+          }
+          return opt;
+        });
+        if (innerChanged) {
+          scChanged = true;
+          return { ...sc, options: inner };
+        }
+        return sc;
+      });
+      if (scChanged) {
+        nextSecond = mappedSc;
+        bnChanged = true;
+      }
+    }
+
+    if (bnChanged) {
+      bn = { ...bn, opening: nextOpening, firstChoice: nextFirst, secondChoices: nextSecond };
+      changed = true;
+    }
+  }
+
+  if (!changed) return entry;
+  return {
+    ...entry,
+    previously: cleanPreviously,
+    branchingNarrative: bn,
+  };
+}
+
 class StoryGenerationService {
   constructor() {
     this.generatedStory = null;
@@ -471,11 +640,12 @@ const enhancedServiceMethods = {
 
     this._panelPrewarmInFlight.add(prewarmKey);
     try {
+      const normalizedBeat = ensureIndoorVisualBeat(visualBeat);
       const res = await panelService.getOrGeneratePanel({
         caseNumber,
         pathKey,
         nodeKey: 'opening',
-        visualBeat,
+        visualBeat: normalizedBeat,
         chapter: entry.chapter || (parseInt(String(caseNumber).slice(0, 3), 10) || 1),
         foilPresence: Number(foilPresence) || 0,
         aspectRatio: '3:4',
@@ -495,10 +665,11 @@ const enhancedServiceMethods = {
 
   /**
    * Wrap generateSubchapter so every freshly generated dynamic subchapter (001B/001C/...)
-   * immediately kicks off a non-blocking opening comic panel prewarm in the background.
+   * enforces indoor caption->plate alignment, strips Scene 1 spoilers from `previously`,
+   * and immediately kicks off a non-blocking opening comic panel prewarm in the background.
    */
   async generateSubchapter(chapter, subchapter, pathKey, choiceHistory = [], options = {}) {
-    const entry = await generationMethods.generateSubchapter.call(
+    const rawEntry = await generationMethods.generateSubchapter.call(
       this,
       chapter,
       subchapter,
@@ -506,12 +677,23 @@ const enhancedServiceMethods = {
       choiceHistory,
       options,
     );
-    if (
-      entry
-      && !entry.isFallback
-      && !entry.isEmergencyFallback
-      && entry.branchingNarrative?.opening?.visualBeat
-    ) {
+    if (!rawEntry || rawEntry.isFallback || rawEntry.isEmergencyFallback) {
+      return rawEntry;
+    }
+
+    const entry = sanitizeGeneratedEntry(rawEntry, {
+      underMap: options?.underMap || this.currentUnderMap || null,
+    });
+    if (entry !== rawEntry && entry.caseNumber) {
+      const normalizedPath = normalizeStoryPathKey(entry.pathKey || pathKey || 'ROOT');
+      updateGeneratedCache(entry.caseNumber, normalizedPath, entry);
+      if (this.generatedStory?.chapters) {
+        this.generatedStory.chapters[`${entry.caseNumber}_${normalizedPath}`] = entry;
+      }
+      saveGeneratedChapter(entry.caseNumber, normalizedPath, entry).catch(() => {});
+    }
+
+    if (entry.branchingNarrative?.opening?.visualBeat) {
       this.prewarmOpeningPanel(entry, {
         foilPresence: options?.underMap?.foil?.presence || 0,
       }).catch(() => {});

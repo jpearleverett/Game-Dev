@@ -1400,11 +1400,12 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle, banked tool badge, and 7x7 HARD / PURE mastery pills', async () => {
+    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle + rotating modifier, banked tool badge, and FLAWLESS / 7x7 HARD / PURE mastery pills', async () => {
       const AsyncStorage = require('@react-native-async-storage/async-storage');
       const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
         if (key === 'undermap_hard_mastery_count_v1') return '2';
         if (key === 'undermap_pure_mastery_count_v1') return '3';
+        if (key === 'undermap_flawless_mastery_count_v1') return '1';
         return null;
       });
 
@@ -1477,11 +1478,61 @@ describe('Meta Screens', () => {
       expect(texts).toContain('PART B · MAP');
       expect(texts).toContain('PART C · THEORY');
       expect(texts).toContain('6×6 & 7×7 · +1 bonus tool');
+      expect(tree.root.findByProps({ testID: 'desk-daily-modifier-badge' })).toBeTruthy();
       expect(texts).toContain('+1 PURGE READY');
+      expect(texts).toContain('FLAWLESS ★1');
       expect(texts).toContain('7×7 HARD ★2');
       expect(texts).toContain('PURE ★3');
 
       getItemSpy.mockRestore();
+      act(() => tree.unmount());
+    });
+
+    test('DeskScreen uses honest unlocked-relation denominator (excludes future/latent unplayed relations so 7 mapped truths show 7/7, never 7/8)', () => {
+      const frags = Array.from({ length: 8 }, (_, i) => ({ id: `f${i}`, label: `Clue ${i}`, kind: 'symbol', seen: 1 }));
+      const unlockedRels = Array.from({ length: 7 }, (_, i) => ({ id: `r${i}`, a: `f${i}`, b: `f${(i + 1) % 8}`, revelation: `Truth ${i}` }));
+      const latentRel = { id: 'r_latent', a: 'f0', b: 'f_future_unseen', revelation: 'Future truth' };
+      const nodes = Array.from({ length: 7 }, (_, i) => ({ id: `node_r${i}`, revelation: `Truth ${i}` }));
+
+      const progress = {
+        premiumUnlocked: false,
+        settings: { reducedMotion: true, dailyPacingEnabled: false },
+        storyCampaign: {
+          chapter: 1,
+          subchapter: 3,
+          activeCaseNumber: '001C',
+          completedCaseNumbers: ['001A', '001B'],
+          branchingChoices: [],
+          completed: false,
+          underMap: {
+            fragments: frags,
+            relations: [...unlockedRels, latentRel],
+            nodes,
+            theories: [],
+            dailyStir: { date: '2026-12-27', fragmentId: 'f0', resolved: true },
+          },
+        },
+      };
+
+      let tree;
+      act(() => {
+        tree = renderer.create(
+          <DeskScreen
+            activeCase={{ id: 3, caseNumber: '001C', title: 'Part C' }}
+            progress={progress}
+            onStartCase={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenCaseBoard={jest.fn()}
+            onOpenCodex={jest.fn()}
+            onOpenStoryCampaign={jest.fn()}
+          />,
+        );
+      });
+
+      const joined = getAllText(tree).join(' ');
+      expect(joined).toContain('7/7 truths mapped · Issue 01');
+      expect(joined).not.toContain('7/8');
+
       act(() => tree.unmount());
     });
 

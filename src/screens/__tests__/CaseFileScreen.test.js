@@ -823,7 +823,7 @@ describe('CaseFileScreen', () => {
       expect(getAllText(tree)).toContain(expectedBadge);
     }
 
-    // Overflow pill displays concise OVERFLOW -> +1 CLEAR TOOL with zero clipping at 412px
+    // Overflow pill displays plain-English PURGE FULL · +1 CLEAR with zero clipping at 412px
     act(() => {
       reader.props.onObservationChange({
         phrase: 'overflow-phrase',
@@ -834,7 +834,16 @@ describe('CaseFileScreen', () => {
         overflowTool: 'clear',
       });
     });
-    expect(getAllText(tree)).toContain('OVERFLOW -> +1 CLEAR TOOL');
+    expect(getAllText(tree)).toContain('PURGE FULL · +1 CLEAR');
+
+    // Got it dismiss button enforces >= 44px touch height
+    const closeBtn = findButton(tree, 'Close clue note');
+    const closeStyle = StyleSheet.flatten(
+      typeof closeBtn.props.style === 'function'
+        ? closeBtn.props.style({ pressed: false })
+        : closeBtn.props.style,
+    );
+    expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
 
     // Maxed pill displays exact dynamic cap: PLACE · CLEAR MAXED (1/1)
     act(() => {
@@ -855,6 +864,10 @@ describe('CaseFileScreen', () => {
     const cardStyle = StyleSheet.flatten(toastCard.props.style);
     expect(cardStyle.borderBottomLeftRadius).toBe(0);
     expect(cardStyle.borderBottomRightRadius).toBe(0);
+
+    // Top 16px dark scroll-fade mask mounts below sticky header/tool strip
+    const topFade = tree.root.findByProps({ testID: 'casefile-top-scroll-fade' });
+    expect(StyleSheet.flatten(topFade.props.style).height).toBe(16);
 
     // Auto-dismisses on scrolling > 40px
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
@@ -884,6 +897,140 @@ describe('CaseFileScreen', () => {
     act(() => tree.unmount());
   });
 
+  test('renders dark noir prior-part recap card without unread bridgeText/synopsis spoilers and isolates branch clue notes', () => {
+    // 1. Part B with ONLY unread bridgeText/summary (no previously) MUST NOT render a spoiler recap card
+    const noSpoiler = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001B',
+        summary: 'Spoiler synopsis about missing 1953 survey sheet.',
+        storyMeta: {
+          caseNumber: '001B',
+          chapter: 1,
+          subchapter: 2,
+          bridgeText: 'Spoiler bridge about missing 1953 survey sheet.',
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [],
+          relations: [],
+        },
+      }),
+    });
+    expect(noSpoiler.tree.root.findAllByProps({ testID: 'noir-recap-card' })).toHaveLength(0);
+    expect(getAllText(noSpoiler.tree).join(' ')).not.toContain('missing 1953 survey sheet');
+    act(() => noSpoiler.tree.unmount());
+
+    // 2. Part B with completed prior-part `previously` renders dark obsidian noir recap card (#131622 + #C9A25B left bar)
+    const withPrior = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001B',
+        storyMeta: {
+          caseNumber: '001B',
+          chapter: 1,
+          subchapter: 2,
+          previously: 'Ray found cold wax and silver ink on a black envelope.',
+          branchingNarrative: {
+            ...SAMPLE_BRANCHING,
+            firstChoice: {
+              prompt: 'Where to?',
+              options: [
+                {
+                  key: '1A',
+                  label: 'Civic Archive',
+                  response: 'Ray spotted a compass mark inside the Civic Archive ledger.',
+                  details: [
+                    { phrase: 'compass mark', note: 'Inked beside the Civic Archive ledger.', evidenceCard: 'Archive Mark' },
+                  ],
+                },
+                {
+                  key: '1B',
+                  label: 'Under the Bar',
+                  response: 'Ray spotted a compass mark on the foundation stone beneath the bar.',
+                  details: [
+                    { phrase: 'compass mark', note: 'Carved into the foundation stone beneath the bar.', evidenceCard: 'Cellar Mark' },
+                  ],
+                },
+              ],
+            },
+          },
+          fragments: [
+            {
+              label: 'Cellar Mark',
+              kind: 'symbol',
+              phrase: 'compass mark',
+              detail: 'Carved into the foundation stone beneath the bar.',
+            },
+          ],
+          relations: [],
+        },
+      }),
+    });
+    const recapCard = withPrior.tree.root.findByProps({ testID: 'noir-recap-card' });
+    const recapStyle = StyleSheet.flatten(recapCard.props.style);
+    expect(recapStyle.backgroundColor).toBe('#131622');
+    expect(recapStyle.borderLeftColor).toBe('#C9A25B');
+    expect(getAllText(withPrior.tree).join(' ')).toContain('Ray found cold wax');
+
+    // Branch A keeps its own Civic Archive note on "compass mark" (Branch B cellar note NEVER leaks onto Branch A!)
+    const reader = withPrior.tree.root.findByProps({ testID: 'branching-reader' });
+    const branchADetail = reader.props.branchingNarrative.firstChoice.options[0].details.find(
+      (d) => d.phrase === 'compass mark',
+    );
+    expect(branchADetail.__fragment).toBe(true);
+    expect(branchADetail.note).toBe('Inked beside the Civic Archive ledger.');
+    expect(branchADetail.note).not.toContain('foundation stone beneath the bar');
+    act(() => withPrior.tree.unmount());
+  });
+
+  test('renders 1-tap DETECTIVE DEDUCTION card after Choice 2, awards +1 specialty tool, and persists deductionBonusTool', () => {
+    const { tree } = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001A',
+        storyMeta: {
+          caseNumber: '001A',
+          chapter: 1,
+          subchapter: 1,
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [],
+          relations: [],
+          deduction: {
+            prompt: 'Which detail proves this envelope was never ordinary mail?',
+            bonusTool: 'bridge',
+            options: [
+              { id: 'right', label: 'Cold wax and future timestamp', correct: true, reaction: 'Sharp call.' },
+              { id: 'wrong', label: 'Benny played a prank', correct: false, reaction: 'Not quite.' },
+            ],
+          },
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        startedAt: '2026-12-27T16:55:00.000Z',
+      }),
+    });
+
+    // Not visible before Choice 2 completes
+    expect(tree.root.findAllByProps({ testID: 'deduce-the-lead-card' })).toHaveLength(0);
+
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    act(() => {
+      reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2A', path: '1A-2A', evidence: [] });
+    });
+
+    // Visible right above Descend CTA after Choice 2
+    expect(tree.root.findByProps({ testID: 'deduce-the-lead-card' })).toBeTruthy();
+
+    // Selecting correct option celebrates +1 BRIDGE EARNED and immediately updates CaseFile tool strip + shared perks store
+    act(() => {
+      tree.root.findByProps({ testID: 'deduce-option-right' }).props.onPress();
+    });
+    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 BRIDGE EARNED');
+    expect(tree.root.findByProps({ testID: 'tool-pill-bridge' }).props.accessibilityLabel).toBe('BRIDGE tool charged (1/2)');
+    expect(globalThis.__DEAD_LETTERS_CASE_PERKS__['001A']).toMatchObject({
+      deductionSolved: true,
+      deductionBonusTool: 'bridge',
+    });
+
+    act(() => tree.unmount());
+  });
+
   test('formatReadableParagraphs splits dense >300-char walls into 2-3 sentence paragraphs while keeping short paragraphs and abbreviations intact', () => {
     const shortPara = 'Ray watched the harbor rain slide down the glass.';
     expect(formatReadableParagraphs(shortPara)).toEqual([shortPara]);
@@ -906,9 +1053,10 @@ describe('CaseFileScreen', () => {
     expect(formatted.join(' ')).toContain('"Where did Benny go?" he asked aloud');
   });
 
-  test('ComicPanelCard never shows INKING PANEL over fallback art, caps explicit inking at 8s, strips negated locations, and varies fallback art across 3 scenes', () => {
+  test('ComicPanelCard aligns indoor/document captions to indoor plates, never shows INKING PANEL over fallback art, caps explicit inking at 8s, strips negated locations, and varies art across 3 scenes', () => {
     jest.useFakeTimers();
 
+    const indoorPlates = new Set(['civic_archive', 'office', 'fulton_exchange', 'tullys_bar', 'perrin_penthouse']);
     expect(INKING_TIMEOUT_MS).toBe(8000);
     expect(pickLocationKeyFromContext({ caption: 'CIVIC ARCHIVE LEDGER VAULT' })).toBe('civic_archive');
     expect(pickLocationKeyFromContext({ caption: 'WHISKEY AT TULLY\'S BAR' })).toBe('tullys_bar');
@@ -916,6 +1064,9 @@ describe('CaseFileScreen', () => {
     expect(pickLocationKeyFromContext({ caption: 'RAY\'S DESK IN THE OFFICE' })).toBe('office');
     expect(pickLocationKeyFromContext({ caption: 'FULTON EXCHANGE EXTERIOR' })).toBe('fulton_exchange');
     expect(pickLocationKeyFromContext({ caption: '4:47 PM · ABOVE TULLY\'S BAR' })).toBe('office');
+    expect(indoorPlates.has(pickLocationKeyFromContext({ caption: 'GRAPHITE RUBBING ON THE FRONT JAMB' }))).toBe(true);
+    expect(indoorPlates.has(pickLocationKeyFromContext({ caption: 'CELLAR HALL BOOTH' }))).toBe(true);
+    expect(indoorPlates.has(pickLocationKeyFromContext({ caption: 'SURVEY MAP LEDGER' }))).toBe(true);
     expect(
       pickLocationKeyFromContext({
         caption: '5:44 PM · WET CURB IN THE RAIN',
@@ -1002,7 +1153,7 @@ describe('CaseFileScreen', () => {
     jest.useRealTimers();
   });
 
-  test('AchievementToast floats in open band below headers/tool pills (top>=120, maxWidth<=268, pointerEvents="none", zero button role)', () => {
+  test('AchievementToast renders as sleek 36px top-edge ribbon (top<=40, maxWidth<=232, pointerEvents="none", zero button role)', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
@@ -1018,14 +1169,16 @@ describe('CaseFileScreen', () => {
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
     expect(wrapStyle.bottom).toBeUndefined();
-    // Mocked safe area top inset is 24 -> top >= 158 (insets.top + 152 = 176)
-    expect(wrapStyle.top).toBeGreaterThanOrEqual(158);
+    // Mocked safe area top inset is 24 -> top = 28 (cleanly inside top bar gap, never overlapping chapter titles or prose!)
+    expect(wrapStyle.top).toBeGreaterThanOrEqual(6);
+    expect(wrapStyle.top).toBeLessThanOrEqual(40);
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(9000);
     expect(wrapStyle.elevation).toBeGreaterThanOrEqual(50);
 
     const cardNode = rootJson.children[0];
     const cardStyle = StyleSheet.flatten(cardNode.props.style);
-    expect(cardStyle.maxWidth).toBeLessThanOrEqual(268);
+    expect(cardStyle.height).toBe(36);
+    expect(cardStyle.maxWidth).toBeLessThanOrEqual(232);
 
     // Must not inject a role="button" that shifts DOM button indices when auto-dismissing
     expect(

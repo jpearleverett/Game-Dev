@@ -47,6 +47,9 @@ import {
   storyGenerationService,
   extractIntroducedCharacters,
   selectNewestMappedTruths,
+  ensureIndoorVisualBeat,
+  sanitizePreviouslyRecap,
+  sanitizeGeneratedEntry,
 } from '../StoryGenerationService';
 import { __mockEntries, saveGeneratedChapter, flushPendingWrites } from '../../storage/generatedStoryStorage';
 import { clearGeneratedCache } from '../../data/storyContent';
@@ -294,6 +297,60 @@ describe('StoryGenerationService path-scoped context', () => {
     });
     expect(second).toBe(true);
     expect(panelService.getOrGeneratePanel).toHaveBeenCalledTimes(1);
+  });
+
+  test('ensureIndoorVisualBeat maps indoor captions (GRAPHITE RUBBING, FRONT JAMB, ARCHIVE, DESK, CELLAR, BOOTH) to indoor plates instead of rainy exterior street stairs', () => {
+    expect(
+      ensureIndoorVisualBeat({ locationKey: 'threshold_rain', caption: '7:04 PM, GRAPHITE RUBBING ON FRONT JAMB' }).locationKey,
+    ).toBe('fulton_exchange');
+    expect(
+      ensureIndoorVisualBeat({ locationKey: 'underbridge_market', caption: '7:18 PM, ARCHIVE VAULT' }).locationKey,
+    ).toBe('civic_archive');
+    expect(
+      ensureIndoorVisualBeat({ locationKey: 'threshold_rain', caption: '7:30 PM, BACK BOOTH CELLAR' }).locationKey,
+    ).toBe('tullys_bar');
+    expect(
+      ensureIndoorVisualBeat({ locationKey: 'threshold_rain', caption: '7:40 PM, SCARRED DESK' }).locationKey,
+    ).toBe('office');
+    // Explicit exterior street/dock captions stay exterior
+    expect(
+      ensureIndoorVisualBeat({ locationKey: 'threshold_rain', caption: '8:00 PM, LOADING DOCK STREET' }).locationKey,
+    ).toBe('threshold_rain');
+  });
+
+  test('sanitizePreviouslyRecap & sanitizeGeneratedEntry strip Scene 1 spoilers from previously while keeping completed prior progress', () => {
+    const underMap = {
+      fragments: [{ id: 'f_a1', label: 'Wax Seal', caseNumber: '001A' }],
+      connections: [],
+      nodes: [{ id: 'node_a', revelation: 'The cold wax seal matches Fulton Exchange.' }],
+    };
+
+    const spoiledEntry = {
+      caseNumber: '001B',
+      title: 'The Missing Sheet',
+      previously: 'Ray uncovered the missing 1953 survey sheet inside the archive drawer.',
+      fragments: [{ label: 'Missing 1953 Survey Sheet', phrase: 'missing 1953 survey sheet' }],
+      branchingNarrative: {
+        opening: {
+          text: 'Ray opened the drawer.',
+          visualBeat: { locationKey: 'threshold_rain', caption: '7:15 PM, GRAPHITE RUBBING' },
+        },
+      },
+    };
+
+    const cleanedPrev = sanitizePreviouslyRecap(spoiledEntry, { underMap });
+    expect(cleanedPrev).not.toMatch(/1953 survey sheet/i);
+    expect(cleanedPrev).toContain('The cold wax seal matches Fulton Exchange.');
+
+    const cleanEntry = {
+      ...spoiledEntry,
+      previously: 'After sealing the black envelope clues, Ray followed the trail across town.',
+    };
+    expect(sanitizePreviouslyRecap(cleanEntry, { underMap })).toBe(cleanEntry.previously);
+
+    const sanitized = sanitizeGeneratedEntry(spoiledEntry, { underMap });
+    expect(sanitized.previously).not.toMatch(/1953 survey sheet/i);
+    expect(sanitized.branchingNarrative.opening.visualBeat.locationKey).toBe('fulton_exchange');
   });
 });
 

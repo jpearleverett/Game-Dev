@@ -241,7 +241,7 @@ describe('BranchingNarrativeReader', () => {
       choiceBtn[0].props.onPress();
     });
     expect(mockPlayPageFlip).toHaveBeenCalled();
-    expect(onFirstChoice).toHaveBeenCalledWith('1A');
+    expect(onFirstChoice).toHaveBeenCalledWith('1A', 'methodical');
     unmountClean(tree);
   });
 
@@ -295,20 +295,21 @@ describe('BranchingNarrativeReader', () => {
     unmountClean(tree);
   });
 
-  test('renders inline 3x3 SealMicroMap with Crimson Spark at (2,0) after Choice 1 in Case 001A and completes around center/spark', () => {
+  test('renders inline 3x3 SealMicroMap with honest red-creep containment after Choice 1 in Case 001A, zero premature jargon, and distinct Choice 1 vs Choice 2 badges', () => {
     const onSealMicroMapComplete = jest.fn();
-    const tree = mount({ caseNumber: '001A', onSealMicroMapComplete });
+    const onFirstChoice = jest.fn();
+    const tree = mount({ caseNumber: '001A', onSealMicroMapComplete, onFirstChoice });
 
-    // Approach tags render on choices
+    // Choice 1 renders District Edge badges
     const preTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(preTexts).toContain('METHODICAL');
-    expect(preTexts).toContain('BOLD');
-    expect(preTexts).toContain('OBSERVANT');
+    expect(preTexts).toContain('METHODICAL · +1 RELAY');
+    expect(preTexts).toContain('BOLD · +1 CLEAR');
+    expect(preTexts).toContain('OBSERVANT · BREACH DELAYED');
 
     // Not rendered before Choice 1
     expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
 
-    // Tap Choice 1A -> Scene 2 unfolds with SealMicroMap + pulsing Crimson Spark at (2,0) and east 1-> arrow
+    // Tap Choice 1A -> Scene 2 unfolds with SealMicroMap + pulsing Crimson Spark at (2,0) and east 1-> arrow at (2,1)
     const choice1A = tree.root.findAll(
       (n) =>
         typeof n.props?.onPress === 'function'
@@ -317,29 +318,42 @@ describe('BranchingNarrativeReader', () => {
     act(() => {
       choice1A.props.onPress();
     });
+    expect(onFirstChoice).toHaveBeenCalledWith('1A', 'methodical');
     expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-crimson-spark' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
 
-    // Tapping center barricade (1,1) or Crimson Spark (2,0) does not solve; stepping (0,0)->(0,1)->(0,2)->(1,2)->(2,2) completes it
+    // Choice 2 renders distinct Tactical Prep badges (not repeating METHODICAL/BOLD/OBSERVANT)
+    const midTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(midTexts).toContain('PREP · +1 BRIDGE');
+    expect(midTexts).toContain('PREP · +1 CLEAR');
+    expect(midTexts).toContain('PREP · +1 PURGE');
+
+    // Zero premature ley-line or Under-Map jargon inside SealMicroMap
+    const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)
+      .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
+      .join(' ');
+    expect(microTexts).not.toMatch(/ley-line|Under-Map/i);
+
+    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) literally blocks the creep!
     const tapCell = (r, c) => {
       act(() => {
         tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
       });
     };
-    tapCell(0, 0);
-    tapCell(1, 1);
-    tapCell(2, 0);
     tapCell(0, 1);
     tapCell(0, 2);
-    tapCell(1, 2);
+    tapCell(1, 0);
+    tapCell(2, 0);
+    tapCell(1, 1);
+    tapCell(2, 1);
     tapCell(2, 2);
 
     const allTexts = tree.root.findAllByType(Text).map((n) => {
       const c = n.props.children;
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
-    expect(allTexts.some((t) => t.includes('CRIMSON CONTAINED · FIRST LEY-LINE SEALED'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('CREEP BLOCKED · INK SEALED'))).toBe(true);
     expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
     unmountClean(tree);
   });
@@ -367,7 +381,7 @@ describe('BranchingNarrativeReader', () => {
       initialChoice: { firstChoice: '1A', secondChoice: null },
     });
     const texts = resumed.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(texts).toContain('YOU CHOSE');
+    expect(texts.some((t) => t.includes('YOU CHOSE'))).toBe(true);
     expect(texts).toContain('THE TURN');
     unmountClean(resumed);
   });
