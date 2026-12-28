@@ -281,3 +281,48 @@ describe('ComicPanelLightbox', () => {
     act(() => tree.unmount());
   });
 });
+
+describe('pickLocationKeyFromContext & visualBible Wave 14 regressions', () => {
+  const { pickLocationKeyFromContext } = require('../ComicPanelCard');
+  const { buildComicPanelPrompt, VISUAL_CAST } = require('../../data/visualBible');
+
+  test('Priority 1 explicit heading "5:18 PM, TULLY\'S BAR" returns tullys_bar even when excludeLocationKeys includes tullys_bar', () => {
+    const loc = pickLocationKeyFromContext({
+      caption: "5:18 PM, TULLY'S BAR",
+      sceneText: 'Ray leaned over the bar as Tully pulled an old brass stamp wheel from behind the register.',
+      excludeLocationKeys: ['tullys_bar'],
+      sceneIndex: 1,
+    });
+    expect(loc).toBe('tullys_bar');
+
+    // Strong Tully prose cues ("stamp wheel", "behind the bar", "cash register") also stay at tullys_bar
+    const proseLoc = pickLocationKeyFromContext({
+      caption: '5:22 PM, BACK COUNTER',
+      sceneText: 'Ray inspected the stamp wheel behind the bar beside the cash register and cellar hatch.',
+      excludeLocationKeys: ['tullys_bar'],
+      sceneIndex: 2,
+    });
+    expect(proseLoc).toBe('tullys_bar');
+
+    // "ABOVE TULLY'S BAR" still resolves to Ray's third-floor office
+    const aboveLoc = pickLocationKeyFromContext({
+      caption: "4:51 PM, OFFICE ABOVE TULLY'S BAR",
+      sceneText: 'Ray examined the black envelope at his desk.',
+      excludeLocationKeys: ['office'],
+      sceneIndex: 0,
+    });
+    expect(aboveLoc).toBe('office');
+  });
+
+  test('visualBible locks recurring Tully anchor and auto-includes it on Tully bar beats', () => {
+    expect(VISUAL_CAST.tully.description).toMatch(/58-year-old bartender/i);
+    const prompt = buildComicPanelPrompt({
+      locationKey: 'tullys_bar',
+      subject: 'Tully sliding a ledger slip across the mahogany bar',
+      action: 'Ray watching Tully wipe a glass behind the counter',
+      lighting: 'dim amber bar glow',
+      characters: ['protagonist'],
+    });
+    expect(prompt).toContain('Tully, a lean weathered 58-year-old bartender');
+  });
+});

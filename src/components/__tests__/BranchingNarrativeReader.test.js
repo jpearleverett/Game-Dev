@@ -270,7 +270,7 @@ describe('BranchingNarrativeReader', () => {
       (t) => String(t.props.accessibilityLabel || '').includes('The Silver Staircase'),
     );
     expect(examineTexts.length).toBeGreaterThanOrEqual(1);
-    expect(examineTexts[0].props.children.join('')).toContain('✓ ');
+    expect(examineTexts[0].props.children.join('')).toContain('✓\u00A0');
     expect(onAnomalyProgress).toHaveBeenCalledWith(
       expect.objectContaining({ found: 1, total: 1 }),
     );
@@ -311,9 +311,10 @@ describe('BranchingNarrativeReader', () => {
     ];
     const tree = mount({ caseNumber: '001A', branchingNarrative: base, onSealMicroMapComplete, onFirstChoice, onJumpToUncollectedClue });
 
-    // Magazine-grade editorial inline clues: luminous italic underlined ink with ZERO boxy background fills
+    // Magazine-grade editorial inline clues: luminous italic underlined ink with ZERO boxy fills & non-breaking diamond
     const clueSpan = tree.root.findByProps({ testID: 'inline-clue-symbol' });
     const clueStyle = StyleSheet.flatten(clueSpan.props.style);
+    expect(clueSpan.props.children[0]).toBe('◆\u00A0');
     expect(clueStyle.textDecorationLine).toBe('underline');
     expect(clueStyle.backgroundColor).toBe('transparent');
     expect(clueStyle.fontStyle).toBe('italic');

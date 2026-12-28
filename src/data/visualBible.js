@@ -57,13 +57,18 @@ export const VISUAL_CAST = {
     name: 'The Other Reader',
     description: 'The Other Reader, an uncanny mirrored figure in a dark rain-slick coat whose face stays hidden behind wet glass, deep shadow, or a turned collar, traced by thin hairline crimson and electric cyan fractures in the reflection.',
   },
+  tully: {
+    id: 'tully',
+    name: 'Tully',
+    description: 'Tully, a lean weathered 58-year-old bartender with swept silver-gray hair, rolled cream shirtsleeves, and a dark waistcoat, wiping a glass behind dark mahogany.',
+  },
 };
 
 export const LOCATION_ANCHORS = {
   office: {
     key: 'office',
     label: "Ray's Office",
-    setting: "A cramped third-floor investigator's office above a neighborhood dive bar: rain streaming down a tall timber-framed window, warm amber desk lamp pooling over battered filing cabinets, thumbtacked faded city zoning maps, a half-full whiskey glass, and neon bar glow bleeding up through the wet glass.",
+    setting: "A cramped third-floor private investigator's office overlooking rainy harbor cranes: rain streaming down a tall timber-framed window, a worn wooden desk with a green-shaded banker's lamp pooling warm amber light over battered steel filing cabinets, thumbtacked faded city zoning maps, and a battered typewriter.",
   },
   tullys_bar: {
     key: 'tullys_bar',
@@ -156,6 +161,7 @@ export function normalizeVisualBeat(raw, fallbackLocationKey = 'threshold_rain')
         .map((c) => {
           if (c === 'jack' || c === 'ray' || c === 'coyle' || c === 'protagonist') return 'protagonist';
           if (c === 'victoria' || c === 'margot' || c === 'perrin' || c === 'antagonist') return 'antagonist';
+          if (c === 'tully' || c === 'bartender') return 'tully';
           if (c.includes('other') || c.includes('foil')) return 'other_reader';
           return c;
         })
@@ -168,7 +174,7 @@ export function normalizeVisualBeat(raw, fallbackLocationKey = 'threshold_rain')
     camera,
     subject: String(raw.subject || '').trim().slice(0, 200) || LOCATION_ANCHORS[locationKey].label,
     action: String(raw.action || '').trim().slice(0, 220) || 'Quietly examining an uncanny detail in the rain',
-    lighting: String(raw.lighting || '').trim().slice(0, 160) || 'Warm amber lamp glow cutting through damp charcoal shadows',
+    lighting: String(raw.lighting || '').trim().slice(0, 480) || 'Warm amber lamp glow cutting through damp charcoal shadows',
     anomalyLevel,
     characters,
     caption: String(raw.caption || '').trim().slice(0, 90),
@@ -208,7 +214,11 @@ export function buildComicPanelPrompt(visualBeat, { chapter = 1, foilPresence = 
     : beat.anomalyLevel;
 
   const chars = new Set(beat.characters || []);
-  const castLines = (beat.characters || [])
+  const beatNarrativeText = `${beat.subject} ${beat.action} ${beat.caption}`;
+  if (!chars.has('tully') && beat.locationKey === 'tullys_bar' && /\b(?:tully|bartender)\b/i.test(beatNarrativeText)) {
+    chars.add('tully');
+  }
+  const castLines = Array.from(chars)
     .map((c) => VISUAL_CAST[c]?.description)
     .filter(Boolean);
 

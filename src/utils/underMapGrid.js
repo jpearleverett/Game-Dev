@@ -31,6 +31,7 @@ export const CELL = {
 };
 
 export const STORY_TOOL_CLUE_CAP = 1;
+export const CLUE_TOOL_BASE_CAP = STORY_TOOL_CLUE_CAP;
 export const STORY_TOOL_STORY_CAP = 3;
 export const STORY_TOOL_MAX_CAP = 3;
 export const STORY_TOOL_TOTAL_CLUE_CAP = 4;
@@ -293,6 +294,10 @@ function toNaturalClauseLabel(label) {
   if (/^(a|an|the)\s+/i.test(normalized)) {
     return normalized;
   }
+  // Never prepend "the " before any possessive (e.g., "Tully's...", "Margot's...", "Ray's...")
+  if (/^[A-Za-z]+['’]s\b/.test(s)) {
+    return normalized;
+  }
   const firstStem = normalized.split(/[\s-]+/)[0].replace(/['’]s$/i, '').toLowerCase();
   if (PROPER_NOUN_WORDS.has(firstStem) || /^\d/.test(normalized)) {
     return normalized;
@@ -307,15 +312,15 @@ function capSentenceStart(str) {
 
 /**
  * Scene-grounded noir truth pool for synthesized current-chapter Story pairs
- * (references the two actual fragment labels naturally, 0 em dashes, 0 generic harbor filler).
+ * (references the two actual fragment labels naturally, 0 em dashes, 0 Mad-Libs physicality bugs).
  */
 export const STORY_SYNTHESIS_TRUTH_TEMPLATES = [
-  (a, b) => `${capSentenceStart(a)} and ${b} point to the same altered municipal record beneath Marden.`,
-  (a, b) => `Lay ${a} beside ${b} and the missing ledger entry stops reading like an accident.`,
-  (a, b) => `Whoever erased the trail left matching marks across ${a} and ${b}.`,
-  (a, b) => `Between ${a} and ${b}, Marden’s official timeline drops an entire unmarked hour.`,
-  (a, b) => `Cross-check ${a} against ${b} and the same steady hand appears on both margins.`,
-  (a, b) => `Follow ${a} straight into ${b} and the buried floor plan snaps into alignment.`,
+  (a, b) => `${capSentenceStart(a)} and ${b} trace back to the same quiet intervention in Marden tonight.`,
+  (a, b) => `Put ${a} beside ${b} and the timing stops looking like coincidence.`,
+  (a, b) => `Whoever covered their tracks left a clear link between ${a} and ${b}.`,
+  (a, b) => `Between ${a} and ${b}, Marden’s official account drops an entire missing hour.`,
+  (a, b) => `Cross-check ${a} against ${b} and both point toward the same locked corridor.`,
+  (a, b) => `Follow ${a} straight to ${b} and the hidden route through the district locks into view.`,
 ];
 
 /** Format a crisp, scene-grounded Story revelation referencing both connected chapter fragments naturally. */
@@ -1316,11 +1321,15 @@ export function computeCaseToolDetails(map, {
   const allClueToolsFull = totalRawEarned >= totalBaseClueCap;
   const extraClueCount = mode === 'story' ? Math.max(0, caseFragmentCount - totalBaseClueCap) : 0;
   const bonusRelayFromClues = bonusRelays > 0;
+  const clueTelemetryLabel = hasFullDossier
+    ? fullDossierBonusLabel
+    : (allClueToolsFull ? 'ALL 4 TOOLS ARMED' : null);
 
   return {
     tools: finalTools,
     rawEarned,
     toolCaps,
+    clueToolBaseCap: CLUE_TOOL_BASE_CAP,
     fragmentAwardsByKey,
     overflowAwards,
     bonusOverflows,
@@ -1330,6 +1339,7 @@ export function computeCaseToolDetails(map, {
     deductionOverflowedFrom,
     fullDossierBonusTool,
     fullDossierBonusLabel,
+    clueTelemetryLabel,
     bonusRelays,
     dailyBonusTool: dailyBonusGrantedTool,
     dailyBonusGrantedTool,
@@ -1341,6 +1351,7 @@ export function computeCaseToolDetails(map, {
     bonusRelayFromClues,
     atTotalClueCap: allClueToolsFull,
     allClueToolsFull,
+    allFourToolsArmed: allClueToolsFull,
   };
 }
 
@@ -2856,6 +2867,82 @@ function countOpenNeighbors(size, cell, wallSet, breachKeySet) {
   return open;
 }
 
+function getBoardQuadrant(size, pt) {
+  const half = Math.floor(size / 2);
+  return (pt.r < half ? 0 : 2) + (pt.c < half ? 0 : 1);
+}
+
+/**
+ * Spatial separation rule for dual-breach boards:
+ *  - `7x7`: Manhattan distance >= 4 AND distinct quadrants
+ *  - `6x6`: Manhattan distance >= 3 AND distinct halves (top/bottom or left/right)
+ *  - `5x5`: Manhattan distance >= 2
+ */
+function breachesWellSeparated(size, b1, b2) {
+  const dist = Math.abs(b1.r - b2.r) + Math.abs(b1.c - b2.c);
+  if (size >= 7) {
+    return dist >= 4 && getBoardQuadrant(size, b1) !== getBoardQuadrant(size, b2);
+  }
+  if (size === 6) {
+    const half = 3;
+    const distinctHalf = (Math.floor(b1.r / half) !== Math.floor(b2.r / half))
+      || (Math.floor(b1.c / half) !== Math.floor(b2.c / half));
+    return dist >= 3 && distinctHalf;
+  }
+  return dist >= 2;
+}
+
+/**
+ * Check whether locking ANY single pair on Lock #1 (via either its carved `solutionRoute`
+ * OR its shortest non-crossing BFS path between endpoints) can simultaneously wall off
+ * ALL active breaches (`RIVAL CONTAINED` on Move 1!).
+ */
+export function anySinglePairContainsAllBreaches(size, breaches, pairs, wallSet) {
+  if (!Array.isArray(breaches) || breaches.length === 0 || !Array.isArray(pairs) || pairs.length < 2) {
+    return false;
+  }
+  const breachKeySet = new Set(breaches.map((b) => cellKey(b.r, b.c)));
+
+  for (const p of pairs) {
+    const otherAnchors = new Set();
+    for (const op of pairs) {
+      if (op.pairId === p.pairId) continue;
+      otherAnchors.add(cellKey(op.a.r, op.a.c));
+      otherAnchors.add(cellKey(op.b.r, op.b.c));
+    }
+    if (otherAnchors.size === 0) continue;
+
+    // 1. Check carved solutionRoute AND 2. shortest non-crossing BFS path between p.a & p.b
+    const candidatePaths = [];
+    if (Array.isArray(p.solutionRoute) && p.solutionRoute.length >= 2) {
+      candidatePaths.push(p.solutionRoute);
+    }
+
+    const pairBlocked = new Set(wallSet);
+    for (const bk of breachKeySet) pairBlocked.add(bk);
+    for (const ak of otherAnchors) pairBlocked.add(ak);
+    const shortestSteps = bfsShortestPath(size, [p.a], new Set([cellKey(p.b.r, p.b.c)]), pairBlocked);
+    if (shortestSteps && shortestSteps.length > 0) {
+      candidatePaths.push([
+        { r: p.a.r, c: p.a.c },
+        ...shortestSteps.map((s) => ({ r: s.to.r, c: s.to.c })),
+      ]);
+    }
+
+    for (const path of candidatePaths) {
+      const wallsAfterLock1 = new Set(wallSet);
+      for (const pt of path) wallsAfterLock1.add(cellKey(pt.r, pt.c));
+      const allContained = breaches.every((b) => {
+        const reach = bfsShortestPath(size, [b], otherAnchors, wallsAfterLock1);
+        return !reach || reach.length === 0;
+      });
+      if (allContained) return true;
+    }
+  }
+
+  return false;
+}
+
 function normalizeStoryEdge(storyEdge) {
   const rawKey = String(storyEdge || '').trim().toLowerCase();
   const key = rawKey === 'breach_cut' ? 'barricade_breach' : rawKey;
@@ -3027,103 +3114,121 @@ export function buildUnderMapPuzzle({
 
   const preferCrossing = spec.size >= 6 || dailyModifier === 'crossing_night';
   const crossingWeight = dailyModifier === 'crossing_night' ? 2 : 1;
-  const routes = useSignature001A
-    ? CASE_001A_SIGNATURE_5X5.routes.map((rt) => rt.map((pt) => ({ r: pt.r, c: pt.c })))
-    : carveDisjointRoutes(
-        spec.size,
-        selectedPairs.length,
-        rng,
-        effectiveBreachCount + 2,
-        effectiveBreachCount,
-        { preferCrossing, crossingWeight },
-      );
-  const crossingMetrics = evaluateBridgeCrossingMetrics(routes);
-  const hasCrossingOpportunity = Boolean(crossingMetrics.hasOpportunity);
-
-  const pairs = selectedPairs.map((pair, idx) => {
-    const route = routes[idx];
-    return {
-      ...pair,
-      a: { ...route[0] },
-      b: { ...route[route.length - 1] },
-      solutionRoute: route,
-    };
-  });
-
-  const solutionSet = new Set();
-  const anchorSet = new Set();
-  pairs.forEach((p) => {
-    p.solutionRoute.forEach((pt) => solutionSet.add(cellKey(pt.r, pt.c)));
-    anchorSet.add(cellKey(p.a.r, p.a.c));
-    anchorSet.add(cellKey(p.b.r, p.b.c));
-  });
-
-  // Initialize blank open grid
-  const cells = Array.from({ length: spec.size }, () => (
-    Array.from({ length: spec.size }, () => CELL.OPEN)
-  ));
-
-  // Collect unused cells (strictly NOT on any guaranteed solution route!)
-  const freeCells = [];
-  for (let r = 0; r < spec.size; r += 1) {
-    for (let c = 0; c < spec.size; c += 1) {
-      const k = cellKey(r, c);
-      if (!solutionSet.has(k)) {
-        freeCells.push({ r, c });
-      }
-    }
-  }
-
   const isInteriorCell = (pt) => (
     pt.r >= 1 && pt.r <= spec.size - 2 && pt.c >= 1 && pt.c <= spec.size - 2
   );
   const isCornerCell = (pt) => (
     (pt.r === 0 || pt.r === spec.size - 1) && (pt.c === 0 || pt.c === spec.size - 1)
   );
-
   const isDelayedEdge = normalizedStoryEdge === 'observant' || normalizedStoryEdge === 'stalled';
-  const breaches = [];
-  const usedSpecial = new Set();
-  const breachKeySet = new Set();
-  const barricadeWalls = new Set();
 
-  if (useSignature001A) {
-    // Signature 5x5 Case 001A: central Breach (2,2), Relay(s) on interior routes, choke Barricades (3,2) & (2,0)
-    const sb = CASE_001A_SIGNATURE_5X5.breach;
-    cells[sb.r][sb.c] = CELL.BREACH;
-    breaches.push({ r: sb.r, c: sb.c });
-    const bk = cellKey(sb.r, sb.c);
-    usedSpecial.add(bk);
-    breachKeySet.add(bk);
+  const assembleBoardLayout = (attemptRng) => {
+    const routes = useSignature001A
+      ? CASE_001A_SIGNATURE_5X5.routes.map((rt) => rt.map((pt) => ({ r: pt.r, c: pt.c })))
+      : carveDisjointRoutes(
+          spec.size,
+          selectedPairs.length,
+          attemptRng,
+          effectiveBreachCount + 2,
+          effectiveBreachCount,
+          { preferCrossing, crossingWeight },
+        );
+    const crossingMetrics = evaluateBridgeCrossingMetrics(routes);
+    const hasCrossingOpportunity = Boolean(crossingMetrics.hasOpportunity);
 
-    let placedRelays = 0;
-    for (const rp of CASE_001A_SIGNATURE_5X5.relayOrder) {
-      if (placedRelays >= effectiveRelayCount) break;
-      const rk = cellKey(rp.r, rp.c);
-      if (usedSpecial.has(rk)) continue;
-      cells[rp.r][rp.c] = CELL.RELAY;
-      usedSpecial.add(rk);
-      placedRelays += 1;
+    // Strictly assign alphabetical glyphs (A, B, C, D, E) in final board order
+    const pairs = selectedPairs.map((pair, idx) => {
+      const route = routes[idx];
+      const palette = PAIR_PALETTE[idx % PAIR_PALETTE.length];
+      return {
+        ...pair,
+        glyph: palette.glyph,
+        color: pair.color || palette.color,
+        glow: pair.glow || palette.glow,
+        bg: pair.bg || palette.bg,
+        pairIcon: pair.pairIcon || palette.icon,
+        a: { ...route[0] },
+        b: { ...route[route.length - 1] },
+        solutionRoute: route,
+      };
+    });
+
+    const solutionSet = new Set();
+    const anchorSet = new Set();
+    pairs.forEach((p) => {
+      p.solutionRoute.forEach((pt) => solutionSet.add(cellKey(pt.r, pt.c)));
+      anchorSet.add(cellKey(p.a.r, p.a.c));
+      anchorSet.add(cellKey(p.b.r, p.b.c));
+    });
+
+    const cells = Array.from({ length: spec.size }, () => (
+      Array.from({ length: spec.size }, () => CELL.OPEN)
+    ));
+
+    const freeCells = [];
+    for (let r = 0; r < spec.size; r += 1) {
+      for (let c = 0; c < spec.size; c += 1) {
+        const k = cellKey(r, c);
+        if (!solutionSet.has(k)) {
+          freeCells.push({ r, c });
+        }
+      }
     }
 
-    let placedBars = 0;
-    for (const bp of CASE_001A_SIGNATURE_5X5.barricades) {
-      if (placedBars >= effectiveBarricadeCount) break;
-      const bpk = cellKey(bp.r, bp.c);
-      if (usedSpecial.has(bpk)) continue;
-      cells[bp.r][bp.c] = CELL.BLOCKED;
-      usedSpecial.add(bpk);
-      barricadeWalls.add(bpk);
-      placedBars += 1;
+    const breaches = [];
+    const usedSpecial = new Set();
+    const breachKeySet = new Set();
+    const barricadeWalls = new Set();
+
+    if (useSignature001A) {
+      const sb = CASE_001A_SIGNATURE_5X5.breach;
+      cells[sb.r][sb.c] = CELL.BREACH;
+      breaches.push({ r: sb.r, c: sb.c });
+      const bk = cellKey(sb.r, sb.c);
+      usedSpecial.add(bk);
+      breachKeySet.add(bk);
+
+      let placedRelays = 0;
+      for (const rp of CASE_001A_SIGNATURE_5X5.relayOrder) {
+        if (placedRelays >= effectiveRelayCount) break;
+        const rk = cellKey(rp.r, rp.c);
+        if (usedSpecial.has(rk)) continue;
+        cells[rp.r][rp.c] = CELL.RELAY;
+        usedSpecial.add(rk);
+        placedRelays += 1;
+      }
+
+      let placedBars = 0;
+      for (const bp of CASE_001A_SIGNATURE_5X5.barricades) {
+        if (placedBars >= effectiveBarricadeCount) break;
+        const bpk = cellKey(bp.r, bp.c);
+        if (usedSpecial.has(bpk)) continue;
+        cells[bp.r][bp.c] = CELL.BLOCKED;
+        usedSpecial.add(bpk);
+        barricadeWalls.add(bpk);
+        placedBars += 1;
+      }
+
+      return {
+        pairs,
+        anchorSet,
+        cells,
+        breaches,
+        barricadeWalls,
+        hasCrossingOpportunity,
+        wellSeparated: true,
+        turn1AllContained: false,
+      };
     }
-  } else {
+
     // Place Crimson Breaches strictly preferring:
     //  1) Interior multi-exit cells (1..size-2, NEVER a 2-exit corner when interior exists)
     //  2) NEVER within BFS distance <= 2 of TWO distinct pairs simultaneously (0-tool Pure Cartography safe!)
     //  3) When `storyEdge === 'observant' | 'stalled'`, strictly prefer breaches at distance >= 2 from every landmark!
-    //  4) Preferring exactly 1 pair at dist 1..2 (all others >= 3) + no Turn-1 single-pair isolation trap!
+    //  4) On 6x6 (dist >= 3, distinct halves) & 7x7 (dist >= 4, distinct quadrants), enforce spatial separation
+    //     and reject breach combos that allow any single pair to wall off all breaches on Lock #1!
     const emptyWalls = new Set();
-    const breachCandidates = shuffled(freeCells, rng)
+    const breachCandidates = shuffled(freeCells, attemptRng)
       .map((cell) => {
         const fairness = evaluateBreachTurn1Fairness(spec.size, cell, pairs, emptyWalls);
         const interior = isInteriorCell(cell);
@@ -3147,22 +3252,44 @@ export function buildUnderMapPuzzle({
               : (fairness.closePairCount === 1 && d === 1)
                 ? 18
                 : 1;
-        const totalScore = posScore + fairnessScore + isoScore + observantBonus + distScore + rng() * 3;
+        const totalScore = posScore + fairnessScore + isoScore + observantBonus + distScore + attemptRng() * 3;
         return { ...cell, ...fairness, interior, corner, singlePairIso, totalScore };
       })
       .sort((x, y) => y.totalScore - x.totalScore);
 
+    // Pass 1: strict spatial separation (6x6 dist >= 3 distinct halves; 7x7 dist >= 4 distinct quadrants)
+    // AND no Turn-1 single-pair all-breach containment once all breaches are placed!
     for (const cand of breachCandidates) {
       if (breaches.length >= effectiveBreachCount) break;
-      // Keep dual breaches spaced apart
-      if (breaches.some((b) => Math.abs(b.r - cand.r) + Math.abs(b.c - cand.c) < 2)) continue;
+      if (breaches.some((b) => !breachesWellSeparated(spec.size, b, cand))) continue;
+      if (
+        spec.size >= 6
+        && breaches.length + 1 === effectiveBreachCount
+        && anySinglePairContainsAllBreaches(spec.size, [...breaches, cand], pairs, emptyWalls)
+      ) {
+        continue;
+      }
       cells[cand.r][cand.c] = CELL.BREACH;
       breaches.push({ r: cand.r, c: cand.c });
       const k = cellKey(cand.r, cand.c);
       usedSpecial.add(k);
       breachKeySet.add(k);
     }
-    // If spacing left us short of effectiveBreachCount, relax spacing so every requested breach spawns
+    // Pass 2: enforce strict distance floor (7x7 >= 4, 6x6 >= 3) if Pass 1 left us short
+    if (breaches.length < effectiveBreachCount) {
+      const minDist = spec.size >= 7 ? 4 : (spec.size === 6 ? 3 : 2);
+      for (const cand of breachCandidates) {
+        if (breaches.length >= effectiveBreachCount) break;
+        const k = cellKey(cand.r, cand.c);
+        if (usedSpecial.has(k)) continue;
+        if (breaches.some((b) => Math.abs(b.r - cand.r) + Math.abs(b.c - cand.c) < minDist)) continue;
+        cells[cand.r][cand.c] = CELL.BREACH;
+        breaches.push({ r: cand.r, c: cand.c });
+        usedSpecial.add(k);
+        breachKeySet.add(k);
+      }
+    }
+    // Pass 3: guarantee requested breach count even on degenerate free sets
     if (breaches.length < effectiveBreachCount) {
       for (const cand of breachCandidates) {
         if (breaches.length >= effectiveBreachCount) break;
@@ -3192,8 +3319,8 @@ export function buildUnderMapPuzzle({
       (pt) => !anchorSet.has(cellKey(pt.r, pt.c)),
     );
     const relayCandidateOrder = [
-      ...shuffled(crossingRelayCandidates, rng),
-      ...shuffled(interiorCells, rng),
+      ...shuffled(crossingRelayCandidates, attemptRng),
+      ...shuffled(interiorCells, attemptRng),
     ];
     for (const pt of relayCandidateOrder) {
       if (relaysPlaced >= effectiveRelayCount) break;
@@ -3208,11 +3335,9 @@ export function buildUnderMapPuzzle({
     // Place Barricades strictly on remaining unused cells while guaranteeing:
     //  1) EVERY placed Crimson Breach retains a live BFS path to at least one unlinked anchor (Turn 0)
     //  2) EVERY interior breach keeps >= 3 open orthogonal exits (anti-Move-1 trivial containment)
-    //  3) Barricades do NOT introduce new single-pair Turn-1 breach isolation traps!
-    // On 5x5, 6x6, and 7x7 boards, prioritize strategic CLEAR shortcuts: cells lying on a
-    // detoured pair's direct bounding box (+55) or directly flanking a Signal Relay (+45)!
+    //  3) Barricades do NOT introduce new single-pair Turn-1 breach isolation traps or full containment!
     const remainingFree = freeCells.filter((cell) => !usedSpecial.has(cellKey(cell.r, cell.c)));
-    const barricadePool = shuffled(remainingFree, rng)
+    const barricadePool = shuffled(remainingFree, attemptRng)
       .map((cell) => {
         const adjRelay = relayCoords.some((rc) => Math.abs(rc.r - cell.r) + Math.abs(rc.c - cell.c) === 1);
         const onDirectPairBox = pairs.some((p) => {
@@ -3229,12 +3354,15 @@ export function buildUnderMapPuzzle({
           const nk = cellKey(cell.r + d.dr, cell.c + d.dc);
           if (solutionSet.has(nk)) adjCorridorCount += 1;
         }
-        const chokeScore = (onDirectPairBox ? 55 : 0) + (adjRelay ? 45 : 0) + adjCorridorCount * 10 + rng() * 6;
+        const chokeScore = (onDirectPairBox ? 55 : 0) + (adjRelay ? 45 : 0) + adjCorridorCount * 10 + attemptRng() * 6;
         return { ...cell, chokeScore };
       })
       .sort((x, y) => y.chokeScore - x.chokeScore);
 
     let baselineIsoCount = countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls);
+    const baselineAllContained = spec.size >= 6
+      ? anySinglePairContainsAllBreaches(spec.size, breaches, pairs, barricadeWalls)
+      : false;
     let barricadesPlaced = 0;
     for (const cell of barricadePool) {
       if (barricadesPlaced >= effectiveBarricadeCount) break;
@@ -3252,8 +3380,15 @@ export function buildUnderMapPuzzle({
       const nextIsoCount = (everyBreachLive && exitsPreserved)
         ? countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls)
         : Infinity;
+      const introducesAllContain = (
+        spec.size >= 6
+        && everyBreachLive
+        && exitsPreserved
+        && !baselineAllContained
+        && anySinglePairContainsAllBreaches(spec.size, breaches, pairs, barricadeWalls)
+      );
 
-      if (!everyBreachLive || !exitsPreserved || nextIsoCount > baselineIsoCount) {
+      if (!everyBreachLive || !exitsPreserved || nextIsoCount > baselineIsoCount || introducesAllContain) {
         barricadeWalls.delete(k);
         continue;
       }
@@ -3263,7 +3398,59 @@ export function buildUnderMapPuzzle({
       usedSpecial.add(k);
       barricadesPlaced += 1;
     }
+
+    let wellSeparated = true;
+    for (let i = 0; i < breaches.length; i += 1) {
+      for (let j = i + 1; j < breaches.length; j += 1) {
+        if (!breachesWellSeparated(spec.size, breaches[i], breaches[j])) {
+          wellSeparated = false;
+        }
+      }
+    }
+    const turn1AllContained = spec.size >= 6
+      ? anySinglePairContainsAllBreaches(spec.size, breaches, pairs, barricadeWalls)
+      : false;
+
+    return {
+      pairs,
+      anchorSet,
+      cells,
+      breaches,
+      barricadeWalls,
+      hasCrossingOpportunity,
+      wellSeparated,
+      turn1AllContained,
+    };
+  };
+
+  // On 6x6 and 7x7 boards, retry deterministic sub-seeds (up to 10 attempts) so every generated
+  // board enforces dual-breach quadrant/half separation AND zero Turn-1 single-pair full containment!
+  const maxLayoutAttempts = (!useSignature001A && spec.size >= 6) ? 10 : 1;
+  let chosenLayout = null;
+  let bestLayoutScore = -Infinity;
+  for (let attempt = 0; attempt < maxLayoutAttempts; attempt += 1) {
+    const attemptRng = attempt === 0 ? rng : createRng(`${seed}_topo_${attempt}`);
+    const layout = assembleBoardLayout(attemptRng);
+    if (layout.wellSeparated && !layout.turn1AllContained) {
+      chosenLayout = layout;
+      break;
+    }
+    const layoutScore = (layout.wellSeparated ? 100 : 0) + (!layout.turn1AllContained ? 200 : 0)
+      + (layout.hasCrossingOpportunity ? 20 : 0);
+    if (layoutScore > bestLayoutScore) {
+      bestLayoutScore = layoutScore;
+      chosenLayout = layout;
+    }
   }
+
+  const {
+    pairs,
+    anchorSet,
+    cells,
+    breaches,
+    barricadeWalls,
+    hasCrossingOpportunity,
+  } = chosenLayout;
 
   const baseTools = toolDetails.tools;
   const tools = dailyMod?.bonusTool

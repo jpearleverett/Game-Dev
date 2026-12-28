@@ -357,9 +357,9 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
     : 'rgba(199, 191, 178, 0.06)';
   const bg = isRevealed ? pinnedBg : unpinnedBg;
   const prefix = isRevealed
-    ? '✓ '
+    ? '✓\u00A0'
     : isUnderMapClue
-      ? (colorBlindMode ? `${KIND_BADGE[kind] || '✦'} ` : '◆ ')
+      ? (colorBlindMode ? `${KIND_BADGE[kind] || '✦'}\u00A0` : '◆\u00A0')
       : '';
 
   const a11yLabel = isUnderMapClue
@@ -909,6 +909,7 @@ export const ObservationToast = React.memo(function ObservationToast({
   const remainingForDossier = Number.isFinite(Number(detail.remainingForDossier)) && Number(detail.remainingForDossier) > 0
     ? Number(detail.remainingForDossier)
     : 0;
+  const showFinalCountdown = Boolean(detail.isFinalSceneOpen !== false && remainingForDossier > 0);
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
     : isTheoryClue
@@ -920,14 +921,14 @@ export const ObservationToast = React.memo(function ObservationToast({
           : overflowMeta
             ? `${kindKey.toUpperCase()} · ${baseToolMeta.tool} FULL → +1 ${overflowMeta.tool}`
             : (detail.allClueToolsFull || detail.toolMaxed)
-              ? (remainingForDossier > 0
+              ? (showFinalCountdown
                 ? `CLUE PINNED · ${remainingForDossier} MORE FOR +1 BONUS RELAY`
-                : 'CLUE PINNED · ALL 4 TOOLS READY')
+                : '✦ ALL 4 TOOLS ARMED · ADVANCES FULL DOSSIER')
               : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
   // Slim non-blocking whisper card for BOTH clues and optional detective notes
-  // (compact padding, 44x44 close icon, 2-line lore, auto-dismissing on scroll or next tap)
+  // (compact padding, 44x44 close icon, uncut lore, auto-dismissing on scroll or next tap)
   return (
     <Animated.View
       pointerEvents="box-none"
@@ -1002,6 +1003,10 @@ export const ObservationToast = React.memo(function ObservationToast({
             {detail.note}
           </Text>
         ) : null}
+
+        <Text testID="obs-scroll-hint" style={styles.obsScrollHint}>
+          Scroll to read on
+        </Text>
       </View>
     </Animated.View>
   );
@@ -1572,6 +1577,34 @@ export default function BranchingNarrativeReader({
     endingExcludeKeys,
   ]);
 
+  const segmentOffsetsRef = useRef({ opening: null, middle: null, ending: null });
+
+  const handleJumpToUncollected = useCallback((stage) => {
+    if (typeof onJumpToUncollectedClue !== 'function') return;
+    const isDetailUnpinned = (d) => {
+      if (!d || !d.__fragment) return false;
+      const p = String(d.phrase || '').trim();
+      return Boolean(p && !effectiveRevealedDetails.has(p));
+    };
+    const openingHasUnpinned = Array.isArray(branchingNarrative?.opening?.details)
+      && branchingNarrative.opening.details.some(isDetailUnpinned);
+    const middleHasUnpinned = Array.isArray(currentMiddleSegment?.details)
+      && currentMiddleSegment.details.some(isDetailUnpinned);
+
+    let targetSegment = 'opening';
+    if (stage === 'second') {
+      targetSegment = middleHasUnpinned ? 'middle' : (openingHasUnpinned ? 'opening' : 'middle');
+    } else {
+      targetSegment = 'opening';
+    }
+    const segY = segmentOffsetsRef.current[targetSegment];
+    if (typeof segY === 'number' && Number.isFinite(segY)) {
+      onJumpToUncollectedClue({ stage, targetSegment, segmentY: segY });
+    } else {
+      onJumpToUncollectedClue(stage);
+    }
+  }, [onJumpToUncollectedClue, branchingNarrative?.opening?.details, currentMiddleSegment?.details, effectiveRevealedDetails]);
+
   const handleDetailTap = useCallback((detail) => {
     const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
     let overflowTool = null;
@@ -1580,6 +1613,7 @@ export default function BranchingNarrativeReader({
     let bonusRelayFromClues = false;
     let isFirstBonusRelayClue = false;
     let isFullDossierBonus = false;
+    let isFinalSceneOpen = Boolean(secondChoiceMade);
     let remainingForDossier = 0;
     let fullDossierBonusTool = null;
     let capForTool = toolClueCap;
@@ -1593,6 +1627,9 @@ export default function BranchingNarrativeReader({
         bonusRelayFromClues = Boolean(fb.bonusRelayFromClues);
         isFirstBonusRelayClue = Boolean(fb.isFirstBonusRelayClue);
         isFullDossierBonus = Boolean(fb.isFullDossierBonus);
+        if (typeof fb.isFinalSceneOpen === 'boolean') {
+          isFinalSceneOpen = fb.isFinalSceneOpen;
+        }
         remainingForDossier = Number.isFinite(Number(fb.remainingForDossier))
           ? Math.max(0, Number(fb.remainingForDossier))
           : 0;
@@ -1618,6 +1655,7 @@ export default function BranchingNarrativeReader({
       bonusRelayFromClues,
       isFirstBonusRelayClue,
       isFullDossierBonus,
+      isFinalSceneOpen,
       remainingForDossier,
       fullDossierBonusTool,
       capForTool,
@@ -1814,24 +1852,33 @@ export default function BranchingNarrativeReader({
         </View>
       ) : null}
 
-      <ProseBeat
-        text={branchingNarrative.opening?.text}
-        details={branchingNarrative.opening?.details}
-        revealedDetails={effectiveRevealedDetails}
-        onDetailTap={handleDetailTap}
-        dropCap
-        colorBlindMode={colorBlindMode}
-        highContrast={highContrast}
-        afterParagraphIndex={1}
-        afterParagraphElement={
-          showScene1MicroMap ? (
-            <SealMicroMap
-              reducedMotion={reducedMotion}
-              onComplete={onSealMicroMapComplete}
-            />
-          ) : null
-        }
-      />
+      <View
+        onLayout={(e) => {
+          const y = e?.nativeEvent?.layout?.y;
+          if (typeof y === 'number' && Number.isFinite(y)) {
+            segmentOffsetsRef.current.opening = y;
+          }
+        }}
+      >
+        <ProseBeat
+          text={branchingNarrative.opening?.text}
+          details={branchingNarrative.opening?.details}
+          revealedDetails={effectiveRevealedDetails}
+          onDetailTap={handleDetailTap}
+          dropCap
+          colorBlindMode={colorBlindMode}
+          highContrast={highContrast}
+          afterParagraphIndex={1}
+          afterParagraphElement={
+            showScene1MicroMap ? (
+              <SealMicroMap
+                reducedMotion={reducedMotion}
+                onComplete={onSealMicroMapComplete}
+              />
+            ) : null
+          }
+        />
+      </View>
 
       {/* CHOICE 1: District Edge (or Theory Approach on Part C) */}
       {branchingNarrative.firstChoice?.options?.length ? (
@@ -1844,7 +1891,7 @@ export default function BranchingNarrativeReader({
           normalizeOptionKey={normalizeFirstKey}
           scenePinnedCount={anomalyProgress.openingFound}
           uncollectedAboveCount={Math.max(0, (anomalyProgress.openingTotal || 0) - (anomalyProgress.openingFound || 0))}
-          onJumpToUncollectedClue={onJumpToUncollectedClue}
+          onJumpToUncollectedClue={handleJumpToUncollected}
           decisionStage="first"
           caseNumber={caseNumber}
           reducedMotion={reducedMotion}
@@ -1853,35 +1900,44 @@ export default function BranchingNarrativeReader({
 
       {/* BEAT 2: MIDDLE PANEL + PROSE */}
       {currentMiddleSegment ? (
-        <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
-          <ComicPanelCard
-            source={middlePanel.source}
-            caption={middleBeat.caption}
-            issueTag={`${chapterIssueTag} · SCENE II`}
-            sceneText={currentMiddleSegment.response || ''}
-            locationHint={middleBeat.locationKey}
-            sceneIndex={1}
-            excludeLocationKeys={middleExcludeKeys}
-            isFallbackArt={middleIsFallback}
-            isLivePanel={Boolean(middlePanel.isLive || middlePanel.isBundled)}
-            anomalyLevel={middleBeat.anomalyLevel}
-            isInking={false}
-            reducedMotion={reducedMotion}
-            fullBleed
-            showInspectHint
-            aspectRatio={4 / 3}
-            onPress={() => openPanelLightbox(middlePanel, `${chapterIssueTag} · SCENE II`, middleSmartArt)}
-            accessibilityLabel={`Inspect ${chapterIssueTag} scene two illustration`}
-          />
-          <ProseBeat
-            text={currentMiddleSegment.response}
-            details={currentMiddleSegment.details}
-            revealedDetails={effectiveRevealedDetails}
-            onDetailTap={handleDetailTap}
-            colorBlindMode={colorBlindMode}
-            highContrast={highContrast}
-          />
-        </BeatFadeIn>
+        <View
+          onLayout={(e) => {
+            const y = e?.nativeEvent?.layout?.y;
+            if (typeof y === 'number' && Number.isFinite(y)) {
+              segmentOffsetsRef.current.middle = y;
+            }
+          }}
+        >
+          <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
+            <ComicPanelCard
+              source={middlePanel.source}
+              caption={middleBeat.caption}
+              issueTag={`${chapterIssueTag} · SCENE II`}
+              sceneText={currentMiddleSegment.response || ''}
+              locationHint={middleBeat.locationKey}
+              sceneIndex={1}
+              excludeLocationKeys={middleExcludeKeys}
+              isFallbackArt={middleIsFallback}
+              isLivePanel={Boolean(middlePanel.isLive || middlePanel.isBundled)}
+              anomalyLevel={middleBeat.anomalyLevel}
+              isInking={false}
+              reducedMotion={reducedMotion}
+              fullBleed
+              showInspectHint
+              aspectRatio={4 / 3}
+              onPress={() => openPanelLightbox(middlePanel, `${chapterIssueTag} · SCENE II`, middleSmartArt)}
+              accessibilityLabel={`Inspect ${chapterIssueTag} scene two illustration`}
+            />
+            <ProseBeat
+              text={currentMiddleSegment.response}
+              details={currentMiddleSegment.details}
+              revealedDetails={effectiveRevealedDetails}
+              onDetailTap={handleDetailTap}
+              colorBlindMode={colorBlindMode}
+              highContrast={highContrast}
+            />
+          </BeatFadeIn>
+        </View>
       ) : null}
 
       {/* CHOICE 2: Tactical Prep (or Theory Approach on Part C) */}
@@ -1895,7 +1951,7 @@ export default function BranchingNarrativeReader({
           normalizeOptionKey={normalizeSecondKey}
           scenePinnedCount={anomalyProgress.found}
           uncollectedAboveCount={Math.max(0, (anomalyProgress.total || 0) - (anomalyProgress.found || 0))}
-          onJumpToUncollectedClue={onJumpToUncollectedClue}
+          onJumpToUncollectedClue={handleJumpToUncollected}
           decisionStage="second"
           caseNumber={caseNumber}
           reducedMotion={reducedMotion}
@@ -2381,6 +2437,14 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 19,
     color: '#E2E8F0',
+  },
+  obsScrollHint: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 0.4,
+    color: COLORS.textMuted,
+    marginTop: 2,
+    opacity: 0.8,
   },
   obsTopRule: {
     position: 'absolute',

@@ -31,7 +31,6 @@ import DecisionPanel from "../components/case-file/DecisionPanel";
 import { useGame } from "../context/GameContext";
 import { FIELD_NOTES } from "../data/fieldNotes";
 import FieldNoteCard from "../components/FieldNoteCard";
-import { setAchievementToastBottomOffset } from "../components/AchievementToast";
 
 import { FONTS, FONT_SIZES } from "../constants/typography";
 import { COLORS } from "../constants/colors";
@@ -568,11 +567,7 @@ export default function CaseFileScreen({
   const isPartCCase = String(activeCase?.caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
   const scrollMetricsRef = useRef({ contentHeight: 0, viewportHeight: 0 });
   const observationOpenedAtRef = useRef(0);
-
-  useEffect(() => {
-    setAchievementToastBottomOffset(activeObservation ? 176 : 22);
-    return () => setAchievementToastBottomOffset(18);
-  }, [activeObservation]);
+  const readerTopYRef = useRef(0);
 
   const handleObservationChange = useCallback((detail) => {
     if (detail) {
@@ -604,13 +599,19 @@ export default function CaseFileScreen({
     }
   }, [isPartCCase, reducedMotion]);
 
-  const handleJumpToUncollectedClue = useCallback((stage) => {
+  const handleJumpToUncollectedClue = useCallback((target) => {
     setActiveObservation(null);
     observationScrollAnchorRef.current = null;
     if (!scrollRef.current?.scrollTo) return;
+    if (target && typeof target === 'object' && typeof target.segmentY === 'number' && Number.isFinite(target.segmentY)) {
+      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - 24);
+      scrollRef.current.scrollTo({ y: exactY, animated: !reducedMotion });
+      return;
+    }
+    const stage = typeof target === 'string' ? target : target?.stage;
     const targetY = stage === 'first'
-      ? 240
-      : Math.max(0, scrollYRef.current - 460);
+      ? Math.max(0, readerTopYRef.current + 140)
+      : Math.max(0, scrollYRef.current - 420);
     scrollRef.current.scrollTo({ y: targetY, animated: !reducedMotion });
   }, [reducedMotion]);
 
@@ -2432,6 +2433,7 @@ export default function CaseFileScreen({
         bonusRelayFromClues: false,
         isFirstBonusRelayClue: false,
         isFullDossierBonus: false,
+        isFinalSceneOpen: canDescend,
         remainingForDossier: 0,
         fullDossierBonusTool: null,
         capForTool: STORY_TOOL_CLUE_CAP,
@@ -2439,7 +2441,7 @@ export default function CaseFileScreen({
     }
     const allFull = Boolean(grant.allClueToolsFull || grant.capped);
     const nextFoundCount = detail.isRevealed ? anomalyProgress.found : (anomalyProgress.found + 1);
-    const remainingAfterTap = anomalyProgress.total > 0
+    const remainingAfterTap = canDescend && anomalyProgress.total > 0
       ? Math.max(0, anomalyProgress.total - nextFoundCount)
       : 0;
     return {
@@ -2449,6 +2451,7 @@ export default function CaseFileScreen({
       bonusRelayFromClues: Boolean(willCompleteDossier),
       isFirstBonusRelayClue: false,
       isFullDossierBonus: Boolean(willCompleteDossier),
+      isFinalSceneOpen: canDescend,
       remainingForDossier: willCompleteDossier ? 0 : remainingAfterTap,
       fullDossierBonusTool: null,
       capForTool: grant.capForTool || STORY_TOOL_CLUE_CAP,
@@ -2735,44 +2738,69 @@ export default function CaseFileScreen({
             </View>
           ) : null}
 
-          {/* Fixed-height 28px status caption / banked-perks slot beneath always-mounted tool pills -> ZERO vertical prose jump! */}
+          {/* Status caption / banked-perks slot beneath always-mounted 44px tool pills -> ZERO vertical prose jump! */}
           {showToolPills ? (
             <View style={styles.underMapStatusRowFixed}>
-              {isFullDossierFound || toolDetails.fullDossierBonusLabel ? (
+              {(isFullDossierFound || toolDetails.fullDossierBonusLabel || bankedNonToolPerks.length > 0) ? (
                 <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
-                  <View style={styles.storyBankedPerkPillGold}>
-                    <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-bonus-hint" numberOfLines={1}>
-                      {`✦ ${toolDetails.fullDossierBonusLabel || 'FULL DOSSIER · +1 BONUS RELAY'}`}
-                    </Text>
-                  </View>
-                  {bankedNonToolPerks.slice(0, 1).map((perk) => (
-                    <View key={perk} style={styles.storyBankedPerkPill}>
-                      <Text style={styles.storyBankedPerkText} numberOfLines={1}>{perk}</Text>
+                  {(isFullDossierFound || toolDetails.fullDossierBonusLabel) ? (
+                    <View style={styles.storyBankedPerkPillGold}>
+                      <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-bonus-hint" numberOfLines={1}>
+                        {`✦ ${toolDetails.fullDossierBonusLabel || 'FULL DOSSIER · +1 BONUS RELAY'}`}
+                      </Text>
                     </View>
-                  ))}
-                </View>
-              ) : bankedNonToolPerks.length > 0 ? (
-                <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
+                  ) : null}
                   {bankedNonToolPerks.map((perk) => (
                     <View key={perk} style={styles.storyBankedPerkPill}>
                       <Text style={styles.storyBankedPerkText} numberOfLines={1}>✦ {perk}</Text>
                     </View>
                   ))}
-                  {chargedToolsCount >= 4 && remainingCluesInChapter > 0 ? (
+                  {dailyBonus > 0 ? (
                     <View style={styles.storyBankedPerkPillGold}>
-                      <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
-                        {`${remainingCluesInChapter} MORE → +1 RELAY`}
+                      <Text style={styles.storyBankedPerkTextGold} testID="casefile-daily-bonus-hint" numberOfLines={1}>
+                        {`✦ ${toolDetails.dailyBonusLabel || 'DAILY +1 PURGE'}`}
                       </Text>
                     </View>
                   ) : null}
+                  {!(isFullDossierFound || toolDetails.fullDossierBonusLabel) && chargedToolsCount >= 4 ? (
+                    canDescend && remainingCluesInChapter > 0 ? (
+                      <View style={styles.storyBankedPerkPillGold}>
+                        <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
+                          {`${remainingCluesInChapter} MORE → +1 RELAY`}
+                        </Text>
+                      </View>
+                    ) : !canDescend && remainingCluesInChapter === 0 ? (
+                      <View style={styles.storyBankedPerkPill}>
+                        <Text style={styles.storyBankedPerkText} testID="scene-clues-pinned-hint" numberOfLines={1}>
+                          ✓ SCENE CLUES PINNED · MORE AHEAD
+                        </Text>
+                      </View>
+                    ) : !canDescend ? (
+                      <View style={styles.storyBankedPerkPillGold}>
+                        <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
+                          FULL CASE → +1 RELAY
+                        </Text>
+                      </View>
+                    ) : null
+                  ) : null}
                 </View>
-              ) : chargedToolsCount >= 4 && remainingCluesInChapter > 0 ? (
-                <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
-                  {`✦ ${remainingCluesInChapter} MORE CLUE${remainingCluesInChapter === 1 ? '' : 'S'} FOR +1 BONUS RELAY`}
-                </Text>
+              ) : chargedToolsCount >= 4 ? (
+                canDescend && remainingCluesInChapter > 0 ? (
+                  <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
+                    {`✦ ${remainingCluesInChapter} MORE → +1 RELAY`}
+                  </Text>
+                ) : !canDescend && remainingCluesInChapter === 0 ? (
+                  <Text style={styles.underMapTeaserText} testID="scene-clues-pinned-hint" numberOfLines={1}>
+                    ✓ SCENE CLUES PINNED · MORE AHEAD
+                  </Text>
+                ) : (
+                  <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
+                    ✦ FULL CASE → +1 RELAY
+                  </Text>
+                )
               ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (
                 <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
-                  ◆ Tap colored clues to arm tools
+                  Tap underlined clues to charge your 4 grid tools
                 </Text>
               ) : showFirstPinContext ? (
                 <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={1}>
@@ -2872,7 +2900,7 @@ export default function CaseFileScreen({
             {isStoryMode && hasBranchingNarrative && !isCaseSolved ? (
               <View style={styles.sceneProgressPill} testID="scene-progress-pill">
                 <Text style={styles.sceneProgressText} numberOfLines={1}>
-                  {`SCENE ${canDescend ? 3 : (branchingProgress?.firstChoice || existingBranchingChoice?.firstChoice || hydratedFirstChoiceDraft ? 2 : 1)} OF 3 · ${isPartCTheory ? 'THEORY BOARD AHEAD' : 'UNDER\u2011MAP AHEAD'}`}
+                  {`SCENE ${canDescend ? 3 : (branchingProgress?.firstChoice || existingBranchingChoice?.firstChoice || hydratedFirstChoiceDraft ? 2 : 1)}/3 · ${isPartCTheory ? 'THEORY AFTER 3' : 'MAP AFTER 3'}`}
                 </Text>
               </View>
             ) : null}
@@ -3037,7 +3065,15 @@ export default function CaseFileScreen({
 
         {/* Full-bleed vertical graphic-novel narrative */}
         {hasBranchingNarrative ? (
-          <View style={styles.narrativeSection}>
+          <View
+            style={styles.narrativeSection}
+            onLayout={(e) => {
+              const y = e?.nativeEvent?.layout?.y;
+              if (typeof y === 'number' && Number.isFinite(y)) {
+                readerTopYRef.current = y;
+              }
+            }}
+          >
             <BranchingNarrativeReader
               key={caseNumber || 'branching-narrative'}
               branchingNarrative={examinableBranchingNarrative}
@@ -3564,10 +3600,10 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 1,
-    minHeight: 38,
+    gap: 2,
+    minHeight: 44,
     paddingHorizontal: 5,
-    paddingVertical: 3,
+    paddingVertical: 5,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.14)',
@@ -3615,16 +3651,19 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   underMapStatusRowFixed: {
-    height: 28,
+    minHeight: 28,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 4,
+    paddingVertical: 2,
   },
   storyBankedPerksStrip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    rowGap: 4,
+    columnGap: 5,
     maxWidth: '100%',
   },
   storyBankedPerkPill: {

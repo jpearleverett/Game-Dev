@@ -199,12 +199,10 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/Same-day elapsed-time phrasing/i);
     expect(sys).toMatch(/Non-spoiler opening beat & Scene 2 prop focus/i);
     expect(sys).toMatch(/Draw ONLY physical props inside the current room/i);
-    expect(sys).toMatch(/equally plausible, noir-grounded detective hypotheses/i);
-    expect(sys).toMatch(/NEVER render extra floating hands or cropped limbs/i);
-    expect(sys).toMatch(/dark crimson-red eye-compass wax seal/i);
-    expect(sys).toMatch(/CALLOW STREET/i);
-    expect(sys).toMatch(/never attach an unrelated date-stamp truth/i);
-    expect(sys).toMatch(/never repeat a "deduction\.options\[\]\.reaction"/i);
+    expect(sys).toMatch(/NEVER repeat Ray's "five years at the Marden Records Office"/i);
+    expect(sys).toMatch(/FORBID clunky hyphenated compounds like "unsealed-by-him"/i);
+    expect(sys).toMatch(/physical reality of BOTH connected clues/i);
+    expect(sys).toMatch(/serious, plausible noir interpretations/i);
     expect(sys).toMatch(/deduction \(REQUIRED on every Part A and Part B chapter\)/i);
     expect(sys).toMatch(/pick the matching indoor locationKey/i);
   });

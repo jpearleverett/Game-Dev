@@ -1,27 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const DEFAULT_BOTTOM_OFFSET = 18;
-let sharedBottomOffset = DEFAULT_BOTTOM_OFFSET;
-const bottomOffsetListeners = new Set();
-
 /**
- * Allows screens with bottom-docked cards (e.g. CaseFileScreen open clue card or
- * UnderMapScreen bottom bar) to lift the floating AchievementToast cleanly above
- * active bottom controls without editing App.js or shifting layout.
+ * Kept exported for backwards-compatibility with screens that previously lifted
+ * bottom-anchored toasts. In Wave 14+, AchievementToast occupies a dedicated
+ * compact top-edge safe ribbon (`top: topInset + 6`) so it never overlaps
+ * Under-Map Surfaced Truth banners or Story tool bars / reading areas.
  */
-export function setAchievementToastBottomOffset(px) {
-  const next = Number.isFinite(Number(px)) && Number(px) >= 0
-    ? Number(px)
-    : DEFAULT_BOTTOM_OFFSET;
-  if (next === sharedBottomOffset) return;
-  sharedBottomOffset = next;
-  bottomOffsetListeners.forEach((fn) => {
-    try { fn(next); } catch (_e) { /* ignore */ }
-  });
+export function setAchievementToastBottomOffset(_px) {
+  // no-op: top-edge safe lane prevents overlap across all screens
 }
 
 function useSafeInsetsOptional() {
@@ -33,35 +23,21 @@ function useSafeInsetsOptional() {
 }
 
 /**
- * True floating bottom-safe overlay achievement pill (ZERO flex layout shift,
- * ZERO header / tool-bar / ? / UNDO / RETRY overlap!).
- * Positioned absolutely at bottom: Math.max(insets.bottom + 8, bottomOffset),
- * left: 16, right: 16, zIndex: 1000, pointerEvents="none".
+ * Dedicated non-occluding top-edge floating achievement ribbon (ZERO flex layout
+ * shift, ZERO overlap with bottom Under-Map Surfaced Truth banner or Story prose).
+ * Positioned absolutely at top: topInset + 6, left: 16, right: 16, zIndex: 1000,
+ * pointerEvents="none".
  */
 export default function AchievementToast({
   toast,
   onDismiss,
   reducedMotion = false,
-  bottomOffset = null,
 }) {
   const insets = useSafeInsetsOptional();
-  const bottomInset = Math.max(0, Math.min(insets?.bottom || 0, 40));
-  const [dynamicBottom, setDynamicBottom] = useState(sharedBottomOffset);
+  const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
+  const resolvedTop = topInset + 6;
 
-  useEffect(() => {
-    bottomOffsetListeners.add(setDynamicBottom);
-    setDynamicBottom(sharedBottomOffset);
-    return () => {
-      bottomOffsetListeners.delete(setDynamicBottom);
-    };
-  }, []);
-
-  const effectiveBottomOffset = Number.isFinite(Number(bottomOffset)) && bottomOffset !== null
-    ? Number(bottomOffset)
-    : dynamicBottom;
-  const resolvedBottom = Math.max(bottomInset + 8, effectiveBottomOffset);
-
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 14)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -16)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -74,7 +50,7 @@ export default function AchievementToast({
       translateY.setValue(0);
       opacity.setValue(1);
     } else {
-      translateY.setValue(14);
+      translateY.setValue(-16);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
         Animated.timing(translateY, {
@@ -100,7 +76,7 @@ export default function AchievementToast({
       }
       exitAnim = Animated.parallel([
         Animated.timing(translateY, {
-          toValue: 10,
+          toValue: -12,
           duration: 170,
           easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
@@ -140,7 +116,7 @@ export default function AchievementToast({
       style={[
         styles.wrap,
         {
-          bottom: resolvedBottom,
+          top: resolvedTop,
           opacity,
           transform: [{ translateY }],
         },
@@ -151,7 +127,7 @@ export default function AchievementToast({
         accessibilityLabel={`Achievement unlocked: ${achievement.title}`}
       >
         <Text style={styles.ribbonText} numberOfLines={1}>
-          <Text style={styles.ribbonPrefix}>✦ ACHIEVEMENT UNLOCKED · </Text>
+          <Text style={styles.ribbonPrefix}>✦ ACHIEVEMENT · </Text>
           {achievement.title}
           {suffix}
         </Text>
@@ -167,36 +143,36 @@ const styles = StyleSheet.create({
     right: 16,
     zIndex: 1000,
     elevation: 50,
-    borderRadius: 12,
-    backgroundColor: '#121521',
+    borderRadius: 10,
+    backgroundColor: 'rgba(18, 21, 33, 0.96)',
     borderWidth: 1,
     borderColor: '#D4A853',
     shadowColor: '#000',
     shadowOpacity: 0.65,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
     overflow: 'hidden',
   },
   inner: {
-    minHeight: 36,
+    minHeight: 30,
     width: '100%',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ribbonText: {
     fontFamily: FONTS.primarySemiBold,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 11.5,
+    lineHeight: 15,
     color: COLORS.textPrimary,
     letterSpacing: 0.2,
     textAlign: 'center',
   },
   ribbonPrefix: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.9,
+    fontSize: 9.5,
+    letterSpacing: 0.85,
     color: '#D4A853',
   },
 });

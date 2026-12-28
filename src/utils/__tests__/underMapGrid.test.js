@@ -1,6 +1,7 @@
 import {
   CASE_001_STORY_FALLBACK_PAIRS,
   CELL,
+  CLUE_TOOL_BASE_CAP,
   DAILY_DRIFT_MODIFIERS,
   DAILY_MODIFIERS,
   DRIFT_REVELATION_POOLS,
@@ -19,6 +20,7 @@ import {
   TOOL_META,
   activateTool,
   advanceRivalSurge,
+  anySinglePairContainsAllBreaches,
   applyToolAt,
   buildUnderMapPuzzle,
   canEnterCell,
@@ -1812,7 +1814,113 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(tg.activeBreachCount).toBe(1);
     expect(tg.tilesPerLock).toBe(2);
   });
+
+  test('WAVE 14 ANTI-TURN-1 RIVAL CONTAINED & DUAL-BREACH SEPARATION ON 6x6 AND 7x7 BOARDS + STRICT A..E GLYPHS', () => {
+    const map = makeRichMap();
+    const getWallSet = (puz) => {
+      const ws = new Set();
+      for (let r = 0; r < puz.size; r += 1) {
+        for (let c = 0; c < puz.size; c += 1) {
+          if (puz.cells[r][c] === CELL.BLOCKED) ws.add(cellKey(r, c));
+        }
+      }
+      return ws;
+    };
+    const quadrant = (size, pt) => (pt.r < Math.floor(size / 2) ? 0 : 2) + (pt.c < Math.floor(size / 2) ? 0 : 1);
+
+    let turn1ContainViolations6 = 0;
+    let sepViolations6 = 0;
+    for (let s = 0; s < 30; s += 1) {
+      const p6 = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: s });
+      expect(p6.size).toBe(6);
+      expect(p6.pairs.map((p) => p.glyph)).toEqual(['A', 'B', 'C', 'D']);
+      if (p6.breaches.length >= 2) {
+        const d = Math.abs(p6.breaches[0].r - p6.breaches[1].r) + Math.abs(p6.breaches[0].c - p6.breaches[1].c);
+        if (d < 3) sepViolations6 += 1;
+      }
+      if (anySinglePairContainsAllBreaches(p6.size, p6.breaches, p6.pairs, getWallSet(p6))) {
+        turn1ContainViolations6 += 1;
+      }
+    }
+    expect(sepViolations6).toBe(0);
+    expect(turn1ContainViolations6).toBe(0);
+
+    let turn1ContainViolations7 = 0;
+    let sepViolations7 = 0;
+    for (let s = 0; s < 20; s += 1) {
+      const p7 = buildUnderMapPuzzle({
+        map,
+        mode: 'daily',
+        caseNumber: `2026-12-${String(10 + s).padStart(2, '0')}`,
+        difficulty: 'hard',
+        seedSalt: s,
+      });
+      expect(p7.size).toBe(7);
+      expect(p7.pairs.map((p) => p.glyph)).toEqual(['A', 'B', 'C', 'D', 'E']);
+      expect(p7.breaches).toHaveLength(2);
+      const d = Math.abs(p7.breaches[0].r - p7.breaches[1].r) + Math.abs(p7.breaches[0].c - p7.breaches[1].c);
+      if (d < 4 || quadrant(7, p7.breaches[0]) === quadrant(7, p7.breaches[1])) {
+        sepViolations7 += 1;
+      }
+      if (anySinglePairContainsAllBreaches(p7.size, p7.breaches, p7.pairs, getWallSet(p7))) {
+        turn1ContainViolations7 += 1;
+      }
+    }
+    expect(sepViolations7).toBe(0);
+    expect(turn1ContainViolations7).toBe(0);
+  });
+
+  test('WAVE 14 TAUT CLUE ECONOMY (CLUE_TOOL_BASE_CAP = 1, STORY_TOOL_STORY_CAP = 3) & ZERO MAD-LIBS / DOUBLE-ARTICLE TRUTHS', () => {
+    expect(CLUE_TOOL_BASE_CAP).toBe(1);
+    expect(STORY_TOOL_STORY_CAP).toBe(3);
+
+    // 1. Even with 8 pinned clues (2 per kind) and NO story perks, raw clue tools cap strictly at 1/1/1/1!
+    let m = makeRichMap();
+    m = addFragments(m, [
+      { label: 'Extra Place', kind: FRAGMENT_KIND.PLACE, caseNumber: '001A', chapter: 1 },
+      { label: 'Extra Symbol', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001A', chapter: 1 },
+      { label: 'Extra Person', kind: FRAGMENT_KIND.PERSON, caseNumber: '001A', chapter: 1 },
+      { label: 'Extra Phenomenon', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001A', chapter: 1 },
+    ]);
+    const cluesOnly = computeChapterToolLoadout(m, { caseNumber: '001A', applyFloor: false });
+    expect(cluesOnly.clueToolBaseCap).toBe(1);
+    expect(cluesOnly.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
+    expect(cluesOnly.allFourToolsArmed).toBe(true);
+    expect(cluesOnly.clueTelemetryLabel).toBe('ALL 4 TOOLS ARMED');
+
+    const full = computeChapterToolLoadout(m, { caseNumber: '001A', applyFloor: false, allCluesFound: true });
+    expect(full.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
+    expect(full.bonusRelays).toBe(1);
+    expect(full.clueTelemetryLabel).toBe('FULL DOSSIER · +1 BONUS RELAY');
+
+    // 2. Zero Mad-Libs phrases & zero double-article possessives across STORY_SYNTHESIS_TRUTH_TEMPLATES & PRACTICE_PAIRS!
+    const bannedPatterns = [
+      /fresh ink of/i,
+      /chill of/i,
+      /same steady hand appears on both margins/i,
+      /altered municipal record beneath Marden/i,
+      /\bthe\s+[A-Z][a-z]+['’]s\b/,
+      /—/,
+    ];
+    STORY_SYNTHESIS_TRUTH_TEMPLATES.forEach((fn, idx) => {
+      const sample = fn("Tully's unremembered visitor", "Margot's silver coin");
+      bannedPatterns.forEach((re) => expect(sample).not.toMatch(re));
+      const formatted = formatStoryPairRevelation("Tully's Unremembered Visitor", "Miller's Brass Key", `w14_${idx}`);
+      bannedPatterns.forEach((re) => expect(formatted).not.toMatch(re));
+      expect(formatted).not.toMatch(/\bthe\s+tully/i);
+      expect(formatted).not.toMatch(/\bthe\s+miller/i);
+    });
+    PRACTICE_PAIRS.forEach((p) => {
+      expect(p.aLabel.length).toBeGreaterThan(2);
+      expect(p.bLabel.length).toBeGreaterThan(2);
+      expect(p.aDetail.length).toBeGreaterThan(10);
+      expect(p.bDetail.length).toBeGreaterThan(10);
+      expect(p.revelation.length).toBeGreaterThan(15);
+      bannedPatterns.forEach((re) => expect(p.revelation).not.toMatch(re));
+    });
+  });
 });
+
 
 
 

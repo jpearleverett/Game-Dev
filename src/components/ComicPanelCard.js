@@ -45,8 +45,8 @@ const LOCATION_KEYWORD_RULES = [
   },
   {
     key: 'tullys_bar',
-    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub|booth)\b/gi,
-    soft: /\b(stool|neon|drink|club soda|pour|liquor|glasses)\b/gi,
+    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub|booth|stamp\s+wheel|behind\s+the\s+bar|cash\s+register|cellar\s+hatch|taproom|barstool)\b/gi,
+    soft: /\b(stool|neon|drink|club soda|pour|liquor|glasses|mahogany|counter)\b/gi,
   },
   {
     key: 'perrin_penthouse',
@@ -99,9 +99,10 @@ function stableTextHash(input) {
 
 /**
  * Pick the most atmospheric bundled Marden location key:
- *  Priority 1: Explicit scene header/caption location match (stripping bypassed/above mentions).
- *  Priority 2: Prose keyword match after stripping negated/bypassed location phrases
- *              (so "past Tully's Bar without looking in" or "above Tully's Bar" never picks tullys_bar).
+ *  Priority 1: Explicit scene header/caption location match across ALL rules (NEVER blocked by excludeLocationKeys
+ *              so consecutive scenes at "TULLY'S BAR" never fall back to civic_archive).
+ *  Priority 2: Strong prose keyword match after stripping negated/bypassed location phrases
+ *              (evaluating unambiguous venue prose across all rules before rotation exclusion).
  *  Priority 3: Deterministic varied rotation strictly excluding already-used prior scene keys,
  *              and strictly honoring indoor plates whenever indoor/document/doorway cues appear.
  */
@@ -126,22 +127,17 @@ export function pickLocationKeyFromContext({
     || (INDOOR_CUE_RE.test(cleanedProse) && !/\b(curb|wet street|sidewalk|dock|pier|wharf|harbor|underbridge)\b/i.test(cleanedHeading));
 
   const indoorSet = new Set(INDOOR_LOCATION_KEYS);
-  const eligibleRules = LOCATION_KEYWORD_RULES.filter((rule) => !excluded.has(rule.key));
-  const indoorEligibleRules = eligibleRules.filter((rule) => indoorSet.has(rule.key));
-  const candidateRules =
-    preferIndoor && indoorEligibleRules.length > 0
-      ? indoorEligibleRules
-      : (eligibleRules.length > 0 ? eligibleRules : LOCATION_KEYWORD_RULES);
 
-  // Priority 1: Explicit scene location header/caption FIRST
+  // Priority 1: Explicit scene location header/caption FIRST across ALL LOCATION_KEYWORD_RULES
+  // (ignoring excludeLocationKeys so a second scene explicitly captioned "TULLY'S BAR" stays at tullys_bar!)
   let headingBestKey = null;
   let headingBestScore = 0;
-  for (const rule of candidateRules) {
+  for (const rule of LOCATION_KEYWORD_RULES) {
     let score =
       countPatternHits(cleanedHeading, rule.strong) * 4.5 +
       countPatternHits(cleanedHeading, rule.soft) * 1.8;
     if (isAboveTullyHeading && rule.key === 'office') {
-      score += 5;
+      score += 6;
     }
     if (score > headingBestScore) {
       headingBestScore = score;
@@ -152,7 +148,36 @@ export function pickLocationKeyFromContext({
     return headingBestKey;
   }
 
-  // Priority 2: Prose text stripped of negated/bypassed mentions + locationHint
+  // Priority 2A: Unambiguous strong venue match in prose (e.g. Tully's Bar stamp wheel / behind the bar)
+  // before falling back to exclusion-filtered rotation.
+  let strongProseBestKey = null;
+  let strongProseBestScore = 0;
+  for (const rule of LOCATION_KEYWORD_RULES) {
+    if (preferIndoor && !indoorSet.has(rule.key)) continue;
+    const isGenericFulton = rule.key === 'fulton_exchange';
+    const strongProse = countPatternHits(cleanedProse, rule.strong);
+    if (strongProse < 2 && !(rule.key === 'tullys_bar' && strongProse >= 1 && /\b(tully|behind\s+the\s+bar|stamp\s+wheel|cash\s+register|cellar\s+hatch|taproom|barstool)\b/i.test(cleanedProse))) {
+      continue;
+    }
+    const softProse = countPatternHits(cleanedProse, rule.soft);
+    const score = strongProse * (isGenericFulton ? 1.2 : 2.4) + softProse * 0.8 + (normalizedHint === rule.key ? 1.5 : 0);
+    if (score > strongProseBestScore) {
+      strongProseBestScore = score;
+      strongProseBestKey = rule.key;
+    }
+  }
+  if (strongProseBestKey && strongProseBestScore > 0) {
+    return strongProseBestKey;
+  }
+
+  // Priority 2B: Soft prose / locationHint scoring among non-excluded rules for visual variety
+  const eligibleRules = LOCATION_KEYWORD_RULES.filter((rule) => !excluded.has(rule.key));
+  const indoorEligibleRules = eligibleRules.filter((rule) => indoorSet.has(rule.key));
+  const candidateRules =
+    preferIndoor && indoorEligibleRules.length > 0
+      ? indoorEligibleRules
+      : (eligibleRules.length > 0 ? eligibleRules : LOCATION_KEYWORD_RULES);
+
   let bestKey = null;
   let bestScore = -Infinity;
 

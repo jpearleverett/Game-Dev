@@ -2024,6 +2024,10 @@ describe('Meta Screens', () => {
       });
       const deskTexts = getAllText(deskTree);
       expect(deskTree.root.findByProps({ testID: 'desk-case-brass-frame' })).toBeTruthy();
+      const settingsBtn = deskTree.root.findByProps({ accessibilityLabel: 'Settings' });
+      const settingsStyle = StyleSheet.flatten(settingsBtn.props.style);
+      expect(settingsStyle.width).toBeGreaterThanOrEqual(44);
+      expect(settingsStyle.height).toBeGreaterThanOrEqual(44);
       expect(deskTexts).toContain('GOLD ★1');
       expect(deskTexts).not.toContain('GOLD ★2');
       // Cumulative 6 (001A) + 4 (001B) = 10 CLUES
@@ -2069,6 +2073,9 @@ describe('Meta Screens', () => {
       expect(roadmapText).toContain('Replay any branch freely · your main Issue 01 progress stays safe');
       expect(archiveTree.root.findByProps({ testID: 'archive-replay-reassurance' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-branch-hint-001A' })).toBeTruthy();
+      expect(archiveTree.root.findByProps({ testID: 'archive-branch-preview-tags-001A' })).toBeTruthy();
+      const replayBtnText = archiveTree.root.findByProps({ testID: 'archive-replay-001A' }).findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(replayBtnText).toBe('REPLAY ALTERNATE BRANCH');
       expect(archiveTree.root.findByProps({ testID: 'archive-gold-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-purist-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findAllByProps({ testID: 'archive-gold-badge-001B' })).toHaveLength(0);

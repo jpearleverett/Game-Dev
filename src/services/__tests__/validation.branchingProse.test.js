@@ -638,5 +638,49 @@ describe('branching narrative prose cleaning', () => {
     );
     expect(venueRels[0].revelation).not.toMatch(/altered municipal record beneath Marden/i);
     expect(venueRels[0].revelation).toContain('Fulton Exchange');
+
+    // Wave 14: Zero Mad-Libs physicality templates ("fresh ink of", "chill of", "same steady hand on both margins")
+    const madLibsCheck = validationMethods._ensureConnectableRelations(
+      [
+        { label: 'Wax Seal', kind: 'symbol', phrase: 'wax seal' },
+        { label: 'Salt Draft', kind: 'phenomenon', phrase: 'salt draft' },
+      ],
+      [
+        {
+          aLabel: 'Wax Seal',
+          bLabel: 'Salt Draft',
+          revelation: 'The fresh ink of the wax seal and the chill of the salt draft share the exact same hour.',
+          scope: 'chapter',
+        },
+      ],
+      1,
+      {
+        branchingNarrative: {
+          opening: {
+            text: 'Ray stood inside Tully\'s Bar.',
+            visualBeat: { locationKey: 'tullys_bar', caption: "5:18 PM, TULLY'S BAR" },
+          },
+        },
+      },
+    );
+    expect(madLibsCheck[0].revelation).not.toMatch(/fresh ink of|chill of|same steady hand appears on both margins/i);
+
+    // _normalizeDeduction strips doubled articles before possessives ("the Tully's...", "a Margot's...")
+    const possessiveDed = validationMethods._normalizeDeduction(
+      {
+        prompt: "What links the Tully's unremembered visitor to the missing sheet?",
+        options: [
+          { id: 'a', label: "The Tully's stamp wheel was borrowed off-hours.", correct: true, reaction: "Ray checked the Tully's counter." },
+          { id: 'b', label: "A Ray's rival planted a decoy slip.", correct: false, reaction: "Nothing pointed to a rival." },
+        ],
+      },
+      {
+        previously: "Ray spoke with Tully at Tully's Bar.",
+        branchingNarrative: { opening: { text: "Tully stood behind the mahogany bar." } },
+      },
+    );
+    expect(possessiveDed.prompt).not.toMatch(/\bthe Tully's\b/i);
+    expect(possessiveDed.options[0].label).not.toMatch(/\bThe Tully's\b/i);
+    expect(possessiveDed.options[1].label).not.toMatch(/\bA Ray's\b/i);
   });
 });

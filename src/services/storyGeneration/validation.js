@@ -938,11 +938,11 @@ class ValidationMethods {
   }
 
   /**
-   * CONNECT GUARANTEE: natural, poetic Raymond-Chandler noir truths between two real
-   * scene fragments with proper leading articles ("The November 28th future date..."),
-   * lowercase-integrated mid-sentence clue phrasing, grounded in the chapter's actual venue,
-   * zero clunky boilerplate ("altered municipal record beneath Marden"), zero templated
-   * "X is what wakes Y", zero meta titles, zero em dashes.
+   * CONNECT GUARANTEE: clean, clue-kind-aware noir truths between two real scene
+   * fragments with proper leading articles, zero doubled determiners before possessives
+   * ("the Tully's"), zero Mad-Libs physicality bugs (no invented "fresh ink of...",
+   * "chill of...", "same steady hand on both margins", or "cold chisel work"), zero
+   * templated "X is what wakes Y", zero meta titles, zero em dashes.
    */
   _deriveBondRelation(fa, fb, options = {}) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
@@ -954,14 +954,16 @@ class ValidationMethods {
     }
     const pick = (pool) => pool[hash % pool.length];
     const fmt = (frag, atStart = false) => this._naturalCluePhrase(frag.label, { kind: frag.kind, atStart });
+    const stripLeadingArticle = (text) => String(text || '').replace(/^(?:the|a|an)\s+(?=[A-Z][a-z]+(?:'s|\u2019s)\b)/i, '');
     const withArt = (frag, atStart = false) => {
-      const text = fmt(frag, false);
-      const omitArt = this._isStandaloneProperEntity(text, frag.kind);
+      const text = stripLeadingArticle(fmt(frag, false));
+      const isPossessiveProper = /^[A-Z][a-z]+(?:'s|\u2019s)\b/.test(text);
+      const omitArt = isPossessiveProper || this._isStandaloneProperEntity(text, frag.kind);
       const out = omitArt ? text : `the ${text}`;
       return atStart ? out.charAt(0).toUpperCase() + out.slice(1) : out;
     };
     const venueRaw = String(options?.venue || '').trim();
-    const venuePhrase = venueRaw || 'the wet stone corridor';
+    const venuePhrase = venueRaw || 'this corner of Marden';
 
     let revelation;
     let falseReadings;
@@ -970,12 +972,12 @@ class ValidationMethods {
         const sym = byKindObj('symbol');
         const place = byKindObj('place');
         revelation = pick([
-          `${withArt(sym, true)} was cut by hand into ${withArt(place)} long before Ray reached the door.`,
-          `Someone scored ${withArt(sym)} into ${withArt(place)} as a quiet deed of ownership, not a warning.`,
-          `${withArt(sym, true)} matches the cold chisel work along ${withArt(place)}; both belong to the same hand.`,
+          `${withArt(sym, true)} marks ${withArt(place)} as a deliberate waypoint rather than a stray detail.`,
+          `Whoever left ${withArt(sym)} chose ${withArt(place)} to sign the route without filing a single record.`,
+          `${withArt(sym, true)} ties straight back to ${withArt(place)}; both were placed along the same circuit.`,
         ]);
         falseReadings = [
-          `${withArt(sym, true)} is only old street graffiti left near ${withArt(place)}.`,
+          `${withArt(sym, true)} was left near ${withArt(place)} by routine neighborhood traffic.`,
           `${withArt(place, true)} and ${withArt(sym)} crossed paths by ordinary coincidence.`,
         ];
         break;
@@ -984,13 +986,13 @@ class ValidationMethods {
         const per = byKindObj('person');
         const phe = byKindObj('phenomenon');
         revelation = pick([
-          `Wherever ${withArt(per)} steps off the curb, ${withArt(phe)} gathers quietly behind them.`,
-          `${withArt(phe, true)} trails ${withArt(per)} from block to block, as though the night keeps their scent.`,
-          `Whenever ${withArt(per)} turns up after dark, ${withArt(phe)} arrives on the very next draft.`,
+          `Wherever ${withArt(per)} turned up tonight, ${withArt(phe)} followed within minutes.`,
+          `${withArt(phe, true)} tracks ${withArt(per)} from block to block along the same quiet route.`,
+          `Whenever ${withArt(per)} crosses Marden after dark, ${withArt(phe)} surfaces right behind them.`,
         ]);
         falseReadings = [
-          `${withArt(per, true)} merely walked too close to ${withArt(phe)}.`,
-          `${withArt(phe, true)} is coastal weather with no tie to ${withArt(per)}.`,
+          `${withArt(per, true)} simply passed through while ${withArt(phe)} was already underway.`,
+          `${withArt(phe, true)} has an ordinary coastal cause unrelated to ${withArt(per)}.`,
         ];
         break;
       }
@@ -998,13 +1000,13 @@ class ValidationMethods {
         const per = byKindObj('person');
         const place = byKindObj('place');
         revelation = pick([
-          `${withArt(place, true)} still holds the dust of ${withArt(per)}'s passing, warm beneath the lock.`,
-          `${withArt(per, true)} signed into ${withArt(place)} under ink no city clerk keeps on file.`,
-          `Every track left by ${withArt(per)} bends straight back to ${withArt(place)} before midnight.`,
+          `${withArt(per, true)} passed through ${withArt(place)} off the books before Ray arrived.`,
+          `${withArt(place, true)} keeps quiet proof of ${withArt(per)}'s visit, even where every ledger stays blank.`,
+          `Every trail left by ${withArt(per)} circles back to ${withArt(place)} before midnight.`,
         ]);
         falseReadings = [
-          `${withArt(per, true)} never set foot anywhere near ${withArt(place)}.`,
-          `Seeing ${withArt(per)} linked to ${withArt(place)} is only a clerical mix-up.`,
+          `${withArt(per, true)} never had any business around ${withArt(place)}.`,
+          `Linking ${withArt(per)} to ${withArt(place)} is only a routine filing mix-up.`,
         ];
         break;
       }
@@ -1012,36 +1014,43 @@ class ValidationMethods {
         const sym = byKindObj('symbol');
         const phe = byKindObj('phenomenon');
         revelation = pick([
-          `Minutes after ${withArt(sym)} dries on cold stone, ${withArt(phe)} settles over the sill.`,
-          `${withArt(sym, true)} draws ${withArt(phe)} like wet iron draws rust along the harbor.`,
-          `The fresh ink of ${withArt(sym)} and the chill of ${withArt(phe)} share the exact same hour.`,
+          `${withArt(sym, true)} and ${withArt(phe)} belong to the same staged handoff at ${venuePhrase}.`,
+          `Whenever ${withArt(sym)} appears on a route, ${withArt(phe)} registers at the exact same hour.`,
+          `Putting ${withArt(sym)} beside ${withArt(phe)} confirms neither anomaly occurred by accident.`,
         ]);
         falseReadings = [
-          `${withArt(phe, true)} would linger here with or without ${withArt(sym)}.`,
-          `${withArt(sym, true)} is ornamental; ${withArt(phe)} has an ordinary cause.`,
+          `${withArt(phe, true)} would have happened here with or without ${withArt(sym)}.`,
+          `${withArt(sym, true)} is incidental; ${withArt(phe)} has an ordinary explanation.`,
         ];
         break;
       }
       default: {
         revelation = pick([
-          `At ${venuePhrase}, ${withArt(fa)} and ${withArt(fb)} were laid down by the exact same hand before the rain stopped.`,
-          `Put ${withArt(fa)} beside ${withArt(fb)} at ${venuePhrase} and the evening's timeline stops adding up by ordinary ink.`,
-          `Both ${withArt(fa)} and ${withArt(fb)} point back to the same quiet midnight shift around ${venuePhrase}.`,
+          `At ${venuePhrase}, ${withArt(fa)} and ${withArt(fb)} belong to the same unfiled handoff tonight.`,
+          `Put ${withArt(fa)} beside ${withArt(fb)} at ${venuePhrase} and the official timeline stops holding together.`,
+          `Both ${withArt(fa)} and ${withArt(fb)} anchor the same concealed circuit around ${venuePhrase}.`,
         ]);
         falseReadings = [
-          `${withArt(fa, true)} and ${withArt(fb)} are unrelated scraps left around ${venuePhrase}.`,
-          `One explains the other through ordinary harbor wear at ${venuePhrase}.`,
+          `${withArt(fa, true)} and ${withArt(fb)} are unrelated details left around ${venuePhrase}.`,
+          `One explains the other through ordinary coastal wear at ${venuePhrase}.`,
         ];
       }
     }
-    return { aLabel: fa.label, bLabel: fb.label, revelation, falseReadings, scope: 'chapter' };
+    const cleanDoubleDet = (s) => String(s || '').replace(/\b(?:The|the|A|a|An|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1');
+    return {
+      aLabel: fa.label,
+      bLabel: fb.label,
+      revelation: cleanDoubleDet(revelation),
+      falseReadings: falseReadings.map(cleanDoubleDet),
+      scope: 'chapter',
+    };
   }
 
   /**
    * Ensure bespoke chapter relations resolve strictly among THIS scene's valid fragments
    * (prioritizing shared-opening fragments) and held Under-Map fragments, with:
    * - 0 phantom/unseen branch-only or boilerplate endpoints
-   * - 0 meta chapter-title leaks in revelations
+   * - 0 meta chapter-title leaks or Mad-Libs physicality templates in revelations
    * - every revelation grounded to its own two linked endpoints and distinct from deduction replies
    * - strictly unique endpoints across pairs whenever >= 4 distinct fragments exist
    */
@@ -1053,7 +1062,7 @@ class ValidationMethods {
     const lc = (v) => String(v || '').trim().toLowerCase();
     const normSentence = (v) => String(v || '').trim().toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const BOILERPLATE_RE = /^(?:field cable|vault index|catalog slip|dossier match)$/i;
-    const GENERIC_TRUTH_RE = /\baltered municipal record beneath marden\b|\bpoint to the same altered municipal record\b/i;
+    const GENERIC_TRUTH_RE = /\baltered municipal record beneath marden\b|\bpoint to the same altered municipal record\b|\bfresh ink of\b|\bchill of\b|\bsame steady hand appears on both margins\b/i;
     const chapterTitle = options?.title || '';
 
     // Infer the chapter's actual venue from opening visualBeat caption or opening prose
@@ -1414,10 +1423,11 @@ class ValidationMethods {
           .replace(/\bPetrosian(?:'s|\u2019s)\b/gi, "a quiet harbor intermediary's")
           .replace(/\bPetrosian\b/gi, 'the quiet harbor intermediary');
       }
-      // Clean any doubled articles produced by entity replacement
+      // Clean any doubled articles produced by entity replacement or possessive proper nouns
       return out
         .replace(/\b(?:the|a|an)\s+(an\s+unnamed\s+clerk|a\s+quiet\s+intermediary)/gi, '$1')
         .replace(/\b(?:a|an)\s+(the\s+unnamed\s+clerk|the\s+quiet\s+harbor\s+intermediary)/gi, '$1')
+        .replace(/\b(?:The|the|A|a|An|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1')
         .replace(/\s{2,}/g, ' ')
         .trim();
     };

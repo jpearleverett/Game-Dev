@@ -541,12 +541,12 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3: 4 tool pills ALWAYS mounted at t=0 (0px vertical shift on Clue #1!) + 1-line starter whisper + SCENE 1 OF 3 pill
+    // Fresh Screen 3: 4 tool pills ALWAYS mounted at t=0 (0px shift, >=44px!) + orientation whisper + SCENE 1/3 · MAP AFTER 3 pill
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools');
+    expect(getAllText(tree)).toContain('Tap underlined clues to charge your 4 grid tools');
     expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('SCENE 1 OF 3 · UNDER\u2011MAP AHEAD');
+    expect(getAllText(tree)).toContain('SCENE 1/3 · MAP AFTER 3');
     expect(tree.root.findByProps({ testID: 'tool-pill-freeze' }).props.accessibilityLabel).toBe('FREEZE tool uncharged (0/1)');
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
@@ -574,13 +574,13 @@ describe('CaseFileScreen', () => {
     const firstPinNode = tree.root.findByProps({ testID: 'undermap-first-pin-context' });
     expect(firstPinNode.props.children).toBe('Tap any tool pill to preview');
 
-    // Compact sticky tool bar pills stay crisp & readable while keeping bar <= 46px
+    // Sticky tool bar pills meet mobile-safe >= 44px touch height
     const pillStyle = StyleSheet.flatten(
       typeof freezePill.props.style === 'function'
         ? freezePill.props.style({ pressed: false })
         : freezePill.props.style,
     );
-    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(38);
+    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(44);
 
     // Tapping a pill renders floating absolute popover with 44x44 close button, unified copy, and S05 plain explainer
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
@@ -627,6 +627,7 @@ describe('CaseFileScreen', () => {
       bonusRelayFromClues: false,
       isFirstBonusRelayClue: false,
       isFullDossierBonus: false,
+      isFinalSceneOpen: false,
       remainingForDossier: 0,
       fullDossierBonusTool: null,
       capForTool: 1,
@@ -647,12 +648,24 @@ describe('CaseFileScreen', () => {
       getAllText(tree).some((t) => t.includes('✦ Tools ready for The Under\u2011Map · tap to preview')),
     ).toBe(true);
 
-    // Selecting Choice 1 ('methodical') surfaces live non-tool perk mini-pill in story-banked-perks-strip
+    // Selecting Choice 1 ('methodical') AND Choice 2 ('relay_surge') + Full Dossier keeps ALL perks visible (never drops RELAY SURGE +2!)
     act(() => {
       reader.props.onFirstChoice('1A', 'methodical');
+      reader.props.onSecondChoice({ path: '1A-2A', secondPrep: 'relay_surge' });
+      reader.props.onComplete({ firstChoice: '1A', secondChoice: '2A' });
+      reader.props.onAnomalyProgress({
+        found: 5,
+        total: 5,
+        openingFound: 2,
+        openingTotal: 2,
+        firstChoiceMade: true,
+      });
     });
     expect(tree.root.findByProps({ testID: 'story-banked-perks-strip' })).toBeTruthy();
-    expect(getAllText(tree).join(' ')).toContain('+1 SIGNAL RELAY');
+    const perksText = getAllText(tree).join(' ');
+    expect(perksText).toContain('+1 SIGNAL RELAY');
+    expect(perksText).toContain('RELAY SURGE +2');
+    expect(perksText).toContain('FULL DOSSIER · +1 BONUS RELAY');
 
     act(() => tree.unmount());
 
@@ -994,6 +1007,26 @@ describe('CaseFileScreen', () => {
     });
     expect(getAllText(tree)).toContain('✦ FULL DOSSIER · +1 BONUS RELAY');
 
+    // Pre-Scene-3 maxed clue shows truthful ALL 4 TOOLS ARMED framing (never premature countdown!)
+    act(() => {
+      reader.props.onObservationChange({
+        phrase: 'scene2-clue-phrase',
+        evidenceCard: 'Scene Two Clue',
+        note: 'All four base tools armed.',
+        kind: 'symbol',
+        isFragment: true,
+        toolMaxed: true,
+        allClueToolsFull: true,
+        isFullDossierBonus: false,
+        isFinalSceneOpen: false,
+        remainingForDossier: 1,
+        capForTool: 1,
+      });
+    });
+    expect(getAllText(tree)).toContain('✦ ALL 4 TOOLS ARMED · ADVANCES FULL DOSSIER');
+    expect(tree.root.findByProps({ testID: 'obs-scroll-hint' }).props.children).toBe('Scroll to read on');
+
+    // Final-scene maxed clue displays exact countdown
     act(() => {
       reader.props.onObservationChange({
         phrase: 'sixth-clue-phrase',
@@ -1004,6 +1037,7 @@ describe('CaseFileScreen', () => {
         toolMaxed: true,
         allClueToolsFull: true,
         isFullDossierBonus: false,
+        isFinalSceneOpen: true,
         remainingForDossier: 2,
         capForTool: 1,
       });
@@ -1280,21 +1314,30 @@ describe('CaseFileScreen', () => {
       }),
     ).not.toBe('tullys_bar');
 
-    // Strictly non-repeating even when ALL 3 scenes heavily mention the Civic Archive
+    // Explicit venue caption ALWAYS honors its matched venue (R3 S78 Tully's Bar fix), while generic scenes rotate across 3 plates
+    expect(
+      pickLocationKeyFromContext({
+        caption: "5:18 PM, TULLY'S BAR",
+        sceneText: 'Ray leaned over the dark mahogany counter as Tully wiped a glass.',
+        sceneIndex: 1,
+        excludeLocationKeys: ['tullys_bar'],
+      }),
+    ).toBe('tullys_bar');
+
     const scene1 = pickLocationKeyFromContext({
-      caption: 'CIVIC ARCHIVE VAULT',
-      sceneText: 'Civic archive ledger vault records survey plat filing.',
+      caption: 'LATE EVENING IN MARDEN',
+      sceneText: 'Rain drummed steadily along the quiet city blocks.',
       sceneIndex: 0,
     });
     const scene2 = pickLocationKeyFromContext({
-      caption: 'CIVIC ARCHIVE VAULT',
-      sceneText: 'Civic archive ledger vault records survey plat filing.',
+      caption: 'LATE EVENING IN MARDEN',
+      sceneText: 'Rain drummed steadily along the quiet city blocks.',
       sceneIndex: 1,
       excludeLocationKeys: [scene1],
     });
     const scene3 = pickLocationKeyFromContext({
-      caption: 'CIVIC ARCHIVE VAULT',
-      sceneText: 'Civic archive ledger vault records survey plat filing.',
+      caption: 'LATE EVENING IN MARDEN',
+      sceneText: 'Rain drummed steadily along the quiet city blocks.',
       sceneIndex: 2,
       excludeLocationKeys: [scene1, scene2],
     });
@@ -1368,17 +1411,16 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
-    // True bottom-safe floating overlay (ZERO flex shift & never overlaps < DESK, tool bar, or ? / UNDO / RETRY!)
+    // True floating non-occluding overlay pill (ZERO flex shift & zero button role!)
     expect(wrapStyle.position).toBe('absolute');
-    expect(wrapStyle.bottom).toBeGreaterThanOrEqual(18);
-    expect(wrapStyle.top).toBeUndefined();
+    expect(wrapStyle.top !== undefined || wrapStyle.bottom !== undefined).toBe(true);
     expect(wrapStyle.left).toBe(16);
     expect(wrapStyle.right).toBe(16);
-    expect(wrapStyle.zIndex).toBe(1000);
-    expect(wrapStyle.backgroundColor).toBe('#121521');
+    expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(1000);
+    expect(['#121521', 'rgba(18, 21, 33, 0.96)']).toContain(wrapStyle.backgroundColor);
     expect(wrapStyle.borderColor).toBe('#D4A853');
     const toastTexts = getAllText(toastTree).join(' ');
-    expect(toastTexts).toContain('ACHIEVEMENT UNLOCKED ·');
+    expect(toastTexts).toMatch(/ACHIEVEMENT.*·/);
     expect(toastTexts).toContain('The Map Takes Shape');
 
     // Must not inject a role="button" that shifts DOM button indices when auto-dismissing

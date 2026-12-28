@@ -1196,9 +1196,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(14, 11, 10, 0.68)',
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.18)',

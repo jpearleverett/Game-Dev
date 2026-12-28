@@ -511,7 +511,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                   testID={`archive-replay-${item.caseNumber}`}
                 >
                   <MaterialCommunityIcons name="replay" size={16} color="#17120C" />
-                  <Text style={styles.replayBranchCtaProminentText}>↻ REPLAY ALTERNATE BRANCH</Text>
+                  <Text style={styles.replayBranchCtaProminentText}>REPLAY ALTERNATE BRANCH</Text>
                 </Pressable>
               ) : null}
               {item.unlocked ? (
@@ -578,6 +578,17 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                           </View>
                         );
                       })}
+                    </View>
+                  </View>
+                  <View style={styles.branchPreviewTagRow} testID={`archive-branch-preview-tags-${item.caseNumber}`}>
+                    <View style={styles.branchPreviewTag}>
+                      <Text style={styles.branchPreviewTagText}>ALT WITNESSES</Text>
+                    </View>
+                    <View style={styles.branchPreviewTag}>
+                      <Text style={styles.branchPreviewTagText}>DIFF STARTING PERKS</Text>
+                    </View>
+                    <View style={styles.branchPreviewTag}>
+                      <Text style={styles.branchPreviewTagText}>MAIN SAVE SAFE</Text>
                     </View>
                   </View>
                   <Text style={styles.branchDiffHint} testID={`archive-branch-hint-${item.caseNumber}`}>
@@ -772,6 +783,26 @@ const styles = StyleSheet.create({
   },
   cardCornerTR: { top: 0, right: 0, borderTopWidth: 1.5, borderRightWidth: 1.5 },
   cardCornerBR: { bottom: 0, right: 0, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
+  branchPreviewTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  branchPreviewTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.28)',
+    backgroundColor: 'rgba(212, 168, 87, 0.08)',
+  },
+  branchPreviewTagText: {
+    fontFamily: FONTS.mono,
+    fontSize: 9,
+    letterSpacing: 0.7,
+    color: COLORS.amberLight,
+  },
   branchDiffHint: {
     fontFamily: FONTS.primary,
     fontSize: 11,

@@ -57,11 +57,11 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
   const promptOpacity = reducedMotion
     ? (bootReady ? 1 : 0.85)
     : bootReady
-      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.68, 1] })
+      ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] })
       : enter.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.88] });
   const promptScale = reducedMotion || !bootReady
     ? 1
-    : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1.03] });
+    : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.025] });
   const promptRise = reducedMotion ? 0 : enter.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
   return (
@@ -108,6 +108,7 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
         </Animated.View>
 
         <Animated.View
+          testID="splash-enter-cta"
           style={[
             styles.promptContainer,
             !bootReady && styles.promptContainerDisabled,
@@ -170,14 +171,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     paddingVertical: 16,
     borderRadius: 18,
-    backgroundColor: COLORS.overlayDark,
-    borderWidth: 1,
-    borderColor: 'rgba(241, 197, 114, 0.35)',
-    shadowColor: COLORS.shadowStrong,
-    shadowOpacity: 0.65,
+    backgroundColor: 'rgba(11, 13, 19, 0.84)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(241, 197, 114, 0.82)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.82,
     shadowOffset: { width: 0, height: 10 },
-    shadowRadius: 22,
-    elevation: 10,
+    shadowRadius: 24,
+    elevation: 14,
   },
   promptContainerDisabled: {
     borderColor: 'rgba(157, 150, 141, 0.35)',
@@ -187,11 +188,11 @@ const styles = StyleSheet.create({
   promptText: {
     fontFamily: FONTS.monoBold,
     fontSize: FONT_SIZES.lg,
-    letterSpacing: 2,
-    color: COLORS.accentSecondary,
+    letterSpacing: 2.2,
+    color: '#F9DF9F',
     textTransform: 'uppercase',
     textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.9)',
+    textShadowColor: 'rgba(0, 0, 0, 0.95)',
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 8,
     overflow: 'visible',
