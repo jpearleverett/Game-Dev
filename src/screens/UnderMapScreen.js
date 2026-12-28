@@ -36,7 +36,10 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import UnderMapBoard from '../components/UnderMapBoard';
 import FieldNoteCard from '../components/FieldNoteCard';
-import { setAchievementToastPlacement } from '../components/AchievementToast';
+import {
+  setAchievementToastPlacement,
+  subscribeAchievementToastVisible,
+} from '../components/AchievementToast';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
@@ -81,6 +84,8 @@ const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const PAR_MASTERY_STORAGE_KEY = 'undermap_par_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+const DAILY_COMPLETED_SIZES_KEY = 'undermap_daily_completed_sizes_v1';
+const ACTIVE_SUMMARY_KEY = 'undermap_active_summary_v1';
 const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const CURRENT_STREAK_KEY = 'undermap_current_streak_v1';
 const BEST_STREAK_KEY = 'undermap_best_streak_v1';
@@ -570,6 +575,26 @@ function writeSavedBoard(key, puzzle) {
     if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
       globalThis.localStorage.setItem(key, raw);
     }
+    const lockedCount = Object.keys(puzzle?.lockedPaths || {}).length;
+    const totalPairs = Array.isArray(puzzle?.pairs) ? puzzle.pairs.length : 0;
+    const isStoryKey = String(key || '').startsWith('undermap_active_story_');
+    const summary = {
+      mode: puzzle?.mode || (isStoryKey ? 'story' : 'daily'),
+      asPuzzle: isStoryKey,
+      caseNumber: String(key || '').replace(/^undermap_active_(?:story|daily|practice)_/, '') || '001A',
+      difficulty: puzzle?.size >= 7 || puzzle?.difficulty === 'hard' ? 'hard' : 'standard',
+      lockedCount,
+      totalPairs,
+      updatedAt: Date.now(),
+    };
+    const encodedSummary = JSON.stringify(summary);
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_ACTIVE_SUMMARY__ = summary;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.setItem(ACTIVE_SUMMARY_KEY, encodedSummary);
+      }
+    }
+    AsyncStorage.setItem(ACTIVE_SUMMARY_KEY, encodedSummary).catch(() => {});
   } catch (_e) {
     // ignore storage errors
   }
@@ -581,6 +606,48 @@ function removeSavedBoard(key) {
     if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
       globalThis.localStorage.removeItem(key);
     }
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_ACTIVE_SUMMARY__ = null;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.removeItem(ACTIVE_SUMMARY_KEY);
+      }
+    }
+    AsyncStorage.removeItem(ACTIVE_SUMMARY_KEY).catch(() => {});
+  } catch (_e) {
+    // ignore storage errors
+  }
+}
+
+function recordDailySizeCompleted(dayKey, size) {
+  if (!dayKey) return;
+  const bucket = Number(size) >= 7 ? '7x7' : '6x6';
+  try {
+    let store = {};
+    if (typeof globalThis !== 'undefined' && globalThis.__DEAD_LETTERS_DAILY_SIZES__ && typeof globalThis.__DEAD_LETTERS_DAILY_SIZES__ === 'object') {
+      store = { ...globalThis.__DEAD_LETTERS_DAILY_SIZES__ };
+    } else if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      const raw = globalThis.localStorage.getItem(DAILY_COMPLETED_SIZES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') store = parsed;
+      }
+    }
+    const prevDay = store[dayKey] && typeof store[dayKey] === 'object' ? store[dayKey] : {};
+    const nextStore = {
+      ...store,
+      [dayKey]: {
+        '6x6': Boolean(prevDay['6x6'] || bucket === '6x6'),
+        '7x7': Boolean(prevDay['7x7'] || bucket === '7x7'),
+      },
+    };
+    const encoded = JSON.stringify(nextStore);
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_DAILY_SIZES__ = nextStore;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.setItem(DAILY_COMPLETED_SIZES_KEY, encoded);
+      }
+    }
+    AsyncStorage.setItem(DAILY_COMPLETED_SIZES_KEY, encoded).catch(() => {});
   } catch (_e) {
     // ignore storage errors
   }
@@ -820,6 +887,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [primerDismissed, setPrimerDismissed] = useState(false);
   const [legendVisible, setLegendVisible] = useState(false);
   const [legendTab, setLegendTab] = useState('board');
+  const [toastActive, setToastActive] = useState(false);
   const [retryConfirmVisible, setRetryConfirmVisible] = useState(false);
   const [undoConfirmVisible, setUndoConfirmVisible] = useState(false);
   const [skipConfirmVisible, setSkipConfirmVisible] = useState(false);
@@ -908,13 +976,16 @@ export default function UnderMapScreen({ navigation, route }) {
     if (dispatchTimerRef.current) clearTimeout(dispatchTimerRef.current);
   }, []);
 
-  // Reset residual window scroll on web mount & bottom-dock AchievementToast in footer below Surfaced Truths (0px overlap!)
+  // Reset residual window scroll on web mount & dock AchievementToast cleanly in the bottom footer rail (0px overlap!)
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo(0, 0);
     }
-    setAchievementToastPlacement?.({ bottomOffset: 10, horizontalInset: 16 });
+    setAchievementToastPlacement?.({ bottomOffset: 6, horizontalInset: 16 });
+    const unsub = subscribeAchievementToastVisible?.(setToastActive);
     return () => {
+      if (typeof unsub === 'function') unsub();
+      setToastActive(false);
       setAchievementToastPlacement?.({ topOffset: 58, bottomOffset: null, horizontalInset: 16 });
     };
   }, []);
@@ -1107,14 +1178,14 @@ export default function UnderMapScreen({ navigation, route }) {
       }
     }
 
-    // Hold 700ms (180ms reducedMotion) crimson fracture impact beat before "Their Ink on Your Map" Field Note opens
+    // Hold 650ms (180ms reducedMotion) crimson fracture impact beat before "Their Ink on Your Map" Field Note opens
     if (nextRivalCount > prevRivalCount) {
       const note = FIELD_NOTES.incursion;
       if (note && !(progress?.seenLessons || {})[note.key]) {
         if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
         fieldNoteTimerRef.current = setTimeout(() => {
           maybeNote('incursion');
-        }, reducedMotion ? 180 : 700);
+        }, reducedMotion ? 180 : 650);
       }
     }
 
@@ -1356,10 +1427,13 @@ export default function UnderMapScreen({ navigation, route }) {
         markDailyBonusConsumed(todayKey);
       }
 
-      // Settle today's Daily Stir on freeform Daily Grid completion & record daily completed date
+      // Settle today's Daily Stir on freeform Daily Grid completion & record separate 6x6 / 7x7 daily completion
       if (!asPuzzle && next.status !== 'scarred') {
         clearDailyBonusConsumed();
         recordDailyCompletedDate(todayKey);
+        if (next.mode === 'daily') {
+          recordDailySizeCompleted(todayKey, next.size);
+        }
         const expectedBanked = next.bankedToolLabel || getBankedToolForDailyBonus(dailyBonus).label;
         const firstStory = next.pairs.find((p) => p.isStoryRelation && next.lockedPaths[p.pairId]);
         if (firstStory) {
@@ -1399,14 +1473,21 @@ export default function UnderMapScreen({ navigation, route }) {
     todayKey,
   ]);
 
-  const triggerToolImpact = useCallback((cellsList, color, toolId = 'clear') => {
+  const triggerToolImpact = useCallback((cellsList, color, toolId = 'clear', opts = {}) => {
     if (!Array.isArray(cellsList) || cellsList.length === 0) return;
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
     impactSeqRef.current += 1;
-    setToolImpact({ cells: cellsList, color: color || COLORS.amberLight, toolId, key: impactSeqRef.current });
+    const duration = toolId === 'freeze' ? 420 : toolId === 'purge' ? 400 : 340;
+    setToolImpact({
+      cells: cellsList,
+      color: color || COLORS.amberLight,
+      toolId,
+      rescued: Boolean(opts?.rescued),
+      key: impactSeqRef.current,
+    });
     impactTimerRef.current = setTimeout(() => {
       setToolImpact(null);
-    }, reducedMotion ? 200 : 550);
+    }, reducedMotion ? 200 : duration);
   }, [reducedMotion]);
 
   const handleStartDrag = useCallback((r, c) => {
@@ -1430,12 +1511,15 @@ export default function UnderMapScreen({ navigation, route }) {
     const hadDraft = Boolean(prev.draft);
     const armedTool = prev.activeTool || null;
     const prevToolsUsed = prev.toolsUsed || 0;
+    const prevClaimedCount = Object.keys(prev.claimedByRival || {}).length;
     const changed = applyTransition((cur) => handleCellTap(cur, r, c));
 
     if (changed && armedTool && (puzzleRef.current.toolsUsed || 0) > prevToolsUsed) {
       const meta = TOOL_META[armedTool];
+      const nextClaimedCount = Object.keys(puzzleRef.current.claimedByRival || {}).length;
+      const didRescue = armedTool === 'purge' && nextClaimedCount < prevClaimedCount;
       setInspectedAnchor(null);
-      triggerToolImpact([{ r, c }], meta?.color || COLORS.amberLight, armedTool);
+      triggerToolImpact([{ r, c }], meta?.color || COLORS.amberLight, armedTool, { rescued: didRescue });
       return;
     }
 
@@ -1897,8 +1981,14 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [previewTelegraph, puzzle.pairs]);
   const previewThreatWarningText = useMemo(() => {
     const isOverextended = Boolean(previewTelegraph?.overextendedDraft);
+    const approachingOverextend = !isOverextended
+      && puzzle.size >= 6
+      && (puzzle.draft?.path?.length || 0) === 8
+      && !puzzle.telegraph?.contained;
     if (previewClaimGlyphs.length === 0) {
-      return isOverextended ? 'OVEREXTENDED (9+ TILES) · +1 CRIMSON SURGE!' : null;
+      if (isOverextended) return 'OVEREXTENDED (9+ TILES) · +1 CRIMSON SURGE!';
+      if (approachingOverextend) return '8 TILES · 1 MORE TILE TRIGGERS +1 CRIMSON SURGE!';
+      return null;
     }
     let claimText;
     if (previewClaimGlyphs.length === 1) {
@@ -1908,8 +1998,10 @@ export default function UnderMapScreen({ navigation, route }) {
       const tail = `Pair ${previewClaimGlyphs[previewClaimGlyphs.length - 1]}`;
       claimText = `IF LOCKED HERE · Crimson claims ${head} & ${tail}!`;
     }
-    return isOverextended ? `OVEREXTENDED (9+ TILES) · +1 SURGE · ${claimText}` : claimText;
-  }, [previewClaimGlyphs, previewTelegraph?.overextendedDraft]);
+    if (isOverextended) return `OVEREXTENDED (9+ TILES) · +1 SURGE · ${claimText}`;
+    if (approachingOverextend) return `8 TILES (9+ = +1 SURGE) · ${claimText}`;
+    return claimText;
+  }, [previewClaimGlyphs, previewTelegraph?.overextendedDraft, puzzle.draft?.path?.length, puzzle.size, puzzle.telegraph?.contained]);
   const canContinueNow = asPuzzle && (
     lockedCount >= 1
     || rivalCount > 0
@@ -2765,9 +2857,19 @@ export default function UnderMapScreen({ navigation, route }) {
               <Text style={[styles.feedKicker, { color: '#FF6B85' }]}>ROUTE BLOCKED</Text>
             </View>
             <Text style={styles.feedBody}>
-              {Array.isArray(deadlock?.blockedPairGlyphs) && deadlock.blockedPairGlyphs.length > 0
-                ? `PAIR ${deadlock.blockedPairGlyphs.join(' & ')} CUT OFF · Tap UNDO, use CLEAR/BRIDGE, or RETRY`
-                : 'ROUTE BLOCKED · Tap UNDO, use a Clue Tool, or RETRY'}
+              {(() => {
+                const pairPrefix = Array.isArray(deadlock?.blockedPairGlyphs) && deadlock.blockedPairGlyphs.length > 0
+                  ? `PAIR ${deadlock.blockedPairGlyphs.join(' & ')} CUT OFF`
+                  : 'ROUTE BLOCKED';
+                if (Array.isArray(deadlock?.usableRescueTools)) {
+                  if (deadlock.usableRescueTools.length > 0) {
+                    const toolList = deadlock.usableRescueTools.map((t) => String(t).toUpperCase()).join('/');
+                    return `${pairPrefix} · Tap UNDO, use ${toolList}, or RETRY`;
+                  }
+                  return `${pairPrefix} · No tool can break through. Tap UNDO or RETRY`;
+                }
+                return `${pairPrefix} · Tap UNDO, use CLEAR/BRIDGE, or RETRY`;
+              })()}
             </Text>
             <View style={styles.feedActionRow}>
               {canUndo ? (
@@ -2867,7 +2969,9 @@ export default function UnderMapScreen({ navigation, route }) {
               </Text>
             </View>
             <Text style={styles.feedBody} numberOfLines={2}>
-              Locked lines wall off crimson arrows. Tap Clue Tools above or ? for the symbol guide.
+              {puzzle.size >= 6
+                ? 'Locked lines wall off crimson arrows. 9+ tile paths trigger +1 Drift surge.'
+                : 'Locked lines wall off crimson arrows. Tap Clue Tools above or ? for the symbol guide.'}
             </Text>
           </View>
         )}
@@ -2909,7 +3013,11 @@ export default function UnderMapScreen({ navigation, route }) {
             </Pressable>
           ) : null}
 
-          <View style={styles.bottomLinkRow}>
+          <View
+            testID="undermap-footer-links"
+            pointerEvents={toastActive ? 'none' : 'auto'}
+            style={[styles.bottomLinkRow, toastActive && styles.footerLinksHidden]}
+          >
             <Pressable
               onPress={() => navigation.goBack()}
               style={styles.backLink}
@@ -2952,11 +3060,22 @@ export default function UnderMapScreen({ navigation, route }) {
             <Text style={styles.modalKicker}>MARDEN LEY-LINE BRIEFING</Text>
             <Text style={styles.primerTitle}>Map the Hidden Streets</Text>
 
-            <View testID="primer-gold-criteria" style={styles.primerGoldPill}>
-              <Text style={styles.primerGoldText}>
+            <View testID="primer-gold-criteria" style={styles.primerMedalBlock}>
+              <View style={styles.primerMedalRow}>
+                <View style={styles.primerMedalPillGold}>
+                  <Text style={styles.primerGoldText}>★ GOLD: 0 claims · 0 undos</Text>
+                </View>
+                <View style={styles.primerMedalPillCyan}>
+                  <Text style={styles.primerCyanText}>{`✦ PAR: ≤ ${parTools} ${parTools === 1 ? 'tool' : 'tools'}`}</Text>
+                </View>
+                <View style={styles.primerMedalPillViolet}>
+                  <Text style={styles.primerVioletText}>◆ PURIST: 0 tools</Text>
+                </View>
+              </View>
+              <Text style={styles.primerClaimDefText}>
                 {asPuzzle
-                  ? '1+ pair advances story · 0 Landmark Claims & 0 Undos = ★ Gold · ≤ Par Tools = ✦ Under Par'
-                  : '★ GOLD MASTERY: 0 Landmark Claims · 0 Undos · ≤ Par Tools = ✦ Under Par'}
+                  ? 'Crimson reaches a landmark = Claim · 1+ pair advances story'
+                  : 'Crimson reaches a landmark = Claim'}
               </Text>
             </View>
 
@@ -3031,7 +3150,8 @@ export default function UnderMapScreen({ navigation, route }) {
                   setLegendTab('board');
                 }}
                 style={[styles.legendTabBtn, legendTab === 'board' && styles.legendTabBtnActive]}
-                accessibilityRole="tab"
+                accessibilityRole="button"
+                accessibilityLabel="Board and rules tab"
                 accessibilityState={{ selected: legendTab === 'board' }}
               >
                 <Text style={[styles.legendTabText, legendTab === 'board' && styles.legendTabTextActive]}>
@@ -3045,7 +3165,8 @@ export default function UnderMapScreen({ navigation, route }) {
                   setLegendTab('tools');
                 }}
                 style={[styles.legendTabBtn, legendTab === 'tools' && styles.legendTabBtnActive]}
-                accessibilityRole="tab"
+                accessibilityRole="button"
+                accessibilityLabel="Tools and medals tab"
                 accessibilityState={{ selected: legendTab === 'tools' }}
               >
                 <Text style={[styles.legendTabText, legendTab === 'tools' && styles.legendTabTextActive]}>
@@ -3873,8 +3994,58 @@ const styles = StyleSheet.create({
   primerGoldText: {
     fontFamily: FONTS.monoBold,
     fontSize: 9.5,
-    letterSpacing: 0.8,
+    letterSpacing: 0.75,
     color: COLORS.amberLight,
+  },
+  primerMedalBlock: {
+    gap: 5,
+  },
+  primerMedalRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  primerMedalPillGold: {
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(241,197,114,0.58)',
+    backgroundColor: 'rgba(212,168,87,0.16)',
+  },
+  primerMedalPillCyan: {
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(103,232,249,0.52)',
+    backgroundColor: 'rgba(103,232,249,0.12)',
+  },
+  primerCyanText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.75,
+    color: COLORS.underCyan,
+  },
+  primerMedalPillViolet: {
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(167,139,250,0.52)',
+    backgroundColor: 'rgba(167,139,250,0.14)',
+  },
+  primerVioletText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.75,
+    color: '#D8B4FE',
+  },
+  primerClaimDefText: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: COLORS.textSecondary,
   },
   header: {
     position: 'relative',
@@ -4314,15 +4485,16 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 4,
+    paddingTop: 30,
+    paddingBottom: 2,
     position: 'relative',
   },
   finishBanner: {
     position: 'absolute',
-    top: 6,
+    top: 2,
     zIndex: 20,
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
     shadowColor: '#000',
@@ -4549,6 +4721,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
+  },
+  footerLinksHidden: {
+    opacity: 0,
   },
   earlyContinueLink: {
     minHeight: 44,

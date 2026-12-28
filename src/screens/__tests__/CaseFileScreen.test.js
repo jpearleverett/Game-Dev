@@ -541,23 +541,29 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3 (001A Scene 1 before micro-map): progressive same-height Investigation Strip with ZERO premature tool jargon
+    // Fresh Screen 3 (001A Scene 1 before micro-map): dramatic clean 1-line S03 ribbon (holds back 4 empty boxes at 0 clues!)
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 's03-investigation-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree).join(' ')).toContain('INVESTIGATE THE SCENE · TAP UNDERLINED CLUES');
-    expect(getAllText(tree)).toContain('PHENOMENON');
-    expect(getAllText(tree)).not.toContain('ANOMALY');
-    expect(tree.root.findByProps({ testID: 's03-clue-dot-person' })).toBeTruthy();
+    expect(getAllText(tree).join(' ')).toContain('INVESTIGATE THE SCENE · TAP UNDERLINED CLUES (0/4)');
+    expect(tree.root.findAllByProps({ testID: 's03-inline-clue-dots' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
     expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
     expect(getAllText(tree)).toContain('SCENE 1/3 · MAP AFTER 3');
+
+    // Header ? Help button opens Tactical Legend modal during prose and dismisses cleanly
+    const helpBtn = tree.root.findByProps({ testID: 'casefile-help-btn' });
+    expect(helpBtn.props.accessibilityRole).toBe('button');
+    act(() => helpBtn.props.onPress());
+    expect(tree.root.findByProps({ testID: 'casefile-help-modal' })).toBeTruthy();
+    act(() => findButton(tree, 'Got It').props.onPress());
+    expect(tree.root.findAllByProps({ testID: 'casefile-help-modal' })).toHaveLength(0);
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     expect(reader.props.hideInitialCueStrip).toBe(true);
 
     // Pin Clue #1 (person -> FREEZE) while still in S03 Investigation Strip, then solve 3x3 SealMicroMap ->
-    // seamlessly swaps (0px shift!) into the 4 charged 44px grid tools with FREEZE 1/1 ONLY (ZERO phantom PURGE 1!)
+    // seamlessly swaps into the 4 charged 48px grid tools with FREEZE 1/1 ONLY (ZERO phantom PURGE 1!)
     act(() => {
       reader.props.onExamineFragment({
         label: 'Benny',
@@ -615,13 +621,22 @@ describe('CaseFileScreen', () => {
     expect(closePreviewStyle.width).toBeGreaterThanOrEqual(44);
     expect(closePreviewStyle.height).toBeGreaterThanOrEqual(44);
 
-    // Floating popover auto-dismisses cleanly on scroll (> 20px) so it never floats stuck over scrolled prose
+    // Floating popover auto-dismisses cleanly on scroll (> 20px), and deep scroll (> 120px) compacts header into 34px strip
     tooltipNowSpy.mockReturnValue(2300);
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
     act(() => {
       scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 35 } } });
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
+    act(() => {
+      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 180 } } });
+    });
+    expect(tree.root.findByProps({ testID: 'compact-tool-strip' })).toBeTruthy();
+    // Scrolling back near top expands header cleanly
+    act(() => {
+      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 10 } } });
+    });
+    expect(tree.root.findAllByProps({ testID: 'compact-tool-strip' })).toHaveLength(0);
     tooltipNowSpy.mockRestore();
 
     // Smart overflow via getFragmentToolGrant: 2nd person clue overflows cleanly into BRIDGE
@@ -676,7 +691,7 @@ describe('CaseFileScreen', () => {
     const perksText = getAllText(tree).join(' ');
     expect(perksText).toContain('+1 SIGNAL RELAY');
     expect(perksText).toContain('RELAY SURGE +2');
-    expect(perksText).toContain('FULL DOSSIER · +1 BONUS RELAY');
+    expect(perksText).toContain('FULL DOSSIER · +1 RELAY ✓');
 
     act(() => tree.unmount());
 
@@ -1273,9 +1288,12 @@ describe('CaseFileScreen', () => {
       deductionBonusTool: 'bridge',
     });
 
-    // Interactive CHOOSE YOUR EDGE specialist picker lets player switch between +1 BRIDGE / +1 FREEZE / +1 PURGE (>=44px)
+    // Interactive CHOOSE YOUR EDGE specialist picker renders ALL 4 tools (+1 BRIDGE / +1 CLEAR / +1 FREEZE / +1 PURGE, >=44px)
     expect(tree.root.findByProps({ testID: 'deduction-choose-edge' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'deduction-edge-bridge' })).toBeTruthy();
+    const clearEdgeBtn = tree.root.findByProps({ testID: 'deduction-edge-clear' });
     const freezeEdgeBtn = tree.root.findByProps({ testID: 'deduction-edge-freeze' });
+    expect(tree.root.findByProps({ testID: 'deduction-edge-purge' })).toBeTruthy();
     const freezeEdgeStyle = StyleSheet.flatten(
       typeof freezeEdgeBtn.props.style === 'function'
         ? freezeEdgeBtn.props.style({ pressed: false })
@@ -1286,9 +1304,13 @@ describe('CaseFileScreen', () => {
       freezeEdgeBtn.props.onPress();
     });
     expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 FREEZE EARNED');
+    act(() => {
+      clearEdgeBtn.props.onPress();
+    });
+    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 CLEAR EARNED');
     expect(globalThis.__DEAD_LETTERS_CASE_PERKS__['001A']).toMatchObject({
       deductionSolved: true,
-      deductionBonusTool: 'freeze',
+      deductionBonusTool: 'clear',
     });
 
     act(() => tree.unmount());

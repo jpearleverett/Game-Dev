@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -445,8 +446,12 @@ export default function ComicPanelCard({
         {activeSource ? (
           <Image
             source={activeSource}
-            style={StyleSheet.absoluteFill}
+            style={[
+              StyleSheet.absoluteFill,
+              Platform.OS === 'web' && { objectPosition: '50% 18%' },
+            ]}
             contentFit="cover"
+            contentPosition={{ top: '18%', left: '50%' }}
             transition={reducedMotion ? 0 : 380}
             cachePolicy="memory-disk"
             onError={handleImageError}

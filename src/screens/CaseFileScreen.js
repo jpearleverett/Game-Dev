@@ -244,6 +244,51 @@ const DAILY_BONUS_CONSUMED_KEY = "undermap_daily_bonus_consumed_date_v1";
 const DAILY_COMPLETED_DATES_KEY = "undermap_daily_completed_dates_v1";
 const PINNED_CLUES_KEY = "dead_letters_pinned_clues_v1";
 const STORY_TRUTHS_KEY = "dead_letters_story_truths_v1";
+const CASE_SCROLL_STORAGE_KEY = "dead_letters_case_scroll_v1";
+
+function readCaseScrollYSync(campaignStartedAt, caseNumber) {
+  const cn = String(caseNumber || "").replace(/[-\s]/g, "").toUpperCase();
+  if (!cn) return 0;
+  const key = `${String(campaignStartedAt || "default")}:${cn}`;
+  try {
+    if (typeof globalThis !== "undefined" && globalThis.__DEAD_LETTERS_CASE_SCROLL__?.[key] > 0) {
+      return Number(globalThis.__DEAD_LETTERS_CASE_SCROLL__[key]) || 0;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(CASE_SCROLL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Number(parsed[key]) > 0) return Number(parsed[key]);
+      }
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return 0;
+}
+
+function writeCaseScrollY(campaignStartedAt, caseNumber, y) {
+  const cn = String(caseNumber || "").replace(/[-\s]/g, "").toUpperCase();
+  if (!cn || !Number.isFinite(y) || y < 0) return;
+  const rounded = Math.round(y);
+  const key = `${String(campaignStartedAt || "default")}:${cn}`;
+  try {
+    if (typeof globalThis !== "undefined") {
+      if (!globalThis.__DEAD_LETTERS_CASE_SCROLL__) globalThis.__DEAD_LETTERS_CASE_SCROLL__ = {};
+      globalThis.__DEAD_LETTERS_CASE_SCROLL__[key] = rounded;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const prev = JSON.parse(window.localStorage.getItem(CASE_SCROLL_STORAGE_KEY) || "{}");
+      prev[key] = rounded;
+      window.localStorage.setItem(CASE_SCROLL_STORAGE_KEY, JSON.stringify(prev));
+    }
+    AsyncStorage?.getItem?.(CASE_SCROLL_STORAGE_KEY)
+      ?.then((raw) => {
+        const prev = raw ? JSON.parse(raw) : {};
+        prev[key] = rounded;
+        return AsyncStorage?.setItem?.(CASE_SCROLL_STORAGE_KEY, JSON.stringify(prev));
+      })
+      ?.catch(() => {});
+  } catch (_e) { /* ignore storage errors */ }
+}
 
 function getTodayDateKey() {
   try {
@@ -593,16 +638,44 @@ export default function CaseFileScreen({
   const scrollMetricsRef = useRef({ contentHeight: 0, viewportHeight: 0 });
   const observationOpenedAtRef = useRef(0);
   const readerTopYRef = useRef(0);
+  const headerHeightRef = useRef(132);
+  const segmentLayoutsRef = useRef({});
+  const lastScrollSavedAtRef = useRef(0);
+  const restoredScrollForCaseRef = useRef(null);
+  const [isCompactHeader, setIsCompactHeader] = useState(false);
+  const [caseHelpOpen, setCaseHelpOpen] = useState(false);
+
+  const activeCaseKeyForScroll = activeCase?.caseNumber || '';
+  useEffect(() => {
+    restoredScrollForCaseRef.current = null;
+    segmentLayoutsRef.current = {};
+    setIsCompactHeader(false);
+    return () => {
+      if (scrollYRef.current > 24 && activeCaseKeyForScroll) {
+        writeCaseScrollY(storyCampaign?.startedAt, activeCaseKeyForScroll, scrollYRef.current);
+      }
+    };
+  }, [activeCaseKeyForScroll, storyCampaign?.startedAt]);
 
   useEffect(() => {
     if (typeof AchievementToastModule?.setAchievementToastPlacement === 'function') {
-      AchievementToastModule.setAchievementToastPlacement({ topOffset: 12, horizontalInset: 98 });
+      AchievementToastModule.setAchievementToastPlacement({
+        topOffset: 12,
+        leftInset: 86,
+        rightInset: 124,
+        horizontalInset: 104,
+      });
     } else if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
       AchievementToastModule.setAchievementToastTopOffset(12);
     }
     return () => {
       if (typeof AchievementToastModule?.setAchievementToastPlacement === 'function') {
-        AchievementToastModule.setAchievementToastPlacement({ topOffset: 58, horizontalInset: 16 });
+        AchievementToastModule.setAchievementToastPlacement({
+          topOffset: 58,
+          leftInset: null,
+          rightInset: null,
+          horizontalInset: 16,
+        });
       } else if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
         AchievementToastModule.setAchievementToastTopOffset(58);
       }
@@ -643,8 +716,9 @@ export default function CaseFileScreen({
     setActiveObservation(null);
     observationScrollAnchorRef.current = null;
     if (!scrollRef.current?.scrollTo) return;
+    const headerClearance = Math.max(72, (headerHeightRef.current || 132) + 14);
     if (target && typeof target === 'object' && typeof target.segmentY === 'number' && Number.isFinite(target.segmentY)) {
-      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - 168);
+      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - headerClearance);
       scrollRef.current.scrollTo({ y: exactY, animated: !reducedMotion });
       return;
     }
@@ -658,6 +732,7 @@ export default function CaseFileScreen({
   const handleToggleToolTip = useCallback((toolId) => {
     triggerSelection();
     lastInnerTapAtRef.current = Date.now();
+    setIsCompactHeader(false);
     setActiveObservation(null);
     observationScrollAnchorRef.current = null;
     setActiveToolTipId((prev) => {
@@ -722,7 +797,17 @@ export default function CaseFileScreen({
     }
     if (typeof y === 'number' && Number.isFinite(y)) {
       scrollYRef.current = y;
+      // Smoothly compact the 4-tool bar into a 34px single-row strip when deep in prose (scrollY > 120)
+      setIsCompactHeader((prev) => {
+        if (!prev && y > 120) return true;
+        if (prev && y < 48) return false;
+        return prev;
+      });
       const now = Date.now();
+      if (activeCaseKeyForScroll && now - lastScrollSavedAtRef.current > 400) {
+        lastScrollSavedAtRef.current = now;
+        writeCaseScrollY(storyCampaign?.startedAt, activeCaseKeyForScroll, y);
+      }
       const withinTapGrace = now - lastInnerTapAtRef.current < 180;
       const withinObsGrace = now - observationOpenedAtRef.current < 550;
       if (withinObsGrace && observationScrollAnchorRef.current !== null) {
@@ -745,22 +830,48 @@ export default function CaseFileScreen({
         tooltipScrollAnchorRef.current = null;
       }
     }
-  }, []);
+  }, [activeCaseKeyForScroll, storyCampaign?.startedAt]);
 
-  const handleBeatRevealed = useCallback(() => {
+  const handleBeatRevealed = useCallback((info) => {
     if (beatScrollTimerRef.current) {
       clearTimeout(beatScrollTimerRef.current);
     }
     beatScrollTimerRef.current = setTimeout(() => {
       beatScrollTimerRef.current = null;
-      if (scrollRef.current?.scrollTo) {
-        scrollRef.current.scrollTo({
-          y: Math.max(0, scrollYRef.current + 135),
-          animated: !reducedMotion,
-        });
+      if (!scrollRef.current?.scrollTo) return;
+      const headerClearance = Math.max(72, (headerHeightRef.current || 132) + 14);
+      const segY = typeof info === 'object' && typeof info?.segmentY === 'number' && Number.isFinite(info.segmentY)
+        ? info.segmentY
+        : null;
+      const targetY = segY !== null
+        ? Math.max(0, readerTopYRef.current + segY - headerClearance)
+        : Math.max(0, scrollYRef.current + 135);
+      scrollRef.current.scrollTo({
+        y: targetY,
+        animated: !reducedMotion,
+      });
+      if (activeCaseKeyForScroll) {
+        writeCaseScrollY(storyCampaign?.startedAt, activeCaseKeyForScroll, targetY);
       }
-    }, 140);
-  }, [reducedMotion]);
+    }, 120);
+  }, [reducedMotion, activeCaseKeyForScroll, storyCampaign?.startedAt]);
+
+  const handleSegmentLayout = useCallback((segKey, y) => {
+    segmentLayoutsRef.current[segKey] = y;
+    // Mid-chapter resume auto-scroll: when returning to a chapter with Choice 1/2 already made,
+    // scroll cleanly to saved Y or directly to the active scene (never stranded at scrollTop = 0!)
+    if (!activeCaseKeyForScroll || restoredScrollForCaseRef.current === activeCaseKeyForScroll) return;
+    const savedY = readCaseScrollYSync(storyCampaign?.startedAt, activeCaseKeyForScroll);
+    const hasMidProgress = segKey === 'middle' || segKey === 'ending';
+    if (!hasMidProgress && savedY <= 0) return;
+    if (!scrollRef.current?.scrollTo) return;
+    const headerClearance = Math.max(72, (headerHeightRef.current || 132) + 14);
+    const targetY = savedY > 40
+      ? savedY
+      : Math.max(0, readerTopYRef.current + (segmentLayoutsRef.current.choice1 ?? y) - headerClearance);
+    restoredScrollForCaseRef.current = activeCaseKeyForScroll;
+    scrollRef.current.scrollTo({ y: targetY, animated: false });
+  }, [activeCaseKeyForScroll, storyCampaign?.startedAt]);
 
   useEffect(() => {
     if (!unlockTarget) {
@@ -2565,6 +2676,14 @@ export default function CaseFileScreen({
     anomalyProgress.total,
   ]);
 
+  const handleFieldInterceptComplete = useCallback(() => {
+    if (!caseNumber) return;
+    const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, {
+      fieldInterceptEarned: true,
+    });
+    if (next) setCasePerks(next);
+  }, [caseNumber, storyCampaign?.startedAt]);
+
   const casePinnedCount = toolDetails.caseFragmentCount || 0;
   const remainingCluesInChapter = anomalyProgress.total > 0
     ? Math.max(0, anomalyProgress.total - anomalyProgress.found)
@@ -2578,8 +2697,9 @@ export default function CaseFileScreen({
     else if (edgeKey === 'stalled') out.push('1 BREACH DELAYED');
     else if (edgeKey === 'barricade_breach') out.push('-2 BARRICADES');
     if (prepKey === 'relay_surge') out.push('RELAY SURGE +2');
+    if (casePerks?.fieldInterceptEarned) out.push('FIELD INTERCEPT · +1 RELAY');
     return out;
-  }, [activeStoryEdge, activeStoryPrep]);
+  }, [activeStoryEdge, activeStoryPrep, casePerks?.fieldInterceptEarned]);
   const chargedToolsCount = useMemo(
     () => TOOL_IDS.filter((id) => (previewLoadout[id] || 0) > 0).length,
     [previewLoadout],
@@ -2724,271 +2844,308 @@ export default function CaseFileScreen({
 
   return (
     <View style={styles.root}>
-      {/* Sticky minimal graphic-novel reading header */}
-      <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
-        <Pressable
-          onPress={onBack}
-          style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.7 }]}
-          accessibilityRole="button"
-          accessibilityLabel={isStoryMode ? "Desk" : "Back"}
-        >
-          <MaterialCommunityIcons name="chevron-left" size={20} color={COLORS.offWhite} />
-          <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
-        </Pressable>
-
-        <Text style={styles.topIssueLabel} numberOfLines={1}>{caseDisplayCode}</Text>
-
-        {anomalyProgress.total > 0 ? (
-          <View
-            style={[
-              styles.clueCounterPill,
-              anomalyProgress.found >= anomalyProgress.total && styles.clueCounterPillDone,
-            ]}
+      {/* Dynamically measured sticky reading header + dock -> exact scroll clearance (headerHeight + 14) */}
+      <View
+        onLayout={(e) => {
+          const h = e?.nativeEvent?.layout?.height;
+          if (typeof h === 'number' && Number.isFinite(h) && h > 0) {
+            headerHeightRef.current = h;
+          }
+        }}
+      >
+        <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
+          <Pressable
+            onPress={onBack}
+            style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+            accessibilityLabel={isStoryMode ? "Desk" : "Back"}
           >
-            <Text
-              style={[
-                styles.clueCounterText,
-                anomalyProgress.found >= anomalyProgress.total && styles.clueCounterTextDone,
-              ]}
-            >
-              ◆ {anomalyProgress.found}/{anomalyProgress.total}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.topRightSpacer} />
-        )}
-      </View>
+            <MaterialCommunityIcons name="chevron-left" size={20} color={COLORS.offWhite} />
+            <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
+          </Pressable>
 
-      {/* Fixed-height solid-scrim sticky dock beneath header (Investigation Strip on 001A Scene 1 -> 4-Tool Dock once micro-map solves, 0px shift!) */}
-      {showUnderMapStrip ? (
-        <View style={styles.underMapStrip} testID="undermap-ready-strip">
-          {showS03InvestigationStrip ? (
-            <View testID="s03-investigation-strip">
-              <View style={styles.underMapStripRow}>
-                <View style={styles.underMapToolRow}>
-                  {[
-                    { key: 'symbol', label: 'SYMBOL', toolId: 'bridge', color: TOOL_META.bridge.color },
-                    { key: 'place', label: 'PLACE', toolId: 'clear', color: TOOL_META.clear.color },
-                    { key: 'person', label: 'PERSON', toolId: 'freeze', color: TOOL_META.freeze.color },
-                    { key: 'phenomenon', label: 'PHENOMENON', toolId: 'purge', color: TOOL_META.purge.color },
-                  ].map((slot) => {
-                    const lit = (previewLoadout[slot.toolId] || 0) > 0;
-                    return (
-                      <View
-                        key={slot.key}
-                        testID={`s03-clue-dot-${slot.key}`}
-                        style={[
-                          styles.underMapToolChip,
-                          { borderColor: lit ? `${slot.color}88` : `${slot.color}30` },
-                          !lit && { opacity: 0.78 },
-                          lit && { backgroundColor: `${slot.color}1E` },
-                        ]}
-                      >
-                        <View style={styles.underMapToolTopRow}>
-                          <View
-                            style={[
-                              styles.s03ClueDot,
-                              { backgroundColor: slot.color, opacity: lit ? 1 : 0.45 },
-                            ]}
-                          />
-                          {lit ? (
-                            <MaterialCommunityIcons name="check" size={13} color={slot.color} />
-                          ) : null}
-                        </View>
-                        <Text
-                          style={[
-                            styles.underMapToolLabel,
-                            lit && { color: slot.color },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {slot.label}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-              <View style={styles.underMapStatusRowFixed}>
-                <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
-                  {`INVESTIGATE THE SCENE · TAP UNDERLINED CLUES (${anomalyProgress.found}/${Math.max(anomalyProgress.total || 0, 4)})`}
+          <Text style={styles.topIssueLabel} numberOfLines={1}>{caseDisplayCode}</Text>
+
+          <View style={styles.topRightGroup}>
+            {anomalyProgress.total > 0 ? (
+              <View
+                style={[
+                  styles.clueCounterPill,
+                  anomalyProgress.found >= anomalyProgress.total && styles.clueCounterPillDone,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.clueCounterText,
+                    anomalyProgress.found >= anomalyProgress.total && styles.clueCounterTextDone,
+                  ]}
+                >
+                  ◆ {anomalyProgress.found}/{anomalyProgress.total}
                 </Text>
               </View>
-            </View>
-          ) : showToolPills ? (
-            <View style={styles.underMapStripRow}>
-              <View style={styles.underMapToolRow}>
+            ) : null}
+            {isStoryMode && hasBranchingNarrative && !isCaseSolved ? (
+              <Pressable
+                testID="casefile-help-btn"
+                onPress={() => {
+                  triggerSelection();
+                  setActiveObservation(null);
+                  setActiveToolTipId(null);
+                  setCaseHelpOpen(true);
+                }}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                style={({ pressed }) => [styles.caseHelpBtn, pressed && { opacity: 0.72 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Tactical Legend"
+              >
+                <Text style={styles.caseHelpBtnText}>?</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Solid-scrim sticky dock beneath header: clean 36px S03 Investigation Ribbon -> 4-Tool Dock (compacting to 34px on deep scroll) */}
+        {showUnderMapStrip ? (
+          <View
+            style={[
+              styles.underMapStrip,
+              showToolPills && isCompactHeader && !activeToolTipId && styles.underMapStripCompact,
+            ]}
+            testID="undermap-ready-strip"
+          >
+            {showS03InvestigationStrip ? (
+              <View style={styles.s03RibbonRow} testID="s03-investigation-strip">
+                <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
+                  {anomalyProgress.found === 0
+                    ? `INVESTIGATE THE SCENE · TAP UNDERLINED CLUES (0/${Math.max(anomalyProgress.total || 0, 4)})`
+                    : `INVESTIGATE · ${anomalyProgress.found}/${Math.max(anomalyProgress.total || 0, 4)} CLUES PINNED`}
+                </Text>
+                {anomalyProgress.found > 0 ? (
+                  <View style={styles.s03InlineDotsRow} testID="s03-inline-clue-dots">
+                    {[
+                      { key: 'symbol', toolId: 'bridge', color: TOOL_META.bridge.color },
+                      { key: 'place', toolId: 'clear', color: TOOL_META.clear.color },
+                      { key: 'person', toolId: 'freeze', color: TOOL_META.freeze.color },
+                      { key: 'phenomenon', toolId: 'purge', color: TOOL_META.purge.color },
+                    ].map((slot) => {
+                      const lit = (previewLoadout[slot.toolId] || 0) > 0;
+                      return (
+                        <View
+                          key={slot.key}
+                          testID={`s03-clue-dot-${slot.key}`}
+                          style={[
+                            styles.s03ClueDot,
+                            {
+                              backgroundColor: slot.color,
+                              opacity: lit ? 1 : 0.25,
+                              borderWidth: lit ? 1 : 0,
+                              borderColor: '#FFFFFF',
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+            ) : showToolPills && isCompactHeader && !activeToolTipId ? (
+              <View style={styles.compactToolRow} testID="compact-tool-strip">
                 {TOOL_IDS.map((toolId) => {
                   const meta = TOOL_META[toolId];
                   const count = previewLoadout[toolId] || 0;
                   const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
                   const active = count > 0;
-                  const selected = activeToolTipId === toolId;
-                  const hasDailyBoost = dailyBoostedToolId === toolId;
-                  const pulseScale = pillPulseAnimsRef.current[toolId];
                   return (
-                    <Animated.View
+                    <Pressable
                       key={toolId}
-                      style={[
-                        styles.underMapToolAnimWrap,
-                        pulseScale && { transform: [{ scale: pulseScale }] },
+                      testID={`tool-pill-${toolId}`}
+                      onPress={() => handleToggleToolTip(toolId)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}`}
+                      style={({ pressed }) => [
+                        styles.compactToolChip,
+                        { borderColor: active ? `${meta.color}77` : `${meta.color}28` },
+                        active && { backgroundColor: `${meta.color}1C` },
+                        !active && { opacity: 0.72 },
+                        pressed && { opacity: 0.78 },
                       ]}
                     >
-                      <Pressable
-                        testID={`tool-pill-${toolId}`}
-                        onPress={() => handleToggleToolTip(toolId)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}${hasDailyBoost ? ' including +1 Daily Drift bonus' : ''}`}
-                        accessibilityState={{ selected }}
-                        style={({ pressed }) => [
-                          styles.underMapToolChip,
-                          { borderColor: active ? `${meta.color}77` : `${meta.color}30` },
-                          !active && { opacity: 0.78 },
-                          active && {
-                            backgroundColor: `${meta.color}1E`,
-                          },
-                          selected && {
-                            opacity: 1,
-                            borderColor: meta.color,
-                            backgroundColor: `${meta.color}2E`,
-                          },
-                          pressed && { opacity: 0.78 },
-                        ]}
-                      >
-                        <View style={styles.underMapToolTopRow}>
-                          <View
-                            style={[
-                              styles.underMapToolDot,
-                              { backgroundColor: meta.color, opacity: active ? 1 : 0.7 },
-                            ]}
-                          />
-                          <MaterialCommunityIcons
-                            name={meta.icon}
-                            size={13}
-                            color={meta.color}
-                            style={!active && styles.underMapToolIconDim}
-                          />
-                          <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
-                            <Text
-                              style={[
-                                styles.underMapToolCount,
-                                active ? { color: meta.color } : styles.underMapToolCountDim,
-                              ]}
-                            >
-                              {count}
-                            </Text>
-                            <Text style={styles.underMapToolCap}>/{cap}</Text>
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.underMapToolLabel,
-                            active && { color: meta.color },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {hasDailyBoost ? `${meta.label} +1D` : meta.label}
-                        </Text>
-                        <Text
-                          testID={`tool-pill-cat-${toolId}`}
-                          style={styles.underMapToolCat}
-                          numberOfLines={1}
-                        >
-                          {TOOL_CATEGORY_SHORT[toolId]}
-                        </Text>
-                      </Pressable>
-                    </Animated.View>
+                      <MaterialCommunityIcons name={meta.icon} size={12} color={meta.color} />
+                      <Text style={[styles.compactToolLabel, active && { color: meta.color }]} numberOfLines={1}>
+                        {meta.label.slice(0, 3)} {count}/{cap}
+                      </Text>
+                    </Pressable>
                   );
                 })}
               </View>
-            </View>
-          ) : null}
-
-          {/* Status caption / banked-perks slot beneath always-mounted 44px tool pills -> ZERO vertical prose jump! */}
-          {showToolPills ? (
-            <View style={styles.underMapStatusRowFixed}>
-              {(isFullDossierFound || toolDetails.fullDossierBonusLabel || bankedNonToolPerks.length > 0) ? (
-                <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
-                  {(isFullDossierFound || toolDetails.fullDossierBonusLabel) ? (
-                    <View style={styles.storyBankedPerkPillGold}>
-                      <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-bonus-hint" numberOfLines={1}>
-                        {`✦ ${toolDetails.fullDossierBonusLabel || 'FULL DOSSIER · +1 BONUS RELAY'}`}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {bankedNonToolPerks.map((perk) => (
-                    <View key={perk} style={styles.storyBankedPerkPill}>
-                      <Text style={styles.storyBankedPerkText} numberOfLines={1}>✦ {perk}</Text>
-                    </View>
-                  ))}
-                  {dailyBonus > 0 ? (
-                    <View style={styles.storyBankedPerkPillGold}>
-                      <Text style={styles.storyBankedPerkTextGold} testID="casefile-daily-bonus-hint" numberOfLines={1}>
-                        {`✦ ${toolDetails.dailyBonusLabel || 'DAILY +1 PURGE'}`}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {!(isFullDossierFound || toolDetails.fullDossierBonusLabel) && chargedToolsCount >= 4 ? (
-                    canDescend && remainingCluesInChapter > 0 ? (
-                      <View style={styles.storyBankedPerkPillGold}>
-                        <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
-                          {`${remainingCluesInChapter} MORE → +1 RELAY`}
-                        </Text>
-                      </View>
-                    ) : !canDescend && remainingCluesInChapter === 0 ? (
-                      <View style={styles.storyBankedPerkPill}>
-                        <Text style={styles.storyBankedPerkText} testID="scene-clues-pinned-hint" numberOfLines={1}>
-                          ✓ SCENE CLUES PINNED · MORE AHEAD
-                        </Text>
-                      </View>
-                    ) : !canDescend ? (
-                      <View style={styles.storyBankedPerkPillGold}>
-                        <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
-                          FULL DOSSIER → +1 RELAY
-                        </Text>
-                      </View>
-                    ) : null
-                  ) : null}
+            ) : showToolPills ? (
+              <View style={styles.underMapStripRow}>
+                <View style={styles.underMapToolRow}>
+                  {TOOL_IDS.map((toolId) => {
+                    const meta = TOOL_META[toolId];
+                    const count = previewLoadout[toolId] || 0;
+                    const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
+                    const active = count > 0;
+                    const selected = activeToolTipId === toolId;
+                    const hasDailyBoost = dailyBoostedToolId === toolId;
+                    const pulseScale = pillPulseAnimsRef.current[toolId];
+                    return (
+                      <Animated.View
+                        key={toolId}
+                        style={[
+                          styles.underMapToolAnimWrap,
+                          pulseScale && { transform: [{ scale: pulseScale }] },
+                        ]}
+                      >
+                        <Pressable
+                          testID={`tool-pill-${toolId}`}
+                          onPress={() => handleToggleToolTip(toolId)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}${hasDailyBoost ? ' including +1 Daily Drift bonus' : ''}`}
+                          accessibilityState={{ selected }}
+                          style={({ pressed }) => [
+                            styles.underMapToolChip,
+                            { borderColor: active ? `${meta.color}77` : `${meta.color}30` },
+                            !active && { opacity: 0.78 },
+                            active && {
+                              backgroundColor: `${meta.color}1E`,
+                            },
+                            selected && {
+                              opacity: 1,
+                              borderColor: meta.color,
+                              backgroundColor: `${meta.color}2E`,
+                            },
+                            pressed && { opacity: 0.78 },
+                          ]}
+                        >
+                          <View style={styles.underMapToolTopRow}>
+                            <View
+                              style={[
+                                styles.underMapToolDot,
+                                { backgroundColor: meta.color, opacity: active ? 1 : 0.7 },
+                              ]}
+                            />
+                            <MaterialCommunityIcons
+                              name={meta.icon}
+                              size={13}
+                              color={meta.color}
+                              style={!active && styles.underMapToolIconDim}
+                            />
+                            <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
+                              <Text
+                                style={[
+                                  styles.underMapToolCount,
+                                  active ? { color: meta.color } : styles.underMapToolCountDim,
+                                ]}
+                              >
+                                {count}
+                              </Text>
+                              <Text style={styles.underMapToolCap}>/{cap}</Text>
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.underMapToolLabel,
+                              active && { color: meta.color },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {hasDailyBoost ? `${meta.label} +1D` : meta.label}
+                          </Text>
+                          <Text
+                            testID={`tool-pill-cat-${toolId}`}
+                            style={styles.underMapToolCat}
+                            numberOfLines={1}
+                          >
+                            {TOOL_CATEGORY_SHORT[toolId]}
+                          </Text>
+                        </Pressable>
+                      </Animated.View>
+                    );
+                  })}
                 </View>
-              ) : chargedToolsCount >= 4 ? (
-                canDescend && remainingCluesInChapter > 0 ? (
-                  <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
-                    {`✦ ${remainingCluesInChapter} MORE → +1 RELAY`}
+              </View>
+            ) : null}
+
+            {/* Status caption / banked-perks slot beneath expanded 48px tool pills (hidden when compacted to 34px) */}
+            {showToolPills && (!isCompactHeader || activeToolTipId) ? (
+              <View style={styles.underMapStatusRowFixed}>
+                {(isFullDossierFound || toolDetails.fullDossierBonusLabel || bankedNonToolPerks.length > 0) ? (
+                  <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
+                    {(isFullDossierFound || toolDetails.fullDossierBonusLabel) ? (
+                      <View style={styles.storyBankedPerkPillGold}>
+                        <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-bonus-hint" numberOfLines={1}>
+                          FULL DOSSIER · +1 RELAY ✓
+                        </Text>
+                      </View>
+                    ) : null}
+                    {bankedNonToolPerks.map((perk) => (
+                      <View key={perk} style={styles.storyBankedPerkPill}>
+                        <Text style={styles.storyBankedPerkText} numberOfLines={1}>✦ {perk}</Text>
+                      </View>
+                    ))}
+                    {dailyBonus > 0 ? (
+                      <View style={styles.storyBankedPerkPillGold}>
+                        <Text style={styles.storyBankedPerkTextGold} testID="casefile-daily-bonus-hint" numberOfLines={1}>
+                          {`✦ ${toolDetails.dailyBonusLabel || 'DAILY +1 PURGE'}`}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {!(isFullDossierFound || toolDetails.fullDossierBonusLabel) && chargedToolsCount >= 4 ? (
+                      remainingCluesInChapter > 0 ? (
+                        <View style={styles.storyBankedPerkPillGold}>
+                          <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
+                            {`${remainingCluesInChapter} MORE → +1 RELAY`}
+                          </Text>
+                        </View>
+                      ) : !canDescend ? (
+                        <View style={styles.storyBankedPerkPill}>
+                          <Text style={styles.storyBankedPerkText} testID="scene-clues-pinned-hint" numberOfLines={1}>
+                            ✓ SCENE CLUES PINNED · MORE AHEAD
+                          </Text>
+                        </View>
+                      ) : null
+                    ) : null}
+                  </View>
+                ) : chargedToolsCount >= 4 ? (
+                  remainingCluesInChapter > 0 ? (
+                    <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
+                      {`✦ ${remainingCluesInChapter} MORE → +1 RELAY`}
+                    </Text>
+                  ) : !canDescend ? (
+                    <Text style={styles.underMapTeaserText} testID="scene-clues-pinned-hint" numberOfLines={1}>
+                      ✓ SCENE CLUES PINNED · MORE AHEAD
+                    </Text>
+                  ) : (
+                    <Text style={styles.underMapDailyStatusText} testID="full-dossier-bonus-hint" numberOfLines={1}>
+                      ✦ FULL DOSSIER · +1 RELAY ✓
+                    </Text>
+                  )
+                ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (
+                  <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
+                    Tap underlined clues to charge your 4 grid tools
                   </Text>
-                ) : !canDescend && remainingCluesInChapter === 0 ? (
-                  <Text style={styles.underMapTeaserText} testID="scene-clues-pinned-hint" numberOfLines={1}>
-                    ✓ SCENE CLUES PINNED · MORE AHEAD
+                ) : showFirstPinContext ? (
+                  <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={1}>
+                    Tap any tool pill to preview
+                  </Text>
+                ) : showToolTeaser ? (
+                  <Text style={styles.underMapTeaserText} numberOfLines={1}>
+                    {chargedToolsCount > 0
+                      ? '✦ Tools ready for The Under\u2011Map · tap to preview'
+                      : 'Tap any tool pill to preview'}
+                  </Text>
+                ) : dailyBonus > 0 ? (
+                  <Text style={styles.underMapDailyStatusText} testID="casefile-daily-bonus-hint" numberOfLines={1}>
+                    {`✦ ${toolDetails.dailyBonusLabel || 'DAILY DRIFT · +1 PURGE'} BANKED`}
                   </Text>
                 ) : (
-                  <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
-                    ✦ FULL DOSSIER → +1 RELAY
+                  <Text style={styles.underMapIdleStatusText} numberOfLines={1}>
+                    Tap any tool pill to preview
                   </Text>
-                )
-              ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (
-                <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
-                  Tap underlined clues to charge your 4 grid tools
-                </Text>
-              ) : showFirstPinContext ? (
-                <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={1}>
-                  Tap any tool pill to preview
-                </Text>
-              ) : showToolTeaser ? (
-                <Text style={styles.underMapTeaserText} numberOfLines={1}>
-                  {chargedToolsCount > 0
-                    ? '✦ Tools ready for The Under\u2011Map · tap to preview'
-                    : 'Tap any tool pill to preview'}
-                </Text>
-              ) : dailyBonus > 0 ? (
-                <Text style={styles.underMapDailyStatusText} testID="casefile-daily-bonus-hint" numberOfLines={1}>
-                  {`✦ ${toolDetails.dailyBonusLabel || 'DAILY DRIFT · +1 PURGE'} BANKED`}
-                </Text>
-              ) : (
-                <Text style={styles.underMapIdleStatusText} numberOfLines={1}>
-                  Tap any tool pill to preview
-                </Text>
-              )}
-            </View>
-          ) : null}
+                )}
+              </View>
+            ) : null}
 
           {/* Floating tool preview popover overlay — NEVER shifts ScrollView height! */}
           {activeTooltipCopy ? (
@@ -3022,8 +3179,9 @@ export default function CaseFileScreen({
               </Text>
             </View>
           ) : null}
-        </View>
-      ) : null}
+          </View>
+        ) : null}
+      </View>
 
       <Animated.View
         style={[
@@ -3270,6 +3428,11 @@ export default function CaseFileScreen({
               onJumpToUncollectedClue={handleJumpToUncollectedClue}
               mappedEchoTruths={visibleEchoes}
               history={caseHistory}
+              currentTools={previewLoadout}
+              chapterTitle={activeCase?.title || ''}
+              fieldInterceptSolved={Boolean(casePerks?.fieldInterceptEarned)}
+              onFieldInterceptComplete={handleFieldInterceptComplete}
+              onSegmentLayout={handleSegmentLayout}
             />
           </View>
         ) : narrativePages.length > 0 && (
@@ -3377,7 +3540,7 @@ export default function CaseFileScreen({
                 if (!chosen) return null;
                 const grantedToolId = toolDetails.deductionBonusGrantedTool || activeDeduction.bonusTool || 'bridge';
                 const bonusMeta = TOOL_META[grantedToolId] || TOOL_META.bridge;
-                const edgeChoices = ['bridge', 'freeze', 'purge'];
+                const edgeChoices = ['bridge', 'clear', 'freeze', 'purge'];
                 return (
                   <View
                     testID="deduce-result-banner"
@@ -3560,6 +3723,65 @@ export default function CaseFileScreen({
 
       {/* One-time teaching card: The Other Reader, at the first subverted verdict. */}
       <FieldNoteCard note={fieldNote} visible={!!fieldNote} onDismiss={() => setFieldNote(null)} reducedMotion={reducedMotion} />
+
+      {/* Quick-reference Tactical Legend modal opened from header ? button during prose */}
+      {caseHelpOpen ? (
+        <View style={[StyleSheet.absoluteFill, styles.caseHelpOverlay]} testID="casefile-help-modal">
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setCaseHelpOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss Tactical Legend"
+          />
+          <View style={styles.caseHelpCard}>
+            <View style={styles.caseHelpHeaderRow}>
+              <Text style={styles.caseHelpKicker}>TACTICAL LEGEND · FIELD BRIEF</Text>
+              <Pressable
+                onPress={() => setCaseHelpOpen(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={({ pressed }) => [styles.caseHelpCloseBtn, pressed && { opacity: 0.72 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close Tactical Legend"
+              >
+                <MaterialCommunityIcons name="close" size={18} color={COLORS.offWhite} />
+              </Pressable>
+            </View>
+            <Text style={styles.caseHelpBody}>
+              Tap underlined clues in prose to arm your 4 grid tools before descending into The Under{'\u2011'}Map.
+            </Text>
+            <View style={styles.caseHelpToolList}>
+              {[
+                { id: 'bridge', cat: 'SYMBOL', desc: 'Crosses one locked line over another.' },
+                { id: 'clear', cat: 'PLACE', desc: 'Shatters a stone barricade tile.' },
+                { id: 'freeze', cat: 'PERSON', desc: 'Halts Crimson Drift 1 lock (1-lock cooldown).' },
+                { id: 'purge', cat: 'PHENOMENON', desc: 'Rescues a claimed landmark or wipes ink.' },
+              ].map((row) => {
+                const meta = TOOL_META[row.id];
+                return (
+                  <View key={row.id} style={styles.caseHelpToolRow}>
+                    <MaterialCommunityIcons name={meta.icon} size={15} color={meta.color} />
+                    <Text style={styles.caseHelpToolText}>
+                      <Text style={{ color: meta.color, fontFamily: FONTS.monoBold }}>{meta.label}</Text>
+                      {` (${row.cat}): ${row.desc}`}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+            <Text style={styles.caseHelpFooter}>
+              ★ Gold: 0 Claims · 0 Undos  ·  ✦ Par: ≤ Par Tools  ·  9+ tile paths on 6×6/7×7 add +1 Drift surge.
+            </Text>
+            <Pressable
+              onPress={() => setCaseHelpOpen(false)}
+              style={({ pressed }) => [styles.caseHelpDoneBtn, pressed && { opacity: 0.8 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Got It"
+            >
+              <Text style={styles.caseHelpDoneText}>Got It</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -3692,6 +3914,148 @@ const styles = StyleSheet.create({
   deduceOptionList: {
     gap: 8,
   },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  caseHelpBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(241, 197, 114, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.45)',
+  },
+  caseHelpBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 13,
+    color: COLORS.amberLight,
+  },
+  s03RibbonRow: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 8,
+  },
+  s03InlineDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  underMapStripCompact: {
+    paddingVertical: 4,
+  },
+  compactToolRow: {
+    height: 34,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 2,
+  },
+  compactToolChip: {
+    flex: 1,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  compactToolLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.35,
+    color: COLORS.textSecondary,
+  },
+  caseHelpOverlay: {
+    zIndex: 120,
+    backgroundColor: 'rgba(7, 8, 13, 0.82)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  caseHelpCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#131622',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(241, 197, 114, 0.55)',
+    padding: 18,
+    gap: 12,
+  },
+  caseHelpHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  caseHelpKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.5,
+    color: COLORS.amberLight,
+  },
+  caseHelpCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  caseHelpBody: {
+    fontFamily: FONTS.primary,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#E2E8F0',
+  },
+  caseHelpToolList: {
+    gap: 8,
+  },
+  caseHelpToolRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  caseHelpToolText: {
+    flex: 1,
+    fontFamily: FONTS.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#CBD5E1',
+  },
+  caseHelpFooter: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    lineHeight: 15,
+    color: COLORS.amberLight,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(245, 230, 205, 0.14)',
+  },
+  caseHelpDoneBtn: {
+    minHeight: 44,
+    borderRadius: 10,
+    backgroundColor: COLORS.amberLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  caseHelpDoneText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    letterSpacing: 1,
+    color: '#12101A',
+    textTransform: 'uppercase',
+  },
   s03ClueDot: {
     width: 8,
     height: 8,
@@ -3713,10 +4077,12 @@ const styles = StyleSheet.create({
   },
   deduceEdgeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   deduceEdgePill: {
-    flex: 1,
+    flexBasis: '47%',
+    flexGrow: 1,
     minHeight: 44,
     borderRadius: 10,
     borderWidth: 1,

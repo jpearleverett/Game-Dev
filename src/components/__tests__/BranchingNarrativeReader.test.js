@@ -453,9 +453,16 @@ describe('BranchingNarrativeReader', () => {
       firstBtn.props.onPress();
     });
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'barricade_breach');
-    // Recycled Case 001A 3x3 tutorial MUST NEVER appear inside Case 001B+!
-    expect(partBTree.root.findAllByProps({ testID: 'part-b-seam-check' })).toHaveLength(0);
+    // Case 001B Scene II mounts a chapter-bespoke Field Intercept (NEVER Case 001A's Cold Wax / Silver Ink!)
+    const interceptNode = partBTree.root.findByProps({ testID: 'field-intercept-map' });
+    expect(interceptNode).toBeTruthy();
     expect(partBTree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
+    const interceptText = interceptNode.findAllByType(Text)
+      .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
+      .join(' ');
+    expect(interceptText).not.toContain('Cold Wax');
+    expect(interceptText).not.toContain('Silver Ink');
+    expect(interceptText).toMatch(/\+1 signal relay/i);
 
     // Part B Choice 2 displays fresh Wave 7 prep badges (RELAY SURGE (+2), +1 FREEZE, +1 PURGE)
     const textsB2 = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));

@@ -512,6 +512,31 @@ describe('StoryGenerationService path-scoped context', () => {
       'Ray crouched behind the beer taps and mahogany counter where cold keg foam beaded along the cellar hatch seam.',
     );
     expect(cellarHatchBeat.locationKey).toBe('tullys_bar');
+
+    // Wave 18: Top-18% headroom + MANDATORY COMPOSITION spatial cue + Previous scene timestamp continuity anchor
+    const spatialBeat = withCoherentLocationDirective(
+      { locationKey: 'tullys_bar', caption: '7:22 AM, CELLAR HATCH', lighting: 'dim amber tungsten' },
+      { spatialCue: 'stairs sloping DOWN into a dark cellar/basement' },
+    );
+    expect(spatialBeat.lighting).toContain('cleanly below the top 18% of the frame');
+    expect(spatialBeat.lighting).toContain('MANDATORY COMPOSITION: stairs sloping DOWN into a dark cellar/basement.');
+
+    const anchorWave18 = storyGenerationService._buildContinuityAnchorSection(
+      {
+        caseNumber: '001B',
+        subchapter: 2,
+        previousChapters: [
+          {
+            caseNumber: '001A',
+            narrative: 'Ray opened the hatch to see narrow stairs sloping down into a dark cellar below the bar at 5:49 PM.',
+            branchingNarrative: { opening: { visualBeat: { caption: "5:49 PM, TULLY'S BAR" } } },
+          },
+        ],
+      },
+      1,
+    );
+    expect(anchorWave18).toContain('Previous scene timestamp: 5:49 PM');
+    expect(anchorWave18).toContain('MANDATORY COMPOSITION (spatial continuity): Preserve stairs sloping DOWN into a dark cellar/basement');
   });
 });
 

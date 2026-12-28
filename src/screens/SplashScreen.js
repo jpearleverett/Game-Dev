@@ -82,8 +82,8 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
         pointerEvents="none"
       />
       <LinearGradient
-        colors={['rgba(7,5,4,0.72)', 'rgba(7,5,4,0.10)', 'rgba(7,5,4,0.08)', 'rgba(7,5,4,0.82)']}
-        locations={[0, 0.28, 0.62, 1]}
+        colors={['rgba(7,5,4,0.82)', 'rgba(7,5,4,0.18)', 'rgba(7,5,4,0.20)', 'rgba(7,5,4,0.90)']}
+        locations={[0, 0.26, 0.60, 1]}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />

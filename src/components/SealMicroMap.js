@@ -18,42 +18,70 @@ import * as haptics from '../utils/haptics';
 const GRID_SIZE = 3;
 const CELL_SIZE = 72;
 const BOARD_PX = GRID_SIZE * CELL_SIZE; // 216x216px
-const START_KEY = '0,1';
-const END_KEY = '2,2';
-const BARRICADE_KEYS = new Set(['0,2', '1,0']);
-const SPARK_KEY = '2,0';
-const SPARK_TARGET_KEY = '2,1';
+const DEFAULT_START = { r: 0, c: 1, label: 'Cold Wax', glyph: 'A' };
+const DEFAULT_END = { r: 2, c: 2, label: 'Silver Ink', glyph: 'A' };
+const DEFAULT_BARRICADES = [{ r: 0, c: 2 }, { r: 1, c: 0 }];
+const DEFAULT_BREACH = { r: 2, c: 0 };
+const DEFAULT_THREATS = [{ r: 2, c: 1, step: 1 }, { r: 2, c: 2, step: 2 }];
 
 const cellKey = (r, c) => `${r},${c}`;
 const isAdjacent = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
-const isEndpointKey = (k) => k === START_KEY || k === END_KEY;
 
-function isCompletePath(path) {
-  if (!Array.isArray(path) || path.length < 3) return false;
-  const first = cellKey(path[0][0], path[0][1]);
-  const last = cellKey(path[path.length - 1][0], path[path.length - 1][1]);
-  return (first === START_KEY && last === END_KEY) || (first === END_KEY && last === START_KEY);
+function resolveArrowIcon(breach, target) {
+  const dr = target.r - breach.r;
+  const dc = target.c - breach.c;
+  if (dc > 0) return 'arrow-right-bold';
+  if (dc < 0) return 'arrow-left-bold';
+  if (dr > 0) return 'arrow-down-bold';
+  return 'arrow-up-bold';
 }
 
 /**
- * First-90-second inline 3x3 ink-trace calibration micro-board for Case 001A Scene 2.
- * Non-blocking, diegetic noir (zero premature jargon):
- *  - Pair A: Cold Wax at (0,1) -> Silver Ink at (2,2)
- *  - Sealed barricades at (0,2) and (1,0)
- *  - Pulsing Crimson Spark at (2,0) aiming East [1 ->] into (2,1)
- *  - Natural 3-step path (0,1) -> (1,1) -> (2,1) -> (2,2) literally steps across (2,1) to wall off the red creep!
- *  - Layered strictly so the neon trail (zIndex 1) sits BEHIND solid opaque endpoint badges (zIndex 2)
- *  - Supports BOTH smooth web pointer drag (elementFromPoint + rect fallback) / PanResponder AND tap-to-step
+ * Inline 3x3 ink-trace micro-board:
+ * - Case 001A Scene 1 (default): Cold Wax -> Silver Ink 45-second hook
+ * - Case 001B+ Scene 2 (interceptPuzzle prop): chapter-bespoke Field Intercept awarding +1 SIGNAL RELAY
  */
 export default function SealMicroMap({
   reducedMotion = false,
   onComplete = null,
   onSkip = null,
+  interceptPuzzle = null,
+  initialSolved = false,
 }) {
   const audio = useAudioOptional?.();
+  const isIntercept = Boolean(interceptPuzzle);
+  const startAnchor = interceptPuzzle?.anchors?.start || DEFAULT_START;
+  const endAnchor = interceptPuzzle?.anchors?.end || DEFAULT_END;
+  const startKey = cellKey(startAnchor.r, startAnchor.c);
+  const endKey = cellKey(endAnchor.r, endAnchor.c);
+  const startLabel = startAnchor.label || 'Cold Wax';
+  const endLabel = endAnchor.label || 'Silver Ink';
+  const anchorGlyph = startAnchor.glyph || 'A';
+  const breachCell = interceptPuzzle?.breach || DEFAULT_BREACH;
+  const sparkKey = cellKey(breachCell.r, breachCell.c);
+  const threat1 = interceptPuzzle?.threatCells?.[0] || DEFAULT_THREATS[0];
+  const threat2 = interceptPuzzle?.threatCells?.[1] || DEFAULT_THREATS[1];
+  const sparkTargetKey = cellKey(threat1.r, threat1.c);
+  const sparkStep2Key = threat2 ? cellKey(threat2.r, threat2.c) : endKey;
+  const sparkArrowIcon = resolveArrowIcon(breachCell, threat1);
+  const barricadeKeys = useMemo(() => {
+    const list = Array.isArray(interceptPuzzle?.barricades) && interceptPuzzle.barricades.length > 0
+      ? interceptPuzzle.barricades
+      : DEFAULT_BARRICADES;
+    return new Set(list.map((b) => cellKey(b.r, b.c)));
+  }, [interceptPuzzle]);
+
+  const isEndpointKey = useCallback((k) => k === startKey || k === endKey, [startKey, endKey]);
+  const isCompletePath = useCallback((p) => {
+    if (!Array.isArray(p) || p.length < 3) return false;
+    const first = cellKey(p[0][0], p[0][1]);
+    const last = cellKey(p[p.length - 1][0], p[p.length - 1][1]);
+    return (first === startKey && last === endKey) || (first === endKey && last === startKey);
+  }, [startKey, endKey]);
+
   const [path, setPath] = useState([]);
-  const [solved, setSolved] = useState(false);
-  const [blockedCreep, setBlockedCreep] = useState(false);
+  const [solved, setSolved] = useState(Boolean(initialSolved));
+  const [blockedCreep, setBlockedCreep] = useState(Boolean(initialSolved));
   const [crimsonSlipped, setCrimsonSlipped] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [hint, setHint] = useState('');
@@ -101,9 +129,9 @@ export default function SealMicroMap({
   }, [solved, reducedMotion, sparkPulseAnim]);
 
   const triggerSolved = useCallback((finalPath) => {
-    const crossedTarget = finalPath.some(([r, c]) => cellKey(r, c) === SPARK_TARGET_KEY);
+    const crossedTarget = finalPath.some(([r, c]) => cellKey(r, c) === sparkTargetKey);
     if (!crossedTarget) {
-      // Honest mechanical teaching: bypassing tile 1 lets Crimson Drift surge into (2,1)!
+      // Honest mechanical teaching: bypassing tile 1 lets Crimson Drift surge into threat1!
       setPath(finalPath);
       setCrimsonSlipped(true);
       setHint('Crimson Drift slipped through tile 1! Drag across 1 to wall it off.');
@@ -168,7 +196,7 @@ export default function SealMicroMap({
       shimmerAnim.setValue(0.32);
       lockScaleAnim.setValue(1);
     }
-  }, [audio, onComplete, reducedMotion, shimmerAnim, lockScaleAnim]);
+  }, [audio, onComplete, reducedMotion, shimmerAnim, lockScaleAnim, sparkTargetKey]);
 
   useEffect(() => () => {
     if (slipResetTimerRef.current) {
@@ -185,17 +213,17 @@ export default function SealMicroMap({
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
 
     const k = cellKey(r, c);
-    if (BARRICADE_KEYS.has(k)) {
+    if (barricadeKeys.has(k)) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('Blocked alley. Route through the center toward the [1 ->] tile.');
+        setHint('Blocked alley. Route around the seal across tile 1.');
       }
       return;
     }
-    if (k === SPARK_KEY) {
+    if (k === sparkKey) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('Crimson Drift spreads east. Trace through the [1 ->] tile to cut it off.');
+        setHint('Crimson Drift surges from here. Trace across tile 1 to cut it off.');
       }
       return;
     }
@@ -211,16 +239,16 @@ export default function SealMicroMap({
         setHint('');
         return;
       }
-      // Forgiving starter: tapping an open tile right beside (0,1) anchors from (0,1)
-      if (!fromDrag && isAdjacent([0, 1], [r, c])) {
+      // Forgiving starter: tapping an open tile right beside startAnchor anchors from startAnchor
+      if (!fromDrag && isAdjacent([startAnchor.r, startAnchor.c], [r, c])) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
         audio?.playSelect?.();
-        setPath([[0, 1], [r, c]]);
+        setPath([[startAnchor.r, startAnchor.c], [r, c]]);
         setHint('');
         return;
       }
       if (!fromDrag) {
-        setHint('Start from A (Cold Wax) or A (Silver Ink).');
+        setHint(`Start from ${anchorGlyph} (${startLabel}) or ${anchorGlyph} (${endLabel}).`);
       }
       return;
     }
@@ -261,7 +289,20 @@ export default function SealMicroMap({
     if (!fromDrag) {
       setHint('Tap an adjacent open tile or drag from the glowing tip.');
     }
-  }, [audio, triggerSolved]);
+  }, [
+    audio,
+    triggerSolved,
+    barricadeKeys,
+    sparkKey,
+    crimsonSlipped,
+    isEndpointKey,
+    isCompletePath,
+    startAnchor.r,
+    startAnchor.c,
+    anchorGlyph,
+    startLabel,
+    endLabel,
+  ]);
 
   const measureBoard = useCallback(() => {
     if (boardRef.current && typeof boardRef.current.measureInWindow === 'function') {
@@ -361,7 +402,7 @@ export default function SealMicroMap({
         webDragMovedRef.current = false;
       },
     };
-  }, [resolveWebCellFromEvent, stepToCell]);
+  }, [resolveWebCellFromEvent, stepToCell, isEndpointKey]);
 
   const panResponder = useMemo(
     () => PanResponder.create({
@@ -394,11 +435,11 @@ export default function SealMicroMap({
       const nc = tc + dc;
       if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) continue;
       const nk = cellKey(nr, nc);
-      if (BARRICADE_KEYS.has(nk) || nk === SPARK_KEY || pathKeys.has(nk)) continue;
+      if (barricadeKeys.has(nk) || nk === sparkKey || pathKeys.has(nk)) continue;
       out.add(nk);
     }
     return out;
-  }, [solved, crimsonSlipped, path, pathKeys]);
+  }, [solved, crimsonSlipped, path, pathKeys, barricadeKeys, sparkKey]);
 
   // Build glowing neon connector segments between consecutive path cells (Layer 1, behind solid badges)
   const pathSegments = useMemo(() => {
@@ -426,10 +467,21 @@ export default function SealMicroMap({
 
   const lineColor = solved ? '#F1C572' : '#67E8F9';
   const glowColor = solved ? 'rgba(241, 197, 114, 0.36)' : 'rgba(103, 232, 249, 0.32)';
+  const rewardLabel = interceptPuzzle?.rewardLabel || '+1 SIGNAL RELAY';
+  const kickerText = isIntercept
+    ? (solved ? 'FIELD INTERCEPT · +1 RELAY EARNED' : (interceptPuzzle.title || 'FIELD INTERCEPT · 3×3'))
+    : (solved ? 'SEAL LOCKED' : 'TRACE THE UNDER\u2011MAP · 3×3');
+  const instructionText = isIntercept
+    ? (solved
+      ? `✦ FIELD INTERCEPT · +1 RELAY EARNED (${rewardLabel} banked for this board)`
+      : (interceptPuzzle.subtitle || `Drag or tap ${anchorGlyph} → ${anchorGlyph} across 1 to wall off Crimson Drift and bank ${rewardLabel}.`))
+    : (solved
+      ? (blockedCreep ? '✦ CRIMSON DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
+      : 'Crimson Drift spreads 2 tiles each time you lock a pair (1→2). Drag or tap A → A across 1 to wall it off!');
 
   return (
     <Animated.View
-      testID="seal-micro-map"
+      testID={isIntercept ? 'field-intercept-map' : 'seal-micro-map'}
       style={[
         styles.card,
         solved && styles.cardSolved,
@@ -450,17 +502,18 @@ export default function SealMicroMap({
       <View style={styles.headerRow}>
         <View style={styles.kickerWrap}>
           <MaterialCommunityIcons
-            name={solved ? 'check-decagram' : 'compass-outline'}
+            name={solved ? 'check-decagram' : (isIntercept ? 'radar' : 'compass-outline')}
             size={15}
             color={solved ? COLORS.amberLight : COLORS.underCyan}
           />
-          <Text style={[styles.kicker, solved && styles.kickerSolved]}>
-            {solved ? 'SEAL LOCKED' : 'TRACE THE UNDER\u2011MAP · 3×3'}
+          <Text style={[styles.kicker, solved && styles.kickerSolved]} numberOfLines={1}>
+            {kickerText}
           </Text>
         </View>
 
         {!solved ? (
           <Pressable
+            testID={isIntercept ? 'field-intercept-skip' : 'micro-map-skip'}
             onPress={() => {
               setSkipped(true);
               onSkip?.();
@@ -468,7 +521,7 @@ export default function SealMicroMap({
             hitSlop={8}
             style={({ pressed }) => [styles.skipBtn, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
-            accessibilityLabel="Skip Under-Map trace"
+            accessibilityLabel={isIntercept ? 'Skip Field Intercept' : 'Skip Under-Map trace'}
           >
             <Text style={styles.skipText}>Skip ›</Text>
           </Pressable>
@@ -476,9 +529,7 @@ export default function SealMicroMap({
       </View>
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
-        {solved
-          ? (blockedCreep ? '✦ CRIMSON DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
-          : 'Crimson Drift spreads 2 tiles each time you lock a pair (1→2). Drag or tap A → A across 1 to wall it off!'}
+        {instructionText}
       </Text>
 
       <View
@@ -498,10 +549,10 @@ export default function SealMicroMap({
             <View key={r} style={styles.row}>
               {[0, 1, 2].map((c) => {
                 const k = cellKey(r, c);
-                const isBarricade = BARRICADE_KEYS.has(k);
-                const isSpark = k === SPARK_KEY;
-                const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
-                const isSparkStep2 = !solved && k === END_KEY && !pathKeys.has(SPARK_TARGET_KEY);
+                const isBarricade = barricadeKeys.has(k);
+                const isSpark = k === sparkKey;
+                const isSparkTarget = !solved && k === sparkTargetKey;
+                const isSparkStep2 = !solved && k === sparkStep2Key && !pathKeys.has(sparkTargetKey);
                 const inPath = pathKeys.has(k);
                 const isTip = !solved && tipKey === k;
                 const isLegalNext = legalNextKeys.has(k);
@@ -558,18 +609,18 @@ export default function SealMicroMap({
           ))}
         </View>
 
-        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Drift + east 1->2 badges (zIndex 2) */}
+        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Drift + 1->2 badges (zIndex 2) */}
         <View style={[StyleSheet.absoluteFill, styles.layerBadges]} pointerEvents="none">
           {[0, 1, 2].map((r) => (
             <View key={r} style={styles.row}>
               {[0, 1, 2].map((c) => {
                 const k = cellKey(r, c);
-                const isStart = k === START_KEY;
-                const isEnd = k === END_KEY;
-                const isBarricade = BARRICADE_KEYS.has(k);
-                const isSpark = k === SPARK_KEY;
-                const isSparkTarget = !solved && k === SPARK_TARGET_KEY;
-                const showStep2Danger = !solved && isEnd && !pathKeys.has(SPARK_TARGET_KEY);
+                const isStart = k === startKey;
+                const isEnd = k === endKey;
+                const isBarricade = barricadeKeys.has(k);
+                const isSpark = k === sparkKey;
+                const isSparkTarget = !solved && k === sparkTargetKey;
+                const showStep2Danger = !solved && k === sparkStep2Key && !pathKeys.has(sparkTargetKey);
                 const inPath = pathKeys.has(k);
                 const isTip = !solved && tipKey === k;
                 const isLegalNext = legalNextKeys.has(k);
@@ -587,9 +638,9 @@ export default function SealMicroMap({
                           showStep2Danger && styles.endpointBadgeThreat,
                         ]}
                       >
-                        <Text style={styles.endpointLetter}>A</Text>
+                        <Text style={styles.endpointLetter}>{anchorGlyph}</Text>
                         <Text style={styles.endpointCaption} numberOfLines={1}>
-                          {isStart ? 'Cold Wax' : 'Silver Ink'}
+                          {isStart ? startLabel : endLabel}
                         </Text>
                         {showStep2Danger ? (
                           <View testID="micro-spark-step2" style={styles.step2CornerBadge}>
@@ -630,7 +681,7 @@ export default function SealMicroMap({
                         <View style={styles.sparkStepBadge}>
                           <Text style={styles.sparkStepText}>1</Text>
                         </View>
-                        <MaterialCommunityIcons name="arrow-right-bold" size={16} color="#F87171" />
+                        <MaterialCommunityIcons name={sparkArrowIcon} size={16} color="#F87171" />
                         {isLegalNext ? (
                           <View testID={`micro-next-dot-${r}-${c}`} style={styles.legalNextRing} />
                         ) : null}
@@ -655,10 +706,10 @@ export default function SealMicroMap({
             <View key={r} style={styles.row}>
               {[0, 1, 2].map((c) => {
                 const k = cellKey(r, c);
-                const isStart = k === START_KEY;
-                const isEnd = k === END_KEY;
-                const isBarricade = BARRICADE_KEYS.has(k);
-                const isSpark = k === SPARK_KEY;
+                const isStart = k === startKey;
+                const isEnd = k === endKey;
+                const isBarricade = barricadeKeys.has(k);
+                const isSpark = k === sparkKey;
 
                 return (
                   <Pressable
@@ -671,9 +722,9 @@ export default function SealMicroMap({
                     accessibilityRole="button"
                     accessibilityLabel={
                       isStart
-                        ? 'Landmark A Cold Wax'
+                        ? `Landmark ${anchorGlyph} ${startLabel}`
                         : isEnd
-                          ? 'Landmark A Silver Ink'
+                          ? `Landmark ${anchorGlyph} ${endLabel}`
                           : isBarricade
                             ? 'Sealed barricade'
                             : isSpark

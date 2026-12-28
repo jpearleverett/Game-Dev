@@ -24,6 +24,7 @@ import {
   anySinglePairContainsAllBreaches,
   applyToolAt,
   areLabelsNearDuplicate,
+  buildFieldInterceptPuzzle,
   buildUnderMapPuzzle,
   canEnterCell,
   cancelDraft,
@@ -42,6 +43,7 @@ import {
   formatStoryPairRevelation,
   getBankedToolForDailyBonus,
   getBoardSpec,
+  getBridgeCandidateClasses,
   getClueToolCounts,
   getDailyDriftModifier,
   getDeadlockDetails,
@@ -55,6 +57,7 @@ import {
   isBoardStalled,
   isPairReachable,
   normalizeCaseKey,
+  resolveChoiceToolReward,
   restorePuzzleState,
   selectBoardPairs,
   serializePuzzleState,
@@ -2350,7 +2353,208 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       expect({ aId: p.aId, bId: p.bId, aLabel: p.aLabel, bLabel: p.bLabel, revelation: p.revelation }).toEqual(snapshotMap.get(p.pairId));
     });
   });
+
+  test('WAVE 18 TRUTHFUL DEADLOCK RESCUE SIMULATION (usableRescueTools) & SMART BRIDGE TARGET CLASSIFICATION (getBridgeCandidateClasses)', () => {
+    // 1. Deadlock with a useless CLEAR charge (barricade elsewhere, pair boxed in by crimson/breaches!) -> usableRescueTools: []!
+    const makeGrid = (n = 6) => Array.from({ length: n }, () => Array.from({ length: n }, () => CELL.OPEN));
+    const uselessClearCells = makeGrid(6);
+    uselessClearCells[0][0] = CELL.BLOCKED; // Unrelated barricade far from Pair D
+    uselessClearCells[4][5] = CELL.BREACH;  // Permanent breaches boxing in corner (5,5)
+    uselessClearCells[5][4] = CELL.BREACH;
+    const trulyDeadlocked = {
+      size: 6,
+      cells: uselessClearCells,
+      pairs: [
+        { pairId: 'pair_d', glyph: 'D', a: { r: 2, c: 5 }, b: { r: 5, c: 5 }, aLabel: 'Dock', bLabel: 'Corner', solutionRoute: [] },
+      ],
+      breaches: [{ r: 4, c: 5 }, { r: 5, c: 4 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      bridges: {},
+      tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
+      canUndo: true,
+      status: 'playing',
+    };
+    const cellsBefore = JSON.stringify(trulyDeadlocked.cells);
+    const dlTrue = getDeadlockDetails(trulyDeadlocked);
+    expect(dlTrue.deadlocked).toBe(true);
+    expect(dlTrue.blockedPairGlyphs).toEqual(['D']);
+    expect(dlTrue.usableRescueTools).toEqual([]);
+    expect(dlTrue.hint).toMatch(/No tool can break through/i);
+    expect(JSON.stringify(trulyDeadlocked.cells)).toBe(cellsBefore); // Zero state mutation!
+
+    // 2. Cut-off pair behind barricade with CLEAR: 1 + BRIDGE: 1 -> usableRescueTools includes ONLY ['clear']!
+    const barCells = makeGrid(6);
+    barCells[0][0] = CELL.BREACH;
+    barCells[4][5] = CELL.BLOCKED;
+    barCells[5][4] = CELL.BLOCKED;
+    const clearRescuable = {
+      size: 6,
+      cells: barCells,
+      pairs: [
+        { pairId: 'pair_d', glyph: 'D', a: { r: 2, c: 5 }, b: { r: 5, c: 5 }, aLabel: 'Dock', bLabel: 'Corner', solutionRoute: [] },
+      ],
+      breaches: [{ r: 0, c: 0 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      bridges: {},
+      tools: { bridge: 1, clear: 1, freeze: 0, purge: 1 },
+      canUndo: true,
+      status: 'playing',
+    };
+    const dlClear = getDeadlockDetails(clearRescuable);
+    expect(dlClear.deadlocked).toBe(false);
+    expect(dlClear.usableRescueTools).toEqual(['clear']);
+
+    // 3. Cut-off pair across straight locked line with BRIDGE: 1 + CLEAR: 1 -> usableRescueTools includes ONLY ['bridge']!
+    const bridgeCells = makeGrid(5);
+    bridgeCells[0][0] = CELL.BLOCKED;
+    const bridgeState = {
+      size: 5,
+      cells: bridgeCells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 2, c: 0 }, b: { r: 2, c: 4 } },
+        { pairId: 'p2', glyph: 'B', a: { r: 0, c: 2 }, b: { r: 4, c: 2 } },
+      ],
+      lockedPaths: {
+        p1: [{ r: 2, c: 0 }, { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 2, c: 4 }],
+      },
+      claimedByRival: {},
+      bridges: {},
+      tools: { bridge: 1, clear: 1, freeze: 0, purge: 0 },
+      canUndo: true,
+      status: 'playing',
+    };
+    const dlBridge = getDeadlockDetails(bridgeState);
+    expect(dlBridge.deadlocked).toBe(false);
+    expect(dlBridge.usableRescueTools).toEqual(['bridge']);
+
+    // 4. Cut-off pair behind Crimson Ink with PURGE: 1 -> usableRescueTools includes ONLY ['purge']!
+    const purgeCells = makeGrid(5);
+    purgeCells[3][4] = CELL.CRIMSON;
+    purgeCells[4][3] = CELL.CRIMSON;
+    const purgeState = {
+      size: 5,
+      cells: purgeCells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 1, c: 4 }, b: { r: 4, c: 4 } },
+      ],
+      lockedPaths: {},
+      claimedByRival: {},
+      bridges: {},
+      tools: { bridge: 1, clear: 0, freeze: 0, purge: 1 },
+      canUndo: true,
+      status: 'playing',
+    };
+    expect(getDeadlockDetails(purgeState).usableRescueTools).toEqual(['purge']);
+
+    // 5. getBridgeCandidateClasses(state): classifies straight locked interior cells into crossingTargets,
+    //    valid open street cells with (N&S or E&W) passable neighbors into openTargets, and EXCLUDES dead-end corners!
+    const bClasses = getBridgeCandidateClasses(bridgeState);
+    expect(bClasses.crossingTargets).toEqual(['2,1', '2,2', '2,3']);
+    // Dead-end board corners (0,0 [blocked], 0,4, 4,0, 4,4) MUST NOT appear in openTargets or crossingTargets!
+    ['0,0', '0,4', '4,0', '4,4'].forEach((cornerKey) => {
+      expect(bClasses.crossingTargets).not.toContain(cornerKey);
+      expect(bClasses.openTargets).not.toContain(cornerKey);
+    });
+    // Interior open street cell (1,2) with passable N/S & E/W neighbors IS in openTargets!
+    expect(bClasses.openTargets).toContain('1,2');
+    // Anchors (2,0), (2,4), (0,2), (4,2) are NEVER bridge targets!
+    ['2,0', '2,4', '0,2', '4,2'].forEach((ak) => {
+      expect(bClasses.crossingTargets).not.toContain(ak);
+      expect(bClasses.openTargets).not.toContain(ak);
+    });
+  });
+
+  test('WAVE 18 CHAPTER-BESPOKE FIELD INTERCEPT GENERATOR (buildFieldInterceptPuzzle) & CAPPED CHOICE OVERFLOW (resolveChoiceToolReward)', () => {
+    // 1. buildFieldInterceptPuzzle uses real chapter clues (NEVER Cold Wax / Silver Ink!),
+    //    distinct geometry from 001A's SealMicroMap, deterministic per chapter.id, and 100% solvable!
+    const sampleChapter = {
+      id: 'case_001_b',
+      title: 'Sheet Nineteen',
+      clues: [
+        { label: 'Cold Wax Seal' },     // Must be filtered out!
+        { label: 'Silver Ledger Ink' }, // Must be filtered out!
+        { label: 'Razor-Cut Spine' },
+        { label: 'Dry Interior Threshold' },
+      ],
+    };
+    const intercept1 = buildFieldInterceptPuzzle(sampleChapter);
+    const intercept2 = buildFieldInterceptPuzzle(sampleChapter);
+    expect(intercept1).toEqual(intercept2); // Pure deterministic!
+    expect(intercept1.gridSize).toBe(3);
+    expect(intercept1.rewardType).toBe('relay');
+    expect(intercept1.rewardLabel).toBe('+1 SIGNAL RELAY');
+    expect(intercept1.anchors.start.glyph).toBe('A');
+    expect(intercept1.anchors.end.glyph).toBe('A');
+    expect(intercept1.anchors.start.label).toBe('Razor-Cut Spine');
+    expect(intercept1.anchors.end.label).toBe('Dry Interior Threshold');
+    expect(intercept1.title).not.toContain('—');
+    expect(intercept1.subtitle).not.toContain('—');
+
+    // Verify ALL chapter IDs across multiple variants produce distinct geometries from 001A
+    // (`start=(0,1), end=(2,2), breach=(2,0)`) AND mathematically wall off threatCells[0]!
+    const seenBreaches = new Set();
+    for (let i = 0; i < 16; i += 1) {
+      const p = buildFieldInterceptPuzzle({
+        id: `case_00${i + 2}_b`,
+        title: `Issue ${i + 2}`,
+        clues: ['Brass Hatch Key', 'Flooded Stone Stair'],
+      });
+      seenBreaches.add(cellKey(p.breach.r, p.breach.c));
+      expect(p.anchors.start.label).not.toMatch(/cold wax|silver ink/i);
+      expect(p.anchors.end.label).not.toMatch(/cold wax|silver ink/i);
+      // Distinct from 001A's tutorial geometry!
+      const is001ATutorial = (
+        p.breach.r === 2 && p.breach.c === 0
+        && p.anchors.start.r === 0 && p.anchors.start.c === 1
+        && p.anchors.end.r === 2 && p.anchors.end.c === 2
+      );
+      expect(is001ATutorial).toBe(false);
+
+      // Solution path connects start -> end orthogonally, avoids barricades & breach, and steps on threatCells[0]!
+      const barSet = new Set(p.barricades.map((b) => cellKey(b.r, b.c)));
+      const breachKey = cellKey(p.breach.r, p.breach.c);
+      const t0Key = cellKey(p.threatCells[0].r, p.threatCells[0].c);
+      expect(p.solutionPath[0]).toEqual({ r: p.anchors.start.r, c: p.anchors.start.c });
+      expect(p.solutionPath[p.solutionPath.length - 1]).toEqual({ r: p.anchors.end.r, c: p.anchors.end.c });
+      const pathKeys = new Set();
+      p.solutionPath.forEach((pt, idx) => {
+        const k = cellKey(pt.r, pt.c);
+        expect(barSet.has(k)).toBe(false);
+        expect(k).not.toBe(breachKey);
+        pathKeys.add(k);
+        if (idx > 0) {
+          const prev = p.solutionPath[idx - 1];
+          expect(Math.abs(pt.r - prev.r) + Math.abs(pt.c - prev.c)).toBe(1);
+        }
+      });
+      expect(pathKeys.has(t0Key)).toBe(true);
+    }
+    expect(seenBreaches.size).toBeGreaterThanOrEqual(2);
+
+    // 2. resolveChoiceToolReward(tools, toolKey, cap = 3): normal, lowest-tool overflow, and 4-capped Relay conversion!
+    expect(resolveChoiceToolReward({ bridge: 1, clear: 1, freeze: 1, purge: 1 }, 'bridge', 3)).toEqual({
+      appliedTool: 'bridge',
+      overflowed: false,
+      bonusRelay: false,
+      previewLabel: '+1 BRIDGE',
+    });
+    expect(resolveChoiceToolReward({ bridge: 3, clear: 2, freeze: 1, purge: 2 }, 'bridge', 3)).toEqual({
+      appliedTool: 'freeze',
+      overflowed: true,
+      bonusRelay: false,
+      previewLabel: '3/3 FULL → +1 FREEZE',
+    });
+    expect(resolveChoiceToolReward({ bridge: 3, clear: 3, freeze: 3, purge: 3 }, 'bridge', 3)).toEqual({
+      appliedTool: null,
+      overflowed: true,
+      bonusRelay: true,
+      previewLabel: '3/3 FULL → +1 RELAY',
+    });
+  });
 });
+
 
 
 

@@ -2114,6 +2114,20 @@ describe('Meta Screens', () => {
             },
           },
         };
+        const todayKey = new Date().toISOString().slice(0, 10);
+        globalThis.__DEAD_LETTERS_ACTIVE_SUMMARY__ = {
+          mode: 'story',
+          asPuzzle: true,
+          caseNumber: '001C',
+          difficulty: 'standard',
+          lockedCount: 2,
+          totalPairs: 4,
+          updatedAt: Date.now(),
+        };
+        globalThis.__DEAD_LETTERS_DAILY_SIZES__ = {
+          [todayKey]: { '6x6': true, '7x7': true },
+        };
+        const onOpenCaseBoard = jest.fn();
         mockGameState = { ...mockGameState, progress };
         let tree;
         await act(async () => {
@@ -2122,7 +2136,7 @@ describe('Meta Screens', () => {
               activeCase={SEASON_ONE_CASES[1]}
               progress={progress}
               onStartCase={jest.fn()}
-              onOpenCaseBoard={jest.fn()}
+              onOpenCaseBoard={onOpenCaseBoard}
               onOpenSettings={jest.fn()}
             />,
           );
@@ -2135,8 +2149,16 @@ describe('Meta Screens', () => {
         expect(texts).toContain('CASE 001 · C');
         expect(texts).toContain('Open case file');
         expect(texts).not.toContain('Open the Under-Map');
+        // Wave 18: 1-tap RESUME UNDER-MAP CTA + separate 6x6 ✓ / 7x7 ✓ Daily badges
+        const resumeBtn = tree.root.findByProps({ testID: 'desk-resume-undermap-btn' });
+        expect(resumeBtn.props.accessibilityRole).toBe('button');
+        expect(texts).toContain('RESUME UNDER-MAP · 2/4 SEALED');
+        expect(tree.root.findByProps({ testID: 'desk-daily-6x6-badge' })).toBeTruthy();
+        expect(tree.root.findByProps({ testID: 'desk-daily-7x7-badge' })).toBeTruthy();
         act(() => tree.unmount());
       } finally {
+        delete globalThis.__DEAD_LETTERS_ACTIVE_SUMMARY__;
+        delete globalThis.__DEAD_LETTERS_DAILY_SIZES__;
         jest.clearAllTimers();
         jest.useRealTimers();
       }

@@ -324,7 +324,7 @@
                   ],
                   "caption": "NO POSTMARK. NO PRINTS. NO SCENT."
                 },
-                "response": "Fifteen years of habit taught one rule: read every millimeter outside a seal before breaking it. Ray laid the black envelope beside his lamp without prying the cold red wax, pulled a brass jeweler's loupe from his drawer, and worked the cardstock inch by inch.\n\nHeavy rag stock, hand-trimmed, clean as a blade. A scentless envelope. Ordinary paper carries mill bleach or basement damp or coat-pocket tobacco; this smelled like nothing at all, as though it had never shared ordinary air. He swept the lens down the edge and froze.\n\nAlong the lower margin, pressed up from inside the cardstock without ink, ran marks raised and silver-dark as frost forced through glass. Neither English nor any surveyor's cipher from the Records Office, yet the pattern prickled behind his eyes like a sign read in a dream: a threshold naming Marden and what stands under it. He did not speak the language, and still understood it the way you read a red signal before thinking stop.\n\nHe weighed the sealed stock in both palms: heavy as wet slate, bone-cold while the room warmed his wrists. He had kept the seal shut to stay in control, yet the envelope felt wider open than if he had torn it apart.",
+                "response": "Fifteen years of habit taught one rule: read every millimeter outside a seal before breaking it. Ray laid the black envelope beside his lamp without prying the cold red wax, tilted the heavy stock into the raking light, and worked every edge by hand.\n\nHeavy rag stock, hand-trimmed, clean as a blade. A scentless envelope. Ordinary paper carries mill bleach or basement damp or coat-pocket tobacco; this smelled like nothing at all, as though it had never shared ordinary air. He angled the lower border under the brass shade and froze.\n\nAlong the lower margin, pressed up from inside the cardstock without ink, ran marks raised and silver-dark as frost forced through glass. Neither English nor any surveyor's cipher from the Records Office, yet the pattern prickled behind his eyes like a sign read in a dream: a threshold naming Marden and what stands under it. He did not speak the language, and still understood it the way you read a red signal before thinking stop.\n\nHe weighed the sealed stock in both palms: heavy as wet slate, bone-cold while the room warmed his wrists. He had kept the seal shut to stay in control, yet the envelope felt wider open than if he had torn it apart.",
                 "details": [
                   {
                     "phrase": "A scentless envelope",
@@ -693,74 +693,74 @@
           ]
         },
         "deduction": {
-          "prompt": "Three impossible signs sit on Ray's blotter: wax set cold, his own handwriting, and November 28th fourteen days ahead. Which theory fits every sign?",
+          "prompt": "Four physical contradictions lie on Ray's blotter: wax set hard and cold, silver ink refusing his camera, a November 28th stamp fourteen days ahead, and his own backward-leaning R's. What binds all four?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "municipal_forger",
-              "label": "An echo from Marden's erased 1953 survey ledger copied Ray's old process hand and dated the envelope to the next seam alignment",
+              "label": "An archived 1953 survey plate copied Ray's clerk script, yet cold wax and camera-shy ink only bleed out when Fulton Exchange's seam opens early",
               "correct": false,
-              "reaction": "Close, yet a ledger echo from 1953 would carry Ray's younger clerk script rather than the exact backward slant he uses tonight."
+              "reaction": "Close on the seam, yet a 1953 clerk plate would hold Ray's younger hand, not the tired backward-leaning R's he writes tonight."
             },
             {
               "id": "future_ray_loop",
-              "label": "Ray himself will seal and send this warning fourteen days ahead on November 28th, reaching backward across the seam beneath Fulton Exchange",
+              "label": "The cold wax, camera-shy silver ink, backward-leaning R's, and November 28th stamp crossed backward across Fulton Exchange's seam from Ray's own desk fourteen days ahead",
               "correct": true,
-              "reaction": "Sharp call. Cold wax, his exact current slant, and November 28th fourteen days ahead all fit a warning sent back by Ray himself."
+              "reaction": "Sharp synthesis. Only a dispatch sent back across the seam from fourteen days ahead explains his current slant, cold wax, camera-shy ink, and future stamp together."
             },
             {
               "id": "rival_agency_test",
-              "label": "Another reader moving along Marden's under-streets mirrored Ray's handwriting through cold silver ink to draw him past Fulton Exchange",
+              "label": "Another reader mapping Marden's under-streets mirrored Ray's backward-leaning R's in camera-shy silver ink and set cold wax to lure him past Fulton Exchange",
               "correct": false,
-              "reaction": "Strong noir instinct, yet another reader trying to bait Ray would not stamp an exact warning date fourteen days ahead of his own camera."
+              "reaction": "Sharp suspicion, yet a rival baiting Ray with cold wax and mirrored strokes could not force his own phone camera to stamp November 28th fourteen days ahead."
             }
           ]
         },
         "deductionOpened": {
-          "prompt": "Three impossible signs sit on Ray's blotter: wax set cold, his own handwriting, and November 28th fourteen days ahead. Which theory fits every sign?",
+          "prompt": "Four physical contradictions lie on Ray's blotter: wax set hard and cold, silver ink refusing his camera, a November 28th stamp fourteen days ahead, and his own backward-leaning R's. What binds all four?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "municipal_forger",
-              "label": "An echo from Marden's erased 1953 survey ledger copied Ray's old process hand and dated the envelope to the next seam alignment",
+              "label": "An archived 1953 survey plate copied Ray's clerk script, yet cold wax and camera-shy ink only bleed out when Fulton Exchange's seam opens early",
               "correct": false,
-              "reaction": "Close, yet a ledger echo from 1953 would carry Ray's younger clerk script rather than the exact backward slant he uses tonight."
+              "reaction": "Close on the seam, yet a 1953 clerk plate would hold Ray's younger hand, not the tired backward-leaning R's he writes tonight."
             },
             {
               "id": "future_ray_loop",
-              "label": "Ray himself will seal and send this warning fourteen days ahead on November 28th, reaching backward across the seam beneath Fulton Exchange",
+              "label": "The cold wax, camera-shy silver ink, backward-leaning R's, and November 28th stamp crossed backward across Fulton Exchange's seam from Ray's own desk fourteen days ahead",
               "correct": true,
-              "reaction": "Sharp call. Cold wax, his exact current slant, and November 28th fourteen days ahead all fit a warning sent back by Ray himself."
+              "reaction": "Sharp synthesis. Only a dispatch sent back across the seam from fourteen days ahead explains his current slant, cold wax, camera-shy ink, and future stamp together."
             },
             {
               "id": "rival_agency_test",
-              "label": "Another reader moving along Marden's under-streets mirrored Ray's handwriting through cold silver ink to draw him past Fulton Exchange",
+              "label": "Another reader mapping Marden's under-streets mirrored Ray's backward-leaning R's in camera-shy silver ink and set cold wax to lure him past Fulton Exchange",
               "correct": false,
-              "reaction": "Strong noir instinct, yet another reader trying to bait Ray would not stamp an exact warning date fourteen days ahead of his own camera."
+              "reaction": "Sharp suspicion, yet a rival baiting Ray with cold wax and mirrored strokes could not force his own phone camera to stamp November 28th fourteen days ahead."
             }
           ]
         },
         "deductionSealed": {
-          "prompt": "Ray left the wax unbroken, yet the sealed stock still gave itself away. Which reading explains the scentless slate paper, frost-pressed border, and shifting silver ink?",
+          "prompt": "Even unbroken, the envelope gave four physical contradictions away: scentless slate-heavy stock, cold unmelted wax, frost-pressed border script, and Ray's backward-leaning R's. What connects all four?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "wealthy_collector",
-              "label": "An older ward buried beneath Tully's cellar presses cold boundary notices through floorboards whenever surface investigators cross its border",
+              "label": "A ward buried under Tully's cellar presses frost-pressed border script and cold wax up through floorboards whenever investigators step over its line",
               "correct": false,
-              "reaction": "Close, yet a cellar ward warning off trespassers would not arrive addressed to Ray by name in his own shifting slant at the front desk."
+              "reaction": "Close on the seam below Tully's, yet a blind cellar ward would not arrive at the front desk bearing Ray's exact backward-leaning R's on scentless stock."
             },
             {
               "id": "second_marden_seam",
-              "label": "The envelope crossed straight through from a second Marden pressed beneath this one, carrying raised border script outside any civic code",
+              "label": "The scentless stock, cold wax, frost-pressed border script, and Ray's exact backward-leaning R's crossed intact from a second Marden pressed beneath this one",
               "correct": true,
-              "reaction": "Sharp call. Scentless slate-heavy stock, frost-pressed edge script, and cold silver strokes all point to the twin city beneath Marden."
+              "reaction": "Sharp synthesis. Scentless heavy stock, frost-pressed border script outside civic codes, cold wax, and his exact slant all point to the twin city beneath Marden."
             },
             {
               "id": "stolen_records_sleeve",
-              "label": "A residue left inside the sealed 1953 survey vault bled onto Ray's own desk stock and re-stamped his signature with cold metallic dust",
+              "label": "Mineral dust from the sealed 1953 survey vault chilled the wax, frosted the border, and copied Ray's old clerk slant onto black desk stock",
               "correct": false,
-              "reaction": "Compelling archive lead, yet Benny carried this black stock in from outside Marden's hall, and no dust shifts away from warm lamplight."
+              "reaction": "Plausible archive lead, yet Benny carried this scentless stock in from outside the hall, and vault dust never shifts away from lamplight."
             }
           ]
         }

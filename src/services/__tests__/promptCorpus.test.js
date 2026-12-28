@@ -179,14 +179,17 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/SHARED OPENING/i);
     expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
     expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
-    expect(sys).toMatch(/2 punchy paragraphs per segment \(75-115 words max/i);
+    expect(sys).toMatch(/2 crisp noir paragraphs per segment \(55-90 words total/i);
     expect(sys).toMatch(/STRICTLY ZERO first-person pronouns.*clue "note" fields/i);
     expect(sys).toMatch(/NEVER have the final sentence before a choice already perform an action/i);
     expect(sys).toMatch(/NEVER write unquoted spoken dialogue/i);
+    expect(sys).toMatch(/travel-verb & physical-material consistency/i);
+    expect(sys).toMatch(/Rival-Evidence Distractor Rule/i);
+    expect(sys).toMatch(/cleanly below the top 18% of the frame/i);
     expect(sys).toMatch(/never "the Tully's" or "the another bar"/i);
     expect(sys).toMatch(/current scene venue and actually discovered clues/i);
     expect(sys).toMatch(/Every object, witness reaction, or prop named in a choice button/i);
-    expect(sys).toMatch(/Arithmetic & physical consistency/i);
+    expect(sys).toMatch(/Arithmetic, travel-verb & physical-material consistency/i);
     expect(sys).toMatch(/ALWAYS place at least 1 inline clue inside Paragraph 1 of Scene 1/i);
     expect(sys).toMatch(/NEVER naming an unintroduced character/i);
     expect(sys).toMatch(/4-5 crisp, high-impact, semantically distinct anomalies/i);
@@ -208,7 +211,7 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/NEVER repeat Ray's "five years at the Marden Records Office"/i);
     expect(sys).toMatch(/FORBID clunky hyphenated compounds like "unsealed-by-him"/i);
     expect(sys).toMatch(/physical reality of BOTH connected clues/i);
-    expect(sys).toMatch(/serious, competitive, plausible noir interpretations/i);
+    expect(sys).toMatch(/three different competing, serious noir interpretations/i);
     expect(sys).toMatch(/deduction \(REQUIRED on every Part A and Part B chapter\)/i);
     expect(sys).toMatch(/pick the matching indoor locationKey/i);
   });

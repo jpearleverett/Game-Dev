@@ -326,26 +326,88 @@ export function enforceWaxSealColorDirective(visualBeat) {
 }
 
 const COHERENT_LOCATION_DIRECTIVE =
-  "SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Draw ONLY physical props inside the current room; NEVER draw off-screen or downstairs items mentioned in passing (never put an office desk inside a bar, never put a downstairs jukebox inside Ray's upstairs office, never put archive filing cabinets inside a cellar or street, NO extra floating hands or cropped limbs near bottom edges, and never spoil later rooms or unseen characters).";
+  "SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Draw ONLY physical props inside the current room; NEVER draw off-screen or downstairs items mentioned in passing (never put an office desk inside a bar, never put a downstairs jukebox inside Ray's upstairs office, never put archive filing cabinets inside a cellar or street, NO extra floating hands or cropped limbs near bottom edges, and never spoil later rooms or unseen characters). Upper framing: keep all character heads and faces cleanly below the top 18% of the frame, never cropped at the top edge.";
 
 /**
- * Append the single-coherent-location, in-room-only, anti-barroom-office, wax-seal-color & non-spoiler
- * directive cleanly to a visualBeat before sending it to Nano Banana 3 image generation.
+ * Extract the latest explicit clock timestamp ("H:MM AM/PM") from a chapter object or prose block.
  */
-export function withCoherentLocationDirective(visualBeat) {
+export function extractLastTimestamp(previousChapters = []) {
+  const list = Array.isArray(previousChapters) ? previousChapters : [previousChapters];
+  const TIME_RE = /\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b/gi;
+  let lastMatch = null;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const ch = list[i];
+    if (!ch) continue;
+    const sources = typeof ch === 'string'
+      ? [ch]
+      : [
+        ch?.branchingNarrative?.secondChoices?.map((sc) => (sc?.options || []).map((o) => o?.visualBeat?.caption || '').join(' ')).join(' '),
+        ch?.branchingNarrative?.firstChoice?.options?.map((o) => o?.visualBeat?.caption || '').join(' '),
+        ch?.branchingNarrative?.opening?.visualBeat?.caption,
+        ch?.narrative,
+        ch?.previously,
+      ];
+    for (const src of sources) {
+      if (typeof src !== 'string' || !src) continue;
+      let m;
+      TIME_RE.lastIndex = 0;
+      while ((m = TIME_RE.exec(src)) !== null) {
+        lastMatch = `${parseInt(m[1], 10)}:${m[2]} ${m[3].toUpperCase()}`;
+      }
+      if (lastMatch) return lastMatch;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract explicit architectural/directional cues (stairs sloping DOWN into cellar,
+ * stairs going UP, floorboard hatch) from preceding prose for MANDATORY COMPOSITION.
+ */
+export function extractSpatialDirectionCue(text) {
+  const src = String(text || '');
+  if (!src.trim()) return null;
+  if (/\b(?:stairs?|steps?|stairwell)\s+(?:sloping|leading|descending|dropping|going|running)\s+down\b|\bdown\s+(?:the\s+)?(?:cellar|basement)\s+(?:stairs?|steps?)\b|\bdown\s+into\s+(?:a|the)\s+(?:dark\s+)?(?:cellar|basement|vault)\b/i.test(src)) {
+    return 'stairs sloping DOWN into a dark cellar/basement';
+  }
+  if (/\b(?:stairs?|steps?|stairwell)\s+(?:leading|climbing|going|running)\s+up\b|\bup\s+(?:the\s+)?(?:narrow\s+)?(?:stairs?|steps?)\b/i.test(src)) {
+    return 'narrow stairs climbing UP toward an upper landing';
+  }
+  if (/\b(?:floorboard\s+hatch|cellar\s+hatch|trapdoor|hatch\s+in\s+the\s+floor)\b/i.test(src)) {
+    return 'wooden floorboard cellar hatch set flush into the floor';
+  }
+  return null;
+}
+
+/**
+ * Append the single-coherent-location, in-room-only, anti-barroom-office, wax-seal-color,
+ * top-18% headroom, optional MANDATORY COMPOSITION spatial cue & non-spoiler directive cleanly
+ * to a visualBeat before sending it to Nano Banana 3 image generation.
+ */
+export function withCoherentLocationDirective(visualBeat, { spatialCue = null } = {}) {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const applySpatial = (beat) => {
+    const cue = String(spatialCue || '').trim();
+    if (!cue) return beat;
+    const lighting = String(beat.lighting || '').trim();
+    if (lighting.includes('MANDATORY COMPOSITION:')) return beat;
+    return {
+      ...beat,
+      lighting: lighting ? `${lighting}. MANDATORY COMPOSITION: ${cue}.` : `MANDATORY COMPOSITION: ${cue}.`,
+    };
+  };
   const rawLighting = String(visualBeat.lighting || '').trim();
   if (rawLighting.includes('SINGLE COHERENT LOCATION ONLY')) {
-    return enforceWaxSealColorDirective(visualBeat);
+    return applySpatial(enforceWaxSealColorDirective(visualBeat));
   }
   const officeSafe = enforceWaxSealColorDirective(
     sanitizeOfficeArtBeat(stripOffScreenPropsFromVisualBeat(visualBeat)),
   );
   const lighting = String(officeSafe.lighting || '').trim();
-  return {
+  return applySpatial({
     ...officeSafe,
     lighting: lighting ? `${lighting}. ${COHERENT_LOCATION_DIRECTIVE}` : COHERENT_LOCATION_DIRECTIVE,
-  };
+  });
 }
 
 /**
@@ -891,8 +953,12 @@ const enhancedServiceMethods = {
 
     this._panelPrewarmInFlight.add(prewarmKey);
     try {
+      const openingSpatialCue = extractSpatialDirectionCue(
+        `${entry.previously || ''} ${entry.branchingNarrative?.opening?.text || ''}`,
+      );
       const normalizedBeat = withCoherentLocationDirective(
         ensureIndoorVisualBeat(visualBeat, entry.branchingNarrative?.opening?.text || ''),
+        { spatialCue: openingSpatialCue },
       );
       const res = await panelService.getOrGeneratePanel({
         caseNumber,
@@ -932,6 +998,7 @@ const enhancedServiceMethods = {
   /**
    * Wrap generateSubchapter so every freshly generated dynamic subchapter (001B/001C/...)
    * enforces indoor caption->plate alignment, strips Scene 1 spoilers from `previously`,
+   * enforces monotonic timestamps anchored after previous chapter's last scene time,
    * and immediately kicks off a non-blocking opening comic panel prewarm in the background.
    */
   async generateSubchapter(chapter, subchapter, pathKey, choiceHistory = [], options = {}) {
@@ -947,9 +1014,13 @@ const enhancedServiceMethods = {
       return rawEntry;
     }
 
+    const prevTs = extractLastTimestamp(options?.previousChapters || this.generatedStory?.chapters || []);
     const entry = sanitizeGeneratedEntry(rawEntry, {
       underMap: options?.underMap || this.currentUnderMap || null,
     });
+    if (entry?.branchingNarrative && typeof this._enforceMonotonicTimestamps === 'function') {
+      entry.branchingNarrative = this._enforceMonotonicTimestamps(entry.branchingNarrative, prevTs);
+    }
     if (entry !== rawEntry && entry.caseNumber) {
       const normalizedPath = normalizeStoryPathKey(entry.pathKey || pathKey || 'ROOT');
       updateGeneratedCache(entry.caseNumber, normalizedPath, entry);
@@ -987,8 +1058,8 @@ const enhancedServiceMethods = {
   },
 
   /**
-   * Reinforce the branch-character boundary and Branch 1C unbroken-seal continuity
-   * inside high-attention <continuity_anchors>.
+   * Reinforce branch-character boundaries, Branch 1C unbroken-seal continuity,
+   * Previous scene timestamp, and spatial/directional composition cues inside <continuity_anchors>.
    */
   _buildContinuityAnchorSection(context, chapter) {
     const base = promptAssemblyMethods._buildContinuityAnchorSection.call(this, context, chapter);
@@ -998,6 +1069,27 @@ const enhancedServiceMethods = {
     if (unintroduced.length > 0) {
       extraAnchors.push(
         `- Branch cast boundary: Ray has NOT yet met or heard of ${unintroduced.join(', ')} on this realized path; never reference them in prose or choice buttons unless this scene introduces them on-screen first.`,
+      );
+    }
+
+    // Monotonic clock anchor from preceding scene
+    const prevTimestamp = context?.previousSceneTimestamp || extractLastTimestamp(context?.previousChapters);
+    if (prevTimestamp) {
+      extraAnchors.push(
+        `- Previous scene timestamp: ${prevTimestamp}. Every visualBeat.caption clock time in this chapter MUST advance strictly forward after ${prevTimestamp} (+6 to +12 minutes per scene; never move backward!).`,
+      );
+    }
+
+    // Architectural / directional spatial continuity cue from preceding scene
+    const lastPrevChapter = Array.isArray(context?.previousChapters) && context.previousChapters.length > 0
+      ? context.previousChapters[context.previousChapters.length - 1]
+      : null;
+    const spatialCue = extractSpatialDirectionCue(
+      lastPrevChapter?.narrative || lastPrevChapter?.endingText || context?.previousDecisionText || '',
+    );
+    if (spatialCue) {
+      extraAnchors.push(
+        `- MANDATORY COMPOSITION (spatial continuity): Preserve ${spatialCue} in Scene 1's visualBeat and prose opening.`,
       );
     }
 

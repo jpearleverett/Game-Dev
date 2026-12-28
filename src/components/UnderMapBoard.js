@@ -30,6 +30,7 @@ import {
   getAnchorAt,
   getValidToolTargets,
 } from '../utils/underMapGrid';
+import * as gridApi from '../utils/underMapGrid';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
@@ -139,7 +140,7 @@ export default function UnderMapBoard({
     return () => anim.stop();
   }, [containedPulse, lockBurst, lockedPulsePairId, reducedMotion]);
 
-  // Tactile 550ms (200ms reducedMotion) multi-ring radial burst whenever BRIDGE, CLEAR, FREEZE, or PURGE fires
+  // Tactile per-tool impact bursts: FREEZE 400ms, PURGE 380ms, CLEAR/BRIDGE 320ms (200ms reducedMotion)
   useEffect(() => {
     if (!toolImpact) {
       impactAnim.setValue(0);
@@ -150,9 +151,11 @@ export default function UnderMapBoard({
       return undefined;
     }
     impactAnim.setValue(0);
+    const tid = toolImpact.toolId || 'clear';
+    const duration = tid === 'freeze' ? 400 : tid === 'purge' ? 380 : 320;
     const anim = Animated.timing(impactAnim, {
       toValue: 1,
-      duration: 550,
+      duration,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
@@ -160,7 +163,7 @@ export default function UnderMapBoard({
     return () => anim.stop();
   }, [impactAnim, reducedMotion, toolImpact]);
 
-  // Sequential 2-step Crimson Drift ink spread: tile 1 at 0ms, tile 2 staggered +220ms (instant under reducedMotion)
+  // Staggered 2-step Crimson Drift ink wave: step 1 peaks 0-180ms, step 2 peaks 180-360ms (instant under reducedMotion)
   useEffect(() => {
     if (!crimsonSurge) {
       surgeAnim.setValue(0);
@@ -176,15 +179,15 @@ export default function UnderMapBoard({
     surgeAnim2.setValue(0);
     const anim1 = Animated.timing(surgeAnim, {
       toValue: 1,
-      duration: 560,
+      duration: 460,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
     const anim2 = Animated.sequence([
-      Animated.delay(220),
+      Animated.delay(180),
       Animated.timing(surgeAnim2, {
         toValue: 1,
-        duration: 560,
+        duration: 460,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -457,6 +460,19 @@ export default function UnderMapBoard({
     () => getValidToolTargets(puzzle, activeTool),
     [puzzle, activeTool],
   );
+  const bridgeCandidates = useMemo(() => {
+    if (activeTool !== 'bridge' || typeof gridApi.getBridgeCandidateClasses !== 'function') {
+      return null;
+    }
+    const res = gridApi.getBridgeCandidateClasses(puzzle);
+    if (!res || (!Array.isArray(res.crossingTargets) && !Array.isArray(res.openTargets))) {
+      return null;
+    }
+    return {
+      crossingSet: new Set(res.crossingTargets || []),
+      openSet: new Set(res.openTargets || []),
+    };
+  }, [puzzle, activeTool]);
   const toolColor = activeTool ? (TOOL_META[activeTool]?.color || COLORS.amberLight) : null;
 
   const draftCellSet = useMemo(() => {
@@ -467,7 +483,7 @@ export default function UnderMapBoard({
 
   const threatPulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0.96] });
   const targetPulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.48, 1] });
-  const lockPulseScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [1, 1.2] });
+  const lockPulseScale = lockBurst.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1.09, 1] });
   const lockRingScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.48] });
   const lockRingOpacity = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0, 0.95] });
   const impactRingScale = impactAnim.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1.85] });
@@ -767,15 +783,36 @@ export default function UnderMapBoard({
                         </Animated.View>
                       ) : null}
 
-                      {/* Active Clue Tool valid target ring */}
+                      {/* Active Clue Tool valid target ring (smart decluttered BRIDGE crossing vs open ticks!) */}
                       {isToolTarget ? (
-                        <Animated.View
-                          pointerEvents="none"
-                          style={[
-                            styles.toolTargetRing,
-                            { borderColor: toolColor, opacity: targetPulseOpacity },
-                          ]}
-                        />
+                        activeTool === 'bridge' && bridgeCandidates ? (
+                          bridgeCandidates.crossingSet.has(k) ? (
+                            <Animated.View
+                              testID={`bridge-crossing-target-${r}-${c}`}
+                              pointerEvents="none"
+                              style={[
+                                styles.bridgeCrossingTargetRing,
+                                { opacity: targetPulseOpacity },
+                              ]}
+                            >
+                              <MaterialCommunityIcons name="bridge" size={11} color="#F1C572" />
+                            </Animated.View>
+                          ) : bridgeCandidates.openSet.has(k) ? (
+                            <View
+                              testID={`bridge-open-tick-${r}-${c}`}
+                              pointerEvents="none"
+                              style={styles.bridgeOpenTick}
+                            />
+                          ) : null
+                        ) : (
+                          <Animated.View
+                            pointerEvents="none"
+                            style={[
+                              styles.toolTargetRing,
+                              { borderColor: toolColor, opacity: targetPulseOpacity },
+                            ]}
+                          />
+                        )
                       ) : null}
 
                       {/* Secondary crimson-amber danger halo on unlinked landmarks within 2 steps of crimson ink or secondary breach */}
@@ -1262,13 +1299,37 @@ export default function UnderMapBoard({
                       },
                     ]}
                   />
+                  {/* Directional crimson slash glow cutting across surged tile */}
+                  <Animated.View
+                    style={[
+                      styles.surgeSlashGlow,
+                      {
+                        width: Math.round(cellSize * 0.84),
+                        left: cx - Math.round(cellSize * 0.42),
+                        top: cy - 2,
+                        opacity: isStepTwo ? surgeRingOpacity2 : surgeRingOpacity,
+                        transform: [
+                          { rotate: isStepTwo ? '-38deg' : '38deg' },
+                          { scaleX: isStepTwo ? surgeRingScale2 : surgeRingScale },
+                        ],
+                      },
+                    ]}
+                  />
                 </React.Fragment>
               );
             }) : null}
 
-            {/* Tactile 550ms unmistakable per-tool multi-ring impact bursts (CLEAR cyan-gold, BRIDGE gold arch, FREEZE frost wave, PURGE emerald-gold halo) */}
+            {/* Frost-cyan full-board border shimmer during 400ms FREEZE impact */}
+            {toolImpact && toolImpact.toolId === 'freeze' ? (
+              <Animated.View
+                testID="freeze-board-shimmer"
+                style={[styles.freezeBoardShimmer, { opacity: impactRingOpacity }]}
+              />
+            ) : null}
+
+            {/* Distinct per-tool impact bursts: FREEZE frost wave (400ms), PURGE violet-to-emerald + RESCUED pulse (380ms), CLEAR amber shatter shards (320ms), BRIDGE brass glint (320ms) */}
             {toolImpact && Array.isArray(toolImpact.cells) ? toolImpact.cells.map((pt, idx) => {
-              const ringSize = Math.round(cellSize * 0.9);
+              const ringSize = Math.round(cellSize * 0.92);
               const innerSize = Math.round(cellSize * 0.6);
               const cx = (pt.c + 0.5) * cellSize;
               const cy = (pt.r + 0.5) * cellSize;
@@ -1282,9 +1343,13 @@ export default function UnderMapBoard({
                 : isBridge
                   ? '#F1C572'
                   : isClear
-                    ? '#67E8F9'
+                    ? '#F59E0B'
                     : toolImpact.color || COLORS.underCyan;
-              const innerBorderColor = (isPurge || isClear || isBridge) ? '#F1C572' : '#FFFBF5';
+              const innerBorderColor = isPurge
+                ? '#C4B5FD'
+                : (isClear || isBridge)
+                  ? '#F1C572'
+                  : '#FFFBF5';
               const iconName = isFreeze
                 ? 'snowflake'
                 : isBridge
@@ -1306,12 +1371,48 @@ export default function UnderMapBoard({
                         left: cx - ringSize / 2,
                         top: cy - ringSize / 2,
                         borderColor: outerColor,
-                        backgroundColor: `${outerColor}30`,
+                        backgroundColor: isPurge ? 'rgba(139, 92, 246, 0.28)' : `${outerColor}30`,
                         opacity: impactRingOpacity,
                         transform: [{ scale: impactRingScale }],
                       },
                     ]}
                   />
+                  {isClear ? [
+                    { dx: -0.34, dy: -0.34, rot: '-25deg' },
+                    { dx: 0.34, dy: -0.34, rot: '30deg' },
+                    { dx: -0.34, dy: 0.34, rot: '20deg' },
+                    { dx: 0.34, dy: 0.34, rot: '-35deg' },
+                  ].map((sh, sIdx) => (
+                    <Animated.View
+                      key={`shard-${sIdx}`}
+                      style={[
+                        styles.clearShard,
+                        {
+                          left: cx + sh.dx * cellSize - 4,
+                          top: cy + sh.dy * cellSize - 4,
+                          opacity: impactSecondaryOpacity,
+                          transform: [
+                            { rotate: sh.rot },
+                            { scale: impactRingScale },
+                          ],
+                        },
+                      ]}
+                    />
+                  )) : null}
+                  {isBridge ? (
+                    <Animated.View
+                      style={[
+                        styles.bridgeGlintBar,
+                        {
+                          width: Math.round(cellSize * 0.9),
+                          left: cx - Math.round(cellSize * 0.45),
+                          top: cy - 2.5,
+                          opacity: impactSecondaryOpacity,
+                          transform: [{ scaleX: impactRingScale }],
+                        },
+                      ]}
+                    />
+                  ) : null}
                   <Animated.View
                     testID={idx === 0 ? 'tool-impact-secondary' : `tool-impact-secondary-${idx}`}
                     style={[
@@ -1339,6 +1440,21 @@ export default function UnderMapBoard({
                       color="#FFFBF5"
                     />
                   </Animated.View>
+                  {isPurge && toolImpact.rescued && idx === 0 ? (
+                    <Animated.View
+                      testID="purge-rescued-pulse"
+                      style={[
+                        styles.purgeRescuedPill,
+                        {
+                          left: Math.max(4, Math.min(boardSize - 76, cx - 36)),
+                          top: Math.max(4, cy - cellSize * 0.62),
+                          opacity: impactSecondaryOpacity,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.purgeRescuedText}>RESCUED</Text>
+                    </Animated.View>
+                  ) : null}
                 </React.Fragment>
               );
             }) : null}
@@ -1756,5 +1872,78 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: 'rgba(241, 197, 114, 0.72)',
     backgroundColor: 'rgba(241, 197, 114, 0.09)',
+  },
+  bridgeCrossingTargetRing: {
+    ...StyleSheet.absoluteFill,
+    margin: 2,
+    borderRadius: 8,
+    borderWidth: 2.2,
+    borderStyle: 'dashed',
+    borderColor: '#F1C572',
+    backgroundColor: 'rgba(241, 197, 114, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bridgeOpenTick: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 6,
+    height: 6,
+    borderTopWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderColor: 'rgba(241, 197, 114, 0.42)',
+    borderTopRightRadius: 2,
+  },
+  freezeBoardShimmer: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 14,
+    borderWidth: 3,
+    borderColor: '#67E8F9',
+    backgroundColor: 'rgba(103, 232, 249, 0.12)',
+  },
+  surgeSlashGlow: {
+    position: 'absolute',
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#FF8FA3',
+    shadowColor: '#FF2E5B',
+    shadowOpacity: 0.9,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  clearShard: {
+    position: 'absolute',
+    width: 8,
+    height: 6,
+    borderRadius: 2,
+    backgroundColor: '#F59E0B',
+    borderWidth: 1,
+    borderColor: '#FEF3C7',
+  },
+  bridgeGlintBar: {
+    position: 'absolute',
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#F1C572',
+    borderWidth: 1,
+    borderColor: '#FFFBEB',
+  },
+  purgeRescuedPill: {
+    position: 'absolute',
+    width: 72,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#064E3B',
+    borderWidth: 1.2,
+    borderColor: '#34D399',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  purgeRescuedText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    letterSpacing: 1,
+    color: '#A7F3D0',
   },
 });

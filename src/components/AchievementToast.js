@@ -1,18 +1,52 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const DEFAULT_PLACEMENT = { topOffset: 58, bottomOffset: null, horizontalInset: 16 };
+const DEFAULT_PLACEMENT = {
+  topOffset: 58,
+  bottomOffset: null,
+  horizontalInset: 16,
+  leftInset: null,
+  rightInset: null,
+};
 let sharedPlacement = { ...DEFAULT_PLACEMENT };
 const placementListeners = new Set();
+
+let sharedToastVisible = false;
+const visibilityListeners = new Set();
+
+function emitToastVisible(visible) {
+  const next = Boolean(visible);
+  if (next === sharedToastVisible) return;
+  sharedToastVisible = next;
+  visibilityListeners.forEach((fn) => {
+    try { fn(next); } catch (_e) { /* ignore */ }
+  });
+}
+
+/**
+ * Subscribe to whether an AchievementToast is currently visible so screens with
+ * a bottom footer rail (e.g. UnderMapScreen) can cleanly fade footer links to
+ * opacity 0 while the toast occupies the bottom rail (0px overlap!).
+ */
+export function subscribeAchievementToastVisible(listener) {
+  if (typeof listener !== 'function') return () => {};
+  visibilityListeners.add(listener);
+  try { listener(sharedToastVisible); } catch (_e) { /* ignore */ }
+  return () => {
+    visibilityListeners.delete(listener);
+  };
+}
 
 function emitPlacement(next) {
   if (
     next.topOffset === sharedPlacement.topOffset
     && next.bottomOffset === sharedPlacement.bottomOffset
     && next.horizontalInset === sharedPlacement.horizontalInset
+    && next.leftInset === sharedPlacement.leftInset
+    && next.rightInset === sharedPlacement.rightInset
   ) {
     return;
   }
@@ -25,10 +59,16 @@ function emitPlacement(next) {
 /**
  * Allows screens to dock the opaque floating AchievementToast cleanly inside
  * their exact 0px-overlap safe lane:
- *  - CaseFileScreen: `{ topOffset: 12, horizontalInset: 98 }` (center gap between < DESK and ◆ clues)
- *  - UnderMapScreen: `{ bottomOffset: 10, horizontalInset: 16 }` (dark footer below Surfaced Truths)
+ *  - CaseFileScreen: `{ topOffset: 12, leftInset: 86, rightInset: 124 }` (exact gap between < DESK and ◆ clues + ?)
+ *  - UnderMapScreen: `{ bottomOffset: 6, horizontalInset: 16 }` (replaces footer links rail cleanly)
  */
-export function setAchievementToastPlacement({ topOffset, bottomOffset = null, horizontalInset } = {}) {
+export function setAchievementToastPlacement({
+  topOffset,
+  bottomOffset = null,
+  horizontalInset,
+  leftInset = null,
+  rightInset = null,
+} = {}) {
   const hasBottom = bottomOffset !== null && bottomOffset !== undefined && Number.isFinite(Number(bottomOffset)) && Number(bottomOffset) >= 0;
   const nextBottom = hasBottom ? Number(bottomOffset) : null;
   const nextTop = Number.isFinite(Number(topOffset)) && Number(topOffset) >= 0
@@ -37,7 +77,19 @@ export function setAchievementToastPlacement({ topOffset, bottomOffset = null, h
   const nextInset = Number.isFinite(Number(horizontalInset)) && Number(horizontalInset) >= 0
     ? Number(horizontalInset)
     : DEFAULT_PLACEMENT.horizontalInset;
-  emitPlacement({ topOffset: nextTop, bottomOffset: nextBottom, horizontalInset: nextInset });
+  const nextLeft = leftInset !== null && leftInset !== undefined && Number.isFinite(Number(leftInset)) && Number(leftInset) >= 0
+    ? Number(leftInset)
+    : null;
+  const nextRight = rightInset !== null && rightInset !== undefined && Number.isFinite(Number(rightInset)) && Number(rightInset) >= 0
+    ? Number(rightInset)
+    : null;
+  emitPlacement({
+    topOffset: nextTop,
+    bottomOffset: nextBottom,
+    horizontalInset: nextInset,
+    leftInset: nextLeft,
+    rightInset: nextRight,
+  });
 }
 
 /**
@@ -47,7 +99,13 @@ export function setAchievementToastTopOffset(px) {
   const nextTop = Number.isFinite(Number(px)) && Number(px) >= 0
     ? Number(px)
     : DEFAULT_PLACEMENT.topOffset;
-  emitPlacement({ topOffset: nextTop, bottomOffset: null, horizontalInset: sharedPlacement.horizontalInset });
+  emitPlacement({
+    topOffset: nextTop,
+    bottomOffset: null,
+    horizontalInset: sharedPlacement.horizontalInset,
+    leftInset: sharedPlacement.leftInset,
+    rightInset: sharedPlacement.rightInset,
+  });
 }
 
 /**
@@ -59,6 +117,8 @@ export function setAchievementToastBottomOffset(px) {
     topOffset: sharedPlacement.topOffset,
     bottomOffset: nextBottom,
     horizontalInset: sharedPlacement.horizontalInset,
+    leftInset: sharedPlacement.leftInset,
+    rightInset: sharedPlacement.rightInset,
   });
 }
 
@@ -72,8 +132,9 @@ function useSafeInsetsOptional() {
 
 /**
  * Dedicated opaque non-occluding floating achievement ribbon (ZERO flex layout
- * shift, ZERO overlap with < DESK / ◆ clues / ? / UNDO / RETRY / GOLD / grid / truths).
- * Supports top-docked (`topOffset`) or bottom-docked (`bottomOffset`) placement.
+ * shift, ZERO overlap with < DESK / ◆ clues / ? / UNDO / RETRY / GOLD / grid / truths / footer links).
+ * Supports top-docked (`topOffset`), asymmetric horizontal margins (`leftInset`/`rightInset`),
+ * or tap-to-dismiss bottom footer rail (`bottomOffset`).
  */
 export default function AchievementToast({
   toast,
@@ -82,6 +143,8 @@ export default function AchievementToast({
   topOffset = null,
   bottomOffset = null,
   horizontalInset = null,
+  leftInset = null,
+  rightInset = null,
 }) {
   const insets = useSafeInsetsOptional();
   const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
@@ -96,6 +159,14 @@ export default function AchievementToast({
     };
   }, []);
 
+  const hasToast = Boolean(toast?.achievement);
+  useEffect(() => {
+    emitToastVisible(hasToast);
+    return () => {
+      if (hasToast) emitToastVisible(false);
+    };
+  }, [hasToast]);
+
   const effectiveBottomOffset = Number.isFinite(Number(bottomOffset)) && bottomOffset !== null
     ? Number(bottomOffset)
     : dynamicPlacement.bottomOffset;
@@ -106,9 +177,19 @@ export default function AchievementToast({
   const effectiveHorizontalInset = Number.isFinite(Number(horizontalInset)) && horizontalInset !== null
     ? Number(horizontalInset)
     : dynamicPlacement.horizontalInset;
+  const resolvedLeft = leftInset !== null && leftInset !== undefined && Number.isFinite(Number(leftInset))
+    ? Number(leftInset)
+    : dynamicPlacement.leftInset !== null && dynamicPlacement.leftInset !== undefined
+      ? dynamicPlacement.leftInset
+      : effectiveHorizontalInset;
+  const resolvedRight = rightInset !== null && rightInset !== undefined && Number.isFinite(Number(rightInset))
+    ? Number(rightInset)
+    : dynamicPlacement.rightInset !== null && dynamicPlacement.rightInset !== undefined
+      ? dynamicPlacement.rightInset
+      : effectiveHorizontalInset;
   const resolvedTop = topInset + effectiveTopOffset;
   const resolvedBottom = Math.max(bottomInset + 4, Number(effectiveBottomOffset || 0));
-  const compactMode = effectiveHorizontalInset >= 90;
+  const compactMode = (resolvedLeft + resolvedRight) >= 180;
   const enterOffset = useBottomAnchor ? 14 : -16;
   const exitOffset = useBottomAnchor ? 10 : -12;
 
@@ -179,36 +260,52 @@ export default function AchievementToast({
     };
   }, [toast, onDismiss, opacity, translateY, reducedMotion, enterOffset, exitOffset]);
 
-  if (!toast?.achievement) return null;
+  if (!hasToast) return null;
   const { achievement, count } = toast;
   const suffix = count > 1 ? ` (+${count - 1})` : '';
+
+  const content = (
+    <View
+      style={[
+        styles.inner,
+        compactMode && styles.innerCompact,
+        useBottomAnchor && styles.innerBottomRail,
+      ]}
+      accessibilityLabel={`Achievement unlocked: ${achievement.title}`}
+    >
+      <Text style={styles.ribbonText} numberOfLines={1}>
+        <Text style={styles.ribbonPrefix}>{compactMode ? '✦ ' : '✦ ACHIEVEMENT · '}</Text>
+        {achievement.title}
+        {suffix}
+      </Text>
+    </View>
+  );
 
   return (
     <Animated.View
       testID="achievement-toast-banner"
-      pointerEvents="none"
+      pointerEvents={useBottomAnchor ? 'box-none' : 'none'}
       accessibilityLiveRegion="polite"
       style={[
         styles.wrap,
         {
           ...(useBottomAnchor ? { bottom: resolvedBottom } : { top: resolvedTop }),
-          left: effectiveHorizontalInset,
-          right: effectiveHorizontalInset,
+          left: resolvedLeft,
+          right: resolvedRight,
           opacity,
           transform: [{ translateY }],
         },
       ]}
     >
-      <View
-        style={[styles.inner, compactMode && styles.innerCompact]}
-        accessibilityLabel={`Achievement unlocked: ${achievement.title}`}
-      >
-        <Text style={styles.ribbonText} numberOfLines={1}>
-          <Text style={styles.ribbonPrefix}>{compactMode ? '✦ ' : '✦ ACHIEVEMENT · '}</Text>
-          {achievement.title}
-          {suffix}
-        </Text>
-      </View>
+      {useBottomAnchor && typeof onDismiss === 'function' ? (
+        <Pressable
+          onPress={onDismiss}
+          accessibilityRole="button"
+          accessibilityLabel={`Dismiss achievement notification: ${achievement.title}`}
+        >
+          {content}
+        </Pressable>
+      ) : content}
     </Animated.View>
   );
 }
@@ -240,6 +337,11 @@ const styles = StyleSheet.create({
     minHeight: 28,
     paddingHorizontal: 9,
     paddingVertical: 5,
+  },
+  innerBottomRail: {
+    height: 38,
+    minHeight: 38,
+    paddingVertical: 4,
   },
   ribbonText: {
     fontFamily: FONTS.primarySemiBold,

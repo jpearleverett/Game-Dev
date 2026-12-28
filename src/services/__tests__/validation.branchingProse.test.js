@@ -775,5 +775,44 @@ describe('branching narrative prose cleaning', () => {
     );
     expect(detDed.prompt).not.toMatch(/\bthe another\b/i);
     expect(detDed.options[0].label).not.toMatch(/\bthe another\b/i);
+
+    // Wave 18: Monotonic timestamp anchor after previousSceneTimestamp + walking travel-verb consistency + double-metal repair
+    const travelAndMetal = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'Ray touched the brass latch cast in heavy iron beside the door.',
+        visualBeat: { locationKey: 'fulton_exchange', caption: '5:42 PM, FULTON EXCHANGE' },
+      },
+      firstChoice: {
+        options: [
+          {
+            key: '1A',
+            label: 'Walk down Callow Street on foot',
+            response: 'Ray drove down Callow Street and stepped out of the cab beside the drain.',
+            visualBeat: { locationKey: 'threshold_rain', caption: '5:35 PM, CALLOW STREET' },
+          },
+        ],
+      },
+      secondChoices: [
+        {
+          afterChoice: '1A',
+          options: [
+            {
+              key: '1A-2A',
+              label: 'Check the grate',
+              response: 'Water pooled along the brick gutter.',
+              visualBeat: { locationKey: 'threshold_rain', caption: '5:30 PM, CALLOW STREET' },
+            },
+          ],
+        },
+      ],
+    });
+    expect(travelAndMetal.opening.text).not.toMatch(/brass latch cast in heavy iron/i);
+    expect(travelAndMetal.firstChoice.options[0].response).toContain('walked down Callow Street');
+    expect(travelAndMetal.firstChoice.options[0].response).not.toMatch(/\bdrove\b|\bstepped out of the cab\b/i);
+
+    const anchored = validationMethods._enforceMonotonicTimestamps(travelAndMetal, '5:49 PM');
+    expect(anchored.opening.visualBeat.caption).toContain('5:59 PM');
+    expect(anchored.firstChoice.options[0].visualBeat.caption).toContain('6:13 PM');
+    expect(anchored.secondChoices[0].options[0].visualBeat.caption).toContain('6:27 PM');
   });
 });

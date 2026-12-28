@@ -498,7 +498,10 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'primer-gold-criteria' })).toBeTruthy();
     const texts = getAllText(tree);
-    expect(texts).toContain('1+ pair advances story · 0 Landmark Claims & 0 Undos = ★ Gold · ≤ Par Tools = ✦ Under Par');
+    expect(texts).toContain('★ GOLD: 0 claims · 0 undos');
+    expect(texts).toContain('✦ PAR: ≤ 1 tool');
+    expect(texts).toContain('◆ PURIST: 0 tools');
+    expect(texts).toContain('Crimson reaches a landmark = Claim · 1+ pair advances story');
     expect(texts).toContain('Trace Lines');
     expect(texts).toContain('Crimson Drift');
     expect(
@@ -527,8 +530,12 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
 
     const boardTexts = getAllText(tree);
     expect(boardTexts).toContain('TACTICAL LEGEND');
-    expect(tree.root.findByProps({ testID: 'legend-tab-board' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'legend-tab-tools' })).toBeTruthy();
+    const boardTab = tree.root.findByProps({ testID: 'legend-tab-board' });
+    const toolsTab = tree.root.findByProps({ testID: 'legend-tab-tools' });
+    expect(boardTab.props.accessibilityRole).toBe('button');
+    expect(toolsTab.props.accessibilityRole).toBe('button');
+    expect(boardTab.props.accessibilityState).toEqual({ selected: true });
+    expect(toolsTab.props.accessibilityState).toEqual({ selected: false });
     expect(boardTexts).toContain('BOARD & RULES');
     expect(boardTexts).toContain('TOOLS & MEDALS');
     expect(boardTexts).toContain('Crimson Breach');
@@ -600,11 +607,12 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     act(() => {
       freezeBtn.props.onPress();
     });
-    // 700ms multi-ring tactile radial burst stays visible past 450ms!
+    // 400ms frost-cyan full-board border shimmer + multi-ring radial burst stays visible at 350ms!
+    expect(tree.root.findByProps({ testID: 'freeze-board-shimmer' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'tool-impact-ring' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'tool-impact-secondary' })).toBeTruthy();
     act(() => {
-      jest.advanceTimersByTime(450);
+      jest.advanceTimersByTime(350);
     });
     expect(tree.root.findByProps({ testID: 'tool-impact-ring' })).toBeTruthy();
     const afterFreeze = getAllText(tree);
@@ -1231,7 +1239,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
     expect(dl.tree.root.findByProps({ testID: 'undermap-deadlock-card' })).toBeTruthy();
     expect(
-      getAllText(dl.tree).some((t) => /^PAIR [A-E]( & [A-E])* CUT OFF · Tap UNDO, use CLEAR\/BRIDGE, or RETRY$/.test(t)),
+      getAllText(dl.tree).some((t) => /^PAIR [A-E]( & [A-E])* CUT OFF · (Tap UNDO, use (BRIDGE|CLEAR|PURGE)(\/(BRIDGE|CLEAR|PURGE))*, or RETRY|No tool can break through\. Tap UNDO or RETRY)$/.test(t)),
     ).toBe(true);
     const deadlockHalos = dl.tree.root.findAll(
       (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('deadlock-anchor-halo-'),
@@ -1367,13 +1375,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & holds 700ms fracture beat before Field Note opens!
+    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & holds 650ms fracture beat before Field Note opens!
     tapPath(tree, lockPair.solutionRoute);
     expect(tree.root.findByProps({ testID: 'crimson-surge-fx' })).toBeTruthy();
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(650);
+      jest.advanceTimersByTime(600);
     });
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
@@ -1513,6 +1521,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await tree.root.findByProps({ testID: 'copy-daily-dispatch-btn' }).props.onPress();
     });
     expect(getAllText(tree)).toContain('COPIED');
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_daily_completed_sizes_v1', expect.stringContaining('"6x6":true'));
   });
 
   test('shows FREEZE 1-lock cooldown pill + tooltip, awards independent UNDER PAR after Undo, and frames majority loss as RIVAL TAKES DISTRICT', async () => {

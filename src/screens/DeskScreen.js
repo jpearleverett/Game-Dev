@@ -41,6 +41,8 @@ const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const PAR_MASTERY_STORAGE_KEY = 'undermap_par_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+const DAILY_COMPLETED_SIZES_KEY = 'undermap_daily_completed_sizes_v1';
+const ACTIVE_UNDERMAP_SUMMARY_KEY = 'undermap_active_summary_v1';
 const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
 const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
@@ -242,6 +244,70 @@ function readSyncDailyBonusConsumedToday(dateKey) {
     // Ignore restricted storage
   }
   return false;
+}
+
+function extractDailySizesForDate(record, dateKey) {
+  const key = String(dateKey || '').trim();
+  if (!key || !record || typeof record !== 'object') return { '6x6': false, '7x7': false };
+  const entry = record[key];
+  if (!entry || typeof entry !== 'object') return { '6x6': false, '7x7': false };
+  return {
+    '6x6': Boolean(entry['6x6']),
+    '7x7': Boolean(entry['7x7']),
+  };
+}
+
+function readSyncDailyCompletedSizes(dateKey) {
+  let sizes = { '6x6': false, '7x7': false };
+  const merge = (next) => {
+    sizes = {
+      '6x6': sizes['6x6'] || Boolean(next?.['6x6']),
+      '7x7': sizes['7x7'] || Boolean(next?.['7x7']),
+    };
+  };
+  try {
+    merge(extractDailySizesForDate(globalThis?.__DEAD_LETTERS_DAILY_SIZES__, dateKey));
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(DAILY_COMPLETED_SIZES_KEY);
+      if (raw) merge(extractDailySizesForDate(JSON.parse(raw), dateKey));
+    }
+  } catch (_e) { /* ignore */ }
+  return sizes;
+}
+
+function normalizeActiveBoardSummary(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const totalPairs = Number(raw.totalPairs) || 0;
+  const lockedCount = Number(raw.lockedCount) || 0;
+  if (totalPairs <= 0 || lockedCount >= totalPairs) return null;
+  return {
+    mode: raw.mode === 'story' || raw.mode === 'daily' || raw.mode === 'practice' ? raw.mode : (raw.asPuzzle ? 'story' : 'daily'),
+    asPuzzle: Boolean(raw.asPuzzle || raw.mode === 'story'),
+    caseNumber: String(raw.caseNumber || '').trim().toUpperCase(),
+    difficulty: raw.difficulty === 'hard' ? 'hard' : 'standard',
+    lockedCount: Math.max(0, lockedCount),
+    totalPairs,
+    updatedAt: Number(raw.updatedAt) || 0,
+  };
+}
+
+function readSyncActiveUnderMapSummary() {
+  try {
+    const fromGlobal = normalizeActiveBoardSummary(globalThis?.__DEAD_LETTERS_ACTIVE_SUMMARY__);
+    if (fromGlobal) return fromGlobal;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(ACTIVE_UNDERMAP_SUMMARY_KEY);
+      if (raw) {
+        const parsed = normalizeActiveBoardSummary(JSON.parse(raw));
+        if (parsed) return parsed;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return null;
 }
 
 function readSyncDailyCompletedDates() {
@@ -475,6 +541,7 @@ export default function DeskScreen({
   const [masteryCounts, setMasteryCounts] = useState(() => {
     const syncDailyDates = readSyncDailyCompletedDates();
     const syncCaseMastery = readSyncCaseMasterySummary(campaignStartedAt);
+    const syncDailySizes = readSyncDailyCompletedSizes(todayDateKey);
     return {
       hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
       pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
@@ -487,8 +554,10 @@ export default function DeskScreen({
         syncCaseMastery.parCount,
       ),
       completedCaseKeys: syncCaseMastery.completedKeys,
-      dailyCompletedToday: syncDailyDates.includes(todayDateKey),
+      dailyCompletedToday: syncDailyDates.includes(todayDateKey) || syncDailySizes['6x6'] || syncDailySizes['7x7'],
       dailyCompletedCount: syncDailyDates.length,
+      dailySizes: syncDailySizes,
+      activeBoardSummary: readSyncActiveUnderMapSummary(),
       dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
       pinnedClueCount: readSyncPinnedClueCount(campaignStartedAt),
       storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
@@ -511,6 +580,8 @@ export default function DeskScreen({
       );
       const completedCaseKeySet = new Set(syncCaseMastery.completedKeys);
       const dailyDateSet = new Set(readSyncDailyCompletedDates());
+      let dailySizes = readSyncDailyCompletedSizes(todayDateKey);
+      let activeBoardSummary = readSyncActiveUnderMapSummary();
       let dailyBonusConsumedToday = readSyncDailyBonusConsumedToday(todayDateKey);
       let pinnedClueCount = readSyncPinnedClueCount(campaignStartedAt);
       let storyTruthEntries = readSyncStoryTruths(campaignStartedAt);
@@ -521,6 +592,8 @@ export default function DeskScreen({
           rawFlawless,
           rawPar,
           rawDates,
+          rawDailySizes,
+          rawActiveSummary,
           rawConsumed,
           rawPinned,
           rawPerks,
@@ -532,6 +605,8 @@ export default function DeskScreen({
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PAR_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
+          AsyncStorage.getItem(DAILY_COMPLETED_SIZES_KEY),
+          AsyncStorage.getItem(ACTIVE_UNDERMAP_SUMMARY_KEY),
           AsyncStorage.getItem(DAILY_BONUS_CONSUMED_KEY),
           AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
           AsyncStorage.getItem(CASE_PERKS_STORAGE_KEY),
@@ -561,6 +636,16 @@ export default function DeskScreen({
             });
           }
         }
+        if (rawDailySizes) {
+          const parsedSizes = extractDailySizesForDate(JSON.parse(rawDailySizes), todayDateKey);
+          dailySizes = {
+            '6x6': dailySizes['6x6'] || parsedSizes['6x6'],
+            '7x7': dailySizes['7x7'] || parsedSizes['7x7'],
+          };
+        }
+        if (!activeBoardSummary && rawActiveSummary) {
+          activeBoardSummary = normalizeActiveBoardSummary(JSON.parse(rawActiveSummary));
+        }
         if (!dailyBonusConsumedToday && String(rawConsumed || '').trim() === todayDateKey) {
           dailyBonusConsumedToday = true;
         }
@@ -581,7 +666,7 @@ export default function DeskScreen({
       } catch (_e) {
         // Ignore unavailable AsyncStorage
       }
-      const dailyCompletedToday = dailyDateSet.has(todayDateKey);
+      const dailyCompletedToday = dailyDateSet.has(todayDateKey) || dailySizes['6x6'] || dailySizes['7x7'];
       const dailyCompletedCount = dailyDateSet.size;
       const completedCaseKeys = Array.from(completedCaseKeySet);
       if (!cancelled) {
@@ -593,6 +678,11 @@ export default function DeskScreen({
           && prev.completedCaseKeys.length === completedCaseKeys.length
           && prev.dailyCompletedToday === dailyCompletedToday
           && prev.dailyCompletedCount === dailyCompletedCount
+          && prev.dailySizes?.['6x6'] === dailySizes['6x6']
+          && prev.dailySizes?.['7x7'] === dailySizes['7x7']
+          && prev.activeBoardSummary?.lockedCount === activeBoardSummary?.lockedCount
+          && prev.activeBoardSummary?.totalPairs === activeBoardSummary?.totalPairs
+          && prev.activeBoardSummary?.caseNumber === activeBoardSummary?.caseNumber
           && prev.dailyBonusConsumedToday === dailyBonusConsumedToday
           && prev.pinnedClueCount === pinnedClueCount
           && prev.storyTruthEntries.length === storyTruthEntries.length
@@ -605,6 +695,8 @@ export default function DeskScreen({
               completedCaseKeys,
               dailyCompletedToday,
               dailyCompletedCount,
+              dailySizes,
+              activeBoardSummary,
               dailyBonusConsumedToday,
               pinnedClueCount,
               storyTruthEntries,
@@ -1034,6 +1126,8 @@ export default function DeskScreen({
                 reducedMotion={reducedMotion}
                 style={[styles.primaryCta, starting && { opacity: 0.65 }]}
                 haptic={false}
+                accessibilityRole="button"
+                accessibilityLabel={starting ? 'Opening the file' : primaryLabel}
               >
                 <Text style={styles.primaryCtaText}>
                   {starting ? 'Opening the file…' : primaryLabel}
@@ -1044,6 +1138,35 @@ export default function DeskScreen({
                   color="#180D08"
                 />
               </PressableScale>
+
+              {masteryCounts.activeBoardSummary ? (
+                <Pressable
+                  onPress={tap(() => {
+                    const active = masteryCounts.activeBoardSummary;
+                    if (typeof navigation?.navigate === 'function' && active) {
+                      navigation.navigate('UnderMap', {
+                        asPuzzle: Boolean(active.asPuzzle),
+                        mode: active.mode,
+                        caseNumber: active.caseNumber || caseNumber,
+                        difficulty: active.difficulty || 'standard',
+                        resumeActive: true,
+                      });
+                    } else {
+                      onOpenCaseBoard?.();
+                    }
+                  })}
+                  style={styles.resumeUnderMapCta}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Resume active Under-Map, ${masteryCounts.activeBoardSummary.lockedCount} of ${masteryCounts.activeBoardSummary.totalPairs} sealed`}
+                  testID="desk-resume-undermap-btn"
+                >
+                  <MaterialCommunityIcons name="vector-polyline" size={16} color={COLORS.underCyan} />
+                  <Text style={styles.resumeUnderMapCtaText}>
+                    {`RESUME UNDER-MAP · ${masteryCounts.activeBoardSummary.lockedCount}/${masteryCounts.activeBoardSummary.totalPairs} SEALED`}
+                  </Text>
+                  <MaterialCommunityIcons name="arrow-right" size={16} color={COLORS.underCyan} />
+                </Pressable>
+              ) : null}
 
               {startError ? (
                 <View style={styles.errorBox}>
@@ -1086,6 +1209,8 @@ export default function DeskScreen({
               reducedMotion={reducedMotion}
               style={[styles.underMapCard, hasDailyStir && styles.underMapCardStir]}
               haptic={false}
+              accessibilityRole="button"
+              accessibilityLabel={hasDailyStir ? 'Open Daily Marden Drift Under-Map' : 'Open The Under-Map'}
             >
               <View style={styles.constellationIcon}>
                 <Svg width={52} height={44}>
@@ -1125,11 +1250,25 @@ export default function DeskScreen({
                         ? `${truths} ${truths === 1 ? 'truth' : 'truths'} mapped · Issue ${String(storyChapter).padStart(2, '0')}`
                         : `${fragments} clues pinned · practice open`}
                 </Text>
-                {hasDailyStir && dailyModifier?.label ? (
-                  <View style={styles.dailyModifierBadge} testID="desk-daily-modifier-badge">
-                    <Text style={styles.dailyModifierText} numberOfLines={1} ellipsizeMode="tail">
-                      {String(dailyModifier.label).split(' · ').slice(0, 2).join(' · ')}
-                    </Text>
+                {(hasDailyStir && dailyModifier?.label) || masteryCounts.dailySizes?.['6x6'] || masteryCounts.dailySizes?.['7x7'] ? (
+                  <View style={styles.dailyBadgesRow}>
+                    {hasDailyStir && dailyModifier?.label ? (
+                      <View style={styles.dailyModifierBadge} testID="desk-daily-modifier-badge">
+                        <Text style={styles.dailyModifierText} numberOfLines={1} ellipsizeMode="tail">
+                          {String(dailyModifier.label).split(' · ').slice(0, 2).join(' · ')}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {masteryCounts.dailySizes?.['6x6'] ? (
+                      <View style={styles.dailySizeDoneBadge} testID="desk-daily-6x6-badge">
+                        <Text style={styles.dailySizeDoneText}>6×6 ✓</Text>
+                      </View>
+                    ) : null}
+                    {masteryCounts.dailySizes?.['7x7'] ? (
+                      <View style={styles.dailySizeDoneBadge} testID="desk-daily-7x7-badge">
+                        <Text style={styles.dailySizeDoneText}>7×7 ✓</Text>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
                 {(hasDailyStir || masteryCounts.dailyCompletedToday || effectiveDailyStreak >= 1) ? (
@@ -1608,17 +1747,57 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 1,
   },
+  dailyBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+  },
   dailyModifierBadge: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
     flexShrink: 1,
-    marginTop: 4,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
     backgroundColor: 'rgba(103, 232, 249, 0.12)',
     borderWidth: 1,
     borderColor: 'rgba(103, 232, 249, 0.36)',
+  },
+  dailySizeDoneBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(94, 219, 168, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(94, 219, 168, 0.48)',
+  },
+  dailySizeDoneText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.7,
+    color: '#7CE8BC',
+  },
+  resumeUnderMapCta: {
+    marginTop: 8,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 11,
+    backgroundColor: 'rgba(19, 28, 42, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(103, 232, 249, 0.55)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  resumeUnderMapCtaText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.1,
+    color: COLORS.underCyan,
   },
   dailyModifierText: {
     fontFamily: FONTS.monoBold,

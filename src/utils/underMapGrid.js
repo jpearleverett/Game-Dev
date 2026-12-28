@@ -1362,6 +1362,65 @@ export function computeCaseToolDetails(map, {
 export const computeChapterToolLoadout = computeCaseToolDetails;
 
 /**
+ * Pure helper resolving a choice's tool reward against current charges & cap (`cap = 3`):
+ *  - If `(tools[toolKey] || 0) < cap`: applies normally (`overflowed: false`).
+ *  - If already at `cap`: overflows cleanly to the lowest uncapped tool (`previewLabel: '3/3 FULL → +1 <TOOL>'`).
+ *  - If all 4 tools are capped: converts into `+1 SIGNAL RELAY` (`bonusRelay: true, previewLabel: '3/3 FULL → +1 RELAY'`).
+ */
+export function resolveChoiceToolReward(tools, toolKey, cap = STORY_TOOL_MAX_CAP) {
+  const maxCap = Math.max(1, Math.floor(Number(cap) || STORY_TOOL_MAX_CAP));
+  const safeTools = tools && typeof tools === 'object' ? tools : {};
+  const normalizedKey = normalizeToolId(toolKey);
+  if (!normalizedKey) {
+    return {
+      appliedTool: null,
+      overflowed: false,
+      bonusRelay: false,
+      previewLabel: '',
+    };
+  }
+
+  const currentCount = Math.max(0, Math.floor(Number(safeTools[normalizedKey]) || 0));
+  if (currentCount < maxCap) {
+    return {
+      appliedTool: normalizedKey,
+      overflowed: false,
+      bonusRelay: false,
+      previewLabel: `+1 ${TOOL_META[normalizedKey].label}`,
+    };
+  }
+
+  const overflowPriority = ['clear', 'freeze', 'bridge', 'purge'].filter((tid) => tid !== normalizedKey);
+  const uncapped = overflowPriority.filter(
+    (tid) => Math.max(0, Math.floor(Number(safeTools[tid]) || 0)) < maxCap,
+  );
+  if (uncapped.length > 0) {
+    const pick = uncapped.reduce(
+      (best, tid) => (
+        Math.max(0, Math.floor(Number(safeTools[tid]) || 0))
+          < Math.max(0, Math.floor(Number(safeTools[best]) || 0))
+          ? tid
+          : best
+      ),
+      uncapped[0],
+    );
+    return {
+      appliedTool: pick,
+      overflowed: true,
+      bonusRelay: false,
+      previewLabel: `${maxCap}/${maxCap} FULL → +1 ${TOOL_META[pick].label}`,
+    };
+  }
+
+  return {
+    appliedTool: null,
+    overflowed: true,
+    bonusRelay: true,
+    previewLabel: `${maxCap}/${maxCap} FULL → +1 RELAY`,
+  };
+}
+
+/**
  * Look up the exact 1:1 tool grant for a specific pinned fragment (by label, id, or fragment object).
  * Accepts and forwards `storyEdge`, `storyPrep`, `deductionBonusTool`, `pinnedLabels`, `allCluesFound`,
  * and `dossierLockedReady` so ObservationToast caps ALWAYS match the CaseFileScreen header pills 1:1!
@@ -4584,6 +4643,67 @@ export function getValidToolTargets(state, toolId) {
   return targets;
 }
 
+/**
+ * Smart Bridge Target Classification (`{ crossingTargets: string[], openTargets: string[] }`):
+ *  - `crossingTargets`: cells currently carrying a locked straight-line segment (non-endpoint,
+ *    non-corner, non-bridged) with in-bounds passable perpendicular entry/exit neighbors where
+ *    placing a Bridge enables an immediate overpass crossing.
+ *  - `openTargets`: valid unoccupied street/relay cells with passable opposite orthogonal neighbors
+ *    (`(N & S)` or `(E & W)`), strictly excluding dead-end corners where a crossing is impossible.
+ */
+export function getBridgeCandidateClasses(state) {
+  const crossingTargets = [];
+  const openTargets = [];
+  if (!state || state.status !== 'playing' || (Number(state.tools?.bridge) || 0) <= 0) {
+    return { crossingTargets, openTargets };
+  }
+
+  const size = Number(state.size) || 0;
+  const cells = state.cells;
+  if (!size || !Array.isArray(cells)) {
+    return { crossingTargets, openTargets };
+  }
+
+  const isPassable = (r, c) => {
+    if (r < 0 || r >= size || c < 0 || c >= size) return false;
+    const t = cells[r]?.[c];
+    return t !== CELL.BLOCKED && t !== CELL.BREACH && t !== CELL.CRIMSON;
+  };
+
+  const validTargets = getValidToolTargets(state, 'bridge');
+  for (const k of validTargets) {
+    const [rStr, cStr] = k.split(',');
+    const r = Number(rStr);
+    const c = Number(cStr);
+    if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
+
+    const axis = getLockedPathAxisAt(state, r, c);
+    if (axis === 'horizontal') {
+      if (isPassable(r - 1, c) && isPassable(r + 1, c)) {
+        crossingTargets.push(k);
+      }
+      continue;
+    }
+    if (axis === 'vertical') {
+      if (isPassable(r, c - 1) && isPassable(r, c + 1)) {
+        crossingTargets.push(k);
+      }
+      continue;
+    }
+
+    // Unoccupied valid bridge street cell: require opposite orthogonal passable neighbors (N&S or E&W)
+    const hasNS = isPassable(r - 1, c) && isPassable(r + 1, c);
+    const hasEW = isPassable(r, c - 1) && isPassable(r, c + 1);
+    if (hasNS || hasEW) {
+      openTargets.push(k);
+    }
+  }
+
+  crossingTargets.sort();
+  openTargets.sort();
+  return { crossingTargets, openTargets };
+}
+
 /** Select or immediately trigger a Clue Tool (FREEZE triggers immediately!). */
 export function activateTool(state, toolId) {
   if (state.status !== 'playing') return state;
@@ -5046,12 +5166,67 @@ function isPairReachableWithTools(state, pair) {
 }
 
 /**
+ * Non-mutating rescue tool simulation: for each tool in `['bridge', 'clear', 'purge']`
+ * with charge > 0, simulates applying it to every valid target cell and includes the tool
+ * ONLY if at least one placement mathematically restores connectivity (`isPairReachable`)
+ * for at least one pair in `pairsToCheck`.
+ */
+function findUsableRescueToolsForPairs(state, pairsToCheck) {
+  if (!state || !Array.isArray(pairsToCheck) || pairsToCheck.length === 0) return [];
+  const usable = [];
+  const rescueCandidates = ['bridge', 'clear', 'purge'];
+
+  for (const toolId of rescueCandidates) {
+    if ((Number(state.tools?.[toolId]) || 0) <= 0) continue;
+    const validTargets = getValidToolTargets(state, toolId);
+    let canRestore = false;
+
+    for (const k of validTargets) {
+      const [rStr, cStr] = k.split(',');
+      const r = Number(rStr);
+      const c = Number(cStr);
+      if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
+
+      let simState = null;
+      if (toolId === 'bridge') {
+        simState = {
+          ...state,
+          bridges: { ...(state.bridges || {}), [k]: true },
+        };
+      } else if (toolId === 'clear') {
+        if (state.cells?.[r]?.[c] !== CELL.BLOCKED) continue;
+        const simCells = state.cells.map((row) => [...row]);
+        simCells[r][c] = CELL.OPEN;
+        simState = { ...state, cells: simCells };
+      } else if (toolId === 'purge') {
+        // Only erasing Crimson Ink tiles opens physical paths (stunning breaches does not clear tiles)
+        if (state.cells?.[r]?.[c] !== CELL.CRIMSON) continue;
+        const simCells = state.cells.map((row) => [...row]);
+        simCells[r][c] = CELL.OPEN;
+        simState = { ...state, cells: simCells };
+      }
+
+      if (simState && pairsToCheck.some((pair) => isPairReachable(simState, pair))) {
+        canRestore = true;
+        break;
+      }
+    }
+
+    if (canRestore) {
+      usable.push(toolId);
+    }
+  }
+
+  return usable;
+}
+
+/**
  * Automatic deadlock detector: while `status === 'playing'`, checks whether ANY
  * unlinked, non-claimed pair has ZERO legal routes (accounting for perpendicular
  * straight-segment BRIDGE crossings if `tools.bridge > 0`, barricades if
  * `tools.clear > 0`, and crimson ink if `tools.purge > 0`).
  *
- * Returns `{ deadlocked, blockedPairIds, blockedPairGlyphs, blockedAnchorCells, hint }`.
+ * Returns `{ deadlocked, blockedPairIds, blockedPairGlyphs, blockedAnchorCells, usableRescueTools, hint }`.
  */
 export function detectDeadlock(state) {
   if (!state || state.status !== 'playing') {
@@ -5060,6 +5235,7 @@ export function detectDeadlock(state) {
       blockedPairIds: [],
       blockedPairGlyphs: [],
       blockedAnchorCells: [],
+      usableRescueTools: [],
       hint: null,
     };
   }
@@ -5072,17 +5248,21 @@ export function detectDeadlock(state) {
       blockedPairIds: [],
       blockedPairGlyphs: [],
       blockedAnchorCells: [],
+      usableRescueTools: [],
       hint: null,
     };
   }
 
-  const blockedPairs = activePairs.filter((pair) => !isPairReachableWithTools(state, pair));
+  const cutOffPairs = activePairs.filter((pair) => !isPairReachable(state, pair));
+  const blockedPairs = cutOffPairs.filter((pair) => !isPairReachableWithTools(state, pair));
   if (blockedPairs.length === 0) {
+    const usableRescueTools = findUsableRescueToolsForPairs(state, cutOffPairs);
     return {
       deadlocked: false,
       blockedPairIds: [],
       blockedPairGlyphs: [],
       blockedAnchorCells: [],
+      usableRescueTools,
       hint: null,
     };
   }
@@ -5115,23 +5295,30 @@ export function detectDeadlock(state) {
     }
   }
 
+  const usableRescueTools = findUsableRescueToolsForPairs(state, blockedPairs);
   const pairDesc = blockedPairGlyphs.length === 1
     ? `Pair ${blockedPairGlyphs[0]}`
     : `Pairs ${blockedPairGlyphs.join(', ')}`;
-  const hint = state.canUndo
-    ? `Route blocked for ${pairDesc}. Tap UNDO or RETRY to reroute.`
-    : `Route blocked for ${pairDesc}. Tap RETRY to reset the grid.`;
+  const toolHintList = usableRescueTools.map((t) => TOOL_META[t]?.label || t.toUpperCase()).join('/');
+  const hint = usableRescueTools.length > 0
+    ? (state.canUndo
+      ? `${pairDesc} cut off · Tap UNDO, use ${toolHintList}, or RETRY.`
+      : `${pairDesc} cut off · Use ${toolHintList} or tap RETRY.`)
+    : (state.canUndo
+      ? `${pairDesc} cut off · No tool can break through. Tap UNDO or RETRY.`
+      : `${pairDesc} cut off · No tool can break through. Tap RETRY.`);
 
   return {
     deadlocked: true,
     blockedPairIds,
     blockedPairGlyphs,
     blockedAnchorCells,
+    usableRescueTools,
     hint,
   };
 }
 
-/** Alias for `detectDeadlock` exposing `{ deadlocked, blockedPairIds, blockedPairGlyphs, blockedAnchorCells, hint }`. */
+/** Alias for `detectDeadlock` exposing `{ deadlocked, blockedPairIds, blockedPairGlyphs, blockedAnchorCells, usableRescueTools, hint }`. */
 export const getDeadlockDetails = detectDeadlock;
 
 /** True when playing, unresolved pairs remain, none are currently routable, and no path-opening tools remain. */
@@ -5789,6 +5976,156 @@ export function findContainedCleanupPath(puzzle) {
   if (!paths || paths.length !== 1) return null;
   return paths[0];
 }
+
+/**
+ * 4 rotated/mirrored 3x3 Field Intercept layouts strictly distinct from Case 001A's
+ * SealMicroMap (`start=(0,1), end=(2,2), breach=(2,0), barricades=[(0,2),(1,0)]`).
+ * Every layout is mathematically proven solvable by routing `start -> end` across
+ * `threatCells[0]` to wall off the breach before it reaches `threatCells[1]`.
+ */
+const FIELD_INTERCEPT_LAYOUTS = [
+  // Variant 0 (90 deg CW): Breach top-left (0,0) aiming South [1] (1,0) -> [2] (2,0)
+  {
+    start: { r: 1, c: 2 },
+    end: { r: 2, c: 0 },
+    breach: { r: 0, c: 0 },
+    barricades: [{ r: 0, c: 1 }, { r: 2, c: 2 }],
+    threatCells: [{ r: 1, c: 0, step: 1 }, { r: 2, c: 0, step: 2 }],
+    solutionPath: [{ r: 1, c: 2 }, { r: 1, c: 1 }, { r: 1, c: 0 }, { r: 2, c: 0 }],
+  },
+  // Variant 1 (180 deg): Breach top-right (0,2) aiming West [1] (0,1) -> [2] (0,0)
+  {
+    start: { r: 2, c: 1 },
+    end: { r: 0, c: 0 },
+    breach: { r: 0, c: 2 },
+    barricades: [{ r: 1, c: 2 }, { r: 2, c: 0 }],
+    threatCells: [{ r: 0, c: 1, step: 1 }, { r: 0, c: 0, step: 2 }],
+    solutionPath: [{ r: 2, c: 1 }, { r: 1, c: 1 }, { r: 0, c: 1 }, { r: 0, c: 0 }],
+  },
+  // Variant 2 (270 deg CW): Breach bottom-right (2,2) aiming North [1] (1,2) -> [2] (0,2)
+  {
+    start: { r: 1, c: 0 },
+    end: { r: 0, c: 2 },
+    breach: { r: 2, c: 2 },
+    barricades: [{ r: 2, c: 1 }, { r: 0, c: 0 }],
+    threatCells: [{ r: 1, c: 2, step: 1 }, { r: 0, c: 2, step: 2 }],
+    solutionPath: [{ r: 1, c: 0 }, { r: 1, c: 1 }, { r: 1, c: 2 }, { r: 0, c: 2 }],
+  },
+  // Variant 3 (Mirror): Breach top-left (0,0) aiming East [1] (0,1) -> [2] (0,2)
+  {
+    start: { r: 2, c: 1 },
+    end: { r: 0, c: 2 },
+    breach: { r: 0, c: 0 },
+    barricades: [{ r: 1, c: 0 }, { r: 2, c: 2 }],
+    threatCells: [{ r: 0, c: 1, step: 1 }, { r: 0, c: 2, step: 2 }],
+    solutionPath: [{ r: 2, c: 1 }, { r: 1, c: 1 }, { r: 0, c: 1 }, { r: 0, c: 2 }],
+  },
+];
+
+function compactInterceptAnchorLabel(raw) {
+  const cleaned = String(raw || '')
+    .replace(/^(?:the|a|an)\s+/i, '')
+    .replace(/[\u2014\u2013]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const words = cleaned.split(' ').slice(0, 3);
+  const joined = words
+    .map((w) => (w.length > 0 ? `${w.charAt(0).toUpperCase()}${w.slice(1)}` : w))
+    .join(' ');
+  return joined.length > 22 ? `${joined.slice(0, 21).trim()}…` : joined;
+}
+
+function collectChapterInterceptLabels(chapter) {
+  const rawList = [];
+  const pushItem = (item) => {
+    if (!item) return;
+    if (typeof item === 'string') {
+      rawList.push(item);
+      return;
+    }
+    if (typeof item === 'object') {
+      if (item.label) rawList.push(item.label);
+      else if (item.name) rawList.push(item.name);
+      else if (item.phrase) rawList.push(item.phrase);
+      else if (item.text) rawList.push(item.text);
+    }
+  };
+
+  if (Array.isArray(chapter?.clues)) chapter.clues.forEach(pushItem);
+  if (Array.isArray(chapter?.fragments)) chapter.fragments.forEach(pushItem);
+  if (Array.isArray(chapter?.anomalies)) chapter.anomalies.forEach(pushItem);
+  if (Array.isArray(chapter?.scenes)) {
+    chapter.scenes.forEach((sc) => {
+      if (Array.isArray(sc?.clues)) sc.clues.forEach(pushItem);
+      if (Array.isArray(sc?.details)) sc.details.forEach(pushItem);
+      if (Array.isArray(sc?.anomalies)) sc.anomalies.forEach(pushItem);
+    });
+  }
+  const bn = chapter?.branchingNarrative;
+  if (bn && typeof bn === 'object') {
+    if (Array.isArray(bn.opening?.details)) bn.opening.details.forEach(pushItem);
+    if (Array.isArray(bn.opening?.anomalies)) bn.opening.anomalies.forEach(pushItem);
+    if (bn.firstChoices && typeof bn.firstChoices === 'object') {
+      Object.values(bn.firstChoices).forEach((seg) => {
+        if (Array.isArray(seg?.details)) seg.details.forEach(pushItem);
+        if (Array.isArray(seg?.anomalies)) seg.anomalies.forEach(pushItem);
+      });
+    }
+  }
+
+  const picked = [];
+  for (const raw of rawList) {
+    const label = compactInterceptAnchorLabel(raw);
+    if (!label || label.length < 3) continue;
+    // Strictly exclude Case 001A tutorial labels ("Cold Wax" / "Silver Ink" / "Silver Ledger Ink")
+    if (/cold\s+(?:\w+\s+)?wax|silver\s+(?:\w+\s+)?ink/i.test(label)) continue;
+    if (picked.some((existing) => areLabelsNearDuplicate(existing, label))) continue;
+    picked.push(label);
+    if (picked.length >= 2) break;
+  }
+
+  return picked;
+}
+
+/**
+ * Pure deterministic generator for chapter-bespoke 3x3 Scene 2 Field Intercept micro-puzzles
+ * (Case 001B+). Uses the chapter's real clues (never "Cold Wax" or "Silver Ink") and a
+ * distinct rotated/mirrored geometry seeded from `chapter.id`, guaranteed solvable by walling
+ * off `threatCells[0]`.
+ */
+export function buildFieldInterceptPuzzle(chapter = {}) {
+  const chapterIdRaw = String(chapter?.id || chapter?.caseNumber || 'case_001_b').trim();
+  const chapterKey = chapterIdRaw.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'case_001_b';
+  const cleanTitle = String(chapter?.title || chapter?.caseNumber || 'District Seam')
+    .replace(/[\u2014\u2013]/g, ' · ')
+    .trim();
+
+  const layoutIdx = hashSeed(`${chapterKey}|field_intercept_v1`) % FIELD_INTERCEPT_LAYOUTS.length;
+  const layout = FIELD_INTERCEPT_LAYOUTS[layoutIdx];
+
+  const extracted = collectChapterInterceptLabels(chapter);
+  const startLabel = extracted[0] || 'District Seam';
+  const endLabel = extracted[1] || 'Locked Exit';
+
+  return {
+    id: `field_intercept_${chapterKey}`,
+    title: `FIELD INTERCEPT · ${cleanTitle}`,
+    subtitle: 'Crimson advances 1→2 on your lock. Trace A → A across 1 to wall it off and bank +1 Signal Relay.',
+    gridSize: 3,
+    anchors: {
+      start: { r: layout.start.r, c: layout.start.c, label: startLabel, glyph: 'A' },
+      end: { r: layout.end.r, c: layout.end.c, label: endLabel, glyph: 'A' },
+    },
+    barricades: layout.barricades.map((b) => ({ r: b.r, c: b.c })),
+    breach: { r: layout.breach.r, c: layout.breach.c },
+    threatCells: layout.threatCells.map((t) => ({ r: t.r, c: t.c, step: t.step })),
+    solutionPath: layout.solutionPath.map((p) => ({ r: p.r, c: p.c })),
+    rewardType: 'relay',
+    rewardLabel: '+1 SIGNAL RELAY',
+  };
+}
+
 
 
 

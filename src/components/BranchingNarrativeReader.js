@@ -26,6 +26,24 @@ import { useAudioOptional } from '../context/AudioContext';
 import { LOCATION_ANCHORS, normalizeVisualBeat } from '../data/visualBible';
 import { comicPanelService } from '../services/ComicPanelService';
 import * as haptics from '../utils/haptics';
+import * as underMapGrid from '../utils/underMapGrid';
+
+const FIRST_PIN_EFFECT_SUBTITLE = {
+  bridge: '+1 BRIDGE TOOL · Crosses one locked line',
+  clear: '+1 CLEAR TOOL · Shatters one stone barricade',
+  freeze: '+1 FREEZE TOOL · Stalls rival ink 1 lock',
+  purge: '+1 PURGE TOOL · Rescues landmark or wipes ink',
+};
+
+const CHOICE_TOOL_KEY_MAP = {
+  bridge: 'bridge',
+  clear: 'clear',
+  freeze: 'freeze',
+  purge: 'purge',
+  bold: 'clear',
+  double_freeze: 'freeze',
+  purge_ready: 'purge',
+};
 
 // Module-level panel inking cache keyed by `${caseNumber}:${pathKey}:${nodeKey}`
 // so clue taps, scrolls, re-renders, or remounts NEVER reset INKING PANEL... once resolved or timed out.
@@ -538,18 +556,18 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
       translateY.setValue(0);
       return undefined;
     }
-    opacity.setValue(0.15);
-    translateY.setValue(14);
+    opacity.setValue(0);
+    translateY.setValue(18);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 220,
+        duration: 320,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 220,
+        duration: 320,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -751,12 +769,52 @@ const DecisionBlock = React.memo(function DecisionBlock({
   decisionStage = 'first',
   caseNumber = '001A',
   reducedMotion = false,
+  currentTools = null,
 }) {
   const letters = ['A', 'B', 'C'];
+  const [lockingKey, setLockingKey] = useState(null);
+  const lockTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (lockTimerRef.current) {
+      clearTimeout(lockTimerRef.current);
+      lockTimerRef.current = null;
+    }
+  }, []);
+
   const chosen = useMemo(() => {
     if (!selectedKey || !Array.isArray(options)) return null;
     return options.find((o) => normalizeOptionKey(o) === selectedKey) || null;
   }, [selectedKey, options, normalizeOptionKey]);
+
+  const computeEffectiveChoiceTag = useCallback((badge) => {
+    const mappedTool = CHOICE_TOOL_KEY_MAP[String(badge?.key || '').toLowerCase()];
+    if (!mappedTool || !currentTools) {
+      return { tag: badge.tag, appliedKey: badge.key };
+    }
+    const resolver = underMapGrid?.resolveChoiceToolReward;
+    if (typeof resolver === 'function') {
+      const res = resolver(currentTools, mappedTool, 3);
+      if (res && res.overflowed && res.previewLabel) {
+        const prefix = String(badge.tag || '').split('·')[0].trim();
+        const label = res.previewLabel.replace(/->/g, '→');
+        return {
+          tag: prefix ? `${prefix} · ${label}` : label,
+          appliedKey: res.bonusRelay ? 'methodical' : (res.appliedTool || badge.key),
+        };
+      }
+    } else if ((currentTools[mappedTool] || 0) >= 3) {
+      const order = ['bridge', 'clear', 'freeze', 'purge'];
+      const alt = order.find((t) => (currentTools[t] || 0) < 3);
+      const prefix = String(badge.tag || '').split('·')[0].trim();
+      const label = alt ? `3/3 FULL → +1 ${alt.toUpperCase()}` : '3/3 FULL → +1 RELAY';
+      return {
+        tag: prefix ? `${prefix} · ${label}` : label,
+        appliedKey: alt || 'methodical',
+      };
+    }
+    return { tag: badge.tag, appliedKey: badge.key };
+  }, [currentTools]);
 
   if (chosen) {
     const idx = Math.max(0, options.indexOf(chosen));
@@ -810,18 +868,33 @@ const DecisionBlock = React.memo(function DecisionBlock({
         {(options || []).map((option, idx) => {
           const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
           const badge = resolveChoiceBadge(option, idx, decisionStage, caseNumber);
+          const effective = computeEffectiveChoiceTag(badge);
           const labelText = option.label || option.title || `Option ${letters[idx] || idx + 1}`;
+          const optKey = option.key || String(idx);
+          const isLocking = lockingKey === optKey;
           return (
             <Pressable
-              key={option.key || idx}
+              key={optKey}
+              disabled={Boolean(lockingKey)}
               onPress={() => {
+                if (lockingKey) return;
                 hapticMedium();
-                onSelect(option, idx, badge.key);
+                if (reducedMotion) {
+                  onSelect(option, idx, effective.appliedKey);
+                  return;
+                }
+                setLockingKey(optKey);
+                lockTimerRef.current = setTimeout(() => {
+                  lockTimerRef.current = null;
+                  setLockingKey(null);
+                  onSelect(option, idx, effective.appliedKey);
+                }, 260);
               }}
               style={({ pressed }) => [
                 styles.choiceCard,
                 { borderLeftColor: accent },
                 pressed && styles.choiceCardPressed,
+                isLocking && styles.choiceCardLocking,
               ]}
               accessibilityRole="button"
               accessibilityLabel={`Choice ${letters[idx] || idx + 1}: ${labelText}`}
@@ -830,8 +903,8 @@ const DecisionBlock = React.memo(function DecisionBlock({
                 <Text style={[styles.choiceLetterText, { color: accent }]}>{letters[idx] || idx + 1}</Text>
               </View>
               <View style={styles.choiceTextCol}>
-                <Text style={[styles.choiceApproachTag, { color: accent }]}>
-                  {badge.tag}
+                <Text style={[styles.choiceApproachTag, { color: isLocking ? COLORS.amberLight : accent }]}>
+                  {effective.tag}
                 </Text>
                 <Text style={styles.choiceCardText}>{labelText}</Text>
                 {showInsights ? (
@@ -840,7 +913,11 @@ const DecisionBlock = React.memo(function DecisionBlock({
                   </Text>
                 ) : null}
               </View>
-              <MaterialCommunityIcons name="chevron-right" size={20} color={COLORS.textMuted} />
+              <MaterialCommunityIcons
+                name={isLocking ? 'check-circle-outline' : 'chevron-right'}
+                size={20}
+                color={isLocking ? COLORS.amberLight : COLORS.textMuted}
+              />
             </Pressable>
           );
         })}
@@ -1005,6 +1082,12 @@ export const ObservationToast = React.memo(function ObservationToast({
           </View>
         ) : null}
 
+        {detail.isFirstPinnedClue && isUnderMapClue && !isTheoryClue && displayMeta?.toolId && FIRST_PIN_EFFECT_SUBTITLE[displayMeta.toolId] ? (
+          <Text testID="obs-first-pin-effect" style={[styles.obsFirstPinEffect, { color: accent }]}>
+            {FIRST_PIN_EFFECT_SUBTITLE[displayMeta.toolId]}
+          </Text>
+        ) : null}
+
         {detail.note ? (
           <Text style={styles.obsWhisperNote}>
             {detail.note}
@@ -1054,6 +1137,11 @@ export default function BranchingNarrativeReader({
   secondChoiceError = null,
   onRetrySecondChoice = null,
   history = [],
+  currentTools = null,
+  chapterTitle = '',
+  fieldInterceptSolved = false,
+  onFieldInterceptComplete = null,
+  onSegmentLayout = null,
 }) {
   const { progress } = useGame();
   const reducedMotion = !!progress?.settings?.reducedMotion;
@@ -1072,6 +1160,7 @@ export default function BranchingNarrativeReader({
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const localPinnedKindCountsRef = useRef({ symbol: 0, place: 0, person: 0, phenomenon: 0 });
+  const pendingRevealBeatRef = useRef(null);
   const narrativeRef = useRef(branchingNarrative);
   narrativeRef.current = branchingNarrative;
 
@@ -1717,9 +1806,15 @@ export default function BranchingNarrativeReader({
     }
 
     const isTheoryPart = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
+    const isFirstPinnedClue = Boolean(
+      detail.isFragment
+      && !detail.isRevealed
+      && anomalyProgress.found === 0,
+    );
     emitObservation({
       ...detail,
       isTheoryPart,
+      isFirstPinnedClue,
       overflowTool,
       toolMaxed,
       allClueToolsFull,
@@ -1752,15 +1847,16 @@ export default function BranchingNarrativeReader({
         onEvidenceCollected?.(newEvidence);
       }
     }
-  }, [caseNumber, resolveClueToolFeedback, clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
+  }, [caseNumber, anomalyProgress.found, resolveClueToolFeedback, clueKindCounts, toolClueCap, emitObservation, onEvidenceCollected, onExamineFragment, audio]);
 
   const handleFirstChoice = useCallback((option, idx = 0, approachKey = null) => {
     audio?.playPageFlip?.();
     emitObservation(null);
     const resolvedApproach = approachKey || resolveChoiceBadge(option, idx, 'first', caseNumber).key;
+    pendingRevealBeatRef.current = 'middle';
     setFirstChoiceMade(option.key);
     onFirstChoice?.(option.key, resolvedApproach);
-    onBeatRevealed?.('middle');
+    onBeatRevealed?.({ beatType: 'middle', segmentY: segmentOffsetsRef.current.middle });
   }, [audio, emitObservation, caseNumber, onFirstChoice, onBeatRevealed]);
 
   const handleSecondChoice = useCallback((option, idx = 0, prepKey = null) => {
@@ -1768,6 +1864,7 @@ export default function BranchingNarrativeReader({
     emitObservation(null);
     const normalized = normalizePathKey(firstChoiceMade, option.key);
     const resolvedPrep = prepKey || resolveChoiceBadge(option, idx, 'second', caseNumber).key;
+    pendingRevealBeatRef.current = 'ending';
     setSecondChoiceMade(normalized);
     onSecondChoice?.({
       path: normalized,
@@ -1776,7 +1873,7 @@ export default function BranchingNarrativeReader({
       secondPrep: resolvedPrep,
       rawSecondChoice: option?.key || null,
     });
-    onBeatRevealed?.('ending');
+    onBeatRevealed?.({ beatType: 'ending', segmentY: segmentOffsetsRef.current.ending });
   }, [audio, emitObservation, firstChoiceMade, normalizePathKey, caseNumber, onSecondChoice, onBeatRevealed]);
 
   const openPanelLightbox = useCallback((panelState, issueTag, smartArt = null) => {
@@ -1795,6 +1892,56 @@ export default function BranchingNarrativeReader({
   const normalizeFirstKey = useCallback((o) => o?.key || '', []);
   const normalizeSecondKey = useCallback((o) => normalizePathKey(firstChoiceMade, o?.key), [firstChoiceMade, normalizePathKey]);
 
+  const normCaseUpper = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase();
+  const isTheoryPart = normCaseUpper.endsWith('C');
+  const isCase001A = normCaseUpper === '001A';
+
+  // Chapter-bespoke Scene 2 Field Intercept puzzle for Case 001B+ (NEVER Case 001A's Cold Wax/Silver Ink!)
+  const fieldInterceptPuzzle = useMemo(() => {
+    if (isCase001A || isTheoryPart || !currentMiddleSegment) return null;
+    const rawClues = [
+      ...(Array.isArray(currentMiddleSegment.details) ? currentMiddleSegment.details : []),
+      ...(Array.isArray(branchingNarrative?.opening?.details) ? branchingNarrative.opening.details : []),
+    ]
+      .filter((d) => d && (d.evidenceCard || d.phrase))
+      .map((d) => ({
+        label: String(d.evidenceCard || d.phrase || '').trim(),
+        phrase: String(d.phrase || '').trim(),
+        kind: d.kind || 'symbol',
+      }));
+    const chapterInput = {
+      id: `case_${normCaseUpper.toLowerCase()}`,
+      caseNumber: normCaseUpper,
+      title: chapterTitle || chapterIssueTag,
+      clues: rawClues,
+      scenes: [
+        { text: branchingNarrative?.opening?.text || '' },
+        { text: currentMiddleSegment.response || '' },
+      ],
+    };
+    if (typeof underMapGrid?.buildFieldInterceptPuzzle === 'function') {
+      return underMapGrid.buildFieldInterceptPuzzle(chapterInput);
+    }
+    // Deterministic rotated fallback matching exact Field Intercept schema (breach NE aiming West into (0,1))
+    const labelA = rawClues[0]?.label?.slice(0, 14) || 'Field Trace';
+    const labelB = rawClues[1]?.label?.slice(0, 14) || 'Seam Mark';
+    return {
+      id: `intercept_${normCaseUpper.toLowerCase()}`,
+      title: 'FIELD INTERCEPT · 3×3',
+      subtitle: 'Block Crimson Drift across 1 to bank +1 SIGNAL RELAY for this board.',
+      gridSize: 3,
+      anchors: {
+        start: { r: 2, c: 1, label: labelA, glyph: 'A' },
+        end: { r: 0, c: 0, label: labelB, glyph: 'A' },
+      },
+      barricades: [{ r: 2, c: 0 }, { r: 1, c: 2 }],
+      breach: { r: 0, c: 2 },
+      threatCells: [{ r: 0, c: 1, step: 1 }, { r: 0, c: 0, step: 2 }],
+      rewardType: 'relay',
+      rewardLabel: '+1 SIGNAL RELAY',
+    };
+  }, [isCase001A, isTheoryPart, currentMiddleSegment, branchingNarrative?.opening, normCaseUpper, chapterTitle, chapterIssueTag]);
+
   if (!branchingNarrative) {
     return (
       <View style={[styles.container, style]}>
@@ -1803,13 +1950,10 @@ export default function BranchingNarrativeReader({
     );
   }
 
-  const isTheoryPart = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
   const showCueStrip = anomalyProgress.total > 0 && !(hideInitialCueStrip && anomalyProgress.found === 0);
   // Permanently mounted from t=0 at afterParagraphIndex={0} on Case 001A so scrollHeight NEVER jumps
   // mid-read and 100% of players see & drag the glowing 3x3 micro-grid within 45 seconds!
-  const showScene1MicroMap =
-    String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase() === '001A'
-    && !initialChoice?.secondChoice;
+  const showScene1MicroMap = isCase001A && !initialChoice?.secondChoice;
 
   return (
     <View style={[styles.container, style]}>
@@ -1948,7 +2092,7 @@ export default function BranchingNarrativeReader({
           colorBlindMode={colorBlindMode}
           highContrast={highContrast}
           onParagraphLayout={handleOpeningParaLayout}
-          afterParagraphIndex={1}
+          afterParagraphIndex={0}
           afterParagraphElement={
             showScene1MicroMap ? (
               <SealMicroMap
@@ -1962,20 +2106,31 @@ export default function BranchingNarrativeReader({
 
       {/* CHOICE 1: District Edge (or Theory Approach on Part C) */}
       {branchingNarrative.firstChoice?.options?.length ? (
-        <DecisionBlock
-          kicker="YOUR MOVE"
-          prompt={branchingNarrative.firstChoice.prompt}
-          options={branchingNarrative.firstChoice.options}
-          selectedKey={firstChoiceMade}
-          onSelect={handleFirstChoice}
-          normalizeOptionKey={normalizeFirstKey}
-          scenePinnedCount={anomalyProgress.openingFound}
-          uncollectedAboveCount={Math.max(0, (anomalyProgress.openingTotal || 0) - (anomalyProgress.openingFound || 0))}
-          onJumpToUncollectedClue={handleJumpToUncollected}
-          decisionStage="first"
-          caseNumber={caseNumber}
-          reducedMotion={reducedMotion}
-        />
+        <View
+          onLayout={(e) => {
+            const y = e?.nativeEvent?.layout?.y;
+            if (typeof y === 'number' && Number.isFinite(y)) {
+              segmentOffsetsRef.current.choice1 = y;
+              onSegmentLayout?.('choice1', y);
+            }
+          }}
+        >
+          <DecisionBlock
+            kicker="YOUR MOVE"
+            prompt={branchingNarrative.firstChoice.prompt}
+            options={branchingNarrative.firstChoice.options}
+            selectedKey={firstChoiceMade}
+            onSelect={handleFirstChoice}
+            normalizeOptionKey={normalizeFirstKey}
+            scenePinnedCount={anomalyProgress.openingFound}
+            uncollectedAboveCount={Math.max(0, (anomalyProgress.openingTotal || 0) - (anomalyProgress.openingFound || 0))}
+            onJumpToUncollectedClue={handleJumpToUncollected}
+            decisionStage="first"
+            caseNumber={caseNumber}
+            reducedMotion={reducedMotion}
+            currentTools={currentTools}
+          />
+        </View>
       ) : null}
 
       {/* BEAT 2: MIDDLE PANEL + PROSE */}
@@ -1985,6 +2140,14 @@ export default function BranchingNarrativeReader({
             const y = e?.nativeEvent?.layout?.y;
             if (typeof y === 'number' && Number.isFinite(y)) {
               segmentOffsetsRef.current.middle = y;
+              onSegmentLayout?.('middle', y);
+              if (pendingRevealBeatRef.current === 'middle') {
+                pendingRevealBeatRef.current = null;
+                const targetY = typeof segmentOffsetsRef.current.choice1 === 'number'
+                  ? segmentOffsetsRef.current.choice1
+                  : y;
+                onBeatRevealed?.({ beatType: 'middle', segmentY: targetY });
+              }
             }
           }}
         >
@@ -2016,6 +2179,17 @@ export default function BranchingNarrativeReader({
               colorBlindMode={colorBlindMode}
               highContrast={highContrast}
               onParagraphLayout={handleMiddleParaLayout}
+              afterParagraphIndex={0}
+              afterParagraphElement={
+                fieldInterceptPuzzle ? (
+                  <SealMicroMap
+                    interceptPuzzle={fieldInterceptPuzzle}
+                    initialSolved={fieldInterceptSolved}
+                    reducedMotion={reducedMotion}
+                    onComplete={onFieldInterceptComplete}
+                  />
+                ) : null
+              }
             />
           </BeatFadeIn>
         </View>
@@ -2023,20 +2197,31 @@ export default function BranchingNarrativeReader({
 
       {/* CHOICE 2: Tactical Prep (or Theory Approach on Part C) */}
       {currentMiddleSegment && currentSecondChoice?.options?.length ? (
-        <DecisionBlock
-          kicker="THE TURN"
-          prompt={currentSecondChoice.prompt}
-          options={currentSecondChoice.options}
-          selectedKey={secondChoiceMade}
-          onSelect={handleSecondChoice}
-          normalizeOptionKey={normalizeSecondKey}
-          scenePinnedCount={anomalyProgress.found}
-          uncollectedAboveCount={Math.max(0, (anomalyProgress.total || 0) - (anomalyProgress.found || 0))}
-          onJumpToUncollectedClue={handleJumpToUncollected}
-          decisionStage="second"
-          caseNumber={caseNumber}
-          reducedMotion={reducedMotion}
-        />
+        <View
+          onLayout={(e) => {
+            const y = e?.nativeEvent?.layout?.y;
+            if (typeof y === 'number' && Number.isFinite(y)) {
+              segmentOffsetsRef.current.choice2 = y;
+              onSegmentLayout?.('choice2', y);
+            }
+          }}
+        >
+          <DecisionBlock
+            kicker="THE TURN"
+            prompt={currentSecondChoice.prompt}
+            options={currentSecondChoice.options}
+            selectedKey={secondChoiceMade}
+            onSelect={handleSecondChoice}
+            normalizeOptionKey={normalizeSecondKey}
+            scenePinnedCount={anomalyProgress.found}
+            uncollectedAboveCount={Math.max(0, (anomalyProgress.total || 0) - (anomalyProgress.found || 0))}
+            onJumpToUncollectedClue={handleJumpToUncollected}
+            decisionStage="second"
+            caseNumber={caseNumber}
+            reducedMotion={reducedMotion}
+            currentTools={currentTools}
+          />
+        </View>
       ) : null}
 
       {/* BEAT 3: ENDING PANEL + PROSE (or Lazy Layer-2 Loading/Retry) */}
@@ -2047,6 +2232,14 @@ export default function BranchingNarrativeReader({
               const y = e?.nativeEvent?.layout?.y;
               if (typeof y === 'number' && Number.isFinite(y)) {
                 segmentOffsetsRef.current.ending = y;
+                onSegmentLayout?.('ending', y);
+                if (pendingRevealBeatRef.current === 'ending') {
+                  pendingRevealBeatRef.current = null;
+                  const targetY = typeof segmentOffsetsRef.current.choice2 === 'number'
+                    ? segmentOffsetsRef.current.choice2
+                    : y;
+                  onBeatRevealed?.({ beatType: 'ending', segmentY: targetY });
+                }
               }
             }}
           >
@@ -2358,6 +2551,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#221C17',
     transform: [{ scale: 0.99 }],
   },
+  choiceCardLocking: {
+    backgroundColor: 'rgba(241, 197, 114, 0.22)',
+    borderColor: COLORS.amberLight,
+    borderLeftColor: COLORS.amberLight,
+    transform: [{ scale: 0.985 }],
+  },
   choiceLetterBadge: {
     width: 30,
     height: 30,
@@ -2555,6 +2754,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     flexShrink: 0,
+  },
+  obsFirstPinEffect: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 0.55,
+    marginBottom: 2,
   },
   obsWhisperNote: {
     fontFamily: FONTS.primary,

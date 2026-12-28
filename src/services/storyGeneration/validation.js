@@ -486,17 +486,34 @@ class ValidationMethods {
       }
       : branchingNarrative.opening;
 
+    const enforceTravelConsistency = (choiceLabel, responseText) => {
+      if (typeof responseText !== 'string' || !responseText) return responseText;
+      const lbl = String(choiceLabel || '');
+      const choseWalk = /\b(?:walk|on\s+foot|stroll|hike|cut\s+across\s+on\s+foot|head\s+down\s+on\s+foot)\b/i.test(lbl)
+        && !/\b(?:drive|drove|car|cab|taxi)\b/i.test(lbl);
+      if (!choseWalk) return responseText;
+      return responseText
+        .replace(/\b(?:stepped|climbed|got)\s+out\s+of\s+(?:the\s+|his\s+)?(?:car|cab|taxi|sedan)\b/gi, 'stopped at the wet curb')
+        .replace(/\bpulled\s+up\s+in\s+(?:his\s+|the\s+)?(?:car|cab|sedan)\b/gi, 'arrived on foot')
+        .replace(/\bdrove\b/gi, 'walked')
+        .replace(/\bdriving\b/gi, 'walking')
+        .replace(/\bhis\s+car\s+door\b/gi, 'his coat collar');
+    };
+
     const firstChoice = branchingNarrative.firstChoice || {};
     const firstOptions = Array.isArray(firstChoice.options) ? firstChoice.options : [];
     const firstMetaByKey = new Map();
     const normalizedFirstOptions = firstOptions.map((opt, idx) => {
       const key = normalizeFirstKey(opt?.key, idx);
-      const respBase = typeof opt?.response === 'string'
-        ? this._cleanBranchingProse(opt.response, { ensureTerminalPunctuation: true })
+      const rawResp = typeof opt?.response === 'string'
+        ? enforceTravelConsistency(opt?.label, opt.response)
+        : undefined;
+      const respBase = typeof rawResp === 'string'
+        ? this._cleanBranchingProse(rawResp, { ensureTerminalPunctuation: true })
         : '';
       const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase, openingMeta) : undefined;
       firstMetaByKey.set(key, [...openingMeta, ...toClueMeta(optDetails)]);
-      const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
+      const cleanedResp = typeof rawResp === 'string' ? cleanSegment(rawResp, optDetails) : undefined;
       const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
       return {
         ...opt,
@@ -513,11 +530,14 @@ class ValidationMethods {
       const parentMeta = firstMetaByKey.get(afterChoice) || openingMeta;
       const options = Array.isArray(sc?.options) ? sc.options : [];
       const normalizedOptions = options.map((opt, optIdx) => {
-        const respBase = typeof opt?.response === 'string'
-          ? this._cleanBranchingProse(opt.response, { ensureTerminalPunctuation: true })
+        const rawResp = typeof opt?.response === 'string'
+          ? enforceTravelConsistency(opt?.label, opt.response)
+          : undefined;
+        const respBase = typeof rawResp === 'string'
+          ? this._cleanBranchingProse(rawResp, { ensureTerminalPunctuation: true })
           : '';
         const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase, parentMeta) : undefined;
-        const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
+        const cleanedResp = typeof rawResp === 'string' ? cleanSegment(rawResp, optDetails) : undefined;
         const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
         return {
           ...opt,
@@ -1892,6 +1912,11 @@ class ValidationMethods {
       .replace(/\b(bevel)(?:ed|led)?\s+\1(?:ed|led)?\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Beveled edge' : 'beveled edge'))
       .replace(/\b([a-z]{3,})\s+\1\b/gi, '$1');
 
+    // Repair impossible double-metal contradictions (e.g. "brass latch cast in heavy iron" -> "heavy latch cast in dark iron")
+    cleaned = cleaned
+      .replace(/\b(brass|bronze|copper)(\s+[a-z-]{2,18}(?:\s+[a-z-]{2,18})?\s+cast\s+in\s+(?:heavy\s+|dark\s+|cold\s+)?)(iron|steel)\b/gi, (_, _m1, mid, m2) => `${m2}${mid}${m2}`)
+      .replace(/\b(iron|steel)(\s+[a-z-]{2,18}(?:\s+[a-z-]{2,18})?\s+cast\s+in\s+(?:heavy\s+|dark\s+|cold\s+)?)(brass|bronze|copper)\b/gi, (_, _m1, mid, m2) => `${m2}${mid}${m2}`);
+
     // Lowercase mid-sentence title-cased common hyphenated clue phrases (e.g. "the Frost-pressed edge script" -> "the frost-pressed edge script")
     // while strictly preserving Marden proper nouns and sentence-initial capitals.
     const HYPHEN_PROPER_PREFIX_RE = /^(?:Marden|Ray|Coyle|Tully|Benny|Margot|Perrin|Sal|Petrosian|Fulton|Callow|Acheron|Tanner|Harbor|North|South|East|West|Mid|Pre|Post|Non)$/i;
@@ -2247,7 +2272,7 @@ class ValidationMethods {
    * Any backward or identical timestamp (e.g. 5:54 PM -> 6:14 PM -> 6:02 PM, or
    * 12:28 AM -> 11:42 PM) is advanced cleanly by +14 minutes from the preceding scene.
    */
-  _enforceMonotonicTimestamps(branchingNarrative) {
+  _enforceMonotonicTimestamps(branchingNarrative, previousSceneTimestamp = null) {
     if (!branchingNarrative || typeof branchingNarrative !== 'object') return branchingNarrative;
 
     const TIME_RE = /\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b/i;
@@ -2279,7 +2304,7 @@ class ValidationMethods {
       return parseClockMinutes(body.slice(0, 180));
     };
 
-    const advanceIfBackward = (seg, prevMinutes) => {
+    const advanceIfBackward = (seg, prevMinutes, stepMins = 10) => {
       if (!seg || typeof seg !== 'object' || prevMinutes == null) {
         return { segment: seg, minutes: extractSegmentTime(seg)?.totalMinutes ?? prevMinutes };
       }
@@ -2288,9 +2313,9 @@ class ValidationMethods {
         return { segment: seg, minutes: prevMinutes };
       }
       const forwardDelta = (parsed.totalMinutes - prevMinutes + 1440) % 1440;
-      // Backward drift (> 12h modulo 24h) or zero delta: advance cleanly by +14 min.
+      // Backward drift (> 12h modulo 24h) or zero delta: advance cleanly by stepMins (+8 to +12 min).
       if (forwardDelta === 0 || forwardDelta > 720) {
-        const fixedMinutes = (prevMinutes + 14) % 1440;
+        const fixedMinutes = (prevMinutes + stepMins) % 1440;
         const fixedLabel = formatClockMinutes(fixedMinutes);
         const nextSeg = { ...seg };
         if (nextSeg.visualBeat && typeof nextSeg.visualBeat.caption === 'string' && TIME_RE.test(nextSeg.visualBeat.caption)) {
@@ -2311,12 +2336,15 @@ class ValidationMethods {
       return { segment: seg, minutes: parsed.totalMinutes };
     };
 
-    const openingMinutes = extractSegmentTime(branchingNarrative.opening)?.totalMinutes ?? null;
+    const prevChapterMinutes = parseClockMinutes(previousSceneTimestamp)?.totalMinutes ?? null;
+    const openingRes = advanceIfBackward(branchingNarrative.opening, prevChapterMinutes, 10);
+    const nextOpening = openingRes.segment;
+    const openingMinutes = openingRes.minutes;
     const firstChoiceMinutes = new Map();
 
     const firstOptions = Array.isArray(branchingNarrative.firstChoice?.options)
       ? branchingNarrative.firstChoice.options.map((opt) => {
-        const { segment, minutes } = advanceIfBackward(opt, openingMinutes);
+        const { segment, minutes } = advanceIfBackward(opt, openingMinutes, 14);
         if (segment?.key) {
           firstChoiceMinutes.set(String(segment.key).toUpperCase(), minutes);
         }
@@ -2331,7 +2359,7 @@ class ValidationMethods {
           ? firstChoiceMinutes.get(parentKey)
           : openingMinutes;
         const options = Array.isArray(sc?.options)
-          ? sc.options.map((opt) => advanceIfBackward(opt, anchorMinutes).segment)
+          ? sc.options.map((opt) => advanceIfBackward(opt, anchorMinutes, 14).segment)
           : sc?.options;
         return { ...sc, options };
       })
@@ -2339,6 +2367,7 @@ class ValidationMethods {
 
     return {
       ...branchingNarrative,
+      ...(nextOpening !== undefined ? { opening: nextOpening } : {}),
       ...(branchingNarrative.firstChoice
         ? { firstChoice: { ...branchingNarrative.firstChoice, options: firstOptions } }
         : {}),

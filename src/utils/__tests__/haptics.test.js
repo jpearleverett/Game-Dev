@@ -213,4 +213,49 @@ describe('utils/haptics', () => {
     expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
     expect(Haptics.notificationAsync).toHaveBeenCalledTimes(2);
   });
+
+  it('records throttled haptic telemetry in globalThis.__DL_FEEDBACK_LOG__ on native and web (capped at 200)', () => {
+    globalThis.__DL_FEEDBACK_LOG__ = [];
+    Platform.OS = 'web';
+
+    triggerSelection();
+    now += 30;
+    triggerLight(); // throttled (< 80ms) -> not logged
+    now += 100;
+    triggerMedium();
+    now += 100;
+    forceNotificationHaptic('success');
+
+    expect(Haptics.selectionAsync).not.toHaveBeenCalled();
+    expect(Haptics.impactAsync).not.toHaveBeenCalled();
+    expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+    expect(globalThis.__DL_FEEDBACK_LOG__.map((e) => `${e.type}:${e.name}`)).toEqual([
+      'haptic:selection',
+      'haptic:impact:medium',
+      'haptic:notification:success',
+    ]);
+
+    // Ring buffer stays strictly capped at 200 entries
+    for (let i = 0; i < 210; i += 1) {
+      now += 100;
+      triggerLight();
+    }
+    expect(globalThis.__DL_FEEDBACK_LOG__).toHaveLength(200);
+    expect(globalThis.__DL_FEEDBACK_LOG__[199]).toMatchObject({ type: 'haptic', name: 'impact:light' });
+  });
+
+  it('suppresses globalThis.__DL_FEEDBACK_LOG__ haptic entries when reducedMotion is enabled', () => {
+    globalThis.__DL_FEEDBACK_LOG__ = [];
+    setHapticsReducedMotion(true);
+
+    triggerSelection();
+    now += 100;
+    triggerHeavy();
+    now += 100;
+    triggerError();
+    now += 100;
+    forceNotificationHaptic('warning');
+
+    expect(globalThis.__DL_FEEDBACK_LOG__).toHaveLength(0);
+  });
 });

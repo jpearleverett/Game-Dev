@@ -161,6 +161,7 @@ describe('ComicPanelCard', () => {
 
     let img = tree.root.findByProps({ testID: 'expo-image' });
     expect(img.props.source).toBe(primary);
+    expect(img.props.contentPosition).toEqual({ top: '18%', left: '50%' });
 
     // Trigger primary image error -> swaps to fallbackSource
     act(() => {

@@ -11,10 +11,31 @@ import * as Haptics from 'expo-haptics';
 
 // Minimum interval between haptic feedback (ms)
 const HAPTIC_THROTTLE_MS = 80;
+const FEEDBACK_LOG_CAP = 200;
 
 // Track last haptic time and reducedMotion preference
 let lastHapticTime = 0;
 let reducedMotionEnabled = false;
+
+/**
+ * Append a lightweight, read-only feedback telemetry entry into
+ * `globalThis.__DL_FEEDBACK_LOG__` (ring buffer capped at 200 entries).
+ */
+export function recordFeedbackEvent(type, name) {
+  try {
+    if (typeof globalThis === 'undefined') return;
+    if (!Array.isArray(globalThis.__DL_FEEDBACK_LOG__)) {
+      globalThis.__DL_FEEDBACK_LOG__ = [];
+    }
+    const log = globalThis.__DL_FEEDBACK_LOG__;
+    log.push({ ts: Date.now(), type, name });
+    if (log.length > FEEDBACK_LOG_CAP) {
+      log.splice(0, log.length - FEEDBACK_LOG_CAP);
+    }
+  } catch (_) {
+    // Never allow telemetry ring buffer issues to affect gameplay
+  }
+}
 
 const getImpactStyles = () => ({
   light: Haptics?.ImpactFeedbackStyle?.Light ?? 'light',
@@ -45,7 +66,7 @@ function safeInvoke(fn) {
 }
 
 function canTriggerHaptic() {
-  if (reducedMotionEnabled || isWebPlatform()) return false;
+  if (reducedMotionEnabled) return false;
   const now = Date.now();
   if (now - lastHapticTime >= HAPTIC_THROTTLE_MS) {
     lastHapticTime = now;
@@ -64,6 +85,16 @@ function resolveImpactStyle(style) {
   return style;
 }
 
+function resolveImpactName(style) {
+  const styles = getImpactStyles();
+  if (!style) return 'light';
+  if (style === styles.heavy) return 'heavy';
+  if (style === styles.medium) return 'medium';
+  if (style === styles.light) return 'light';
+  const key = String(style).toLowerCase();
+  return key === 'heavy' || key === 'medium' || key === 'light' ? key : 'light';
+}
+
 function resolveNotificationType(type) {
   const types = getNotificationTypes();
   if (!type) return types.success;
@@ -72,6 +103,16 @@ function resolveNotificationType(type) {
     if (key in types) return types[key];
   }
   return type;
+}
+
+function resolveNotificationName(type) {
+  const types = getNotificationTypes();
+  if (!type) return 'success';
+  if (type === types.error) return 'error';
+  if (type === types.warning) return 'warning';
+  if (type === types.success) return 'success';
+  const key = String(type).toLowerCase();
+  return key === 'error' || key === 'warning' || key === 'success' ? key : 'success';
 }
 
 /**
@@ -95,6 +136,7 @@ export function isHapticsReducedMotion() {
  */
 export function triggerSelection() {
   if (!canTriggerHaptic()) return;
+  recordFeedbackEvent('haptic', 'selection');
   safeInvoke(() => Haptics.selectionAsync());
 }
 
@@ -105,6 +147,7 @@ export function triggerSelection() {
 export function triggerImpact(style) {
   if (!canTriggerHaptic()) return;
   const resolved = resolveImpactStyle(style);
+  recordFeedbackEvent('haptic', `impact:${resolveImpactName(resolved)}`);
   safeInvoke(() => Haptics.impactAsync(resolved));
 }
 
@@ -115,6 +158,7 @@ export function triggerImpact(style) {
 export function triggerNotification(type) {
   if (!canTriggerHaptic()) return;
   const resolved = resolveNotificationType(type);
+  recordFeedbackEvent('haptic', `notification:${resolveNotificationName(resolved)}`);
   safeInvoke(() => Haptics.notificationAsync(resolved));
 }
 
@@ -160,9 +204,10 @@ export function notificationHaptic(type) {
  * Use sparingly for critical feedback that must always fire.
  */
 export function forceNotificationHaptic(type) {
-  if (reducedMotionEnabled || isWebPlatform()) return;
+  if (reducedMotionEnabled) return;
   lastHapticTime = Date.now();
   const resolved = resolveNotificationType(type);
+  recordFeedbackEvent('haptic', `notification:${resolveNotificationName(resolved)}`);
   safeInvoke(() => Haptics.notificationAsync(resolved));
 }
 
