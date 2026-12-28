@@ -206,6 +206,39 @@ describe('FTUE Screens', () => {
         jest.clearAllTimers();
       });
     });
+
+    test('renders subtle native-only build badge on Android/iOS and omits it completely on web', () => {
+      const { Platform } = require('react-native');
+      const originalOS = Platform.OS;
+      try {
+        Platform.OS = 'android';
+        let nativeTree;
+        act(() => {
+          nativeTree = renderer.create(
+            <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+              <SplashScreen onContinue={jest.fn()} bootReady reducedMotion />
+            </SafeAreaProvider>,
+          );
+        });
+        const badge = nativeTree.root.findByProps({ testID: 'splash-native-build-badge' });
+        expect(String(badge.props.children)).toMatch(/^BUILD B19 · /);
+        act(() => nativeTree.unmount());
+
+        Platform.OS = 'web';
+        let webTree;
+        act(() => {
+          webTree = renderer.create(
+            <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
+              <SplashScreen onContinue={jest.fn()} bootReady reducedMotion />
+            </SafeAreaProvider>,
+          );
+        });
+        expect(webTree.root.findAllByProps({ testID: 'splash-native-build-badge' })).toHaveLength(0);
+        act(() => webTree.unmount());
+      } finally {
+        Platform.OS = originalOS;
+      }
+    });
   });
 
   describe('PrologueScreen', () => {

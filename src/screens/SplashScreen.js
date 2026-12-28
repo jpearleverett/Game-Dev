@@ -6,11 +6,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { COMIC_SCREENS } from '../assets/comicAssets';
+import { getNativeBuildBadge } from '../utils/buildInfo';
 
 export default function SplashScreen({ onContinue, bootReady, reducedMotion = false }) {
   const insets = useSafeAreaInsets();
   const enter = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const pulse = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const nativeBuildBadge = getNativeBuildBadge();
 
   useEffect(() => {
     if (reducedMotion) {
@@ -126,6 +128,15 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
           </Text>
         </Animated.View>
       </View>
+      {nativeBuildBadge ? (
+        <Text
+          testID="splash-native-build-badge"
+          pointerEvents="none"
+          style={[styles.buildBadge, { bottom: Math.max((insets?.bottom || 0) + 10, 14) }]}
+        >
+          {nativeBuildBadge}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -215,5 +226,16 @@ const styles = StyleSheet.create({
   promptTextDisabled: {
     color: COLORS.textMuted,
     textShadowColor: 'transparent',
+  },
+  buildBadge: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    color: '#9A9282',
+    opacity: 0.78,
+    textAlign: 'center',
   },
 });

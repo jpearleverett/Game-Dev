@@ -349,4 +349,23 @@ describe('DeskScreen', () => {
 
     act(() => tree.unmount());
   });
+
+  test('renders native-only desk-native-build-badge on native and omits it completely on Web', () => {
+    const { Platform } = require('react-native');
+    const prevOS = Platform.OS;
+    try {
+      Platform.OS = 'android';
+      const nativeMount = mountDesk();
+      const badge = nativeMount.tree.root.findByProps({ testID: 'desk-native-build-badge' });
+      expect(String(badge.props.children)).toMatch(/^BUILD B19/);
+      act(() => nativeMount.tree.unmount());
+
+      Platform.OS = 'web';
+      const webMount = mountDesk();
+      expect(webMount.tree.root.findAllByProps({ testID: 'desk-native-build-badge' })).toHaveLength(0);
+      act(() => webMount.tree.unmount());
+    } finally {
+      Platform.OS = prevOS;
+    }
+  });
 });

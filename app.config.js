@@ -116,6 +116,9 @@ export default {
         // Optional: App token for extra proxy authentication
         appToken: optional(process.env.APP_TOKEN),
 
+        // Optional: Native build/OTA tag label (omitted when unset; never rendered on web)
+        buildLabel: optional(process.env.BUILD_LABEL),
+
         // ========== ANALYTICS (optional) ==========
         // PostHog project API key + host. Without a key, analytics stay local
         // (console only) — the game never blocks on this.

@@ -35,6 +35,7 @@ import {
 import { formatCountdown } from '../utils/caseFileHelpers';
 import { formatCaseNumber, getCaseByNumber, hasFullUnlock } from '../utils/gameLogic';
 import { triggerSelection } from '../utils/haptics';
+import { getNativeBuildBadge } from '../utils/buildInfo';
 
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
@@ -943,6 +944,7 @@ export default function DeskScreen({
     ? onViewEnding
     : storyLocked && onPickUpTrail ? onPickUpTrail : onStartCase;
   const onDailyStirPress = tap(() => { onOpenCaseBoard?.(); });
+  const nativeBuildBadge = getNativeBuildBadge();
 
   const matchedActiveTitle = activeCase?.caseNumber === caseNumber ? validTitle(activeCase?.title) : null;
   const hydratedTitle = asyncCachedTitle.caseNumber === caseNumber ? validTitle(asyncCachedTitle.title) : null;
@@ -1366,6 +1368,12 @@ export default function DeskScreen({
           {mappingStreak > 0 && !hasDailyStir ? (
             <Text style={styles.streakFootnote}>
               ◆ {mappingStreak} day{mappingStreak === 1 ? '' : 's'} mapped
+            </Text>
+          ) : null}
+
+          {nativeBuildBadge ? (
+            <Text testID="desk-native-build-badge" style={styles.buildBadge}>
+              {nativeBuildBadge}
             </Text>
           ) : null}
         </Stagger>
@@ -1913,5 +1921,14 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     textAlign: 'center',
     marginTop: 14,
+  },
+  buildBadge: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: 1.1,
+    color: '#8E8778',
+    textAlign: 'center',
+    marginTop: 10,
+    marginBottom: 4,
   },
 });
