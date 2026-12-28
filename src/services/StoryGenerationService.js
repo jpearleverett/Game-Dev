@@ -218,11 +218,11 @@ const INDOOR_RULES = [
 ];
 
 const COHERENT_LOCATION_DIRECTIVE =
-  'SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. NEVER merge two rooms (never put an office desk inside a bar, never put archive filing cabinets inside a cellar or street).';
+  'SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Depict ONLY the opening beat immediate location and visible characters (never spoil later rooms or unseen characters, never merge two rooms such as an office desk inside a bar or archive filing cabinets inside a cellar or street).';
 
 /**
- * Append the single-coherent-location directive cleanly to a visualBeat before sending
- * it to Nano Banana 3 image generation (deduped so it never repeats).
+ * Append the single-coherent-location & non-spoiler directive cleanly to a visualBeat
+ * before sending it to Nano Banana 3 image generation (deduped so it never repeats).
  */
 export function withCoherentLocationDirective(visualBeat) {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
@@ -235,21 +235,40 @@ export function withCoherentLocationDirective(visualBeat) {
 }
 
 /**
- * Resolve a visualBeat's locationKey & caption faithfully to the scene's active setting:
+ * Resolve a visualBeat's locationKey, caption, and visible characters faithfully to the scene's active setting:
  * - Trusts explicit caption venues FIRST (TULLY'S, CELLAR, HATCH, FULTON EXCHANGE, STOOP,
  *   STREET, GATE, ALLEY, ARCHIVE, OFFICE) so departure phrases ("stairs down from Ray's office")
  *   NEVER hijack exterior Fulton streets, Tully's Bar, or cellar hatches.
  * - Prevents Fulton Exchange cellar stairs / stoop / alley / Tully's cellar hatch from
  *   ever being mislabeled "MARDEN CIVIC ARCHIVE" or "RAY'S OFFICE".
+ * - Prevents opening panel art from spoiling an unintroduced character (e.g. Margot Perrin)
+ *   who has not appeared in the opening paragraph yet.
  */
 export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
   const caption = String(visualBeat.caption || '').trim();
-  const rawProseHead = typeof openingProse === 'string'
-    ? openingProse.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 420)
-    : '';
+  const paragraphs = typeof openingProse === 'string'
+    ? openingProse.trim().split(/\n\s*\n/).filter(Boolean)
+    : [];
+  const para1 = paragraphs[0] || '';
+  const rawProseHead = paragraphs.slice(0, 2).join(' ').slice(0, 420);
   // Strip departure/origin phrases ("stairs down from Ray's third-floor office", "left his office", "drove from the archive")
   const proseHead = rawProseHead.replace(DEPARTURE_CLAUSE_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+
+  // Strip unintroduced antagonist from visualBeat.characters if paragraph 1 never mentions her
+  let baseBeat = visualBeat;
+  if (
+    para1
+    && Array.isArray(visualBeat.characters)
+    && visualBeat.characters.includes('antagonist')
+    && !/\b(?:margot|perrin)\b/i.test(para1)
+  ) {
+    baseBeat = {
+      ...visualBeat,
+      characters: visualBeat.characters.filter((c) => c !== 'antagonist'),
+    };
+  }
+  visualBeat = baseBeat;
 
   // Step 1: If opening prose places Ray at Tully's Bar / cellar hatch or Fulton Exchange's
   // cellar stairs / stoop / alley / gate (without entering Civic Archive), NEVER let

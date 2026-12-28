@@ -580,20 +580,26 @@ describe('CaseFileScreen', () => {
     );
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(38);
 
-    // Tapping a pill before entering Under-Map shows unified non-breaking Under-Map / Crimson Drift copy
+    // Tapping a pill before entering Under-Map renders floating absolute popover (zero ScrollView height jump!)
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
     act(() => {
       purgePill.props.onPress();
     });
+    const popoverNode = tree.root.findByProps({ testID: 'undermap-tool-popover' });
+    expect(StyleSheet.flatten(popoverNode.props.style).position).toBe('absolute');
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
     expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under\u2011Map.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
 
-    // Scrolling > 40px after tap grace window auto-dismisses the expanded tool tooltip cleanly
+    // Floating popover stays open on tiny scroll and closes cleanly via outside tap or close button
     tooltipNowSpy.mockReturnValue(2300);
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
     act(() => {
       scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 65 } } });
+    });
+    expect(tree.root.findByProps({ testID: 'undermap-tool-tooltip' })).toBeTruthy();
+    act(() => {
+      tree.root.findByProps({ testID: 'casefile-outside-tap-catcher' }).props.onPress();
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
     tooltipNowSpy.mockRestore();
@@ -632,7 +638,7 @@ describe('CaseFileScreen', () => {
 
     act(() => tree.unmount());
 
-    // Daily Drift banked bonus (+1) reflects 1:1 in preview pills right on CaseFileScreen (1/2 cap)
+    // Daily Drift banked bonus (+1) reflects 1:1 in preview pills right on CaseFileScreen (1/2 cap + +1D badge)
     const withBonus = mountCaseFile({
       storyCampaign: makeStoryCampaign({
         underMap: {
@@ -649,7 +655,8 @@ describe('CaseFileScreen', () => {
     });
     expect(
       withBonus.tree.root.findByProps({ testID: 'tool-pill-purge' }).props.accessibilityLabel,
-    ).toBe('PURGE tool charged (1/2)');
+    ).toContain('PURGE tool charged (1/2)');
+    expect(getAllText(withBonus.tree)).toContain('PURGE +1D');
     act(() => withBonus.tree.unmount());
   });
 
@@ -953,7 +960,7 @@ describe('CaseFileScreen', () => {
     );
     expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // Clue #5+ displays CLUE 5+ · +1 BONUS SIGNAL RELAY ON THE UNDER-MAP, then CLUE PINNED · BONUS RELAY ARMED
+    // Clue #5+ displays explicit (1/1 MAX) cap: CLUE 5+ · BONUS RELAY (1/1 MAX)
     act(() => {
       reader.props.onObservationChange({
         phrase: 'fifth-clue-phrase',
@@ -968,7 +975,7 @@ describe('CaseFileScreen', () => {
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('CLUE 5+ · +1 BONUS RELAY');
+    expect(getAllText(tree)).toContain('CLUE 5+ · BONUS RELAY (1/1 MAX)');
 
     act(() => {
       reader.props.onObservationChange({
@@ -984,7 +991,7 @@ describe('CaseFileScreen', () => {
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('CLUE PINNED · BONUS RELAY ARMED');
+    expect(getAllText(tree)).toContain('CLUE PINNED · BONUS RELAY (1/1 MAX)');
 
     // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });

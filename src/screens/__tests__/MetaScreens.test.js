@@ -1822,5 +1822,115 @@ describe('Meta Screens', () => {
       getItemSpy.mockRestore();
       act(() => tree.unmount());
     });
+
+    test('DeskScreen, CodexScreen, and ArchiveScreen unify 1:1 on 7 mapped truths (incl. Part B Pair D, deduped on retry) and 4 pinned clues', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage');
+      const startedAt = '2026-12-27T02:00:00Z';
+      const storyTruthEntries = [
+        { caseNumber: '001A', pairId: 'pA1', aLabel: 'Wax Seal', bLabel: 'Fulton Exchange', revelation: 'Truth A1' },
+        { caseNumber: '001A', pairId: 'pA2', aLabel: 'Silver Ink', bLabel: 'Benny', revelation: 'Truth A2' },
+        { caseNumber: '001A', pairId: 'pA3', aLabel: 'Cold Draft', bLabel: 'Alley Gate', revelation: 'Truth A3' },
+        // Duplicate retry record on 001A MUST NOT double-count as 4 truths
+        { caseNumber: '001A', pairId: 'pA1', aLabel: 'Wax Seal', bLabel: 'Fulton Exchange', revelation: 'Truth A1' },
+        { caseNumber: '001B', pairId: 'pB1', aLabel: 'Sheet Nineteen', bLabel: 'Survey Drawer', revelation: 'Truth B1' },
+        { caseNumber: '001B', pairId: 'pB2', aLabel: 'Graphite Mark', bLabel: 'Front Jamb', revelation: 'Truth B2' },
+        { caseNumber: '001B', pairId: 'pB3', aLabel: 'Warm Brass', bLabel: 'Cellar Hatch', revelation: 'Truth B3' },
+        // Synthesized Part B Pair D missing from underMap.nodes
+        { caseNumber: '001B', pairId: 'pB4', aLabel: 'Draft From Mortar', bLabel: 'Wall-Bound Note', revelation: 'Truth B4 synthesized on grid.' },
+      ];
+      const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
+        if (key === 'dead_letters_story_truths_v1') return JSON.stringify({ startedAt, entries: storyTruthEntries });
+        if (key === 'dead_letters_pinned_clues_v1') {
+          return JSON.stringify({ startedAt, labels: ['Wax Seal', 'Fulton Exchange', 'Sheet Nineteen', 'Front Jamb'] });
+        }
+        return null;
+      });
+
+      const sharedProgress = {
+        premiumUnlocked: false,
+        unlockedCaseIds: [1, 2, 3],
+        solvedCaseIds: [1, 2],
+        settings: { reducedMotion: true, dailyPacingEnabled: false },
+        storyCampaign: {
+          startedAt,
+          chapter: 1,
+          subchapter: 3,
+          activeCaseNumber: '001C',
+          completedCaseNumbers: ['001A', '001B'],
+          branchingChoices: [
+            { caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2A', isComplete: true },
+            { caseNumber: '001B', firstChoice: '1B', secondChoice: '1B-2B', isComplete: true },
+          ],
+          completed: false,
+          underMap: {
+            fragments: Array.from({ length: 8 }, (_, i) => ({ id: `f${i}`, label: `Clue ${i}`, kind: 'symbol', seen: 1, caseNumber: i < 4 ? '001A' : '001B' })),
+            relations: Array.from({ length: 6 }, (_, i) => ({ id: `r${i}`, a: `f${i}`, b: `f${i + 1}`, revelation: `Truth ${i}` })),
+            nodes: [
+              { id: 'nA1', caseNumber: '001A', revelation: 'Truth A1' },
+              { id: 'nA2', caseNumber: '001A', revelation: 'Truth A2' },
+              { id: 'nA3', caseNumber: '001A', revelation: 'Truth A3' },
+              { id: 'nB1', caseNumber: '001B', revelation: 'Truth B1' },
+              { id: 'nB2', caseNumber: '001B', revelation: 'Truth B2' },
+              { id: 'nB3', caseNumber: '001B', revelation: 'Truth B3' },
+            ],
+            theories: [],
+            dailyStir: { date: '2026-12-27', fragmentId: 'f0', resolved: true },
+          },
+        },
+      };
+      mockGameState = { ...mockGameState, progress: sharedProgress };
+
+      let deskTree;
+      await act(async () => {
+        deskTree = renderer.create(
+          <DeskScreen
+            activeCase={{ id: 3, caseNumber: '001C', title: 'The Threshold' }}
+            progress={sharedProgress}
+            onStartCase={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenCaseBoard={jest.fn()}
+            onOpenCodex={jest.fn()}
+            onOpenArchive={jest.fn()}
+            onOpenStoryCampaign={jest.fn()}
+          />,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const deskJoined = getAllText(deskTree).join(' ');
+      expect(deskJoined).toContain('7/7 truths mapped · Issue 01');
+      expect(deskTree.root.findByProps({ accessibilityLabel: '7 truths surfaced. Open Codex' })).toBeTruthy();
+      expect(deskTree.root.findByProps({ accessibilityLabel: '4 clues collected. Open Codex' })).toBeTruthy();
+      act(() => deskTree.unmount());
+
+      let codexTree;
+      await act(async () => {
+        codexTree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const codexTexts = getAllText(codexTree);
+      expect(codexTexts.join(' ')).toContain('7 truths mapped · Issue 01 of 12');
+      expect(codexTexts).toContain('Truth B4 synthesized on grid.');
+      expect(codexTexts).toContain('7');
+      expect(codexTexts).toContain('4');
+      act(() => codexTree.unmount());
+
+      let archiveTree;
+      await act(async () => {
+        archiveTree = renderer.create(
+          <ArchiveScreen cases={SEASON_ONE_CASES.slice(0, 2)} progress={sharedProgress} onSelectCase={jest.fn()} onBack={jest.fn()} />,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const covAText = archiveTree.root.findByProps({ testID: 'archive-coverage-001A' }).findAllByType(Text).map((t) => t.props.children).join(' ');
+      const covBText = archiveTree.root.findByProps({ testID: 'archive-coverage-001B' }).findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(covAText).toContain('3 truths mapped · Branch 1A-2A explored');
+      expect(covBText).toContain('4 truths mapped · Branch 1B-2B explored');
+      act(() => archiveTree.unmount());
+
+      getItemSpy.mockRestore();
+    });
   });
 });

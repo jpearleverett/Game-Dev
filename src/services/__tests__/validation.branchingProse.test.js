@@ -468,5 +468,12 @@ describe('branching narrative prose cleaning', () => {
     // Departure phrase ("stairs down from Ray's third-floor office") MUST NOT overwrite Tully's Bar
     expect(out.opening.visualBeat.locationKey).toBe('tullys_bar');
     expect(out.opening.visualBeat.caption).toBe("7:52 AM, TULLY'S BAR");
+
+    // Word-level natural casing: lowercases non-proper & hyphenated words while keeping proper nouns
+    expect(validationMethods._naturalCluePhrase('Draft From Mortar', { kind: 'phenomenon' })).toBe('draft from mortar');
+    expect(validationMethods._naturalCluePhrase('Wall-Bound Horn Note', { kind: 'phenomenon' })).toBe('wall-bound horn note');
+    expect(validationMethods._naturalCluePhrase('Cold Mortar Near Fulton Exchange', { kind: 'place' })).toBe('cold mortar near Fulton Exchange');
+    expect(validationMethods._naturalCluePhrase('Sheet Nineteen', { kind: 'symbol' })).toBe('Sheet Nineteen');
+    expect(validationMethods._naturalCluePhrase('Margot Perrin', { kind: 'person' })).toBe('Margot Perrin');
   });
 });

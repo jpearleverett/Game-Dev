@@ -80,6 +80,7 @@ const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const CURRENT_STREAK_KEY = 'undermap_current_streak_v1';
 const BEST_STREAK_KEY = 'undermap_best_streak_v1';
 const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
+const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 
 const HOLD_STEPS = [
   'Cross-referencing mapped truths...',
@@ -275,6 +276,81 @@ function recordDailyCompletedDate(dayKey) {
       }
     }
     AsyncStorage.setItem(DAILY_COMPLETED_DATES_KEY, encoded).catch(() => {});
+  } catch (_e) {
+    // ignore storage errors
+  }
+}
+
+function isDailyCompletedToday(dayKey) {
+  if (!dayKey) return false;
+  try {
+    if (typeof globalThis !== 'undefined' && Array.isArray(globalThis.__DEAD_LETTERS_DAILY_DATES__)) {
+      if (globalThis.__DEAD_LETTERS_DAILY_DATES__.includes(dayKey)) return true;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      const raw = globalThis.localStorage.getItem(DAILY_COMPLETED_DATES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.includes(dayKey)) return true;
+      }
+    }
+  } catch (_e) {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function recordStoryTruth({ startedAt = null, caseNumber, pairId, aLabel, bLabel, revelation, glyph = null } = {}) {
+  const normalizedCase = normalizeCaseCode(caseNumber);
+  const rev = String(revelation || '').trim();
+  if (!normalizedCase || !pairId || !rev) return;
+  try {
+    let store = null;
+    if (typeof globalThis !== 'undefined' && globalThis.__DEAD_LETTERS_STORY_TRUTHS__ && typeof globalThis.__DEAD_LETTERS_STORY_TRUTHS__ === 'object') {
+      store = globalThis.__DEAD_LETTERS_STORY_TRUTHS__;
+    } else if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      const raw = globalThis.localStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') store = parsed;
+      }
+    }
+    const storeStarted = store?.startedAt ?? null;
+    const sameCampaign = !startedAt || !storeStarted || storeStarted === startedAt;
+    const prevEntries = sameCampaign && Array.isArray(store?.entries) ? store.entries : [];
+    const entryKey = `${normalizedCase}::${String(pairId)}`;
+    const revNorm = rev.toLowerCase();
+    const deduped = prevEntries.filter((e) => {
+      if (!e) return false;
+      const eKey = `${normalizeCaseCode(e.caseNumber)}::${String(e.pairId || '')}`;
+      if (eKey === entryKey) return false;
+      if (normalizeCaseCode(e.caseNumber) === normalizedCase && String(e.revelation || '').trim().toLowerCase() === revNorm) {
+        return false;
+      }
+      return true;
+    });
+    const nextStore = {
+      startedAt: startedAt ?? storeStarted ?? null,
+      entries: [
+        ...deduped,
+        {
+          caseNumber: normalizedCase,
+          pairId: String(pairId),
+          aLabel: String(aLabel || ''),
+          bLabel: String(bLabel || ''),
+          revelation: rev,
+          glyph: glyph ? String(glyph) : null,
+        },
+      ],
+    };
+    const encoded = JSON.stringify(nextStore);
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_STORY_TRUTHS__ = nextStore;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.setItem(STORY_TRUTHS_STORAGE_KEY, encoded);
+      }
+    }
+    AsyncStorage.setItem(STORY_TRUTHS_STORAGE_KEY, encoded).catch(() => {});
   } catch (_e) {
     // ignore storage errors
   }
@@ -628,7 +704,10 @@ export default function UnderMapScreen({ navigation, route }) {
   const remainingStoryRelations = useMemo(() => undiscoveredRelationCount(map), [map]);
   const todayKey = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const rawDailyBonus = useMemo(() => pendingProbeBonus(map), [map]);
-  const dailyBonus = isDailyBonusConsumedToday(todayKey) ? 0 : rawDailyBonus;
+  const dailyCompletedToday = isDailyCompletedToday(todayKey);
+  const dailyBonus = isDailyBonusConsumedToday(todayKey)
+    ? 0
+    : Math.max(rawDailyBonus, dailyCompletedToday ? 1 : 0);
   const hasUnresolvedDailyStir = Boolean(
     !asPuzzle && map.dailyStir && !map.dailyStir.resolved,
   );
@@ -689,6 +768,8 @@ export default function UnderMapScreen({ navigation, route }) {
   const [legendVisible, setLegendVisible] = useState(false);
   const [retryConfirmVisible, setRetryConfirmVisible] = useState(false);
   const [undoConfirmVisible, setUndoConfirmVisible] = useState(false);
+  const [goldTooltipVisible, setGoldTooltipVisible] = useState(false);
+  const [perksExpanded, setPerksExpanded] = useState(false);
   const [feedNotice, setFeedNotice] = useState(null);
   const [finishBanner, setFinishBanner] = useState(null);
   const [lockedPulsePairId, setLockedPulsePairId] = useState(null);
@@ -862,14 +943,14 @@ export default function UnderMapScreen({ navigation, route }) {
     const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
     const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
 
-    // 650ms (180ms reducedMotion) crimson-claim settle beat before "Their Ink on Your Map" Field Note opens
+    // 1000ms (220ms reducedMotion) crimson-claim settle beat before "Their Ink on Your Map" Field Note opens
     if (nextRivalCount > prevRivalCount) {
       const note = FIELD_NOTES.incursion;
       if (note && !(progress?.seenLessons || {})[note.key]) {
         if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
         fieldNoteTimerRef.current = setTimeout(() => {
           maybeNote('incursion');
-        }, reducedMotion ? 180 : 650);
+        }, reducedMotion ? 220 : 1000);
       }
     }
 
@@ -932,6 +1013,19 @@ export default function UnderMapScreen({ navigation, route }) {
           ];
         });
         setInspectedAnchor(null);
+
+        // Persist EVERY locked story pair (both authored & Tier-2 synthesized 001B Pair D!) for 1:1 Desk/Codex/Archive/Recap parity
+        if (asPuzzle) {
+          recordStoryTruth({
+            startedAt: campaignStartedAt,
+            caseNumber: gateCaseNumber,
+            pairId,
+            aLabel: pair.aLabel,
+            bLabel: pair.bLabel,
+            revelation: pair.revelation,
+            glyph: pair.glyph,
+          });
+        }
 
         const endpointKey = pair.aId && pair.bId ? [pair.aId, pair.bId].sort().join('::') : null;
         if (
@@ -1079,9 +1173,11 @@ export default function UnderMapScreen({ navigation, route }) {
     asPuzzle,
     audio,
     boardMode,
+    campaignStartedAt,
     dailyBonus,
     flashFeedNotice,
     formatRivalMessage,
+    gateCaseNumber,
     hasUnresolvedDailyStir,
     maybeNote,
     progress?.seenLessons,
@@ -1124,7 +1220,9 @@ export default function UnderMapScreen({ navigation, route }) {
 
     if (changed && armedTool && (puzzleRef.current.toolsUsed || 0) > prevToolsUsed) {
       const meta = TOOL_META[armedTool];
+      setInspectedAnchor(null);
       triggerToolImpact([{ r, c }], meta?.color || COLORS.amberLight, armedTool);
+      return;
     }
 
     if (!changed && !armedTool && prev.status === 'playing') {
@@ -1173,6 +1271,8 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [applyTransition]);
 
   const handleInspectAnchor = useCallback((anchorInfo) => {
+    // Never overwrite tool-rescue feedback (e.g. ✦ LANDMARK RESCUED) while an active tool is armed
+    if (puzzleRef.current?.activeTool) return;
     if (feedTimerRef.current) {
       clearTimeout(feedTimerRef.current);
       feedTimerRef.current = null;
@@ -1793,8 +1893,14 @@ export default function UnderMapScreen({ navigation, route }) {
                 {asPuzzle ? `${(gateCaseNumber || '001A').slice(0, 3)}·${beatLetter}` : puzzle.actLabel}
               </Text>
             </View>
-            <View
+            <Pressable
               testID="hud-par-tracker"
+              onPress={() => {
+                triggerSelection();
+                setGoldTooltipVisible((v) => !v);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Gold mastery criteria"
               style={[
                 styles.parTrackerPill,
                 goldStillLive ? styles.parTrackerGold : styles.parTrackerSlate,
@@ -1807,9 +1913,11 @@ export default function UnderMapScreen({ navigation, route }) {
                 ]}
                 numberOfLines={1}
               >
-                {goldStillLive ? `★ GOLD · PAR ${toolsUsedCount}/${parTools}` : `PAR ${toolsUsedCount}/${parTools}`}
+                {goldStillLive
+                  ? `★ GOLD · ${toolsUsedCount}/${parTools} USED`
+                  : `${toolsUsedCount}/${parTools} USED · PAR ${parTools}`}
               </Text>
-            </View>
+            </Pressable>
           </View>
 
           {!asPuzzle ? (
@@ -1863,10 +1971,25 @@ export default function UnderMapScreen({ navigation, route }) {
           ) : null}
         </View>
 
-        {/* Wrapping Story Route & Prep Perk Chips (zero truncation at 412px; consumed one-shot chips dim cleanly) */}
+        {/* Tappable 1-line Inline Gold Mastery Tooltip */}
+        {goldTooltipVisible ? (
+          <Pressable
+            testID="gold-par-tooltip"
+            onPress={() => setGoldTooltipVisible(false)}
+            style={styles.goldTooltipBar}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss Gold Mastery hint"
+          >
+            <Text style={styles.goldTooltipText}>
+              {`★ Gold Mastery: lock all pairs with 0 claims, 0 Undos, and <= ${parTools} ${parTools === 1 ? 'tool' : 'tools'}.`}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {/* Compact 1-Row Tappable Route & Prep Perk Strip (>2 chips collapse cleanly into +N PERKS ▾) */}
         {asPuzzle && storyPerkChips.length > 0 ? (
           <View testID="story-edge-ribbon" style={styles.storyPerkWrap}>
-            {storyPerkChips.map((chip) => (
+            {(storyPerkChips.length > 2 && !perksExpanded ? storyPerkChips.slice(0, 1) : storyPerkChips).map((chip) => (
               <View
                 key={chip.id}
                 testID={chip.testID}
@@ -1882,6 +2005,33 @@ export default function UnderMapScreen({ navigation, route }) {
                 </Text>
               </View>
             ))}
+            {storyPerkChips.length > 2 && !perksExpanded ? (
+              <Pressable
+                testID="expand-perks-chip"
+                onPress={() => {
+                  triggerSelection();
+                  setPerksExpanded(true);
+                }}
+                style={styles.expandPerksChip}
+                accessibilityRole="button"
+                accessibilityLabel="Show all active perks"
+              >
+                <Text style={styles.expandPerksText}>{`+${storyPerkChips.length - 1} PERKS ▾`}</Text>
+              </Pressable>
+            ) : storyPerkChips.length > 2 && perksExpanded ? (
+              <Pressable
+                testID="collapse-perks-chip"
+                onPress={() => {
+                  triggerSelection();
+                  setPerksExpanded(false);
+                }}
+                style={styles.expandPerksChip}
+                accessibilityRole="button"
+                accessibilityLabel="Collapse active perks"
+              >
+                <Text style={styles.expandPerksText}>LESS ▴</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -2275,7 +2425,7 @@ export default function UnderMapScreen({ navigation, route }) {
               </Text>
             </Pressable>
 
-            {puzzle.status === 'playing' && canContinueNow ? (
+            {puzzle.status === 'playing' && canContinueNow && !awaitingRescue ? (
               <Pressable
                 onPress={handleContinueStory}
                 disabled={continuing}
@@ -2667,6 +2817,18 @@ export default function UnderMapScreen({ navigation, route }) {
               </View>
             ) : null}
 
+            {puzzle.status === 'mastery' && !isGoldMastery ? (
+              <View testID="gold-breakdown-strip" style={styles.goldBreakdownPill}>
+                <Text style={styles.goldBreakdownText}>
+                  {[
+                    `${undosUsedCount === 0 ? '✓' : '✗'} ${undosUsedCount} ${undosUsedCount === 1 ? 'Undo' : 'Undos'}`,
+                    `${toolsUsedCount <= parTools ? '✓' : '✗'} ${toolsUsedCount}/${parTools} Par`,
+                    `${!everClaimed ? '✓ 0 Claims' : '✗ 1 Claim'}`,
+                  ].join('  ·  ')}
+                </Text>
+              </View>
+            ) : null}
+
             {isPuristBonus ? (
               <View testID="purist-bonus-pill" style={styles.puristBonusPill}>
                 <MaterialCommunityIcons name="star-four-points-outline" size={14} color={COLORS.underCyan} />
@@ -2940,6 +3102,20 @@ const styles = StyleSheet.create({
   parTrackerTextSlate: {
     color: COLORS.textMuted,
   },
+  goldTooltipBar: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(241,197,114,0.45)',
+    backgroundColor: 'rgba(28,22,14,0.92)',
+  },
+  goldTooltipText: {
+    fontFamily: FONTS.primary,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: '#F5E7C8',
+  },
   storyPerkWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2956,6 +3132,35 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(212,168,87,0.48)',
     backgroundColor: 'rgba(212,168,87,0.14)',
+  },
+  expandPerksChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(103,232,249,0.42)',
+    backgroundColor: 'rgba(103,232,249,0.12)',
+  },
+  expandPerksText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    letterSpacing: 0.7,
+    color: COLORS.underCyan,
+  },
+  goldBreakdownPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.34)',
+    backgroundColor: 'rgba(22,24,40,0.88)',
+    alignItems: 'center',
+  },
+  goldBreakdownText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    color: COLORS.textSecondary,
   },
   storyPerkChipUsed: {
     borderColor: 'rgba(148,163,184,0.28)',

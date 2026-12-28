@@ -408,11 +408,18 @@ describe('StoryGenerationService path-scoped context', () => {
     expect(hatchBeat.locationKey).toBe('tullys_bar');
     expect(hatchBeat.caption).toBe("10:40 PM, TULLY'S CELLAR");
 
-    // withCoherentLocationDirective appends SINGLE COHERENT LOCATION ONLY once
+    // withCoherentLocationDirective appends SINGLE COHERENT LOCATION ONLY + non-spoiler directive once
     const directed = withCoherentLocationDirective({ locationKey: 'tullys_bar', lighting: 'amber neon' });
     expect(directed.lighting).toContain('SINGLE COHERENT LOCATION ONLY');
-    expect(directed.lighting).toContain('NEVER merge two rooms');
+    expect(directed.lighting).toContain('never spoil later rooms or unseen characters');
     expect(withCoherentLocationDirective(directed)).toBe(directed);
+
+    // Opening visualBeat strips antagonist if paragraph 1 has not introduced Margot Perrin yet
+    const nonSpoiler = ensureIndoorVisualBeat(
+      { locationKey: 'fulton_exchange', caption: '5:46 PM, FULTON EXCHANGE', characters: ['protagonist', 'antagonist'] },
+      'Ray stood outside the padlocked alley door in the rain, checking the brass hinges.\n\nLater inside, Margot Perrin waited by the stairs.',
+    );
+    expect(nonSpoiler.characters).toEqual(['protagonist']);
   });
 });
 

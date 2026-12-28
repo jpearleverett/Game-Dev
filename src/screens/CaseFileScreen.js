@@ -171,28 +171,82 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const kindToTool = { symbol: "bridge", place: "clear", person: "freeze", phenomenon: "purge" };
   const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
 
-  const rawOptions = [
-    {
-      id: "evidence_match",
-      label: "The missing city records and physical marks belong to the same deliberate cover-up hiding a second Marden beneath the map",
-      correct: true,
-      reaction: primaryRev
-        ? `Sharp call. ${primaryRev}`
-        : "Sharp call. Every physical trace points to the same boundary hidden inside Marden's own records.",
-    },
-    {
-      id: "broker_leverage",
-      label: "An outside broker forged the marks strictly as political blackmail against City Hall without any hidden seam below the district",
-      correct: false,
-      reaction: "Close, but ordinary blackmail does not explain why Marden's own archive keeps sealing off the same boundary.",
-    },
-    {
-      id: "rival_investigator",
-      label: "A rival private investigator altered the ledgers overnight to throw Ray off a routine waterfront parcel buyout",
-      correct: false,
-      reaction: "Not quite. No rival investigator could erase seventy years of matching filings and marks across town overnight.",
-    },
-  ];
+  // Ground all 3 noir hypotheses strictly in THIS chapter's actual venue/evidence
+  // (NEVER mention "ledgers" or "missing city records" unless the prose actually describes records!).
+  const mentionsRecords = /\b(ledger|ledgers|archive|survey|plat|sheet|record|records|filing|registry)\b/i.test(proseLower);
+  const mentionsCellarOrBar = /\b(cellar|hatch|basement|floorboards|tully|bar|jukebox|brass horn|mortar|stairs)\b/i.test(proseLower);
+  const mentionsWaterfront = /\b(dock|harbor|cannery|canneries|fulton|alley|curb|brick|limestone|stoop)\b/i.test(proseLower);
+
+  const rawOptions = mentionsRecords
+    ? [
+        {
+          id: "evidence_match",
+          label: "The gaps in the city filings and the physical marks point to the same deliberate cover-up hiding a second Marden beneath the map",
+          correct: true,
+          reaction: primaryRev
+            ? `Sharp call. ${primaryRev}`
+            : "Sharp call. Every physical trace points to the same hidden seam Marden's records were altered to conceal.",
+        },
+        {
+          id: "broker_leverage",
+          label: "An outside broker staged the marks strictly as political leverage against City Hall without any second district underneath",
+          correct: false,
+          reaction: "Close, but ordinary blackmail does not explain why the same hidden boundary repeats across decades of filings.",
+        },
+        {
+          id: "rival_investigator",
+          label: "A rival private investigator tampered with the archive overnight to throw Ray off a routine waterfront buyout",
+          correct: false,
+          reaction: "Not quite. No rival investigator could rewrite decades of matching physical marks and records overnight.",
+        },
+      ]
+    : mentionsCellarOrBar
+      ? [
+          {
+            id: "evidence_match",
+            label: "The cold drafts, altered seams, and impossible sounds below the boards are bleeding directly through from a second Marden underneath",
+            correct: true,
+            reaction: primaryRev
+              ? `Sharp call. ${primaryRev}`
+              : "Sharp call. Every sensation beneath the floorboards points to a second city pressed right under this one.",
+          },
+          {
+            id: "broker_leverage",
+            label: "Someone rigged the building's ducts and cellar vents overnight to stage a scare and drive Ray off the case",
+            correct: false,
+            reaction: "Close, but rigged vents cannot account for markings and acoustics that don't obey the building's floorplan.",
+          },
+          {
+            id: "rival_investigator",
+            label: "Old bootlegger tunnels beneath the block are simply carrying harbor echoes up from the street",
+            correct: false,
+            reaction: "Not quite. Harbor echoes do not leave fresh boundary marks or answer the exact trail Ray followed here.",
+          },
+        ]
+      : [
+          {
+            id: "evidence_match",
+            label: mentionsWaterfront
+              ? "The fresh marks and impossible anomalies along this block belong to a hidden boundary separating Marden from a second city beneath it"
+              : "Every physical anomaly Ray uncovered in this scene belongs to the same deliberate boundary hiding a second Marden beneath the map",
+            correct: true,
+            reaction: primaryRev
+              ? `Sharp call. ${primaryRev}`
+              : "Sharp call. None of these anomalies are isolated; they trace the exact same seam under Marden.",
+          },
+          {
+            id: "broker_leverage",
+            label: "A hired fixer planted misleading signs across the neighborhood solely to scare Ray away from an ordinary local dispute",
+            correct: false,
+            reaction: "Close, but a hired fixer cannot manufacture physical anomalies that refuse to behave like ordinary stone or ink.",
+          },
+          {
+            id: "rival_investigator",
+            label: "A competing detective got here first and left staged decoys behind to keep Ray chasing shadows",
+            correct: false,
+            reaction: "Not quite. Look closer at the clues Ray pinned here: no rival detective could stage phenomena like these.",
+          },
+        ];
 
   // Deterministic order per caseNumber so the right answer isn't always option 1
   const shift = stableHashInt(caseNumber || "001B") % rawOptions.length;
@@ -206,7 +260,9 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
 }
 
 const DAILY_BONUS_CONSUMED_KEY = "undermap_daily_bonus_consumed_date_v1";
+const DAILY_COMPLETED_DATES_KEY = "undermap_daily_completed_dates_v1";
 const PINNED_CLUES_KEY = "dead_letters_pinned_clues_v1";
+const STORY_TRUTHS_KEY = "dead_letters_story_truths_v1";
 
 function getTodayDateKey() {
   try {
@@ -229,6 +285,49 @@ function isDailyBonusConsumedTodaySync() {
     }
   } catch (_e) { /* ignore storage errors */ }
   return false;
+}
+
+function isDailyCompletedTodaySync() {
+  const todayKey = getTodayDateKey();
+  if (!todayKey) return false;
+  try {
+    if (
+      typeof globalThis !== "undefined"
+      && Array.isArray(globalThis.__DEAD_LETTERS_DAILY_DATES__)
+      && globalThis.__DEAD_LETTERS_DAILY_DATES__.includes(todayKey)
+    ) {
+      return true;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(DAILY_COMPLETED_DATES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.includes(todayKey)) return true;
+      }
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return false;
+}
+
+function readStoryTruthEntriesSync(startedAt) {
+  const campaignId = String(startedAt || "default");
+  try {
+    const mem = typeof globalThis !== "undefined" ? globalThis.__DEAD_LETTERS_STORY_TRUTHS__ : null;
+    if (mem && (!startedAt || mem.startedAt === campaignId) && Array.isArray(mem.entries)) {
+      return mem.entries;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(STORY_TRUTHS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (!startedAt || parsed.startedAt === campaignId) && Array.isArray(parsed.entries)) {
+          if (typeof globalThis !== "undefined") globalThis.__DEAD_LETTERS_STORY_TRUTHS__ = parsed;
+          return parsed.entries;
+        }
+      }
+    }
+  } catch (_e) { /* ignore storage errors */ }
+  return [];
 }
 
 function readCampaignPinnedCluesSync(startedAt) {
@@ -413,6 +512,8 @@ export default function CaseFileScreen({
   const [selectedDeductionId, setSelectedDeductionId] = useState(null);
   const [recapStripOpen, setRecapStripOpen] = useState(false);
   const [dailyBonusConsumedToday, setDailyBonusConsumedToday] = useState(() => isDailyBonusConsumedTodaySync());
+  const [dailyCompletedToday, setDailyCompletedToday] = useState(() => isDailyCompletedTodaySync());
+  const [storyTruthEntries, setStoryTruthEntries] = useState(() => readStoryTruthEntriesSync(storyCampaign?.startedAt));
   const pillPulseAnimsRef = useRef({
     bridge: new Animated.Value(1),
     clear: new Animated.Value(1),
@@ -421,30 +522,57 @@ export default function CaseFileScreen({
   });
   const prevLoadoutRef = useRef(null);
 
-  const syncDailyConsumed = useCallback(() => {
-    const syncVal = isDailyBonusConsumedTodaySync();
-    setDailyBonusConsumedToday(syncVal);
-    if (syncVal) return;
+  const syncExternalStores = useCallback(() => {
+    const syncConsumed = isDailyBonusConsumedTodaySync();
+    const syncCompleted = isDailyCompletedTodaySync();
+    setDailyBonusConsumedToday(syncConsumed);
+    setDailyCompletedToday(syncCompleted);
+    setStoryTruthEntries(readStoryTruthEntriesSync(storyCampaign?.startedAt));
+
     const todayKey = getTodayDateKey();
-    if (!todayKey) return;
+    const campaignId = String(storyCampaign?.startedAt || 'default');
     try {
-      AsyncStorage?.getItem?.(DAILY_BONUS_CONSUMED_KEY)
-        ?.then((val) => {
-          if (val === todayKey) {
-            if (typeof globalThis !== 'undefined') globalThis.__DEAD_LETTERS_DAILY_CONSUMED__ = todayKey;
-            setDailyBonusConsumedToday(true);
+      if (!syncConsumed && todayKey) {
+        AsyncStorage?.getItem?.(DAILY_BONUS_CONSUMED_KEY)
+          ?.then((val) => {
+            if (val === todayKey) {
+              if (typeof globalThis !== 'undefined') globalThis.__DEAD_LETTERS_DAILY_CONSUMED__ = todayKey;
+              setDailyBonusConsumedToday(true);
+            }
+          })
+          ?.catch(() => {});
+      }
+      if (!syncCompleted && todayKey) {
+        AsyncStorage?.getItem?.(DAILY_COMPLETED_DATES_KEY)
+          ?.then((raw) => {
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.includes(todayKey)) {
+              if (typeof globalThis !== 'undefined') globalThis.__DEAD_LETTERS_DAILY_DATES__ = parsed;
+              setDailyCompletedToday(true);
+            }
+          })
+          ?.catch(() => {});
+      }
+      AsyncStorage?.getItem?.(STORY_TRUTHS_KEY)
+        ?.then((raw) => {
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && (!storyCampaign?.startedAt || parsed.startedAt === campaignId) && Array.isArray(parsed.entries)) {
+            if (typeof globalThis !== 'undefined') globalThis.__DEAD_LETTERS_STORY_TRUTHS__ = parsed;
+            setStoryTruthEntries(parsed.entries);
           }
         })
         ?.catch(() => {});
     } catch (_e) { /* ignore */ }
-  }, []);
+  }, [storyCampaign?.startedAt]);
 
   // RE-READ GATE UNLOCK: returning to or opening CaseFile to re-read the scene
   // clears any blurred-reading locks on the Under-Map (no-op when nothing is locked).
   useEffect(() => {
     clearUnderMapBlockedPairs?.();
-    syncDailyConsumed();
-  }, [activeCase?.caseNumber, clearUnderMapBlockedPairs, syncDailyConsumed]);
+    syncExternalStores();
+  }, [activeCase?.caseNumber, clearUnderMapBlockedPairs, syncExternalStores]);
 
   useEffect(() => {
     if (!navigation?.addListener) {
@@ -452,9 +580,9 @@ export default function CaseFileScreen({
     }
     return navigation.addListener("focus", () => {
       clearUnderMapBlockedPairs?.();
-      syncDailyConsumed();
+      syncExternalStores();
     });
-  }, [navigation, clearUnderMapBlockedPairs, syncDailyConsumed]);
+  }, [navigation, clearUnderMapBlockedPairs, syncExternalStores]);
 
   const storyUnlockAt = storyCampaign?.nextStoryUnlockAt;
   const unlockTarget = storyUnlockAt || nextUnlockAt;
@@ -528,14 +656,7 @@ export default function CaseFileScreen({
         setActiveObservation(null);
         observationScrollAnchorRef.current = null;
       }
-      if (
-        !withinTapGrace
-        && tooltipScrollAnchorRef.current !== null
-        && Math.abs(y - tooltipScrollAnchorRef.current) > 40
-      ) {
-        setActiveToolTipId(null);
-        tooltipScrollAnchorRef.current = null;
-      }
+      // Floating tool preview popover stays open on small scrolls (dismisses on outside tap, close button, or pill toggle)
     }
   }, []);
 
@@ -2107,8 +2228,12 @@ export default function CaseFileScreen({
   }, [storyCampaign?.underMap, sessionPinnedFragments]);
 
   const dailyBonus = useMemo(
-    () => (dailyBonusConsumedToday ? 0 : pendingProbeBonus(storyCampaign?.underMap)),
-    [storyCampaign?.underMap, dailyBonusConsumedToday],
+    () => (
+      dailyBonusConsumedToday
+        ? 0
+        : Math.max(pendingProbeBonus(storyCampaign?.underMap), dailyCompletedToday ? 1 : 0)
+    ),
+    [storyCampaign?.underMap, dailyBonusConsumedToday, dailyCompletedToday],
   );
 
   const activeStoryEdge = casePerks?.firstApproach || null;
@@ -2317,26 +2442,45 @@ export default function CaseFileScreen({
     )
     : null;
 
-  // Pull ALL actual completed mapped truth revelations directly from confirmedNodes (never raw landmark labels!)
+  // Pull ALL actual completed mapped truth revelations from BOTH dead_letters_story_truths_v1
+  // (incl. Tier-2 synthesized 001B Pair D!) AND confirmedNodes(underMap), strictly deduplicated!
   const realMappedTruths = useMemo(() => {
-    const raw = confirmedNodes(storyCampaign?.underMap);
-    const seen = new Set();
+    const seenKeys = new Set();
+    const seenRev = new Set();
     const out = [];
+
+    const addTruth = (rev, canonicalKey = null) => {
+      const clean = String(rev || '').trim();
+      if (!clean) return;
+      const revNorm = clean.toLowerCase();
+      if (canonicalKey && seenKeys.has(canonicalKey)) return;
+      if (seenRev.has(revNorm)) return;
+      if (canonicalKey) seenKeys.add(canonicalKey);
+      seenRev.add(revNorm);
+      out.push(clean);
+    };
+
+    // Newest story truths from dead_letters_story_truths_v1 first
+    const persisted = Array.isArray(storyTruthEntries) ? [...storyTruthEntries].reverse() : [];
+    for (const entry of persisted) {
+      const cn = String(entry?.caseNumber || '').replace(/[-\s]/g, '').toUpperCase();
+      const pid = String(entry?.pairId || '').trim().toLowerCase();
+      const cKey = cn && pid ? `${cn}::${pid}` : null;
+      addTruth(entry?.revelation, cKey);
+    }
+
+    const raw = confirmedNodes(storyCampaign?.underMap);
     const sorted = [...raw].sort((a, b) => {
       const ta = a?.at ? Date.parse(a.at) : 0;
       const tb = b?.at ? Date.parse(b.at) : 0;
       return tb - ta;
     });
     for (const node of sorted) {
-      const rev = String(node?.revelation || '').trim();
-      if (!rev || node?.unresolvedReading || node?.foilClaimed) continue;
-      const key = rev.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(rev);
+      if (node?.unresolvedReading || node?.foilClaimed) continue;
+      addTruth(node?.revelation, null);
     }
     return out;
-  }, [storyCampaign?.underMap]);
+  }, [storyTruthEntries, storyCampaign?.underMap]);
 
   const recapTruthList = realMappedTruths.length > 0
     ? realMappedTruths
@@ -2371,6 +2515,8 @@ export default function CaseFileScreen({
   useEffect(() => {
     setRecapStripOpen(false);
   }, [caseNumber]);
+
+  const dailyBoostedToolId = dailyBonus > 0 ? (toolDetails.dailyBonusGrantedTool || 'purge') : null;
 
   return (
     <View style={styles.root}>
@@ -2409,7 +2555,7 @@ export default function CaseFileScreen({
         )}
       </View>
 
-      {/* Compact live 2-line tool status strip beneath header (hidden on Part C Theory Board chapters) */}
+      {/* Fixed-height solid-scrim sticky tool dock beneath header (hidden on Part C Theory Board chapters) */}
       {showUnderMapStrip ? (
         <View style={styles.underMapStrip} testID="undermap-ready-strip">
           {showToolPills ? (
@@ -2421,6 +2567,7 @@ export default function CaseFileScreen({
                   const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
                   const active = count > 0;
                   const selected = activeToolTipId === toolId;
+                  const hasDailyBoost = dailyBoostedToolId === toolId;
                   const pulseScale = pillPulseAnimsRef.current[toolId];
                   return (
                     <Animated.View
@@ -2434,7 +2581,7 @@ export default function CaseFileScreen({
                         testID={`tool-pill-${toolId}`}
                         onPress={() => handleToggleToolTip(toolId)}
                         accessibilityRole="button"
-                        accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}`}
+                        accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}${hasDailyBoost ? ' including +1 Daily Drift bonus' : ''}`}
                         accessibilityState={{ selected }}
                         style={({ pressed }) => [
                           styles.underMapToolChip,
@@ -2481,7 +2628,7 @@ export default function CaseFileScreen({
                           ]}
                           numberOfLines={1}
                         >
-                          {meta.label}
+                          {hasDailyBoost ? `${meta.label} +1D` : meta.label}
                         </Text>
                       </Pressable>
                     </Animated.View>
@@ -2498,28 +2645,55 @@ export default function CaseFileScreen({
             </View>
           )}
 
+          {/* Fixed-height 28px status caption slot beneath tool pills -> ZERO vertical prose jump! */}
+          {showToolPills ? (
+            <View style={styles.underMapStatusRowFixed}>
+              {showFirstPinContext ? (
+                <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={1}>
+                  {'Clue tools charge for The Under\u2011Map ahead. Tap any pill to preview.'}
+                </Text>
+              ) : showToolTeaser ? (
+                <Text style={styles.underMapTeaserText} numberOfLines={1}>
+                  {chargedToolsCount > 0
+                    ? '✦ Clues pinned: these tactical tools unlock on The Under\u2011Map after this scene.'
+                    : '◆ Pin colored story phrases to charge Bridge, Clear, Freeze, and Purge tools.'}
+                </Text>
+              ) : dailyBonus > 0 ? (
+                <Text style={styles.underMapDailyStatusText} testID="casefile-daily-bonus-hint" numberOfLines={1}>
+                  {`✦ ${toolDetails.dailyBonusLabel || 'DAILY DRIFT · +1 PURGE'} BANKED · Tap any pill to preview`}
+                </Text>
+              ) : (
+                <Text style={styles.underMapIdleStatusText} numberOfLines={1}>
+                  Tap any tool pill above to preview its effect.
+                </Text>
+              )}
+            </View>
+          ) : null}
+
+          {/* Floating tool preview popover overlay — NEVER shifts ScrollView height! */}
           {activeTooltipCopy ? (
-            <View style={styles.underMapTooltipBox}>
-              <Text
-                testID="undermap-tool-tooltip"
-                style={styles.underMapTooltipText}
-              >
-                {activeTooltipCopy}
-              </Text>
+            <View style={styles.underMapTooltipPopover} testID="undermap-tool-popover">
+              <View style={styles.underMapTooltipPopoverRow}>
+                <Text
+                  testID="undermap-tool-tooltip"
+                  style={styles.underMapTooltipText}
+                >
+                  {activeTooltipCopy}
+                </Text>
+                <Pressable
+                  onPress={() => setActiveToolTipId(null)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close tool preview"
+                  style={({ pressed }) => [styles.underMapTooltipCloseBtn, pressed && { opacity: 0.7 }]}
+                >
+                  <MaterialCommunityIcons name="close" size={15} color={COLORS.offWhite} />
+                </Pressable>
+              </View>
               <Text style={styles.underMapTooltipMapKey}>
                 {TOOL_CATEGORY_MAP_KEY}
               </Text>
             </View>
-          ) : showFirstPinContext ? (
-            <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={2}>
-              {'Clue tools charge for The Under\u2011Map ahead. Tap any pill to preview.'}
-            </Text>
-          ) : showToolTeaser ? (
-            <Text style={styles.underMapTeaserText} numberOfLines={2}>
-              {chargedToolsCount > 0
-                ? '✦ Clues pinned: these tactical tools unlock on The Under\u2011Map after this scene.'
-                : '◆ Pin colored story phrases to charge Bridge, Clear, Freeze, and Purge tools.'}
-            </Text>
           ) : null}
         </View>
       ) : null}
@@ -3187,13 +3361,16 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   underMapStrip: {
+    position: 'relative',
     paddingHorizontal: 12,
-    paddingVertical: 4,
-    backgroundColor: 'rgba(17, 14, 22, 0.95)',
+    paddingTop: 5,
+    paddingBottom: 3,
+    backgroundColor: '#0E111B',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(103, 232, 249, 0.14)',
-    gap: 4,
-    zIndex: 9,
+    borderBottomColor: 'rgba(103, 232, 249, 0.16)',
+    gap: 2,
+    zIndex: 25,
+    overflow: 'visible',
   },
   underMapStripRow: {
     flexDirection: 'row',
@@ -3211,7 +3388,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    minHeight: 26,
+    minHeight: 28,
   },
   underMapStarterText: {
     fontFamily: FONTS.mono,
@@ -3284,16 +3461,72 @@ const styles = StyleSheet.create({
     letterSpacing: 0.55,
     color: COLORS.textSecondary,
   },
+  underMapStatusRowFixed: {
+    height: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  underMapDailyStatusText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.3,
+    color: COLORS.amberLight,
+    textAlign: 'center',
+  },
+  underMapIdleStatusText: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 0.25,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+  },
+  underMapTooltipPopover: {
+    position: 'absolute',
+    top: '100%',
+    left: 10,
+    right: 10,
+    marginTop: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#151324',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.45)',
+    gap: 4,
+    zIndex: 40,
+    elevation: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.65,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  underMapTooltipPopoverRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  underMapTooltipCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    flexShrink: 0,
+  },
   underMapTooltipBox: {
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 8,
-    backgroundColor: 'rgba(26, 22, 38, 0.96)',
+    backgroundColor: '#151324',
     borderWidth: 1,
     borderColor: 'rgba(212, 168, 87, 0.32)',
     gap: 4,
   },
   underMapTooltipText: {
+    flex: 1,
     fontFamily: FONTS.mono,
     fontSize: 10.5,
     lineHeight: 15,

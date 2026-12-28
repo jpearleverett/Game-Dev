@@ -29,6 +29,71 @@ import { FONTS } from '../constants/typography';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
 const BEST_STREAK_STORAGE_KEY = 'undermap_best_streak_v1';
+const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
+const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+
+function extractCampaignPinnedLabels(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !Array.isArray(record.labels)) return null;
+  const recStart = record.startedAt ?? null;
+  const campStart = campaignStartedAt ?? null;
+  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
+    return null;
+  }
+  const unique = [];
+  const seen = new Set();
+  record.labels.forEach((l) => {
+    const clean = String(l || '').trim().toLowerCase();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      unique.push(clean);
+    }
+  });
+  return unique;
+}
+
+function readSyncPinnedLabels(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCampaignPinnedLabels(globalThis?.__DEAD_LETTERS_PINNED_CLUES__, campaignStartedAt);
+    if (fromGlobal != null) return fromGlobal;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(PINNED_CLUES_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCampaignPinnedLabels(JSON.parse(raw), campaignStartedAt);
+        if (fromStorage != null) return fromStorage;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return null;
+}
+
+function extractCampaignStoryTruths(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !Array.isArray(record.entries)) return [];
+  const recStart = record.startedAt ?? null;
+  const campStart = campaignStartedAt ?? null;
+  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
+    return [];
+  }
+  return record.entries.filter((e) => e && typeof e === 'object' && String(e.revelation || '').trim());
+}
+
+function readSyncStoryTruths(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCampaignStoryTruths(globalThis?.__DEAD_LETTERS_STORY_TRUTHS__, campaignStartedAt);
+    if (fromGlobal.length > 0) return fromGlobal;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCampaignStoryTruths(JSON.parse(raw), campaignStartedAt);
+        if (fromStorage.length > 0) return fromStorage;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return [];
+}
 
 function readSyncInt(key) {
   try {
@@ -116,13 +181,17 @@ function Section({ title, count, children }) {
 
 export default function CodexScreen({ navigation }) {
   const { progress } = useGame();
-  const rawUnderMap = progress?.storyCampaign?.underMap || null;
+  const storyCampaign = progress?.storyCampaign || null;
+  const campaignStartedAt = storyCampaign?.startedAt ?? null;
+  const rawUnderMap = storyCampaign?.underMap || null;
   const map = useMemo(() => normalizeUnderMap(rawUnderMap), [rawUnderMap]);
   const [sharing, setSharing] = useState(false);
   const [persistedStats, setPersistedStats] = useState(() => ({
     goldCount: readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY),
     bestStreak: readSyncInt(BEST_STREAK_STORAGE_KEY),
     dailyDates: readSyncDailyDates(),
+    pinnedLabels: readSyncPinnedLabels(campaignStartedAt),
+    storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
   }));
 
   useEffect(() => {
@@ -131,11 +200,15 @@ export default function CodexScreen({ navigation }) {
       let goldCount = readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY);
       let bestStreak = readSyncInt(BEST_STREAK_STORAGE_KEY);
       const dateSet = new Set(readSyncDailyDates());
+      let pinnedLabels = readSyncPinnedLabels(campaignStartedAt);
+      let storyTruthEntries = readSyncStoryTruths(campaignStartedAt);
       try {
-        const [rawGold, rawBest, rawDates] = await Promise.all([
+        const [rawGold, rawBest, rawDates, rawPinned, rawStoryTruths] = await Promise.all([
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(BEST_STREAK_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
+          AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
+          AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY),
         ]);
         const parsedGold = parseInt(rawGold || '0', 10);
         const parsedBest = parseInt(rawBest || '0', 10);
@@ -147,21 +220,36 @@ export default function CodexScreen({ navigation }) {
             parsedDates.forEach((d) => { if (typeof d === 'string' && d.trim()) dateSet.add(d.trim()); });
           }
         }
+        if (pinnedLabels == null && rawPinned) {
+          const parsedPinned = extractCampaignPinnedLabels(JSON.parse(rawPinned), campaignStartedAt);
+          if (parsedPinned != null) pinnedLabels = parsedPinned;
+        }
+        if (storyTruthEntries.length === 0 && rawStoryTruths) {
+          const parsedTruths = extractCampaignStoryTruths(JSON.parse(rawStoryTruths), campaignStartedAt);
+          if (parsedTruths.length > 0) storyTruthEntries = parsedTruths;
+        }
       } catch (_e) {
         // Ignore unavailable AsyncStorage or malformed JSON
       }
       const nextDates = Array.from(dateSet);
       if (!cancelled) {
         setPersistedStats((prev) => {
+          const samePinned =
+            (prev.pinnedLabels == null && pinnedLabels == null)
+            || (Array.isArray(prev.pinnedLabels) && Array.isArray(pinnedLabels)
+              && prev.pinnedLabels.length === pinnedLabels.length
+              && prev.pinnedLabels.every((v, i) => v === pinnedLabels[i]));
           if (
             prev.goldCount === goldCount
             && prev.bestStreak === bestStreak
             && prev.dailyDates.length === nextDates.length
             && prev.dailyDates.every((d, i) => d === nextDates[i])
+            && samePinned
+            && prev.storyTruthEntries.length === storyTruthEntries.length
           ) {
             return prev;
           }
-          return { goldCount, bestStreak, dailyDates: nextDates };
+          return { goldCount, bestStreak, dailyDates: nextDates, pinnedLabels, storyTruthEntries };
         });
       }
     };
@@ -169,7 +257,7 @@ export default function CodexScreen({ navigation }) {
     return () => {
       cancelled = true;
     };
-  }, [rawUnderMap]);
+  }, [rawUnderMap, campaignStartedAt]);
 
   const cl = useMemo(() => clarity(map), [map]);
   const variant = useMemo(() => endingVariant(map), [map]);
@@ -183,10 +271,50 @@ export default function CodexScreen({ navigation }) {
   const v = VARIANT[variant] || VARIANT.unproven;
 
   const theories = useMemo(() => [...map.theories].sort((a, b) => (b.chapter || 0) - (a.chapter || 0)), [map.theories]);
-  const nodes = useMemo(
-    () => map.nodes.filter((n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed),
-    [map.nodes],
-  );
+  const nodes = useMemo(() => {
+    const out = [];
+    const seenCasePair = new Set();
+    const seenLabelPair = new Set();
+    const seenRev = new Set();
+    const norm = (val) => String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normCase = (cn) => String(cn || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+
+    const pushUnique = (item) => {
+      const text = String(item?.revelation || item?.label || '').trim();
+      const rev = norm(text);
+      if (!rev) return;
+      const cn = normCase(item?.caseNumber);
+      const cpKey = cn && item?.pairId ? `${cn}::${norm(item.pairId)}` : '';
+      const lpKey = cn && item?.aLabel && item?.bLabel
+        ? `${cn}::${[norm(item.aLabel), norm(item.bLabel)].sort().join('::')}`
+        : '';
+      if ((cpKey && seenCasePair.has(cpKey)) || (lpKey && seenLabelPair.has(lpKey)) || seenRev.has(rev)) {
+        return;
+      }
+      if (cpKey) seenCasePair.add(cpKey);
+      if (lpKey) seenLabelPair.add(lpKey);
+      seenRev.add(rev);
+      out.push(item);
+    };
+
+    (Array.isArray(persistedStats.storyTruthEntries) ? persistedStats.storyTruthEntries : []).forEach((e) => {
+      pushUnique({
+        id: `story_${e.caseNumber || ''}_${e.pairId || ''}`,
+        caseNumber: e.caseNumber,
+        pairId: e.pairId,
+        aLabel: e.aLabel,
+        bLabel: e.bLabel,
+        revelation: e.revelation,
+        scope: 'chapter',
+      });
+    });
+    map.nodes.forEach((n) => {
+      if (!n || n.unresolvedReading || n.foilClaimed) return;
+      pushUnique(n);
+    });
+    return out;
+  }, [map.nodes, persistedStats.storyTruthEntries]);
+
   const currentChapter = Math.max(1, Number(progress?.storyCampaign?.chapter) || 1);
   const campaignDone = Boolean(progress?.storyCampaign?.completed);
   const totalIssues = 12;
@@ -211,13 +339,25 @@ export default function CodexScreen({ navigation }) {
     () => map.fragments.filter(isMotif).sort((a, b) => (b.seen || 0) - (a.seen || 0)),
     [map.fragments],
   );
+  const pinnedFragments = useMemo(() => {
+    if (Array.isArray(persistedStats.pinnedLabels)) {
+      const pinnedSet = new Set(persistedStats.pinnedLabels);
+      return map.fragments.filter((f) => f && pinnedSet.has(String(f.label || '').trim().toLowerCase()));
+    }
+    return map.fragments.filter(
+      (f) => f && !f.synthetic && !f.autoAdded && !f.unpinned && (f.seen == null || f.seen >= 1),
+    );
+  }, [map.fragments, persistedStats.pinnedLabels]);
+  const clueCount = Array.isArray(persistedStats.pinnedLabels)
+    ? persistedStats.pinnedLabels.length
+    : pinnedFragments.length;
   const kindCounts = useMemo(() => {
     const counts = {};
-    map.fragments.forEach((f) => { counts[f.kind] = (counts[f.kind] || 0) + 1; });
+    pinnedFragments.forEach((f) => { counts[f.kind] = (counts[f.kind] || 0) + 1; });
     return counts;
-  }, [map.fragments]);
+  }, [pinnedFragments]);
 
-  const empty = map.fragments.length === 0 && theories.length === 0;
+  const empty = clueCount === 0 && nodes.length === 0 && theories.length === 0;
   const daysMapped = useMemo(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
     const dates = new Set();
@@ -294,7 +434,7 @@ export default function CodexScreen({ navigation }) {
         <View style={styles.statStrip}>
           {[
             [nodes.length, 'TRUTHS', 'Campaign truths'],
-            [map.fragments.length, 'CLUES', 'Pinned anomalies'],
+            [clueCount, 'CLUES', 'Pinned anomalies'],
             [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
           ].map(([n, l, def]) => (
             <View key={l} style={styles.stat}>
@@ -331,8 +471,8 @@ export default function CodexScreen({ navigation }) {
         </Section>
 
         {/* PILLAR 2: CLUES & MOTIFS */}
-        {map.fragments.length > 0 ? (
-          <Section title="CLUES & MOTIFS" count={map.fragments.length}>
+        {clueCount > 0 ? (
+          <Section title="CLUES & MOTIFS" count={clueCount}>
             <View style={styles.kindRow}>
               {Object.keys(KIND_LABEL).map((k) => (
                 <View key={k} style={styles.kindChip}>

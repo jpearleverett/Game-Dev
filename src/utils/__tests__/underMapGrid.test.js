@@ -12,6 +12,7 @@ import {
   STORY_PREP_LABELS,
   STORY_SYNTHESIS_TRUTH_TEMPLATES,
   STORY_TOOL_CLUE_CAP,
+  STORY_TOOL_STORY_CAP,
   STORY_TOOL_MAX_CAP,
   STORY_TOOL_TOTAL_CLUE_CAP,
   TOOL_META,
@@ -176,8 +177,8 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       nativeToolId: 'clear',
       capped: true,
       allClueToolsFull: true,
-      chargeAfter: 3,
-      capForTool: 3,
+      chargeAfter: STORY_TOOL_STORY_CAP,
+      capForTool: STORY_TOOL_STORY_CAP,
     });
 
     // 6. Strict case isolation: 001A clues NEVER leak into 001-B / 001B!
@@ -370,9 +371,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
 
     const stallB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyEdge: 'stalled' });
     expect(stallB.storyEdge).toBe('stalled');
-    expect(stallB.storyEdgeLabel).toBe(STORY_EDGE_LABELS.stalled);
-    expect(stallB.rivalFrozenTurns).toBe(1);
-    expect(stallB.telegraph.frozen).toBe(true);
+    expect(stallB.storyEdgeLabel).toBe('STALLED · 1 BREACH DELAYED');
+    expect(stallB.rivalFrozenTurns).toBe(0);
+    expect(Object.keys(stallB.stunnedBreaches)).toHaveLength(1);
+    expect(stallB.telegraph.frozen).toBe(false);
+    expect(stallB.telegraph.projectedThawSteps.length).toBeGreaterThan(0);
 
     const scoutB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyEdge: 'scouted' });
     expect(countType(scoutB, CELL.RELAY)).toBe(countType(baseB, CELL.RELAY) + 1);
@@ -944,21 +947,39 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(cf.tools).toEqual({ bridge: 1, clear: 1, freeze: 0, purge: 0 });
     expect(um.tools).toEqual(cf.tools); // EXACT 1:1 — zero silent 0->1 grant!
 
-    // 2. When PURGE is already at cap 3 (1 clue + fortified +1 + purge_ready +1), Daily Drift bonus MUST overflow to lowest tool < 3!
+    // 2. Story perks cap at STORY_TOOL_STORY_CAP (2), while Daily Drift banked bonus reaches cap 3 (and overflows if full!)
     m = addFragments(m, [{ label: 'Margot Perrin', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B', chapter: 1 }]);
     m = addFragments(m, [{ label: 'Shifting Silver Ink', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B', chapter: 1 }]);
 
-    const overflowed = computeCaseToolDetails(m, {
+    const storyOnly = computeCaseToolDetails(m, {
       caseNumber: '001B',
       applyFloor: false,
       storyEdge: 'fortified',      // +1 bridge (2), +1 purge (2)
-      storyPrep: 'purge_ready',    // +1 purge (3 -> FULL!)
-      dailyBonus: 1,               // preferred 'purge' is FULL (3) -> MUST overflow to lowest < 3 ('clear': 1 -> 2)!
+      storyPrep: 'purge_ready',    // story cap = 2 -> purge stays 2 (taut campaign loadout!)
     });
-    expect(overflowed.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 3 });
-    expect(overflowed.toolCaps.clear).toBe(2);
-    expect(overflowed.dailyBonusGrantedTool).toBe('clear');
-    expect(overflowed.dailyBonusLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
+    expect(storyOnly.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 2 });
+    expect(storyOnly.toolCaps.purge).toBe(STORY_TOOL_STORY_CAP);
+
+    const withDaily1 = computeCaseToolDetails(m, {
+      caseNumber: '001B',
+      applyFloor: false,
+      storyEdge: 'fortified',
+      storyPrep: 'purge_ready',
+      dailyBonus: 1,               // Daily Drift lifts purge cleanly 2 -> 3!
+    });
+    expect(withDaily1.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 3 });
+    expect(withDaily1.toolCaps.purge).toBe(STORY_TOOL_MAX_CAP);
+    expect(withDaily1.dailyBonusGrantedTool).toBe('purge');
+    expect(withDaily1.dailyBonusLabel).toBe('DAILY DRIFT · +1 PURGE');
+
+    const withDailyOverflow = computeCaseToolDetails(m, {
+      caseNumber: '001B',
+      applyFloor: false,
+      storyEdge: 'fortified',
+      dailyBonus: 3, // #1 purge 2->3, #2 bridge 2->3, #3 purge FULL (3) -> overflows to lowest < 3 ('clear' 1->2)!
+    });
+    expect(withDailyOverflow.tools).toEqual({ bridge: 3, clear: 2, freeze: 1, purge: 3 });
+    expect(withDailyOverflow.dailyBonusTools).toEqual(['purge', 'bridge', 'clear']);
 
     // 3. Puzzle state exposes & persists dailyBonusAppliedLabel and dailyBonusGrantedTool cleanly!
     const puz = buildUnderMapPuzzle({
@@ -970,13 +991,13 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       storyPrep: 'purge_ready',
       dailyBonus: 1,
     });
-    expect(puz.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 3 });
-    expect(puz.dailyBonusGrantedTool).toBe('clear');
-    expect(puz.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
+    expect(puz.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 3 });
+    expect(puz.dailyBonusGrantedTool).toBe('purge');
+    expect(puz.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 PURGE');
 
     const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(puz)));
-    expect(restored.dailyBonusGrantedTool).toBe('clear');
-    expect(restored.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
+    expect(restored.dailyBonusGrantedTool).toBe('purge');
+    expect(restored.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 PURGE');
   });
 
   test('WAVE 8 ZERO GENERIC STORY TRUTHS & ZERO REPEATED DAILY/PRACTICE TRUTHS across 6x6, 7x7 HARD, Daily, Practice, and consecutive seeds', () => {
@@ -1076,7 +1097,123 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(skippedAll.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
     expect(skippedAll.bonusRelayFromClues).toBe(false);
   });
+
+  test('WAVE 9 PROJECTED THAW ARROWS WHILE FROZEN OR STUNNED + LIVE DRAFT PIVOT', () => {
+    const map = makeRichMap();
+    // 1. 1-breach 001A with OBSERVANT starts globally frozen (rivalFrozenTurns: 1), empty active steps,
+    //    AND non-empty projectedThawSteps showing exact 1->2 thaw targets!
+    const obsA = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      storyEdge: 'observant',
+    });
+    expect(obsA.rivalFrozenTurns).toBe(1);
+    expect(obsA.telegraph.frozen).toBe(true);
+    expect(obsA.telegraph.allSteps).toEqual([]);
+    expect(obsA.telegraph.projectedThawSteps.length).toBeGreaterThanOrEqual(1);
+    obsA.telegraph.projectedThawSteps.forEach((st) => {
+      expect(st.key).toMatch(/^\d+,\d+$/);
+      expect([1, 2]).toContain(st.step);
+      expect(st.breachKey).toMatch(/^\d+,\d+$/);
+    });
+
+    // Live draft preview while frozen also propagates projectedThawSteps cleanly!
+    const p0 = obsA.pairs[0];
+    const drafting = extendDraftTo(startDraftAt(obsA, p0.a.r, p0.a.c), p0.solutionRoute[1].r, p0.solutionRoute[1].c);
+    const preview = computeDraftPreviewTelegraph(drafting);
+    expect(preview.frozen).toBe(true);
+    expect(Array.isArray(preview.projectedThawSteps)).toBe(true);
+
+    // 2. Dual-breach 001B with STALLED stuns ONLY 1 breach (closest), keeps Breach #2 live,
+    //    and exposes projectedThawSteps for the stunned breach without colliding with active steps!
+    const stallB = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001B',
+      mode: 'story',
+      seedSalt: 0,
+      storyEdge: 'stalled',
+    });
+    expect(stallB.rivalFrozenTurns).toBe(0);
+    expect(Object.keys(stallB.stunnedBreaches)).toHaveLength(1);
+    expect(stallB.telegraph.allSteps.length).toBeGreaterThan(0);
+    expect(stallB.telegraph.projectedThawSteps.length).toBeGreaterThan(0);
+    const activeKeys = new Set(stallB.telegraph.allSteps.map((s) => s.key));
+    stallB.telegraph.projectedThawSteps.forEach((ps) => {
+      expect(activeKeys.has(ps.key)).toBe(false);
+    });
+  });
+
+  test('WAVE 9 BOLDER DUAL SURGE (3-TILE SURGE), CLEAN WORD-BY-WORD CASING, AND PART B CURRENT-CHAPTER PRIORITY', () => {
+    // 1. dual_surge Daily Drift standard 6x6 surges 3 tiles per lock!
+    const dates = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'];
+    const dualDate = dates.find((d) => getDailyDriftModifier(d).id === 'dual_surge');
+    expect(dualDate).toBeTruthy();
+    expect(getDailyDriftModifier(dualDate).label).toBe('DUAL SURGE · 3-TILE SURGE · +1 FREEZE');
+
+    const dualBoard = buildUnderMapPuzzle({
+      map: makeRichMap(),
+      mode: 'daily',
+      caseNumber: dualDate,
+      difficulty: 'standard',
+      seedSalt: 0,
+    });
+    expect(dualBoard.surgeSteps).toBe(3);
+    expect(dualBoard.breaches).toHaveLength(2);
+    expect(dualBoard.tools.freeze).toBe(2);
+
+    // 2. Clean word-by-word non-proper lowercasing in formatStoryPairRevelation!
+    const cased1 = formatStoryPairRevelation('Draft From Mortar', 'Wall-Bound Horn Note', 'casing_seed');
+    expect(cased1).toMatch(/the draft from mortar/i);
+    expect(cased1).toMatch(/the wall-bound horn note/i);
+    expect(cased1).not.toContain('From Mortar');
+    expect(cased1).not.toContain('wall-Bound');
+    expect(cased1).not.toContain('Horn Note');
+
+    const cased2 = formatStoryPairRevelation('Margot Perrin', 'Fulton Exchange', 'casing_seed_2');
+    expect(cased2).toContain('Margot Perrin');
+    expect(cased2).toContain('Fulton Exchange');
+
+    // 3. Part B strictly prefers current-chapter relations AND unpaired current-chapter fragments
+    //    ahead of older 001A unmapped relations and ahead of CASE_001_STORY_FALLBACK_PAIRS!
+    const mixedMap = {
+      fragments: [
+        // Older 001A fragments & unmapped relation
+        { id: 'a1', label: 'Old Seal', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001A' },
+        { id: 'a2', label: 'Old Ink', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001A' },
+        // Current 001B fragments (1 relation + 6 unpaired 001B fragments)
+        { id: 'b1', label: 'Sheet Nineteen Cut', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B' },
+        { id: 'b2', label: 'Civic Archive Ledger', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B' },
+        { id: 'b3', label: 'Draft From Mortar', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B' },
+        { id: 'b4', label: 'Wall-Bound Horn Note', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B' },
+        { id: 'b5', label: 'Fulton Cellar Latch', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B' },
+        { id: 'b6', label: 'Sal Petrosian', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B' },
+        { id: 'b7', label: 'Bronze Curb Marker', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B' },
+        { id: 'b8', label: 'Chilled Limestone Air', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B' },
+      ],
+      relations: [
+        { id: 'ra1', a: 'a1', b: 'a2', caseNumber: '001A', revelation: 'Old Part A truth.' },
+        { id: 'rb1', a: 'b1', b: 'b2', caseNumber: '001B', revelation: 'Current Part B truth.' },
+      ],
+      connections: [],
+      nodes: [],
+    };
+    const partBPairs = selectBoardPairs(mixedMap, { targetPairs: 4, mode: 'story', seed: '001B_cur', caseNumber: '001B' });
+    expect(partBPairs).toHaveLength(4);
+    const pickedLabels = partBPairs.flatMap((p) => [p.aLabel, p.bLabel]);
+    // ALL 4 pairs come strictly from 001B fragments (ZERO Old Seal/Old Ink, ZERO Inkless Paper Embossing!)
+    expect(pickedLabels).not.toContain('Old Seal');
+    expect(pickedLabels).not.toContain('Old Ink');
+    expect(pickedLabels).not.toContain('Inkless Paper Embossing');
+    expect(pickedLabels).toContain('Sheet Nineteen Cut');
+    expect(pickedLabels).toContain('Draft From Mortar');
+    expect(pickedLabels).toContain('Wall-Bound Horn Note');
+  });
 });
+
 
 
 

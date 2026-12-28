@@ -362,39 +362,80 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
       ? (colorBlindMode ? `${KIND_BADGE[kind] || '✦'} ` : '◆ ')
       : '';
 
+  const a11yLabel = isUnderMapClue
+    ? `Examine ${kind || 'clue'}: ${phrase}`
+    : `Read detective note: ${phrase}`;
+  const testId = isUnderMapClue ? `inline-clue-${kind || 'clue'}` : 'inline-note';
+  const resolvedBg = highContrast
+    ? (isUnderMapClue ? 'rgba(255,255,255,0.16)' : 'rgba(199, 191, 178, 0.14)')
+    : bg;
+  const decorationColor = isUnderMapClue ? ink : 'rgba(199, 191, 178, 0.65)';
+
+  // On React Native Web, <Text accessibilityRole="button"> replaces <span> with an HTML <button>
+  // (a replaced inline-block box that cannot wrap word-by-word across lines!). Render a true inline
+  // HTML <span role="button"> so clues wrap seamlessly word-by-word mid-sentence while staying 100%
+  // accessible, keyboard-focusable, and clickable via [role="button"].
+  if (Platform.OS === 'web') {
+    return React.createElement(
+      'span',
+      {
+        role: 'button',
+        tabIndex: 0,
+        'data-testid': testId,
+        'aria-label': a11yLabel,
+        onClick: (e) => {
+          e?.stopPropagation?.();
+          handlePress();
+        },
+        onKeyDown: (e) => {
+          if (e?.key === 'Enter' || e?.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            handlePress();
+          }
+        },
+        style: {
+          display: 'inline',
+          cursor: 'pointer',
+          color: ink,
+          backgroundColor: resolvedBg,
+          fontWeight: isUnderMapClue ? '600' : '500',
+          fontStyle: isRevealed ? 'italic' : 'normal',
+          textDecorationLine: 'underline',
+          textDecorationColor: decorationColor,
+          textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
+          textDecorationThickness: isUnderMapClue ? '1.5px' : '1px',
+          textUnderlineOffset: '3px',
+          paddingInline: '2px',
+          borderRadius: '3px',
+          boxDecorationBreak: 'clone',
+          WebkitBoxDecorationBreak: 'clone',
+          textShadow: isUnderMapClue && !isRevealed ? `0 0 5px ${ink}44` : 'none',
+        },
+      },
+      prefix,
+      phrase,
+    );
+  }
+
   return (
     <Text
       onPress={handlePress}
-      testID={isUnderMapClue ? `inline-clue-${kind || 'clue'}` : 'inline-note'}
+      testID={testId}
       accessibilityRole="button"
-      accessibilityLabel={
-        isUnderMapClue
-          ? `Examine ${kind || 'clue'}: ${phrase}`
-          : `Read detective note: ${phrase}`
-      }
+      accessibilityLabel={a11yLabel}
       style={[
         isUnderMapClue ? styles.inlinePhrase : styles.inlineNotePhrase,
         isRevealed && styles.inlinePhrasePinned,
         {
           color: ink,
-          backgroundColor: highContrast
-            ? (isUnderMapClue ? 'rgba(255,255,255,0.16)' : 'rgba(199, 191, 178, 0.14)')
-            : bg,
-          textDecorationColor: isUnderMapClue ? ink : 'rgba(199, 191, 178, 0.65)',
+          backgroundColor: resolvedBg,
+          textDecorationColor: decorationColor,
         },
         isUnderMapClue && !isRevealed && {
           textShadowColor: `${ink}44`,
           textShadowOffset: { width: 0, height: 0 },
           textShadowRadius: 5,
-        },
-        Platform.OS === 'web' && {
-          display: 'inline',
-          cursor: 'pointer',
-          textUnderlineOffset: '3px',
-          textDecorationThickness: isUnderMapClue ? '1.5px' : '1px',
-          textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
-          paddingHorizontal: 2,
-          borderRadius: 3,
         },
       ]}
     >
@@ -851,13 +892,70 @@ export const ObservationToast = React.memo(function ObservationToast({
       : overflowMeta
         ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
         : detail.isFirstBonusRelayClue
-          ? 'CLUE 5+ · +1 BONUS RELAY'
+          ? 'CLUE 5+ · BONUS RELAY (1/1 MAX)'
           : detail.bonusRelayFromClues
-            ? 'CLUE PINNED · BONUS RELAY ARMED'
+            ? 'CLUE PINNED · BONUS RELAY (1/1 MAX)'
             : (detail.allClueToolsFull || detail.toolMaxed)
               ? 'CLUE PINNED · ALL 4 TOOLS READY'
               : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
+
+  // Lightweight compact whisper card for optional detective notes so reading cadence stays effortless
+  if (!isUnderMapClue) {
+    return (
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          styles.obsDock,
+          fixedOnWeb && Platform.OS === 'web' && styles.obsDockFixed,
+          {
+            bottom: 0,
+            opacity: animOpacity,
+            transform: [{ translateY: animTranslateY }],
+          },
+        ]}
+      >
+        <View
+          testID="clue-observation-toast"
+          accessibilityRole="alert"
+          style={[
+            styles.obsCard,
+            styles.obsCardNote,
+            styles.obsWhisperCard,
+            { paddingBottom: Math.max(bottomOffset, 12) },
+          ]}
+        >
+          <View style={styles.obsWhisperTopRow}>
+            <View style={styles.obsWhisperMeta}>
+              <MaterialCommunityIcons name="note-text-outline" size={13} color="#CBD5E1" />
+              <Text style={styles.obsWhisperKicker} numberOfLines={1}>
+                {toolPillLabel}
+              </Text>
+              {displayTitle ? (
+                <Text style={styles.obsWhisperTitle} numberOfLines={1}>
+                  · {displayTitle}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              onPress={onDismiss}
+              hitSlop={10}
+              style={({ pressed }) => [styles.obsWhisperCloseBtn, pressed && { opacity: 0.72 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Close clue note"
+            >
+              <MaterialCommunityIcons name="close" size={16} color={COLORS.offWhite} />
+            </Pressable>
+          </View>
+          {detail.note ? (
+            <Text style={styles.obsWhisperNote} numberOfLines={2}>
+              {detail.note}
+            </Text>
+          ) : null}
+        </View>
+      </Animated.View>
+    );
+  }
 
   return (
     <Animated.View
@@ -877,10 +975,7 @@ export const ObservationToast = React.memo(function ObservationToast({
         accessibilityRole="alert"
         style={[
           styles.obsCard,
-          { paddingBottom: Math.max(bottomOffset, 18) },
-          isUnderMapClue
-            ? { borderColor: `${accent}55` }
-            : styles.obsCardNote,
+          { paddingBottom: Math.max(bottomOffset, 18), borderColor: `${accent}55` },
         ]}
       >
         <View style={[styles.obsTopRule, { backgroundColor: accent }]} />
@@ -889,13 +984,11 @@ export const ObservationToast = React.memo(function ObservationToast({
           <View
             style={[
               styles.obsToolPill,
-              isUnderMapClue
-                ? { backgroundColor: `${accent}1C`, borderColor: `${accent}55` }
-                : styles.obsNotePill,
+              { backgroundColor: `${accent}1C`, borderColor: `${accent}55` },
             ]}
           >
             <MaterialCommunityIcons
-              name={isUnderMapClue ? displayMeta.icon : 'note-text-outline'}
+              name={displayMeta.icon}
               size={13}
               color={accent}
             />
@@ -1734,7 +1827,7 @@ export default function BranchingNarrativeReader({
         dropCap
         colorBlindMode={colorBlindMode}
         highContrast={highContrast}
-        afterParagraphIndex={0}
+        afterParagraphIndex={1}
         afterParagraphElement={
           showScene1MicroMap ? (
             <SealMicroMap
@@ -2223,6 +2316,53 @@ const styles = StyleSheet.create({
   obsCardNote: {
     backgroundColor: '#13161E',
     borderColor: 'rgba(203, 213, 225, 0.34)',
+  },
+  obsWhisperCard: {
+    paddingTop: 10,
+    paddingHorizontal: 14,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    gap: 4,
+  },
+  obsWhisperTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  obsWhisperMeta: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  obsWhisperKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 1,
+    color: '#CBD5E1',
+    flexShrink: 0,
+  },
+  obsWhisperTitle: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 12.5,
+    color: COLORS.offWhite,
+    flexShrink: 1,
+  },
+  obsWhisperCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  obsWhisperNote: {
+    fontFamily: FONTS.primary,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#E2E8F0',
   },
   obsTopRule: {
     position: 'absolute',

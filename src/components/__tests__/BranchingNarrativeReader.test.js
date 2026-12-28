@@ -336,12 +336,26 @@ describe('BranchingNarrativeReader', () => {
     expect(microTexts).toContain('TRACE THE UNDER\u2011MAP · 3×3');
     expect(microTexts).toContain('2 tiles per lock (1→2)');
 
-    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
+    // Bypassing tile 1 via (0,1)->(1,1)->(1,2)->(2,2) lets Crimson Drift slip through!
     const tapCell = (r, c) => {
       act(() => {
         tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
       });
     };
+    tapCell(0, 1);
+    tapCell(1, 1);
+    tapCell(1, 2);
+    tapCell(2, 2);
+    expect(onSealMicroMapComplete).not.toHaveBeenCalled();
+    expect(tree.root.findByProps({ testID: 'micro-slip-warning' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'micro-crimson-surged' })).toBeTruthy();
+
+    // Auto-resets cleanly after 900ms so player can route across tile 1 to block Crimson Drift
+    act(() => {
+      jest.advanceTimersByTime(950);
+    });
+
+    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
     tapCell(0, 1);
     tapCell(0, 2);
     tapCell(1, 0);

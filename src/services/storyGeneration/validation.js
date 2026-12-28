@@ -656,24 +656,49 @@ class ValidationMethods {
   }
 
   /**
-   * Integrate a clue label naturally inside a sentence: keeps proper nouns
-   * (characters, named streets/buildings/months/sheet numbers) capitalized while
-   * smoothly lowercasing generic descriptive phrases when mid-sentence.
+   * Integrate a clue label naturally inside a sentence: lowercases EVERY non-proper
+   * word (including hyphenated terms like "Wall-Bound Horn Note" -> "wall-bound horn note"
+   * and "Draft From Mortar" -> "draft from mortar") while preserving ONLY genuine
+   * Marden proper nouns (Ray, Coyle, Margot, Perrin, Benny, Tully, Sal, Petrosian,
+   * Marden, Fulton Exchange, Civic Archive, Acheron Avenue, Pier Four, November, Sheet Nineteen).
    */
   _naturalCluePhrase(label, { kind = null, atStart = false } = {}) {
     const clean = String(label || '').trim();
     if (!clean) return clean;
-    const PROPER_WORD_RE = /^(?:ray|coyle|margot|perrin|benny|tully|sal|petrosian|marden|fulton|exchange|acheron|avenue|pier|civic|archive|underbridge|market|january|february|march|april|may|june|july|august|september|october|november|december|sheet|hall|city|street|road|lane|dock|harbor|nineteen|four|\d+[a-z]{0,2})$/i;
-    const isProper = kind === 'person'
-      || /\b(?:avenue|exchange|archive|market|penthouse|bar|pier|marden|fulton|perrin|coyle|tully|benny|sheet\s+\w+|november|december|october)\b/i.test(clean);
+    const PROPER_SINGLE_RE = /^(?:ray|coyle|margot|perrin|benny|tully|tully's|tully\u2019s|sal|petrosian|marden|fulton|acheron|january|february|march|april|may|june|july|august|september|october|november|december|doreen|ondrej|renata|novak|mona|prine|corliss|pell|cutler|callow|grafton)$/i;
+    const PROPER_MULTI_FOLLOW = new Set(['exchange', 'avenue', 'archive', 'market', 'penthouse', 'bar', 'pier', 'nineteen', 'four', 'hall', 'row']);
+    const ROLE_NOUNS = new Set(['clerk', 'man', 'woman', 'kid', 'boy', 'girl', 'guard', 'watcher', 'driver', 'porter', 'figure', 'stranger', 'courier', 'agent', 'reader', 'hand', 'voice', 'shadow', 'officer', 'harbor', 'desk', 'front', 'night', 'old', 'tall', 'pale', 'thin', 'quiet', 'hooded']);
 
-    let phrased = clean;
-    if (!isProper) {
-      phrased = clean
-        .split(/\s+/)
-        .map((w) => (PROPER_WORD_RE.test(w.replace(/[^a-z0-9]/gi, '')) ? w : w.toLowerCase()))
+    const tokens = clean.split(/\s+/);
+    const isProperPersonName = kind === 'person'
+      && tokens.length >= 1
+      && tokens.length <= 3
+      && tokens.every((t) => {
+        const bare = t.replace(/[^a-z']/gi, '').toLowerCase();
+        return bare.length >= 2 && !ROLE_NOUNS.has(bare) && !/^(?:the|a|an|of|from|at|in|on|by)$/.test(bare);
+      });
+
+    const phrased = isProperPersonName
+      ? clean
+      : tokens
+        .map((token, idx) => {
+          const prevBare = idx > 0 ? tokens[idx - 1].replace(/[^a-z0-9']/gi, '').toLowerCase() : '';
+          const nextBare = idx + 1 < tokens.length ? tokens[idx + 1].replace(/[^a-z0-9']/gi, '').toLowerCase() : '';
+          const bare = token.replace(/[^a-z0-9']/gi, '').toLowerCase();
+
+          // Preserve multi-word proper compounds ("Sheet Nineteen", "Civic Archive", "Fulton Exchange", "Pier Four")
+          if (bare === 'sheet' && /^(?:nineteen|\d+)$/.test(nextBare)) return token;
+          if (bare === 'civic' && nextBare === 'archive') return token;
+          if (bare === 'pier' && /^(?:four|one|two|three|five|six|seven|eight|nine|\d+)$/.test(nextBare)) return token;
+          if (bare === 'city' && nextBare === 'hall') return token;
+          if (PROPER_MULTI_FOLLOW.has(bare) && (PROPER_SINGLE_RE.test(prevBare) || prevBare === 'civic' || prevBare === 'underbridge' || prevBare === 'sheet' || prevBare === 'pier' || prevBare === 'city' || prevBare === 'tanner')) {
+            return token;
+          }
+          if (PROPER_SINGLE_RE.test(bare)) return token;
+          return token.toLowerCase();
+        })
         .join(' ');
-    }
+
     if (atStart) {
       return phrased.charAt(0).toUpperCase() + phrased.slice(1);
     }

@@ -299,6 +299,25 @@ export default function UnderMapBoard({
     [telegraphStepByKey],
   );
 
+  const projectedThawSteps = useMemo(() => {
+    const raw = effectiveTelegraph?.projectedThawSteps || telegraph?.projectedThawSteps || [];
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const byKey = {};
+    raw.forEach((st) => {
+      if (!st || !st.key || telegraphStepByKey[st.key]) return;
+      const parts = String(st.key).split(',').map(Number);
+      const r = Number.isFinite(st.to?.r) ? st.to.r : parts[0];
+      const c = Number.isFinite(st.to?.c) ? st.to.c : parts[1];
+      if (!Number.isFinite(r) || !Number.isFinite(c)) return;
+      const order = Number(st.step || st.order || 1);
+      const existing = byKey[st.key];
+      if (!existing || order < existing.order) {
+        byKey[st.key] = { ...st, r, c, order };
+      }
+    });
+    return Object.values(byKey);
+  }, [effectiveTelegraph?.projectedThawSteps, telegraph?.projectedThawSteps, telegraphStepByKey]);
+
   const threatenedPairIds = useMemo(() => {
     const set = new Set();
     if (effectiveTelegraph?.threatenedPairId) set.add(effectiveTelegraph.threatenedPairId);
@@ -468,7 +487,7 @@ export default function UnderMapBoard({
                         draggingRef.current = false;
                         measureBoard();
                         touchOriginRef.current = { r, c };
-                        if (anchorInfo) {
+                        if (anchorInfo && !activeTool) {
                           onInspectAnchor?.(anchorInfo);
                         }
                       }}
@@ -490,13 +509,16 @@ export default function UnderMapBoard({
                         <View style={styles.streetPip} pointerEvents="none" />
                       ) : null}
 
-                      {/* Barricaded/Flooded alley graphic */}
+                      {/* Barricaded/Flooded alley graphic with blueprint cross-hatch grain */}
                       {isBlocked ? (
                         <View style={styles.blockedInner} pointerEvents="none">
                           <Svg width={cellSize - 6} height={cellSize - 6} viewBox="0 0 36 36" style={StyleSheet.absoluteFill}>
-                            <Line x1="4" y1="32" x2="32" y2="4" stroke="rgba(148,163,184,0.22)" strokeWidth="2.5" />
-                            <Line x1="4" y1="18" x2="18" y2="4" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
-                            <Line x1="18" y1="32" x2="32" y2="18" stroke="rgba(148,163,184,0.18)" strokeWidth="2.5" />
+                            <Line x1="4" y1="32" x2="32" y2="4" stroke="rgba(148,163,184,0.24)" strokeWidth="2" />
+                            <Line x1="4" y1="18" x2="18" y2="4" stroke="rgba(148,163,184,0.2)" strokeWidth="2" />
+                            <Line x1="18" y1="32" x2="32" y2="18" stroke="rgba(148,163,184,0.2)" strokeWidth="2" />
+                            <Line x1="4" y1="4" x2="32" y2="32" stroke="rgba(148,163,184,0.12)" strokeWidth="1.2" />
+                            <Line x1="18" y1="4" x2="32" y2="18" stroke="rgba(148,163,184,0.1)" strokeWidth="1.2" />
+                            <Line x1="4" y1="18" x2="18" y2="32" stroke="rgba(148,163,184,0.1)" strokeWidth="1.2" />
                           </Svg>
                           <MaterialCommunityIcons name="wall" size={Math.max(13, Math.round(cellSize * 0.28))} color="rgba(148,163,184,0.52)" />
                         </View>
@@ -544,9 +566,18 @@ export default function UnderMapBoard({
                         </View>
                       ) : null}
 
-                      {/* Crimson Spread stain */}
+                      {/* Crimson Drift stain with subtle diagonal blueprint ink grain */}
                       {isCrimson && !anchorInfo ? (
-                        <View style={styles.crimsonDot} pointerEvents="none" />
+                        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                          <Svg width={cellSize} height={cellSize} viewBox="0 0 36 36" style={StyleSheet.absoluteFill}>
+                            <Line x1="3" y1="33" x2="33" y2="3" stroke="rgba(255,90,121,0.22)" strokeWidth="1.4" />
+                            <Line x1="3" y1="19" x2="19" y2="3" stroke="rgba(255,90,121,0.16)" strokeWidth="1.4" />
+                            <Line x1="17" y1="33" x2="33" y2="17" stroke="rgba(255,90,121,0.16)" strokeWidth="1.4" />
+                          </Svg>
+                          <View style={styles.crimsonDotWrap}>
+                            <View style={styles.crimsonDot} />
+                          </View>
+                        </View>
                       ) : null}
 
                       {/* Into-the-Breach Telegraphed Threat Arrow (live-pivots with amber-crimson outline while dragging) */}
@@ -863,6 +894,31 @@ export default function UnderMapBoard({
               );
             })}
 
+            {/* Layer 3 Translucent Projected Thaw Arrows while Frozen / Stunned (opacity 0.38) */}
+            {projectedThawSteps.map((st) => {
+              const x = st.c * cellSize + 4;
+              const y = st.r * cellSize + 4;
+              return (
+                <View
+                  key={`thaw-${st.key}-${st.order}`}
+                  testID={`projected-thaw-step-${st.r}-${st.c}`}
+                  style={[
+                    styles.projectedThawCell,
+                    {
+                      left: x,
+                      top: y,
+                      width: cellSize - 8,
+                      height: cellSize - 8,
+                    },
+                  ]}
+                >
+                  <View style={styles.projectedThawBadge}>
+                    <Text style={styles.projectedThawText}>{st.order}</Text>
+                  </View>
+                </View>
+              );
+            })}
+
             {/* Tactile 700ms distinct multi-ring radial burst per tool (CLEAR/PURGE/FREEZE/BRIDGE) */}
             {toolImpact && Array.isArray(toolImpact.cells) ? toolImpact.cells.map((pt, idx) => {
               const ringSize = Math.round(cellSize * 0.88);
@@ -1116,6 +1172,11 @@ const styles = StyleSheet.create({
     borderColor: '#A78BFA',
     backgroundColor: 'rgba(167, 139, 250, 0.22)',
   },
+  crimsonDotWrap: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   crimsonDot: {
     width: 10,
     height: 10,
@@ -1123,6 +1184,31 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 77, 109, 0.72)',
     borderWidth: 1,
     borderColor: 'rgba(255, 196, 206, 0.45)',
+  },
+  projectedThawCell: {
+    position: 'absolute',
+    borderRadius: 8,
+    borderWidth: 1.2,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(103, 232, 249, 0.72)',
+    backgroundColor: 'rgba(103, 232, 249, 0.1)',
+    opacity: 0.38,
+    padding: 2,
+  },
+  projectedThawBadge: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: 'rgba(14, 24, 38, 0.92)',
+    borderWidth: 1,
+    borderColor: COLORS.underCyan,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  projectedThawText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    color: COLORS.underCyan,
   },
   telegraphOverlay: {
     ...StyleSheet.absoluteFill,

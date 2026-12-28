@@ -42,6 +42,79 @@ const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
 const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
+const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+
+function extractCampaignStoryTruths(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !Array.isArray(record.entries)) return [];
+  const recStart = record.startedAt ?? null;
+  const campStart = campaignStartedAt ?? null;
+  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
+    return [];
+  }
+  return record.entries.filter((e) => e && typeof e === 'object' && String(e.revelation || '').trim());
+}
+
+function readSyncStoryTruths(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCampaignStoryTruths(globalThis?.__DEAD_LETTERS_STORY_TRUTHS__, campaignStartedAt);
+    if (fromGlobal.length > 0) return fromGlobal;
+  } catch (_e) {
+    // Ignore unavailable global
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCampaignStoryTruths(JSON.parse(raw), campaignStartedAt);
+        if (fromStorage.length > 0) return fromStorage;
+      }
+    }
+  } catch (_e) {
+    // Ignore restricted/malformed storage
+  }
+  return [];
+}
+
+function countMergedStoryTruths(nodes, persistedEntries) {
+  const seenCasePair = new Set();
+  const seenLabelPair = new Set();
+  const seenRev = new Set();
+  let count = 0;
+
+  const norm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const normCase = (cn) => String(cn || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+
+  const tryAdd = ({ caseNumber, pairId, aLabel, bLabel, revelation }) => {
+    const rev = norm(revelation);
+    if (!rev) return;
+    const cn = normCase(caseNumber);
+    const cpKey = cn && pairId ? `${cn}::${norm(pairId)}` : '';
+    const lpKey = cn && aLabel && bLabel ? `${cn}::${[norm(aLabel), norm(bLabel)].sort().join('::')}` : '';
+    if ((cpKey && seenCasePair.has(cpKey)) || (lpKey && seenLabelPair.has(lpKey)) || seenRev.has(rev)) {
+      return;
+    }
+    if (cpKey) seenCasePair.add(cpKey);
+    if (lpKey) seenLabelPair.add(lpKey);
+    seenRev.add(rev);
+    count += 1;
+  };
+
+  (Array.isArray(persistedEntries) ? persistedEntries : []).forEach((e) => {
+    tryAdd(e);
+  });
+  (Array.isArray(nodes) ? nodes : []).forEach((n) => {
+    if (!n || n.unresolvedReading || n.foilClaimed) return;
+    tryAdd({
+      caseNumber: n.caseNumber,
+      pairId: n.pairId,
+      aLabel: n.aLabel,
+      bLabel: n.bLabel,
+      revelation: n.revelation || n.label,
+    });
+  });
+
+  return count;
+}
 
 function extractCampaignPinnedCount(record, campaignStartedAt) {
   if (!record || typeof record !== 'object' || !Array.isArray(record.labels)) return null;
@@ -120,7 +193,7 @@ function readSyncDailyCompletedToday(dateKey) {
 const FALLBACK_DAILY_MODIFIERS = [
   { id: 'high_tide', label: 'HIGH TIDE · 2 SIGNAL RELAYS' },
   { id: 'iron_fog', label: 'IRON FOG · +2 BARRICADES · +1 CLEAR' },
-  { id: 'dual_surge', label: 'DUAL SURGE · 2 BREACHES · +1 FREEZE' },
+  { id: 'dual_surge', label: 'DUAL SURGE · 3-TILE SURGE · +1 FREEZE' },
   { id: 'crossing_night', label: 'CROSSING NIGHT · +1 BRIDGE' },
 ];
 
@@ -232,20 +305,6 @@ export default function DeskScreen({
     ).length,
     [underMap.fragments],
   );
-  const truths = useMemo(() => {
-    const seen = new Set();
-    let count = 0;
-    underMap.nodes.forEach((n) => {
-      if (!n || n.unresolvedReading || n.foilClaimed) return;
-      const text = String(n.revelation || n.label || '').trim();
-      if (!text) return;
-      const key = text.toLowerCase().replace(/\s+/g, ' ');
-      if (seen.has(key)) return;
-      seen.add(key);
-      count += 1;
-    });
-    return count;
-  }, [underMap.nodes]);
   const unlockedRelationCount = useMemo(() => {
     const frags = underMap.fragments;
     const rels = underMap.relations;
@@ -278,6 +337,7 @@ export default function DeskScreen({
     dailyCompletedToday: readSyncDailyCompletedToday(todayDateKey),
     dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
     pinnedClueCount: readSyncPinnedClueCount(campaignStartedAt),
+    storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
   }));
 
   useEffect(() => {
@@ -289,14 +349,16 @@ export default function DeskScreen({
       let dailyCompletedToday = readSyncDailyCompletedToday(todayDateKey);
       let dailyBonusConsumedToday = readSyncDailyBonusConsumedToday(todayDateKey);
       let pinnedClueCount = readSyncPinnedClueCount(campaignStartedAt);
+      let storyTruthEntries = readSyncStoryTruths(campaignStartedAt);
       try {
-        const [rawHard, rawPure, rawFlawless, rawDates, rawConsumed, rawPinned] = await Promise.all([
+        const [rawHard, rawPure, rawFlawless, rawDates, rawConsumed, rawPinned, rawStoryTruths] = await Promise.all([
           AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
           AsyncStorage.getItem(DAILY_BONUS_CONSUMED_KEY),
           AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
+          AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY),
         ]);
         const parsedHard = parseInt(rawHard || '0', 10);
         const parsedPure = parseInt(rawPure || '0', 10);
@@ -317,6 +379,10 @@ export default function DeskScreen({
           const parsedPinned = extractCampaignPinnedCount(JSON.parse(rawPinned), campaignStartedAt);
           if (parsedPinned != null) pinnedClueCount = parsedPinned;
         }
+        if (storyTruthEntries.length === 0 && rawStoryTruths) {
+          const parsedTruths = extractCampaignStoryTruths(JSON.parse(rawStoryTruths), campaignStartedAt);
+          if (parsedTruths.length > 0) storyTruthEntries = parsedTruths;
+        }
       } catch (_e) {
         // Ignore unavailable AsyncStorage
       }
@@ -328,8 +394,9 @@ export default function DeskScreen({
           && prev.dailyCompletedToday === dailyCompletedToday
           && prev.dailyBonusConsumedToday === dailyBonusConsumedToday
           && prev.pinnedClueCount === pinnedClueCount
+          && prev.storyTruthEntries.length === storyTruthEntries.length
             ? prev
-            : { hard, pure, flawless, dailyCompletedToday, dailyBonusConsumedToday, pinnedClueCount }
+            : { hard, pure, flawless, dailyCompletedToday, dailyBonusConsumedToday, pinnedClueCount, storyTruthEntries }
         ));
       }
     };
@@ -341,7 +408,12 @@ export default function DeskScreen({
       cancelled = true;
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [navigation, storyCacheVersion, truths, fallbackPinnedCount, todayDateKey, campaignStartedAt]);
+  }, [navigation, storyCacheVersion, underMap.nodes.length, fallbackPinnedCount, todayDateKey, campaignStartedAt]);
+
+  const truths = useMemo(
+    () => countMergedStoryTruths(underMap.nodes, masteryCounts.storyTruthEntries),
+    [underMap.nodes, masteryCounts.storyTruthEntries],
+  );
 
   // Exact tapped clue count from dead_letters_pinned_clues_v1 when present for active campaign
   const fragments = masteryCounts.pinnedClueCount != null

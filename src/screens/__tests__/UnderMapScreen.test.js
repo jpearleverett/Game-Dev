@@ -266,6 +266,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     delete globalThis.__DEAD_LETTERS_CASE_PERKS__;
     delete globalThis.__DEAD_LETTERS_DAILY_DATES__;
     delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
+    delete globalThis.__DEAD_LETTERS_STORY_TRUTHS__;
     await AsyncStorage.clear();
   });
 
@@ -273,6 +274,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     delete globalThis.__DEAD_LETTERS_CASE_PERKS__;
     delete globalThis.__DEAD_LETTERS_DAILY_DATES__;
     delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
+    delete globalThis.__DEAD_LETTERS_STORY_TRUTHS__;
     act(() => {
       jest.runOnlyPendingTimers();
     });
@@ -321,7 +323,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 4, 4)).toBeTruthy();
   });
 
-  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with live Gold Par tracker and Part B BREACH CUT + RELAY SURGE chips', () => {
+  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with tappable ★ GOLD · 0/2 USED tooltip and Part B BREACH CUT + RELAY SURGE chips', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: true, caseNumber: '001B' },
       gameOverrides: {
@@ -334,11 +336,18 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 5, 5)).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('001·B');
-    expect(tree.root.findByProps({ testID: 'hud-par-tracker' })).toBeTruthy();
-    expect(texts).toContain('★ GOLD · PAR 0/2');
+    const parTracker = tree.root.findByProps({ testID: 'hud-par-tracker' });
+    expect(parTracker).toBeTruthy();
+    expect(texts).toContain('★ GOLD · 0/2 USED');
+    // Tapping ★ GOLD · 0/2 USED reveals inline Gold criteria tooltip!
+    act(() => {
+      parTracker.props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'gold-par-tooltip' })).toBeTruthy();
+    expect(getAllText(tree)).toContain('★ Gold Mastery: lock all pairs with 0 claims, 0 Undos, and <= 2 tools.');
     expect(texts).toContain('0/4');
     expect(texts).toContain('06');
-    // Part B Choice 1A -> BREACH CUT + Choice 2A -> RELAY SURGE rendered as separate wrapping chips!
+    // Part B Choice 1A -> BREACH CUT + Choice 2A -> RELAY SURGE rendered cleanly!
     expect(tree.root.findByProps({ testID: 'story-edge-ribbon' })).toBeTruthy();
     expect(texts).toContain('BREACH CUT · -2 BARRICADES · +1 CLEAR');
     expect(texts).toContain('RELAY SURGE (+2 CHARGES)');
@@ -347,7 +356,9 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(step1Badges.length).toBeGreaterThanOrEqual(2);
   });
 
-  test('wires OBSERVANT Turn-0 frost, dims consumed delay chip to BREACH DELAYED · USED after Lock #1, and shows +1 CLUE RELAY + DAILY DRIFT chip', () => {
+  test('wires OBSERVANT projected thaw arrows, compact +N PERKS strip, Daily Drift banked redemption, and dims consumed chip after Lock #1', () => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    globalThis.__DEAD_LETTERS_DAILY_DATES__ = [todayKey];
     globalThis.__DEAD_LETTERS_CASE_PERKS__ = {
       '001A': {
         firstApproach: 'observant',
@@ -372,22 +383,34 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
               { a: FRAG_A.id, b: FRAG_B.id, revelation: 'The seal came from Fulton Exchange.' },
               { a: FRAG_C.id, b: FRAG_D.id, revelation: 'Benny carried the inkless envelope up the stairs.' },
             ],
-            pendingProbeBonus: 1,
+            pendingProbeBonus: 0, // Redeemed directly via undermap_daily_completed_dates_v1!
           },
         },
       },
     });
     const initTexts = getAllText(tree);
     expect(initTexts).toContain('BREACH DELAYED · 1 LOCK');
+    // Translucent projected thaw arrows render while Turn-0 breach is frozen!
+    const thawMarkers = tree.root.findAll(
+      (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('projected-thaw-step-'),
+    );
+    expect(thawMarkers.length).toBeGreaterThanOrEqual(1);
+
+    // >2 perks collapse into 1 tidy row with +4 PERKS ▾ toggle!
     expect(tree.root.findByProps({ testID: 'story-edge-ribbon' })).toBeTruthy();
     expect(initTexts).toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
-    expect(initTexts).toContain('+1 CLEAR');
-    expect(initTexts).toContain('DEDUCTION +1 BRIDGE');
+    expect(tree.root.findByProps({ testID: 'expand-perks-chip' })).toBeTruthy();
+    act(() => {
+      tree.root.findByProps({ testID: 'expand-perks-chip' }).props.onPress();
+    });
+    const expandedTexts = getAllText(tree);
+    expect(expandedTexts).toContain('+1 CLEAR');
+    expect(expandedTexts).toContain('DEDUCTION +1 BRIDGE');
     expect(tree.root.findByProps({ testID: 'bonus-clue-relay-chip' })).toBeTruthy();
-    expect(initTexts).toContain('+1 CLUE RELAY');
+    expect(expandedTexts).toContain('+1 CLUE RELAY');
     expect(tree.root.findByProps({ testID: 'daily-bonus-applied-chip' })).toBeTruthy();
 
-    // Lock Pair 0 -> consumes the 1-lock Observant delay -> chip dims cleanly to BREACH DELAYED · USED!
+    // Lock Pair 0 -> consumes the 1-lock Observant delay -> chip dims cleanly to BREACH DELAYED · USED AND persists story truth!
     const expectedPuzzle = buildUnderMapPuzzle({
       map: normalizeUnderMap(game.progress.storyCampaign.underMap),
       chapter: 1,
@@ -403,6 +426,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     const afterLockTexts = getAllText(tree);
     expect(afterLockTexts).toContain('BREACH DELAYED · USED');
     expect(afterLockTexts).not.toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('dead_letters_story_truths_v1', expect.any(String));
 
     // Firing FREEZE on Turn 2 must NOT un-dim the already-consumed Turn-1 Observant chip!
     act(() => {
@@ -662,12 +686,14 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       jest.advanceTimersByTime(300);
     });
 
-    // Over-par tool clear (2 tools on 5x5 where Par = 1) displays ✓ CASE SEALED cleanly with zero duplicate glyphs!
+    // Over-par tool clear (2 tools on 5x5 where Par = 1) displays ✓ CASE SEALED + 3-check Gold breakdown!
     const summaryTexts = getAllText(tree);
-    expect(summaryTexts).toContain('PAR 2/1');
+    expect(summaryTexts).toContain('2/1 USED · PAR 1');
     expect(summaryTexts).toContain('✓ CASE SEALED');
     expect(summaryTexts).not.toContain('★ GOLD MASTERY');
     expect(summaryTexts).toContain('2 TOOLS · 0 UNDOS · PAR 1');
+    expect(tree.root.findByProps({ testID: 'gold-breakdown-strip' })).toBeTruthy();
+    expect(summaryTexts).toContain('✓ 0 Undos  ·  ✗ 2/1 Par  ·  ✓ 0 Claims');
     expect(summaryTexts.some((t) => t.includes('✦ ✦'))).toBe(false);
     expect(summaryTexts).toContain('↓ Scroll for all truths');
     expect(summaryTexts).toContain('Continue Story →');
@@ -731,13 +757,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     // At 0 locked: Skip remaining stays hidden
     expect(getAllText(tree)).not.toContain('Skip remaining ›');
 
-    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · PAR 1/1 AND "Skip remaining ›" appears!
+    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · 1/1 USED AND "Skip remaining ›" appears!
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });
     tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
     const midTexts = getAllText(tree);
-    expect(midTexts).toContain('★ GOLD · PAR 1/1');
+    expect(midTexts).toContain('★ GOLD · 1/1 USED');
     expect(midTexts).toContain('Skip remaining ›');
 
     act(() => {
@@ -1096,12 +1122,14 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Arm PURGE and tap the rival-claimed landmark endpoint to rescue it (clean non-duplicated body!)
+    // Arm PURGE and pressIn + tap the rival-claimed landmark endpoint -> LANDMARK RESCUED stays visible (zero fall-through!)
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-purge' }).props.onPress();
     });
     act(() => {
-      findCell(tree, claimedPair.a.r, claimedPair.a.c).props.onPress();
+      const cell = findCell(tree, claimedPair.a.r, claimedPair.a.c);
+      cell.props.onPressIn();
+      cell.props.onPress();
     });
 
     const afterRescue = getAllText(tree);
@@ -1199,12 +1227,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     // Daily Drift displays rotating TODAY'S DRIFT modifier ribbon!
     expect(tree.root.findByProps({ testID: 'daily-modifier-ribbon' })).toBeTruthy();
 
-    // Locking final unclaimed pair while PURGE > 0 opens LAST CHANCE rescue window AND updates HUD pill!
+    // Locking final unclaimed pair while PURGE > 0 opens LAST CHANCE rescue window AND hides Skip remaining ›!
     tapPath(tree, finalPair.solutionRoute);
     expect(tree.root.findByProps({ testID: 'undermap-rescue-window' })).toBeTruthy();
     const rescueTexts = getAllText(tree);
     expect(rescueTexts).toContain('LAST CHANCE · PURGE RESCUE');
     expect(rescueTexts).toContain('LAST CHANCE · Tap PURGE to rescue a red ✕ landmark, or Finish Scarred');
+    expect(rescueTexts).not.toContain('Skip remaining ›');
 
     // Tapping Finish Scarred shows CASE SEALED · SCARRED beat before opening Summary after 260ms (reducedMotion)!
     act(() => {
@@ -1228,7 +1257,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findButton(tree, 'Return to Desk')).toBeTruthy();
   });
 
-  test('delays "Their Ink on Your Map" Field Note by 650ms crimson-claim settle beat and shows PURGE rescue guidance', async () => {
+  test('delays "Their Ink on Your Map" Field Note by 1000ms crimson-claim settle beat and shows PURGE rescue guidance', async () => {
     const baseStory = buildUnderMapPuzzle({
       map: normalizeUnderMap(makeGame().progress.storyCampaign.underMap),
       chapter: 1,
@@ -1269,17 +1298,17 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Lock Pair 0 -> breach claims targetPair -> Field Note waits 650ms so player sees Crimson claim first!
+    // Lock Pair 0 -> breach claims targetPair -> Field Note waits 1000ms so player sees Crimson claim first!
     tapPath(tree, lockPair.solutionRoute);
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(500);
+      jest.advanceTimersByTime(650);
     });
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(150);
+      jest.advanceTimersByTime(350);
     });
     expect(game.markLessonSeen).toHaveBeenCalledWith('incursion');
     const noteTexts = getAllText(tree);

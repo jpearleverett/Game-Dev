@@ -180,7 +180,7 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
     expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
     expect(sys).toMatch(/95-130 words/i);
-    expect(sys).toMatch(/4 crisp, high-impact anomalies/i);
+    expect(sys).toMatch(/4-5 crisp, high-impact anomalies/i);
     expect(sys).toMatch(/NEVER cut off Scene 3 mid-confrontation/i);
     expect(sys).toMatch(/NEVER contradict confirmed mapped truths/i);
     expect(sys).toMatch(/NEVER write templated formulas like "X is what wakes Y"/i);
@@ -191,6 +191,9 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/NEVER paste raw metadata clue-label strings/i);
     expect(sys).toMatch(/METHODICAL or OBSERVANT, NEVER BOLD/i);
     expect(sys).toMatch(/NEVER referencing an unseen branch-only detail/i);
+    expect(sys).toMatch(/NEVER leave Scene 2 with zero interactive clues/i);
+    expect(sys).toMatch(/Same-day elapsed-time phrasing/i);
+    expect(sys).toMatch(/Non-spoiler opening beat & Scene 2 prop focus/i);
     expect(sys).toMatch(/deduction \(optional\)/i);
     expect(sys).toMatch(/pick the matching indoor locationKey/i);
   });

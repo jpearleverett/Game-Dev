@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
@@ -22,6 +23,34 @@ import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 
 const FIRST_KEYS = ['1A', '1B', '1C'];
 const SECOND_SUFFIXES = ['2A', '2B', '2C'];
+const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+
+function extractCampaignStoryTruths(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !Array.isArray(record.entries)) return [];
+  const recStart = record.startedAt ?? null;
+  const campStart = campaignStartedAt ?? null;
+  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
+    return [];
+  }
+  return record.entries.filter((e) => e && typeof e === 'object' && String(e.revelation || '').trim());
+}
+
+function readSyncStoryTruths(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCampaignStoryTruths(globalThis?.__DEAD_LETTERS_STORY_TRUTHS__, campaignStartedAt);
+    if (fromGlobal.length > 0) return fromGlobal;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCampaignStoryTruths(JSON.parse(raw), campaignStartedAt);
+        if (fromStorage.length > 0) return fromStorage;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return [];
+}
 
 function validGeneratedTitle(value) {
   return typeof value === 'string' && value.trim() && value.trim() !== 'Untitled' ? value.trim() : null;
@@ -59,6 +88,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
     getGeneratedCacheVersion,
   );
   const storyCampaign = progress?.storyCampaign || {};
+  const campaignStartedAt = storyCampaign?.startedAt ?? null;
   const completedCaseNumbers = storyCampaign.completedCaseNumbers || [];
   const activeCaseNumber = storyCampaign.activeCaseNumber || '001A';
   const branchingChoices = Array.isArray(storyCampaign.branchingChoices)
@@ -66,61 +96,121 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
     : [];
   const underMap = storyCampaign.underMap || null;
   const [hydratedTitles, setHydratedTitles] = useState({});
+  const [persistedTruths, setPersistedTruths] = useState(() => readSyncStoryTruths(campaignStartedAt));
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncTruths = async () => {
+      let entries = readSyncStoryTruths(campaignStartedAt);
+      if (entries.length === 0) {
+        try {
+          const raw = await AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
+          if (raw) {
+            entries = extractCampaignStoryTruths(JSON.parse(raw), campaignStartedAt);
+          }
+        } catch (_e) { /* ignore */ }
+      }
+      if (!cancelled && entries.length > 0) {
+        setPersistedTruths((prev) => (prev.length === entries.length ? prev : entries));
+      }
+    };
+    syncTruths();
+    return () => {
+      cancelled = true;
+    };
+  }, [campaignStartedAt, underMap?.nodes?.length]);
 
   const truthsByCase = useMemo(() => {
-    const setsByCase = {};
-    if (!underMap || !Array.isArray(underMap.nodes)) return {};
-    const confirmed = underMap.nodes.filter(
-      (n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed,
-    );
-    const fragments = Array.isArray(underMap.fragments) ? underMap.fragments : [];
-    const connections = Array.isArray(underMap.connections) ? underMap.connections : [];
-    const fragById = new Map(fragments.map((f) => [f.id, f]));
-    const connByNodeId = new Map();
-    connections.forEach((c) => {
-      if (c?.relationId && !connByNodeId.has(`node_${c.relationId}`)) {
-        connByNodeId.set(`node_${c.relationId}`, c);
-      }
-    });
+    const buckets = {};
+    const norm = (val) => String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normCase = (cn) => String(cn || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
 
-    const addUniqueTruth = (cn, dedupeKey) => {
-      if (!cn || !dedupeKey) return;
-      if (!setsByCase[cn]) setsByCase[cn] = new Set();
-      setsByCase[cn].add(dedupeKey);
+    const getBucket = (cn) => {
+      if (!buckets[cn]) {
+        buckets[cn] = { count: 0, pairIds: new Set(), labelPairs: new Set(), revs: new Set() };
+      }
+      return buckets[cn];
     };
 
-    confirmed.forEach((node) => {
-      const conn = connByNodeId.get(node.id);
-      const revNorm = String(node.revelation || node.label || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const pairNorm = conn
-        ? [String(conn.a || ''), String(conn.b || '')].sort().join('::')
-        : '';
-      // Prefer canonical pair key when available, else normalized revelation so retries never double-count
-      const dedupeKey = pairNorm || revNorm || String(node.id || '');
-
-      const caseHits = new Set();
-      if (node.caseNumber) caseHits.add(node.caseNumber);
-      if (conn) {
-        const fa = fragById.get(conn.a);
-        const fb = fragById.get(conn.b);
-        [fa, fb].forEach((f) => {
-          if (!f) return;
-          if (f.caseNumber) caseHits.add(f.caseNumber);
-          if (f.lastCaseNumber) caseHits.add(f.lastCaseNumber);
-          if (Array.isArray(f.discoveredInCases)) {
-            f.discoveredInCases.forEach((c) => { if (c) caseHits.add(c); });
-          }
-        });
+    const addUniqueTruth = (cnRaw, { pairId = '', labelPair = '', rev = '' }) => {
+      const cn = normCase(cnRaw);
+      if (!cn) return;
+      const b = getBucket(cn);
+      if ((pairId && b.pairIds.has(pairId)) || (labelPair && b.labelPairs.has(labelPair)) || (rev && b.revs.has(rev))) {
+        return;
       }
-      caseHits.forEach((cn) => addUniqueTruth(cn, dedupeKey));
+      if (pairId) b.pairIds.add(pairId);
+      if (labelPair) b.labelPairs.add(labelPair);
+      if (rev) b.revs.add(rev);
+      b.count += 1;
+    };
+
+    // 1. Persisted story truths (exact per-chapter pairId/labelPair truth ledger; includes Part B Pair D)
+    (Array.isArray(persistedTruths) ? persistedTruths : []).forEach((e) => {
+      const cn = normCase(e.caseNumber);
+      if (!cn) return;
+      const pairId = e.pairId ? norm(e.pairId) : '';
+      const labelPair = e.aLabel && e.bLabel ? [norm(e.aLabel), norm(e.bLabel)].sort().join('::') : '';
+      const rev = norm(e.revelation);
+      addUniqueTruth(cn, { pairId, labelPair, rev });
     });
+
+    // 2. Fallback / supplement from confirmed underMap.nodes (strictly deduped against persisted truths)
+    if (underMap && Array.isArray(underMap.nodes)) {
+      const confirmed = underMap.nodes.filter(
+        (n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed,
+      );
+      const fragments = Array.isArray(underMap.fragments) ? underMap.fragments : [];
+      const connections = Array.isArray(underMap.connections) ? underMap.connections : [];
+      const fragById = new Map(fragments.map((f) => [f.id, f]));
+      const connByNodeId = new Map();
+      connections.forEach((c) => {
+        if (c?.relationId && !connByNodeId.has(`node_${c.relationId}`)) {
+          connByNodeId.set(`node_${c.relationId}`, c);
+        }
+      });
+
+      confirmed.forEach((node) => {
+        const conn = connByNodeId.get(node.id);
+        const rev = norm(node.revelation || node.label);
+        let labelPair = '';
+        const caseHits = new Set();
+        if (node.caseNumber) caseHits.add(normCase(node.caseNumber));
+        if (conn) {
+          const fa = fragById.get(conn.a);
+          const fb = fragById.get(conn.b);
+          if (fa?.label && fb?.label) {
+            labelPair = [norm(fa.label), norm(fb.label)].sort().join('::');
+          } else if (conn.a && conn.b) {
+            labelPair = [String(conn.a), String(conn.b)].sort().join('::');
+          }
+          [fa, fb].forEach((f) => {
+            if (!f) return;
+            if (f.caseNumber) caseHits.add(normCase(f.caseNumber));
+            if (f.lastCaseNumber) caseHits.add(normCase(f.lastCaseNumber));
+            if (Array.isArray(f.discoveredInCases)) {
+              f.discoveredInCases.forEach((c) => { if (c) caseHits.add(normCase(c)); });
+            }
+          });
+        }
+        // Only attribute cross-case nodes to a case if that case doesn't already have a complete persisted ledger
+        caseHits.forEach((cn) => {
+          const existing = buckets[cn];
+          if (existing && existing.pairIds.size > 0 && !existing.revs.has(rev)) {
+            // Skip stray cross-case leakage into a chapter whose own board pairs are already persisted
+            return;
+          }
+          addUniqueTruth(cn, { pairId: node.pairId ? norm(node.pairId) : '', labelPair, rev });
+        });
+      });
+    }
 
     const counts = {};
-    Object.keys(setsByCase).forEach((cn) => {
-      counts[cn] = setsByCase[cn].size;
+    Object.keys(buckets).forEach((cn) => {
+      counts[cn] = buckets[cn].count;
     });
     return counts;
-  }, [underMap]);
+  }, [underMap, persistedTruths]);
 
   const enrichedCases = useMemo(
     () =>

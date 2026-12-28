@@ -54,6 +54,7 @@ export default function SealMicroMap({
   const [path, setPath] = useState([]);
   const [solved, setSolved] = useState(false);
   const [blockedCreep, setBlockedCreep] = useState(false);
+  const [crimsonSlipped, setCrimsonSlipped] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [hint, setHint] = useState('');
 
@@ -61,6 +62,7 @@ export default function SealMicroMap({
   const boardOriginRef = useRef({ x: 0, y: 0 });
   const pathRef = useRef(path);
   const solvedRef = useRef(solved);
+  const slipResetTimerRef = useRef(null);
   const webDraggingRef = useRef(false);
   const webDragMovedRef = useRef(false);
   const webDragStartRef = useRef({ x: 0, y: 0 });
@@ -100,9 +102,29 @@ export default function SealMicroMap({
 
   const triggerSolved = useCallback((finalPath) => {
     const crossedTarget = finalPath.some(([r, c]) => cellKey(r, c) === SPARK_TARGET_KEY);
+    if (!crossedTarget) {
+      // Honest mechanical teaching: bypassing tile 1 lets Crimson Drift surge into (2,1)!
+      setPath(finalPath);
+      setCrimsonSlipped(true);
+      setHint('Crimson Drift slipped through tile 1! Drag across 1 to wall it off.');
+      webDraggingRef.current = false;
+      (haptics.triggerWarning || haptics.triggerLight || haptics.impactHaptic)?.();
+      if (slipResetTimerRef.current) clearTimeout(slipResetTimerRef.current);
+      slipResetTimerRef.current = setTimeout(() => {
+        slipResetTimerRef.current = null;
+        setCrimsonSlipped(false);
+        setPath([]);
+      }, reducedMotion ? 350 : 900);
+      return;
+    }
+    if (slipResetTimerRef.current) {
+      clearTimeout(slipResetTimerRef.current);
+      slipResetTimerRef.current = null;
+    }
+    setCrimsonSlipped(false);
     setPath(finalPath);
     setSolved(true);
-    setBlockedCreep(crossedTarget);
+    setBlockedCreep(true);
     setHint('');
     webDraggingRef.current = false;
     (haptics.triggerSuccess || haptics.notificationHaptic)?.();
@@ -149,13 +171,17 @@ export default function SealMicroMap({
   }, [audio, onComplete, reducedMotion, shimmerAnim, lockScaleAnim]);
 
   useEffect(() => () => {
+    if (slipResetTimerRef.current) {
+      clearTimeout(slipResetTimerRef.current);
+      slipResetTimerRef.current = null;
+    }
     shimmerAnim.stopAnimation();
     lockScaleAnim.stopAnimation();
     sparkPulseAnim.stopAnimation();
   }, [shimmerAnim, lockScaleAnim, sparkPulseAnim]);
 
   const stepToCell = useCallback((r, c, { fromDrag = false } = {}) => {
-    if (solvedRef.current) return;
+    if (solvedRef.current || crimsonSlipped) return;
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
 
     const k = cellKey(r, c);
@@ -572,6 +598,11 @@ export default function SealMicroMap({
                           {solved ? 'HELD' : 'DRIFT'}
                         </Text>
                       </Animated.View>
+                    ) : isSparkTarget && crimsonSlipped ? (
+                      <View testID="micro-crimson-surged" style={styles.sparkBadge}>
+                        <MaterialCommunityIcons name="fire" size={19} color="#FCA5A5" />
+                        <Text style={styles.sparkText}>SURGED</Text>
+                      </View>
                     ) : isSparkTarget && !inPath ? (
                       <View testID="micro-spark-arrow" style={styles.sparkArrowWrap}>
                         <View style={styles.sparkStepBadge}>
@@ -632,7 +663,12 @@ export default function SealMicroMap({
       </View>
 
       {hint && !solved ? (
-        <Text style={styles.hintText}>{hint}</Text>
+        <Text
+          testID={crimsonSlipped ? 'micro-slip-warning' : 'micro-hint-text'}
+          style={[styles.hintText, crimsonSlipped && { color: '#FCA5A5', fontWeight: '700' }]}
+        >
+          {hint}
+        </Text>
       ) : null}
     </Animated.View>
   );
