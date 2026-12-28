@@ -105,6 +105,9 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
         >
           <Text style={styles.issueKicker}>ISSUE NO. 01 · A MARDEN MYSTERY</Text>
           <Text style={styles.title}>DEAD LETTERS</Text>
+          <Text testID="splash-genre-subtitle" style={styles.genreSubtitle}>
+            NOIR MYSTERY · TACTICAL LEY‑LINE PUZZLE
+          </Text>
         </Animated.View>
 
         <Animated.View
@@ -165,6 +168,18 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.95)',
     textShadowOffset: { width: 0, height: 3 },
     textShadowRadius: 12,
+    overflow: 'visible',
+  },
+  genreSubtitle: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 2.1,
+    color: '#F1C572',
+    textAlign: 'center',
+    marginTop: 2,
+    textShadowColor: 'rgba(0, 0, 0, 0.95)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 8,
     overflow: 'visible',
   },
   promptContainer: {

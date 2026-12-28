@@ -141,6 +141,9 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
             </LinearGradient>
           )}
         </Pressable>
+        <Text style={styles.genreWhisper}>
+          GATHER CLUES IN PROSE · OUTMANEUVER CRIMSON ON THE GRID
+        </Text>
       </Animated.View>
     </View>
   );
@@ -245,5 +248,13 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 1.1,
     color: '#12101A',
+  },
+  genreWhisper: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 1.1,
+    color: 'rgba(241, 197, 114, 0.72)',
+    textAlign: 'center',
+    marginTop: 10,
   },
 });

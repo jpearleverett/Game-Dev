@@ -31,6 +31,7 @@ import DecisionPanel from "../components/case-file/DecisionPanel";
 import { useGame } from "../context/GameContext";
 import { FIELD_NOTES } from "../data/fieldNotes";
 import FieldNoteCard from "../components/FieldNoteCard";
+import * as AchievementToastModule from "../components/AchievementToast";
 
 import { FONTS, FONT_SIZES } from "../constants/typography";
 import { COLORS } from "../constants/colors";
@@ -418,7 +419,7 @@ const PRE_MAP_TOOL_TIPS = {
   purge: 'PURGE · Cleanses Crimson Drift or rescues a claimed landmark.',
 };
 
-const TOOL_CATEGORY_MAP_KEY = 'Symbol -> Bridge · Place -> Clear · Person -> Freeze · Phenomenon -> Purge';
+const TOOL_CATEGORY_MAP_KEY = 'Symbol → Bridge · Place → Clear · Person → Freeze · Phenomenon → Purge';
 
 function useSafeInsetsOptional() {
   try {
@@ -569,6 +570,17 @@ export default function CaseFileScreen({
   const observationOpenedAtRef = useRef(0);
   const readerTopYRef = useRef(0);
 
+  useEffect(() => {
+    if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
+      AchievementToastModule.setAchievementToastTopOffset(152);
+    }
+    return () => {
+      if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
+        AchievementToastModule.setAchievementToastTopOffset(58);
+      }
+    };
+  }, []);
+
   const handleObservationChange = useCallback((detail) => {
     if (detail) {
       const now = Date.now();
@@ -604,7 +616,7 @@ export default function CaseFileScreen({
     observationScrollAnchorRef.current = null;
     if (!scrollRef.current?.scrollTo) return;
     if (target && typeof target === 'object' && typeof target.segmentY === 'number' && Number.isFinite(target.segmentY)) {
-      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - 24);
+      const exactY = Math.max(0, readerTopYRef.current + target.segmentY - 110);
       scrollRef.current.scrollTo({ y: exactY, animated: !reducedMotion });
       return;
     }
@@ -1571,20 +1583,73 @@ export default function CaseFileScreen({
     const realizedFirst =
       branchingProgress?.firstChoice
       || existingBranchingChoice?.firstChoice
+      || hydratedFirstChoiceDraft
       || null;
     const realizedSecond =
       branchingProgress?.path
       || branchingProgress?.secondChoice
       || existingBranchingChoice?.secondChoice
       || null;
-    const prose = branchingNarrative && realizedFirst && realizedSecond
-      ? buildRealizedNarrative(branchingNarrative, realizedFirst, realizedSecond)
-      : "";
-    const pathFragments = prose
-      ? fragmentsOnRealizedPath(sceneFragments, prose)
+
+    // Build realized prose STRICTLY from segments the player has actually visited so far
+    // so untaken sibling-branch clues (e.g. Choice 2A "Third Riser Mark") NEVER leak into the Under-Map!
+    let visitedProse = "";
+    if (branchingNarrative) {
+      if (realizedFirst && realizedSecond) {
+        visitedProse = buildRealizedNarrative(branchingNarrative, realizedFirst, realizedSecond);
+      } else {
+        const parts = [];
+        if (branchingNarrative.opening?.text) parts.push(branchingNarrative.opening.text);
+        if (realizedFirst && Array.isArray(branchingNarrative.firstChoice?.options)) {
+          const normFirst = String(realizedFirst).trim().toUpperCase();
+          const chosenFirstOpt = branchingNarrative.firstChoice.options.find(
+            (o) => String(o?.key || '').trim().toUpperCase() === normFirst,
+          );
+          if (chosenFirstOpt?.response) parts.push(chosenFirstOpt.response);
+        }
+        visitedProse = parts.join('\n\n');
+      }
+    }
+
+    const pathFragments = branchingNarrative
+      ? (visitedProse ? fragmentsOnRealizedPath(sceneFragments, visitedProse) : [])
       : sceneFragments;
-    if (pathFragments.length > 0 || sceneRelations.length > 0) {
-      onIngestFragments(pathFragments, sceneRelations, {
+
+    // Filter relations strictly so BOTH endpoints exist on this realized path (or already-collected campaign clues)
+    const allowedLabels = new Set();
+    const normLabelKey = (s) => String(s || '').trim().toLowerCase();
+    for (const f of pathFragments) {
+      const k = normLabelKey(f?.label);
+      if (k) allowedLabels.add(k);
+    }
+    for (const f of sessionPinnedFragments) {
+      const k = normLabelKey(f?.label);
+      if (k) allowedLabels.add(k);
+    }
+    const existingFrags = Array.isArray(storyCampaign?.underMap?.fragments)
+      ? storyCampaign.underMap.fragments
+      : [];
+    for (const f of existingFrags) {
+      const k = normLabelKey(f?.label);
+      if (k) allowedLabels.add(k);
+    }
+    const matchesAllowed = (endpointLabel) => {
+      const target = normLabelKey(endpointLabel);
+      if (!target) return false;
+      if (allowedLabels.has(target)) return true;
+      for (const known of allowedLabels) {
+        if (known.length >= 4 && (known.includes(target) || target.includes(known))) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const pathRelations = branchingNarrative
+      ? sceneRelations.filter((rel) => matchesAllowed(rel?.a) && matchesAllowed(rel?.b))
+      : sceneRelations;
+
+    if (pathFragments.length > 0 || pathRelations.length > 0) {
+      onIngestFragments(pathFragments, pathRelations, {
         caseNumber,
         chapter: storyMeta?.chapter,
         subchapter: storyMeta?.subchapter,
@@ -1600,8 +1665,10 @@ export default function CaseFileScreen({
     branchingProgress?.secondChoice,
     existingBranchingChoice?.firstChoice,
     existingBranchingChoice?.secondChoice,
+    hydratedFirstChoiceDraft,
     caseNumber,
     storyCampaign?.startedAt,
+    storyCampaign?.underMap?.fragments,
     sessionPinnedFragments,
     storyMeta?.chapter,
     storyMeta?.subchapter,
@@ -2498,8 +2565,19 @@ export default function CaseFileScreen({
   const normCaseNumberUpper = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase();
   const isPartCTheory = normCaseNumberUpper.endsWith('C');
 
-  // Always mount the 4-tool dock from t=0 on Part A/B (muted until charged) -> ZERO vertical shift on Clue #1!
-  const showToolPills = Boolean(!isPartCTheory);
+  // Progressive S03 onboarding on Case 001A: show a same-height Investigation Strip with
+  // 4 colored clue-type dots until the inline 3x3 micro-map is solved or Scene 2 opens (0px shift, zero premature jargon!).
+  const showS03InvestigationStrip = Boolean(
+    normCaseNumberUpper === '001A'
+    && !hasEnteredUnderMap
+    && !sealMicroMapSolved
+    && !branchingProgress?.firstChoice
+    && !existingBranchingChoice?.firstChoice
+    && !hydratedFirstChoiceDraft
+    && !branchingChoiceComplete
+    && dailyBonus === 0,
+  );
+  const showToolPills = Boolean(!isPartCTheory && !showS03InvestigationStrip);
 
   // Hide Under-Map tool strip cleanly on Part C (Theory Board chapters)
   const showUnderMapStrip = Boolean(
@@ -2507,7 +2585,7 @@ export default function CaseFileScreen({
     && hasBranchingNarrative
     && !isCaseSolved
     && !isPartCTheory
-    && (anomalyProgress.total > 0 || showToolPills || sceneFragments.length > 0),
+    && (anomalyProgress.total > 0 || showToolPills || showS03InvestigationStrip || sceneFragments.length > 0),
   );
   const allScene1Pinned = Boolean(
     anomalyProgress.openingTotal > 0 && anomalyProgress.openingFound >= anomalyProgress.openingTotal,
@@ -2529,7 +2607,7 @@ export default function CaseFileScreen({
     && !showFirstPinContext
     && !narrativeComplete
     && !branchingChoiceComplete
-    && (allScene1Pinned || anomalyProgress.firstChoiceMade),
+    && (allScene1Pinned || anomalyProgress.firstChoiceMade || sealMicroMapSolved),
   );
   const activeToolMeta = activeToolTipId ? TOOL_META[activeToolTipId] : null;
   const activeTooltipCopy = activeToolMeta
@@ -2653,10 +2731,63 @@ export default function CaseFileScreen({
         )}
       </View>
 
-      {/* Fixed-height solid-scrim sticky tool dock beneath header (hidden on Part C Theory Board chapters) */}
+      {/* Fixed-height solid-scrim sticky dock beneath header (Investigation Strip on 001A Scene 1 -> 4-Tool Dock once micro-map solves, 0px shift!) */}
       {showUnderMapStrip ? (
         <View style={styles.underMapStrip} testID="undermap-ready-strip">
-          {showToolPills ? (
+          {showS03InvestigationStrip ? (
+            <View testID="s03-investigation-strip">
+              <View style={styles.underMapStripRow}>
+                <View style={styles.underMapToolRow}>
+                  {[
+                    { key: 'symbol', label: 'SYMBOL', toolId: 'bridge', color: TOOL_META.bridge.color },
+                    { key: 'place', label: 'PLACE', toolId: 'clear', color: TOOL_META.clear.color },
+                    { key: 'person', label: 'PERSON', toolId: 'freeze', color: TOOL_META.freeze.color },
+                    { key: 'phenomenon', label: 'ANOMALY', toolId: 'purge', color: TOOL_META.purge.color },
+                  ].map((slot) => {
+                    const lit = (previewLoadout[slot.toolId] || 0) > 0;
+                    return (
+                      <View
+                        key={slot.key}
+                        testID={`s03-clue-dot-${slot.key}`}
+                        style={[
+                          styles.underMapToolChip,
+                          { borderColor: lit ? `${slot.color}88` : `${slot.color}30` },
+                          !lit && { opacity: 0.78 },
+                          lit && { backgroundColor: `${slot.color}1E` },
+                        ]}
+                      >
+                        <View style={styles.underMapToolTopRow}>
+                          <View
+                            style={[
+                              styles.s03ClueDot,
+                              { backgroundColor: slot.color, opacity: lit ? 1 : 0.45 },
+                            ]}
+                          />
+                          {lit ? (
+                            <MaterialCommunityIcons name="check" size={13} color={slot.color} />
+                          ) : null}
+                        </View>
+                        <Text
+                          style={[
+                            styles.underMapToolLabel,
+                            lit && { color: slot.color },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {slot.label}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.underMapStatusRowFixed}>
+                <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
+                  {`INVESTIGATE THE SCENE · TAP UNDERLINED CLUES (${anomalyProgress.found}/${Math.max(anomalyProgress.total || 0, 4)})`}
+                </Text>
+              </View>
+            </View>
+          ) : showToolPills ? (
             <View style={styles.underMapStripRow}>
               <View style={styles.underMapToolRow}>
                 {TOOL_IDS.map((toolId) => {
@@ -3209,8 +3340,9 @@ export default function CaseFileScreen({
               {selectedDeductionId ? (() => {
                 const chosen = activeDeduction.options.find((o) => o.id === selectedDeductionId);
                 if (!chosen) return null;
-                const grantedToolId = toolDetails.deductionBonusGrantedTool || activeDeduction.bonusTool;
+                const grantedToolId = toolDetails.deductionBonusGrantedTool || activeDeduction.bonusTool || 'bridge';
                 const bonusMeta = TOOL_META[grantedToolId] || TOOL_META.bridge;
+                const edgeChoices = ['bridge', 'freeze', 'purge'];
                 return (
                   <View
                     testID="deduce-result-banner"
@@ -3231,6 +3363,59 @@ export default function CaseFileScreen({
                     </Text>
                     {chosen.reaction ? (
                       <Text style={styles.deduceResultText}>{chosen.reaction}</Text>
+                    ) : null}
+                    {chosen.correct ? (
+                      <View style={styles.deduceEdgeSection} testID="deduction-choose-edge">
+                        <Text style={styles.deduceEdgeKicker}>CHOOSE YOUR EDGE</Text>
+                        <View style={styles.deduceEdgeRow}>
+                          {edgeChoices.map((edgeToolId) => {
+                            const meta = TOOL_META[edgeToolId];
+                            const selected = grantedToolId === edgeToolId;
+                            return (
+                              <Pressable
+                                key={edgeToolId}
+                                testID={`deduction-edge-${edgeToolId}`}
+                                onPress={() => {
+                                  triggerSelection();
+                                  if (caseNumber) {
+                                    const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, {
+                                      deductionSolved: true,
+                                      deductionBonusTool: edgeToolId,
+                                    });
+                                    if (next) setCasePerks(next);
+                                  }
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Choose +1 ${meta.label} specialist edge`}
+                                accessibilityState={{ selected }}
+                                style={({ pressed }) => [
+                                  styles.deduceEdgePill,
+                                  selected && {
+                                    borderColor: meta.color,
+                                    backgroundColor: `${meta.color}28`,
+                                  },
+                                  pressed && { opacity: 0.78 },
+                                ]}
+                              >
+                                <MaterialCommunityIcons
+                                  name={meta.icon}
+                                  size={14}
+                                  color={selected ? meta.color : COLORS.textSecondary}
+                                />
+                                <Text
+                                  style={[
+                                    styles.deduceEdgePillText,
+                                    selected && { color: meta.color },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  +1 {meta.label}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      </View>
                     ) : null}
                   </View>
                 );
@@ -3471,6 +3656,48 @@ const styles = StyleSheet.create({
   },
   deduceOptionList: {
     gap: 8,
+  },
+  s03ClueDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
+  deduceEdgeSection: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(241, 197, 114, 0.22)',
+    gap: 6,
+  },
+  deduceEdgeKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 1.4,
+    color: COLORS.amberLight,
+  },
+  deduceEdgeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  deduceEdgePill: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 6,
+  },
+  deduceEdgePillText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.4,
+    color: COLORS.textSecondary,
   },
   deduceOptionBtn: {
     minHeight: 44,

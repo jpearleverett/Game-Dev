@@ -1,17 +1,34 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
+const DEFAULT_TOP_OFFSET = 58;
+let sharedTopOffset = DEFAULT_TOP_OFFSET;
+const topOffsetListeners = new Set();
+
 /**
- * Kept exported for backwards-compatibility with screens that previously lifted
- * bottom-anchored toasts. In Wave 14+, AchievementToast occupies a dedicated
- * compact top-edge safe ribbon (`top: topInset + 6`) so it never overlaps
- * Under-Map Surfaced Truth banners or Story tool bars / reading areas.
+ * Allows screens with taller sticky headers (e.g. CaseFileScreen at 152px or
+ * UnderMapScreen at 168px) to dock the floating AchievementToast cleanly inside
+ * their empty dark safe margin with 0px overlap on any button, pill, or board.
+ */
+export function setAchievementToastTopOffset(px) {
+  const next = Number.isFinite(Number(px)) && Number(px) >= 0
+    ? Number(px)
+    : DEFAULT_TOP_OFFSET;
+  if (next === sharedTopOffset) return;
+  sharedTopOffset = next;
+  topOffsetListeners.forEach((fn) => {
+    try { fn(next); } catch (_e) { /* ignore */ }
+  });
+}
+
+/**
+ * Kept exported for backwards-compatibility with legacy callers.
  */
 export function setAchievementToastBottomOffset(_px) {
-  // no-op: top-edge safe lane prevents overlap across all screens
+  // no-op: top safe lane controlled via setAchievementToastTopOffset
 }
 
 function useSafeInsetsOptional() {
@@ -23,19 +40,34 @@ function useSafeInsetsOptional() {
 }
 
 /**
- * Dedicated non-occluding top-edge floating achievement ribbon (ZERO flex layout
- * shift, ZERO overlap with bottom Under-Map Surfaced Truth banner or Story prose).
- * Positioned absolutely at top: topInset + 6, left: 16, right: 16, zIndex: 1000,
+ * Dedicated non-occluding below-header floating achievement ribbon (ZERO flex layout
+ * shift, ZERO overlap with < DESK / ? / UNDO / RETRY, tool bar, Under-Map grid,
+ * or bottom Surfaced Truth banner).
+ * Positioned absolutely at top: topInset + topOffset, left: 16, right: 16, zIndex: 1000,
  * pointerEvents="none".
  */
 export default function AchievementToast({
   toast,
   onDismiss,
   reducedMotion = false,
+  topOffset = null,
 }) {
   const insets = useSafeInsetsOptional();
   const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
-  const resolvedTop = topInset + 6;
+  const [dynamicTop, setDynamicTop] = useState(sharedTopOffset);
+
+  useEffect(() => {
+    topOffsetListeners.add(setDynamicTop);
+    setDynamicTop(sharedTopOffset);
+    return () => {
+      topOffsetListeners.delete(setDynamicTop);
+    };
+  }, []);
+
+  const effectiveTopOffset = Number.isFinite(Number(topOffset)) && topOffset !== null
+    ? Number(topOffset)
+    : dynamicTop;
+  const resolvedTop = topInset + effectiveTopOffset;
 
   const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -16)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;

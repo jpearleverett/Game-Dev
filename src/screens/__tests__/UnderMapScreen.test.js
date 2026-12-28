@@ -337,6 +337,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
 
     expect(findCell(tree, 5, 5)).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'board-cartography-underlay' })).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('001·B');
     expect(texts.some((t) => /^4\/LOCK · (IN RANGE|2 BREACHES)$/.test(t))).toBe(true);
@@ -345,7 +346,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(goldPill).toBeTruthy();
     expect(parTracker).toBeTruthy();
     expect(texts).toContain('★ GOLD');
-    expect(texts).toContain('PAR 0/2');
+    expect(texts).toContain('TOOLS 0/2 PAR');
     // Tapping ★ GOLD shows Gold Mastery tooltip; tapping PAR 0/2 shows Under Par tooltip; grid tap auto-dismisses!
     act(() => {
       goldPill.props.onPress();
@@ -713,10 +714,10 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       jest.advanceTimersByTime(300);
     });
 
-    // 2-tool 0-claim 0-undo run awards ★ GOLD MASTERY with split ★ GOLD & PAR 2/1 pills and strict pairId binding!
+    // 2-tool 0-claim 0-undo run awards ★ GOLD MASTERY with split ★ GOLD & TOOLS 2/1 PAR pills and strict pairId binding!
     const summaryTexts = getAllText(tree);
     expect(summaryTexts).toContain('★ GOLD');
-    expect(summaryTexts).toContain('PAR 2/1');
+    expect(summaryTexts).toContain('TOOLS 2/1 PAR');
     expect(summaryTexts).toContain('★ GOLD MASTERY');
     expect(summaryTexts).toContain('0 LANDMARK CLAIMS · 0 UNDOS · 2 TOOLS');
     expect(tree.root.findByProps({ testID: 'descent-summary-card' })).toBeTruthy();
@@ -791,7 +792,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
     const midTexts = getAllText(tree);
     expect(midTexts).toContain('★ GOLD');
-    expect(midTexts).toContain('PAR 1/1');
+    expect(midTexts).toContain('TOOLS 1/1 PAR');
     expect(midTexts).toContain('Skip remaining ›');
 
     // Tapping Skip remaining opens inline confirmation strip first (Cancel keeps playing!)
@@ -1090,10 +1091,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(relayPos).toBeTruthy();
     expect(tree.root.findByProps({ testID: `relay-badge-${relayPos.r}-${relayPos.c}` })).toBeTruthy();
 
+    // Tapping an unclaimed Signal Relay previews the exact tool it will recharge next via getNextRelayToolId!
     act(() => {
       findCell(tree, relayPos.r, relayPos.c).props.onPress();
     });
-    expect(getAllText(tree)).toContain('⚡ SIGNAL RELAY · Route any line through this tile to recharge +1 Clue Tool.');
+    expect(
+      getAllText(tree).some((t) => /^✦ SIGNAL RELAY · Route any line through this tile to recharge \+1 (BRIDGE|CLEAR|FREEZE|PURGE)\.$/.test(t)),
+    ).toBe(true);
 
     // Toggle to 7x7 HARD while staying in DAILY DRIFT mode -> renders 7x7 5-pair dual-breach grid!
     act(() => {
@@ -1293,7 +1297,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).toContain('SCARRED · 1 LOST');
     expect(texts).not.toContain('RIVAL CONTAINED');
     expect(texts.some((t) => t.includes('The Other Reader'))).toBe(false);
-    expect(texts).toContain('DAILY DRIFT BONUS · +1 BRIDGE BANKED FOR NEXT CASE');
+    expect(texts).toContain('+1 BRIDGE BANKED FOR NEXT CASE');
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_daily_completed_dates_v1', expect.any(String));
     expect(findButton(tree, 'Retry for Clean Mastery')).toBeTruthy();
     expect(findButton(tree, 'Play another grid')).toBeTruthy();
@@ -1468,8 +1472,8 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
 
     expect(tree.root.findByProps({ testID: 'daily-dispatch-card' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'daily-dispatch-pips' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('DAILY DRIFT DISPATCH');
-    expect(getAllText(tree)).toContain('COPY DISPATCH');
+    expect(getAllText(tree).some((t) => t.startsWith('DAILY DISPATCH · '))).toBe(true);
+    expect(getAllText(tree)).toContain('COPY');
 
     // Verify Descent Summary cards are sorted strictly A -> B -> C -> D even when input pairs were reversed!
     const summaryCards = tree.root.findAll(
@@ -1482,11 +1486,90 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       'summary-truth-pair-D',
     ]);
 
-    // Tapping COPY DISPATCH updates button cleanly to DISPATCH COPIED (paired with Material check icon)!
+    // Tapping COPY updates pill cleanly to COPIED (paired with Material check icon)!
     await act(async () => {
       await tree.root.findByProps({ testID: 'copy-daily-dispatch-btn' }).props.onPress();
     });
-    expect(getAllText(tree)).toContain('DISPATCH COPIED');
+    expect(getAllText(tree)).toContain('COPIED');
+  });
+
+  test('shows FREEZE 1-lock cooldown pill + tooltip, awards independent UNDER PAR after Undo, and frames majority loss as RIVAL TAKES DISTRICT', async () => {
+    const baseStory = buildUnderMapPuzzle({
+      map: normalizeUnderMap(makeGame().progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      dailyBonus: 0,
+    });
+    // Seed a state with FREEZE on 1-lock cooldown + 1 Undo used + 2 pairs locked + 1 tool used (= Par 1)
+    const cooledState = {
+      ...baseStory,
+      lockedPaths: {
+        [baseStory.pairs[0].pairId]: baseStory.pairs[0].solutionRoute,
+        [baseStory.pairs[1].pairId]: baseStory.pairs[1].solutionRoute,
+      },
+      tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
+      toolsUsed: 1,
+      undosUsed: 1,
+      freezeCooldownLocks: 1,
+      rivalFrozenTurns: 1,
+      status: 'playing',
+    };
+    await AsyncStorage.setItem('undermap_active_story_001A', JSON.stringify(serializePuzzleState(cooledState)));
+
+    const { tree } = mountUnderMap();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // FREEZE button displays COOL · 1L and tapping it shows clear cooldown explanation!
+    expect(getAllText(tree)).toContain('COOL · 1L');
+    act(() => {
+      tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('FREEZE COOLDOWN · 1 LOCK');
+
+    // Lock final pair -> Undo forfeited Gold (✓ CASE SEALED), yet 1/1 tool STILL earns independent ✦ UNDER PAR!
+    tapPath(tree, baseStory.pairs[2].solutionRoute);
+    act(() => {
+      jest.advanceTimersByTime(260);
+    });
+    const nonGoldTexts = getAllText(tree);
+    expect(nonGoldTexts).toContain('✓ CASE SEALED');
+    expect(tree.root.findByProps({ testID: 'under-par-bonus-pill' })).toBeTruthy();
+    expect(nonGoldTexts).toContain('✦ UNDER PAR · 1/1 TOOL');
+
+    // Now verify majority-loss framing (2/3 pairs claimed on 5x5 -> RIVAL TAKES DISTRICT + Retry District!)
+    const majorityScarred = {
+      ...baseStory,
+      lockedPaths: { [baseStory.pairs[0].pairId]: baseStory.pairs[0].solutionRoute },
+      claimedByRival: {
+        [baseStory.pairs[1].pairId]: true,
+        [baseStory.pairs[2].pairId]: true,
+      },
+      awaitingRescueDecision: true,
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 1 },
+      status: 'playing',
+    };
+    await AsyncStorage.setItem('undermap_active_story_001A', JSON.stringify(serializePuzzleState(majorityScarred)));
+
+    const second = mountUnderMap();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => {
+      second.tree.root.findByProps({ testID: 'finish-scarred-btn' }).props.onPress();
+    });
+    act(() => {
+      jest.advanceTimersByTime(260);
+    });
+    const majTexts = getAllText(second.tree);
+    expect(majTexts).toContain('RIVAL TAKES DISTRICT');
+    expect(majTexts).toContain("Crimson claimed the majority of Marden's grid.");
+    expect(findButton(second.tree, 'Retry District')).toBeTruthy();
   });
 
   test('persists active mid-board state AND UNDO history across reloads', async () => {

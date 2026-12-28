@@ -455,6 +455,7 @@ const ProseBeat = React.memo(function ProseBeat({
   highContrast = false,
   afterParagraphIndex = -1,
   afterParagraphElement = null,
+  onParagraphLayout = null,
 }) {
   const paragraphs = useMemo(() => formatReadableParagraphs(text), [text]);
   const insertSlotIdx =
@@ -470,6 +471,12 @@ const ProseBeat = React.memo(function ProseBeat({
         return (
           <React.Fragment key={pIdx}>
             <Text
+              onLayout={onParagraphLayout ? (e) => {
+                const py = e?.nativeEvent?.layout?.y;
+                if (typeof py === 'number' && Number.isFinite(py)) {
+                  onParagraphLayout(pIdx, py);
+                }
+              } : undefined}
               style={[
                 styles.proseParagraph,
                 highContrast && styles.proseParagraphHighContrast,
@@ -531,7 +538,7 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
       translateY.setValue(0);
       return undefined;
     }
-    opacity.setValue(0.42);
+    opacity.setValue(0.15);
     translateY.setValue(14);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
@@ -1413,42 +1420,36 @@ export default function BranchingNarrativeReader({
     return () => { cancelled = true; };
   }, [history, foilPresence]);
 
-  // Count visible anomalous phrases across currently revealed beats for the live top-bar clue badge
+  // Count visible anomalous phrases strictly across currently rendered beats using the exact
+  // same per-paragraph loop as ProseBeat so anomalyProgress.total NEVER includes phantom clues!
   const anomalyProgress = useMemo(() => {
-    const openingBeatObj = {
-      text: branchingNarrative?.opening?.text,
-      details: branchingNarrative?.opening?.details,
+    const collectBeatPhrases = (beatText, beatDetails, targetSet) => {
+      const paras = formatReadableParagraphs(beatText);
+      for (const para of paras) {
+        const segs = parseTextWithDetails(para, beatDetails);
+        for (const s of segs) {
+          if (s.type === 'tappable' && s.detail?.__fragment && s.detail?.phrase) {
+            targetSet.add(s.detail.phrase);
+          }
+        }
+      }
     };
-    const activeBeats = [
-      openingBeatObj,
-      currentMiddleSegment
-        ? { text: currentMiddleSegment.response, details: currentMiddleSegment.details }
-        : null,
-      hasRealEnding && currentEndingSegment
-        ? { text: currentEndingSegment.response, details: currentEndingSegment.details }
-        : null,
-    ].filter(Boolean);
 
     const openingPhrases = new Set();
-    for (const s of parseTextWithDetails(openingBeatObj.text, openingBeatObj.details)) {
-      if (s.type === 'tappable' && s.detail?.__fragment && s.detail?.phrase) {
-        openingPhrases.add(s.detail.phrase);
-      }
-    }
+    collectBeatPhrases(branchingNarrative?.opening?.text, branchingNarrative?.opening?.details, openingPhrases);
     let openingFound = 0;
     openingPhrases.forEach((p) => {
       if (effectiveRevealedDetails.has(p)) openingFound += 1;
     });
 
-    const uniquePhrases = new Set();
-    for (const beat of activeBeats) {
-      const segs = parseTextWithDetails(beat.text, beat.details);
-      for (const s of segs) {
-        if (s.type === 'tappable' && s.detail?.__fragment && s.detail?.phrase) {
-          uniquePhrases.add(s.detail.phrase);
-        }
-      }
+    const uniquePhrases = new Set(openingPhrases);
+    if (firstChoiceMade && currentMiddleSegment) {
+      collectBeatPhrases(currentMiddleSegment.response, currentMiddleSegment.details, uniquePhrases);
     }
+    if (secondChoiceMade && hasRealEnding && currentEndingSegment) {
+      collectBeatPhrases(currentEndingSegment.response, currentEndingSegment.details, uniquePhrases);
+    }
+
     let found = 0;
     uniquePhrases.forEach((p) => {
       if (effectiveRevealedDetails.has(p)) found += 1;
@@ -1467,6 +1468,7 @@ export default function BranchingNarrativeReader({
     hasRealEnding,
     effectiveRevealedDetails,
     firstChoiceMade,
+    secondChoiceMade,
   ]);
 
   useEffect(() => {
@@ -1578,32 +1580,82 @@ export default function BranchingNarrativeReader({
   ]);
 
   const segmentOffsetsRef = useRef({ opening: null, middle: null, ending: null });
+  const paragraphOffsetsRef = useRef({ opening: {}, middle: {} });
+  const [partBSeamSolved, setPartBSeamSolved] = useState(false);
+
+  const handleOpeningParaLayout = useCallback((pIdx, y) => {
+    paragraphOffsetsRef.current.opening[pIdx] = y;
+  }, []);
+  const handleMiddleParaLayout = useCallback((pIdx, y) => {
+    paragraphOffsetsRef.current.middle[pIdx] = y;
+  }, []);
 
   const handleJumpToUncollected = useCallback((stage) => {
     if (typeof onJumpToUncollectedClue !== 'function') return;
-    const isDetailUnpinned = (d) => {
-      if (!d || !d.__fragment) return false;
-      const p = String(d.phrase || '').trim();
-      return Boolean(p && !effectiveRevealedDetails.has(p));
+    const findFirstUnpinnedParaIdx = (beatText, beatDetails) => {
+      const paras = formatReadableParagraphs(beatText);
+      for (let i = 0; i < paras.length; i += 1) {
+        const segs = parseTextWithDetails(paras[i], beatDetails);
+        for (const s of segs) {
+          if (
+            s.type === 'tappable'
+            && s.detail?.__fragment
+            && s.detail?.phrase
+            && !effectiveRevealedDetails.has(s.detail.phrase)
+          ) {
+            return i;
+          }
+        }
+      }
+      return -1;
     };
-    const openingHasUnpinned = Array.isArray(branchingNarrative?.opening?.details)
-      && branchingNarrative.opening.details.some(isDetailUnpinned);
-    const middleHasUnpinned = Array.isArray(currentMiddleSegment?.details)
-      && currentMiddleSegment.details.some(isDetailUnpinned);
+
+    const openingParaIdx = findFirstUnpinnedParaIdx(
+      branchingNarrative?.opening?.text,
+      branchingNarrative?.opening?.details,
+    );
+    const middleParaIdx = firstChoiceMade && currentMiddleSegment
+      ? findFirstUnpinnedParaIdx(currentMiddleSegment.response, currentMiddleSegment.details)
+      : -1;
 
     let targetSegment = 'opening';
+    let targetParaIdx = openingParaIdx;
     if (stage === 'second') {
-      targetSegment = middleHasUnpinned ? 'middle' : (openingHasUnpinned ? 'opening' : 'middle');
-    } else {
-      targetSegment = 'opening';
+      if (middleParaIdx >= 0) {
+        targetSegment = 'middle';
+        targetParaIdx = middleParaIdx;
+      } else if (openingParaIdx >= 0) {
+        targetSegment = 'opening';
+        targetParaIdx = openingParaIdx;
+      } else {
+        targetSegment = 'middle';
+        targetParaIdx = 0;
+      }
     }
+
     const segY = segmentOffsetsRef.current[targetSegment];
+    const paraMap = paragraphOffsetsRef.current[targetSegment] || {};
+    const paraY = targetParaIdx >= 0 && typeof paraMap[targetParaIdx] === 'number'
+      ? paraMap[targetParaIdx]
+      : 0;
     if (typeof segY === 'number' && Number.isFinite(segY)) {
-      onJumpToUncollectedClue({ stage, targetSegment, segmentY: segY });
+      onJumpToUncollectedClue({
+        stage,
+        targetSegment,
+        paragraphIndex: Math.max(0, targetParaIdx),
+        segmentY: segY + paraY,
+      });
     } else {
       onJumpToUncollectedClue(stage);
     }
-  }, [onJumpToUncollectedClue, branchingNarrative?.opening?.details, currentMiddleSegment?.details, effectiveRevealedDetails]);
+  }, [
+    onJumpToUncollectedClue,
+    branchingNarrative?.opening?.text,
+    branchingNarrative?.opening?.details,
+    firstChoiceMade,
+    currentMiddleSegment,
+    effectiveRevealedDetails,
+  ]);
 
   const handleDetailTap = useCallback((detail) => {
     const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
@@ -1868,6 +1920,7 @@ export default function BranchingNarrativeReader({
           dropCap
           colorBlindMode={colorBlindMode}
           highContrast={highContrast}
+          onParagraphLayout={handleOpeningParaLayout}
           afterParagraphIndex={1}
           afterParagraphElement={
             showScene1MicroMap ? (
@@ -1935,6 +1988,38 @@ export default function BranchingNarrativeReader({
               onDetailTap={handleDetailTap}
               colorBlindMode={colorBlindMode}
               highContrast={highContrast}
+              onParagraphLayout={handleMiddleParaLayout}
+              afterParagraphIndex={0}
+              afterParagraphElement={
+                !isTheoryPart
+                && String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase() !== '001A'
+                && !initialChoice?.secondChoice ? (
+                  <View style={styles.partBSeamWrap} testID="part-b-seam-check">
+                    <View style={styles.partBSeamBanner}>
+                      <MaterialCommunityIcons
+                        name={partBSeamSolved ? 'check-decagram' : 'radar'}
+                        size={14}
+                        color={partBSeamSolved ? COLORS.amberLight : COLORS.underCyan}
+                      />
+                      <Text
+                        testID="part-b-seam-status"
+                        style={[styles.partBSeamBannerText, partBSeamSolved && styles.partBSeamBannerSolved]}
+                      >
+                        {partBSeamSolved
+                          ? '✦ SEAM PULSED · READY FOR DESCENT'
+                          : 'SCENE II · UNDER\u2011MAP SEAM PULSE'}
+                      </Text>
+                    </View>
+                    <SealMicroMap
+                      reducedMotion={reducedMotion}
+                      onComplete={() => {
+                        setPartBSeamSolved(true);
+                        onSealMicroMapComplete?.();
+                      }}
+                    />
+                  </View>
+                ) : null
+              }
             />
           </BeatFadeIn>
         </View>
@@ -2192,18 +2277,41 @@ const styles = StyleSheet.create({
   },
   uncollectedHintPill: {
     alignSelf: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: 'rgba(212, 168, 87, 0.1)',
+    backgroundColor: 'rgba(212, 168, 87, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.28)',
+    borderColor: 'rgba(212, 168, 87, 0.34)',
     marginBottom: 10,
   },
   uncollectedHintText: {
-    fontFamily: FONTS.mono,
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 0.45,
+    color: COLORS.amberLight,
+  },
+  partBSeamWrap: {
+    gap: 6,
+  },
+  partBSeamBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingTop: 4,
+  },
+  partBSeamBannerText: {
+    fontFamily: FONTS.monoBold,
     fontSize: 10,
-    letterSpacing: 0.4,
+    letterSpacing: 1.1,
+    color: COLORS.underCyan,
+  },
+  partBSeamBannerSolved: {
     color: COLORS.amberLight,
   },
   decisionPrompt: {

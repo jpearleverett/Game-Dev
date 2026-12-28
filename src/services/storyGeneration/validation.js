@@ -1047,9 +1047,91 @@ class ValidationMethods {
   }
 
   /**
+   * Semantic/stem duplicate detector for Under-Map clue labels.
+   * Rejects near-duplicate phrasings of the exact same fact (e.g. "Thirteen counted steps"
+   * vs "Thirteenth Stair Count") using numeral/ordinal + noun/stem normalization (>= 50% overlap
+   * or identical numeral + shared noun stem).
+   */
+  _areLabelsNearDuplicate(labelA, labelB) {
+    const aRaw = String(labelA || '').trim().toLowerCase();
+    const bRaw = String(labelB || '').trim().toLowerCase();
+    if (!aRaw || !bRaw) return false;
+    if (aRaw === bRaw) return true;
+
+    const NUM_MAP = {
+      one: '1', first: '1', two: '2', second: '2', three: '3', third: '3',
+      four: '4', fourth: '4', five: '5', fifth: '5', six: '6', sixth: '6',
+      seven: '7', seventh: '7', eight: '8', eighth: '8', nine: '9', ninth: '9',
+      ten: '10', tenth: '10', eleven: '11', eleventh: '11', twelve: '12', twelfth: '12',
+      thirteen: '13', thirteenth: '13', fourteen: '14', fourteenth: '14', fifteen: '15', fifteenth: '15',
+      sixteen: '16', sixteenth: '16', seventeen: '17', seventeenth: '17', eighteen: '18', eighteenth: '18',
+      nineteen: '19', nineteenth: '19', twenty: '20', twentieth: '20',
+    };
+    const SYN_MAP = {
+      step: 'stair', steps: 'stair', stair: 'stair', stairs: 'stair', riser: 'stair', risers: 'stair', tread: 'stair', treads: 'stair',
+      counted: 'count', count: 'count', counts: 'count', counting: 'count',
+      sealed: 'seal', seal: 'seal', seals: 'seal',
+      stamped: 'stamp', stamp: 'stamp', stamps: 'stamp',
+      marked: 'mark', mark: 'mark', marks: 'mark',
+      inked: 'ink', ink: 'ink', inks: 'ink',
+      rubbed: 'rubbing', rubbing: 'rubbing',
+    };
+    const STOP = new Set(['the', 'and', 'for', 'from', 'with', 'into', 'onto', 'that', 'this', 'near', 'over', 'under', 'of', 'in', 'on', 'at', 'by', 'to', 'a', 'an']);
+
+    const extract = (str) => {
+      const tokens = str.split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w));
+      const stems = new Set();
+      const nums = new Set();
+      for (const t of tokens) {
+        const ordStripped = t.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1');
+        if (NUM_MAP[ordStripped]) {
+          stems.add(NUM_MAP[ordStripped]);
+          nums.add(NUM_MAP[ordStripped]);
+          continue;
+        }
+        if (/^\d+$/.test(ordStripped)) {
+          stems.add(ordStripped);
+          nums.add(ordStripped);
+          continue;
+        }
+        if (SYN_MAP[t]) {
+          stems.add(SYN_MAP[t]);
+          continue;
+        }
+        let s = t;
+        if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3);
+        else if (s.length > 4 && s.endsWith('ed')) s = s.slice(0, -2);
+        else if (s.length > 4 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1);
+        if (SYN_MAP[s]) s = SYN_MAP[s];
+        if (s.length >= 3) stems.add(s);
+      }
+      return { stems, nums };
+    };
+
+    const ea = extract(aRaw);
+    const eb = extract(bRaw);
+    if (!ea.stems.size || !eb.stems.size) return false;
+    let shared = 0;
+    let sharedNonNum = 0;
+    let sharedNum = false;
+    ea.stems.forEach((s) => {
+      if (eb.stems.has(s)) {
+        shared += 1;
+        if (ea.nums.has(s) && eb.nums.has(s)) sharedNum = true;
+        else sharedNonNum += 1;
+      }
+    });
+    const minSize = Math.min(ea.stems.size, eb.stems.size);
+    if (shared / minSize >= 0.5 && (shared >= 2 || minSize === 1)) return true;
+    if (sharedNum && sharedNonNum >= 1) return true;
+    return false;
+  }
+
+  /**
    * Ensure bespoke chapter relations resolve strictly among THIS scene's valid fragments
    * (prioritizing shared-opening fragments) and held Under-Map fragments, with:
    * - 0 phantom/unseen branch-only or boilerplate endpoints
+   * - 0 near-duplicate pairs (e.g. "Thirteen counted steps" <-> "Thirteenth Stair Count")
    * - 0 meta chapter-title leaks or Mad-Libs physicality templates in revelations
    * - every revelation grounded to its own two linked endpoints and distinct from deduction replies
    * - strictly unique endpoints across pairs whenever >= 4 distinct fragments exist
@@ -1127,7 +1209,9 @@ class ValidationMethods {
 
     const pickUnusedPartner = (anchorFrag, usedSet) => {
       const candidates = frags.filter(
-        (f) => !usedSet.has(lc(f.label)) && lc(f.label) !== lc(anchorFrag.label),
+        (f) => !usedSet.has(lc(f.label))
+          && lc(f.label) !== lc(anchorFrag.label)
+          && !this._areLabelsNearDuplicate(anchorFrag.label, f.label),
       );
       if (!candidates.length) return null;
       candidates.sort((a, b) => {
@@ -1137,7 +1221,7 @@ class ValidationMethods {
       return candidates[0];
     };
 
-    // Pass 1: filter phantom/boilerplate endpoints, strip meta chapter-title leaks,
+    // Pass 1: filter phantom/boilerplate endpoints, reject near-duplicate pairs, strip meta chapter-title leaks,
     // verify endpoint grounding & zero deduction duplication, and enforce strictly unique endpoints.
     const seenPairs = new Set();
     const usedEndpoints = new Set();
@@ -1151,6 +1235,7 @@ class ValidationMethods {
       const aNorm = lc(r.aLabel);
       const bNorm = lc(r.bLabel);
       if (aNorm === bNorm) continue;
+      if (this._areLabelsNearDuplicate(r.aLabel, r.bLabel)) continue;
       const bothValid = validLabels.has(aNorm) && validLabels.has(bNorm);
       if (!bothValid && r.scope !== 'arc') continue;
 
@@ -1194,7 +1279,7 @@ class ValidationMethods {
             seenPairs.add(pk);
             usedEndpoints.add(lc(freshAnchor.label));
             usedEndpoints.add(lc(swapPartner.label));
-            rels.push(this._deriveBondRelation(freshAnchor, swapPartner));
+            rels.push(this._deriveBondRelation(freshAnchor, swapPartner, { venue: venueHint }));
           }
         }
       }
@@ -1211,7 +1296,11 @@ class ValidationMethods {
 
     const pairs = [];
     for (let i = 0; i < frags.length; i += 1) {
-      for (let j = i + 1; j < frags.length; j += 1) pairs.push([frags[i], frags[j]]);
+      for (let j = i + 1; j < frags.length; j += 1) {
+        if (!this._areLabelsNearDuplicate(frags[i].label, frags[j].label)) {
+          pairs.push([frags[i], frags[j]]);
+        }
+      }
     }
     const pairScore = ([a, b]) => {
       const openingScore = (isOpeningFragment(a) ? 2 : 0) + (isOpeningFragment(b) ? 2 : 0);
@@ -1233,7 +1322,7 @@ class ValidationMethods {
       seenPairs.add(key);
       usedEndpoints.add(aNorm);
       usedEndpoints.add(bNorm);
-      rels.push(this._deriveBondRelation(a, b));
+      rels.push(this._deriveBondRelation(a, b, { venue: venueHint }));
       count += 1;
     }
 
@@ -1738,6 +1827,22 @@ class ValidationMethods {
     cleaned = cleaned.replace(
       new RegExp(`(^|\\n\\n)['\u2018]([^'\\n]{2,180}[.,?!])['\u2019](?=\\s+(?:he|she|they|[A-Z][a-z]+|the\\s+[a-z]+)\\s+(?:${speechVerbs})\\b|\\s*$|\\n)`, 'gm'),
       '$1"$2"',
+    );
+
+    // Repair unmistakably unquoted spoken dialogue lines at paragraph starts
+    // (e.g. "you swallowed a bad subpoena, Tully said." -> "\"You swallowed a bad subpoena,\" Tully said.").
+    cleaned = cleaned.replace(
+      new RegExp(`(^|\\n\\n)([^"\\n]{3,140}?)([,?])(\\s+(?:he|she|they|[A-Z][a-z]+|the\\s+[a-z]+)\\s+(?:${speechVerbs})\\b)`, 'gm'),
+      (full, lead, spoken, punct, tag) => {
+        const trimmed = spoken.trim();
+        // Guard against narrative clauses containing periods/narration ("Ray paused, he said" or multi-sentence)
+        if (!trimmed || /[.!;"]/.test(trimmed)) return full;
+        if (/^(?:Ray|He|She|They|Tully|Benny|Margot|Sal|The)\s+(?:walked|stepped|turned|looked|leaned|checked|stood|sat|paused|nodded|shook|pulled|pushed|reached|opened|closed|held|stared|watched|moved|heard|felt|saw|knew|found|read)\b/i.test(trimmed)) {
+          return full;
+        }
+        const capSpoken = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+        return `${lead}"${capSpoken}${punct}"${tag}`;
+      },
     );
 
     // Scrub raw metadata clue-label strings if accidentally pasted into dialogue/margin notes

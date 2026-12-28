@@ -506,6 +506,73 @@ export default function UnderMapBoard({
           ]}
           {...panResponder.panHandlers}
         >
+          {/* Layer 0: Delicate Noir Marden Cartography Compass-Rose & Survey Blueprint Underlay */}
+          <View
+            testID="board-cartography-underlay"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          >
+            <Svg width={boardSize} height={boardSize} viewBox={`0 0 ${boardSize} ${boardSize}`}>
+              <Circle
+                cx={boardSize / 2}
+                cy={boardSize / 2}
+                r={boardSize * 0.41}
+                fill="none"
+                stroke="#D4A857"
+                strokeOpacity={0.1}
+                strokeWidth={1}
+                strokeDasharray="4,5"
+              />
+              <Circle
+                cx={boardSize / 2}
+                cy={boardSize / 2}
+                r={boardSize * 0.24}
+                fill="none"
+                stroke="#A78BFA"
+                strokeOpacity={0.11}
+                strokeWidth={0.9}
+              />
+              <Line
+                x1={0}
+                y1={boardSize / 2}
+                x2={boardSize}
+                y2={boardSize / 2}
+                stroke="#D4A857"
+                strokeOpacity={0.08}
+                strokeWidth={0.8}
+              />
+              <Line
+                x1={boardSize / 2}
+                y1={0}
+                x2={boardSize / 2}
+                y2={boardSize}
+                stroke="#D4A857"
+                strokeOpacity={0.08}
+                strokeWidth={0.8}
+              />
+              <Line
+                x1={boardSize * 0.12}
+                y1={boardSize * 0.12}
+                x2={boardSize * 0.88}
+                y2={boardSize * 0.88}
+                stroke="#67E8F9"
+                strokeOpacity={0.07}
+                strokeWidth={0.75}
+                strokeDasharray="3,6"
+              />
+              <Line
+                x1={boardSize * 0.88}
+                y1={boardSize * 0.12}
+                x2={boardSize * 0.12}
+                y2={boardSize * 0.88}
+                stroke="#67E8F9"
+                strokeOpacity={0.07}
+                strokeWidth={0.75}
+                strokeDasharray="3,6"
+              />
+            </Svg>
+          </View>
+
           {/* Layer 1: Architectural Street Tiles + Interactive Cells */}
           <View style={styles.cellsLayer}>
             {cells.map((row, r) => (

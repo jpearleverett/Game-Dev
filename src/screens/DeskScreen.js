@@ -1067,6 +1067,11 @@ export default function DeskScreen({
                     <Text style={styles.dailyModifierText} numberOfLines={1}>{dailyModifier.label}</Text>
                   </View>
                 ) : null}
+                {(hasDailyStir || masteryCounts.dailyCompletedToday || effectiveDailyStreak >= 1) ? (
+                  <Text style={styles.dailyMutatorTeaser} testID="desk-daily-mutator-teaser" numberOfLines={1}>
+                    New mutator rotates daily at midnight
+                  </Text>
+                ) : null}
                 {(masteryCounts.hard > 0 || masteryCounts.pure > 0 || Math.max(masteryCounts.flawless, flawlessFromStory) > 0) ? (
                   <View style={styles.masteryPillRow} testID="desk-mastery-pills">
                     {Math.max(masteryCounts.flawless, flawlessFromStory) > 0 ? (
@@ -1080,8 +1085,11 @@ export default function DeskScreen({
                       </View>
                     ) : null}
                     {masteryCounts.hard > 0 ? (
-                      <View style={styles.masteryPill} testID="desk-hard-mastery-pill">
-                        <Text style={styles.masteryPillText}>7×7 HARD ★{masteryCounts.hard}</Text>
+                      <View style={[styles.masteryPill, styles.hardMasteryPill]} testID="desk-hard-mastery-pill">
+                        <MaterialCommunityIcons name="shield-check-outline" size={11} color={COLORS.underCyan} />
+                        <Text style={[styles.masteryPillText, styles.hardMasteryPillText]}>
+                          {`7×7 HARD · ${masteryCounts.hard}`}
+                        </Text>
                       </View>
                     ) : null}
                   </View>
@@ -1542,6 +1550,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
     color: COLORS.underCyan,
   },
+  dailyMutatorTeaser: {
+    fontFamily: FONTS.primary,
+    fontSize: 11,
+    color: COLORS.textMuted,
+    marginTop: 4,
+  },
   masteryPillRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1557,11 +1571,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(212, 168, 87, 0.52)',
   },
+  hardMasteryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(103, 232, 249, 0.12)',
+    borderColor: 'rgba(103, 232, 249, 0.42)',
+  },
   masteryPillText: {
     fontFamily: FONTS.monoBold,
     fontSize: 9,
     letterSpacing: 0.8,
     color: COLORS.amberLight,
+  },
+  hardMasteryPillText: {
+    color: COLORS.underCyan,
   },
   dockRow: {
     flexDirection: 'row',

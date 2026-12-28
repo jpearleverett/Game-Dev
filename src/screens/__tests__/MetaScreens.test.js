@@ -1516,7 +1516,9 @@ describe('Meta Screens', () => {
       expect(texts).toContain('MARDEN · 5:49 PM');
       expect(texts).toContain('GOLD ★1');
       expect(texts).toContain('PURIST ★3');
-      expect(texts).toContain('7×7 HARD ★2');
+      expect(texts).toContain('7×7 HARD · 2');
+      expect(tree.root.findByProps({ testID: 'desk-daily-mutator-teaser' })).toBeTruthy();
+      expect(texts).toContain('New mutator rotates daily at midnight');
 
       getItemSpy.mockRestore();
       act(() => tree.unmount());

@@ -333,9 +333,15 @@ describe('BranchingNarrativeReader', () => {
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
 
-    // Tappable uncollected clues hint surfaces above Choice 1 and scrolls back up on press
+    // Tappable uncollected clues hint surfaces above Choice 1 (>= 44px touch target) and scrolls back up on press
     const uncollectedBtn = tree.root.findByProps({ testID: 'uncollected-clues-hint' });
     expect(uncollectedBtn).toBeTruthy();
+    const uncollectedStyle = StyleSheet.flatten(
+      typeof uncollectedBtn.props.style === 'function'
+        ? uncollectedBtn.props.style({ pressed: false })
+        : uncollectedBtn.props.style,
+    );
+    expect(uncollectedStyle.minHeight).toBeGreaterThanOrEqual(44);
     act(() => {
       uncollectedBtn.props.onPress();
     });
@@ -443,6 +449,9 @@ describe('BranchingNarrativeReader', () => {
       firstBtn.props.onPress();
     });
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'barricade_breach');
+    // Interactive Part B Scene II 3x3 Seam Pulse mounts cleanly mid-chapter
+    expect(partBTree.root.findByProps({ testID: 'part-b-seam-check' })).toBeTruthy();
+    expect(partBTree.root.findByProps({ testID: 'part-b-seam-status' }).props.children).toBe('SCENE II · UNDER\u2011MAP SEAM PULSE');
 
     // Part B Choice 2 displays fresh Wave 7 prep badges (RELAY SURGE (+2), +1 FREEZE, +1 PURGE)
     const textsB2 = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));

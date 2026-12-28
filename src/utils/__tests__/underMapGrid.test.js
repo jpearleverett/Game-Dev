@@ -22,6 +22,7 @@ import {
   advanceRivalSurge,
   anySinglePairContainsAllBreaches,
   applyToolAt,
+  areLabelsNearDuplicate,
   buildUnderMapPuzzle,
   canEnterCell,
   cancelDraft,
@@ -43,6 +44,7 @@ import {
   getDailyDriftModifier,
   getFragmentToolGrant,
   getLockedPathAxisAt,
+  getNextRelayToolId,
   getParToolsForBoard,
   getPathAxisAt,
   getValidToolTargets,
@@ -350,15 +352,21 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       awaitingRescueDecision: false,
       rivalFrozenTurns: 0,
       usedFreezeThisTurn: false,
+      freezeCooldownLocks: 0,
       tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
     };
+    // 3. Wave 15: Signal Relay ALWAYS recharges strictly lowest tool (FREEZE 0 -> 1!) while
+    //    freezeCooldownLocks === 1 prevents back-to-back FREEZE activation on the next lock!
     const frozen = activateTool(relBase, 'freeze');
+    expect(getNextRelayToolId(frozen)).toBe('freeze');
     const afterRelay = extendDraftTo(extendDraftTo(startDraftAt(frozen, 0, 0), 0, 1), 0, 2);
-    expect(afterRelay.tools.freeze).toBe(0);
-    expect(afterRelay.tools.purge).toBe(2);
-    expect(afterRelay.relaySkippedFreezeCooldown).toBe(true);
-    expect(afterRelay.lastLockRelaySkippedFreeze).toBe(true);
-    expect(afterRelay.lastEvent?.message).toBe('Relay recharged +1 PURGE (Freeze cools down 1 lock).');
+    expect(afterRelay.tools.freeze).toBe(1);
+    expect(afterRelay.tools.purge).toBe(1);
+    expect(afterRelay.freezeCooldownLocks).toBe(1);
+    const blockedRetry = activateTool(afterRelay, 'freeze');
+    expect(blockedRetry.rivalFrozenTurns).toBe(0);
+    expect(blockedRetry.tools.freeze).toBe(1);
+    expect(blockedRetry.lastEvent?.type).toBe('tool_cooldown');
   });
 
   test('WAVE 6 PART B DISTINCT STORY EDGES: barricade_breach, fortified, stalled, and scouted apply & persist cleanly', () => {
@@ -1495,31 +1503,41 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       status: 'playing',
     };
 
-    // 1. Spend PURGE (1 -> 0) to stun Breach at (4,4) -> sets purgeStunCooldownLock: true!
+    // 1. Spend PURGE (1 -> 0) to stun Breach at (4,4) -> sets usedPurgeStunThisTurn: true!
     const stunned = applyToolAt(activateTool(base, 'purge'), 4, 4);
     expect(stunned.tools.purge).toBe(0);
     expect(stunned.stunnedBreaches['4,4']).toBe(1);
     expect(stunned.usedPurgeStunThisTurn).toBe(true);
-    expect(stunned.purgeStunCooldownLock).toBe(true);
 
-    // Persists purgeStunCooldownLock across reload!
+    // Persists usedPurgeStunThisTurn across reload!
     const restoredStunned = restorePuzzleState(JSON.stringify(serializePuzzleState(stunned)));
     expect(restoredStunned.usedPurgeStunThisTurn).toBe(true);
-    expect(restoredStunned.purgeStunCooldownLock).toBe(true);
 
-    // 2. Lock Pair A across Relay (0,1) on the EXACT SAME TURN:
-    //    PURGE MUST stay 0 (self-refund blocked!), BRIDGE increments 2 -> 3 instead, cooldown resets!
+    // 2. Lock Pair A across Relay (0,1):
+    //    Signal Relay ALWAYS recharges strictly lowest tool (PURGE 0 -> 1!), AND purgeStunCooldownLocks
+    //    becomes 1 for Lock #2 so Breach (4,4) CANNOT be stunned back-to-back (while ink/landmarks stay purgable)!
     const afterLock1 = extendDraftTo(extendDraftTo(startDraftAt(restoredStunned, 0, 0), 0, 1), 0, 2);
-    expect(afterLock1.tools.purge).toBe(0);
-    expect(afterLock1.tools.bridge).toBe(3);
-    expect(afterLock1.relaySkippedPurgeCooldown).toBe(true);
-    expect(afterLock1.usedPurgeStunThisTurn).toBe(false);
-    expect(afterLock1.purgeStunCooldownLock).toBe(false);
-    expect(afterLock1.lastEvent?.message).toMatch(/Purge stun cools down 1 lock/i);
+    expect(afterLock1.tools.purge).toBe(1);
+    expect(afterLock1.purgeStunCooldownLocks).toBe(1);
+    expect(afterLock1.purgeStunCooldownLock).toBe(1);
+    expect(getValidToolTargets(afterLock1, 'purge').has('4,4')).toBe(false);
+    // Persists purgeStunCooldownLocks === 1 across reload!
+    const restoredCd = restorePuzzleState(JSON.stringify(serializePuzzleState(afterLock1)));
+    expect(restoredCd.purgeStunCooldownLocks).toBe(1);
+    expect(getValidToolTargets(restoredCd, 'purge').has('4,4')).toBe(false);
 
-    // 3. On the NEXT lock (cooldown expired!), crossing Relay (2,1) recharges PURGE normally (0 -> 1)!
-    const afterLock2 = extendDraftTo(extendDraftTo(startDraftAt(afterLock1, 2, 0), 2, 1), 2, 2);
-    expect(afterLock2.tools.purge).toBe(1);
+    // 3. Even during breach-stun cooldown, PURGE STILL targets regular crimson ink tiles & rescued landmarks!
+    const withInk = {
+      ...restoredCd,
+      cells: restoredCd.cells.map((row, ri) => row.map((cell, ci) => (ri === 3 && ci === 3 ? CELL.CRIMSON : cell))),
+    };
+    expect(getValidToolTargets(withInk, 'purge').has('3,3')).toBe(true);
+    expect(getValidToolTargets(withInk, 'purge').has('4,4')).toBe(false);
+
+    // 4. After Lock #2 finishes, purgeStunCooldownLocks decrements 1 -> 0!
+    const afterLock2 = extendDraftTo(extendDraftTo(startDraftAt(restoredCd, 2, 0), 2, 1), 2, 2);
+    expect(afterLock2.purgeStunCooldownLocks).toBe(0);
+    expect(afterLock2.purgeStunCooldownLock).toBe(0);
   });
 
   test('WAVE 11 +2 CLEAR RELAY GROUPING, MULTI-BREACH tilesPerLock & EXPANDED DAILY_MODIFIERS', () => {
@@ -1919,7 +1937,160 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       bannedPatterns.forEach((re) => expect(p.revelation).not.toMatch(re));
     });
   });
+
+  test('WAVE 15 SIGNAL RELAY ALWAYS RECHARGES LOWEST TOOL (getNextRelayToolId) + 1-LOCK FREEZE COOLDOWN CYCLE (R2 S90)', () => {
+    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+    cells[0][1] = CELL.RELAY;
+    cells[4][4] = CELL.BREACH;
+
+    const base = {
+      seed: 'w15_freeze_cd_cycle',
+      mode: 'daily',
+      difficulty: 'hard',
+      size: 5,
+      surgeSteps: 2,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 0, c: 2 }, aLabel: 'A1', bLabel: 'A2', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 1, c: 0 }, b: { r: 1, c: 2 }, aLabel: 'B1', bLabel: 'B2', solutionRoute: [] },
+        { pairId: 'p3', glyph: 'C', a: { r: 2, c: 0 }, b: { r: 2, c: 2 }, aLabel: 'C1', bLabel: 'C2', solutionRoute: [] },
+      ],
+      breaches: [{ r: 4, c: 4 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      freezeCooldownLocks: 0,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLocks: 0,
+      purgeStunCooldownLock: 0,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // 1. Cast FREEZE (1 -> 0): getNextRelayToolId immediately previews 'freeze'!
+    const s1 = activateTool(base, 'freeze');
+    expect(s1.tools.freeze).toBe(0);
+    expect(getNextRelayToolId(s1)).toBe('freeze');
+
+    // 2. Lock Pair A across Relay (0,1): Signal Relay recharges FREEZE (0 -> 1), NOT PURGE (1 -> 2)!
+    //    AND freezeCooldownLocks === 1 blocks immediate re-cast on Lock #2!
+    const afterLock1 = extendDraftTo(extendDraftTo(startDraftAt(s1, 0, 0), 0, 1), 0, 2);
+    expect(afterLock1.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
+    expect(afterLock1.freezeCooldownLocks).toBe(1);
+    const blocked = activateTool(afterLock1, 'freeze');
+    expect(blocked.lastEvent?.type).toBe('tool_cooldown');
+    expect(blocked.tools.freeze).toBe(1);
+
+    // Persists freezeCooldownLocks === 1 cleanly through serialization/reload!
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(afterLock1)));
+    expect(restored.freezeCooldownLocks).toBe(1);
+
+    // 3. Lock Pair B (Lock #2): freezeCooldownLocks decrements 1 -> 0 -> FREEZE is ready on Lock #3!
+    const afterLock2 = extendDraftTo(extendDraftTo(startDraftAt(restored, 1, 0), 1, 1), 1, 2);
+    expect(afterLock2.freezeCooldownLocks).toBe(0);
+    const recast = activateTool(afterLock2, 'freeze');
+    expect(recast.rivalFrozenTurns).toBe(1);
+    expect(recast.tools.freeze).toBe(0);
+  });
+
+  test('WAVE 15 SEMANTIC NEAR-DUPLICATE PAIR GUARD (R1 S89), DEEP CROSSING NIGHT (R2 S82) & POST-PURGE step1ClaimsLandmark (R2 S36)', () => {
+    // 1. areLabelsNearDuplicate catches near-duplicate phrasings without false-positiving distinct clues!
+    expect(areLabelsNearDuplicate('Thirteen counted steps', 'Thirteenth Stair Count')).toBe(true);
+    expect(areLabelsNearDuplicate('Thirteen Steps', 'Thirteenth Riser')).toBe(true);
+    expect(areLabelsNearDuplicate('Cold Wax Seal', 'Silver Ledger Ink')).toBe(false);
+    expect(areLabelsNearDuplicate('Sheet Nineteen', 'Razor-Cut Spine')).toBe(false);
+
+    // selectBoardPairs refuses near-duplicate authored relations AND refuses pairing near-duplicate fragments!
+    const dupMap = {
+      fragments: [
+        { id: 'f1', label: 'Thirteen counted steps', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B', detail: 'Counted going down.' },
+        { id: 'f2', label: 'Thirteenth Stair Count', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B', detail: 'Notched on the rail.' },
+        { id: 'f3', label: 'Cold Brass Latch', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B', detail: 'Freezes to the touch.' },
+        { id: 'f4', label: 'Wet Harbor Fog', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B', detail: 'Seeps through brick.' },
+      ],
+      relations: [
+        { id: 'r_dup', a: 'f1', b: 'f2', caseNumber: '001B', revelation: 'Self-echo should be rejected.' },
+      ],
+      connections: [],
+    };
+    const picked = selectBoardPairs(dupMap, { targetPairs: 3, mode: 'story', caseNumber: '001B', seed: 'w15_dup' });
+    picked.forEach((pair) => {
+      expect(areLabelsNearDuplicate(pair.aLabel, pair.bLabel)).toBe(false);
+    });
+
+    // 2. CROSSING NIGHT produces deep interleaved BRIDGE crossing shortcuts (>= 4 tiles saved!) across seeds!
+    const dates = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'];
+    const crossingDate = dates.find((d) => getDailyDriftModifier(d).id === 'crossing_night');
+    expect(crossingDate).toBeTruthy();
+    const map = makeRichMap();
+    let crossingHits = 0;
+    for (let s = 0; s < 10; s += 1) {
+      const p = buildUnderMapPuzzle({ map, mode: 'daily', caseNumber: crossingDate, difficulty: 'standard', seedSalt: s });
+      expect(p.dailyModifier).toBe('crossing_night');
+      expect(p.tools.bridge).toBeGreaterThanOrEqual(2);
+      if (p.hasCrossingOpportunity) crossingHits += 1;
+    }
+    expect(crossingHits).toBeGreaterThanOrEqual(8);
+
+    // 3. Post-PURGE Step-1 Landmark Claim Clarity (`step1ClaimsLandmark: true` & `endsOnLandmarkClaim: true`)
+    const pCells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+    pCells[0][0] = CELL.BREACH;
+    pCells[0][1] = CELL.CRIMSON;
+    pCells[0][2] = CELL.CRIMSON; // Claimed landmark at (0,2), directly adjacent to Crimson at (0,1)!
+    const claimedState = {
+      seed: 'w15_post_purge_step1',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 5,
+      surgeSteps: 2,
+      cells: pCells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 2 }, b: { r: 2, c: 2 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 4, c: 0 }, b: { r: 4, c: 4 }, aLabel: 'Dock', bLabel: 'Pier', solutionRoute: [] },
+      ],
+      breaches: [{ r: 0, c: 0 }],
+      lockedPaths: {},
+      claimedByRival: { p1: true },
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      freezeCooldownLocks: 0,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLocks: 0,
+      purgeStunCooldownLock: 0,
+      turnsTaken: 1,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+    const rescued = applyToolAt(activateTool(claimedState, 'purge'), 0, 2);
+    expect(rescued.telegraph.steps).toHaveLength(1);
+    expect(rescued.telegraph.steps[0].willClaimPairId).toBe('p1');
+    expect(rescued.telegraph.step1ClaimsLandmark).toBe(true);
+    expect(rescued.telegraph.breachTelegraphs[0].endsOnLandmarkClaim).toBe(true);
+  });
 });
+
 
 
 

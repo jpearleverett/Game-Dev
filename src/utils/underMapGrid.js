@@ -1525,6 +1525,91 @@ export function formatDriftRevelation(aLabel, bLabel, seed = '', aKind = null, b
   return pool[idx](first, second);
 }
 
+const LABEL_STOP_WORDS = new Set([
+  'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'by', 'with',
+  'from', 'and', 'or', 'that', 'this', 'its', 'his', 'her', 'their', 'was', 'is', 'are',
+]);
+
+const LABEL_NUMERAL_MAP = {
+  one: '1', first: '1', '1st': '1',
+  two: '2', second: '2', '2nd': '2',
+  three: '3', third: '3', '3rd': '3',
+  four: '4', fourth: '4', '4th': '4',
+  five: '5', fifth: '5', '5th': '5',
+  six: '6', sixth: '6', '6th': '6',
+  seven: '7', seventh: '7', '7th': '7',
+  eight: '8', eighth: '8', '8th': '8',
+  nine: '9', ninth: '9', '9th': '9',
+  ten: '10', tenth: '10', '10th': '10',
+  eleven: '11', eleventh: '11', '11th': '11',
+  twelve: '12', twelfth: '12', '12th': '12',
+  thirteen: '13', thirteenth: '13', '13th': '13',
+  fourteen: '14', fourteenth: '14', '14th': '14',
+  fifteen: '15', fifteenth: '15', '15th': '15',
+  sixteen: '16', sixteenth: '16', '16th': '16',
+  seventeen: '17', seventeenth: '17', '17th': '17',
+  eighteen: '18', eighteenth: '18', '18th': '18',
+  nineteen: '19', nineteenth: '19', '19th': '19',
+  twenty: '20', twentieth: '20', '20th': '20',
+};
+
+const LABEL_SYNONYM_STEMS = {
+  stair: 'step', stairs: 'step', stairway: 'step', stairwell: 'step',
+  step: 'step', steps: 'step', riser: 'step', risers: 'step', tread: 'step', treads: 'step',
+  ink: 'ink', inkless: 'ink', inked: 'ink',
+  seal: 'seal', sealed: 'seal', unsealed: 'seal', wax: 'seal',
+  ledger: 'ledger', ledgers: 'ledger', filing: 'ledger', filings: 'ledger', record: 'ledger', records: 'ledger',
+  door: 'door', doorway: 'door', threshold: 'door',
+  clock: 'clock', pendulum: 'clock', chime: 'clock',
+  note: 'note', notes: 'note', letter: 'note', letters: 'note', slip: 'note', slips: 'note',
+};
+
+function stemLabelToken(rawToken) {
+  const clean = String(rawToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!clean || LABEL_STOP_WORDS.has(clean)) return '';
+  if (LABEL_NUMERAL_MAP[clean]) return LABEL_NUMERAL_MAP[clean];
+  if (LABEL_SYNONYM_STEMS[clean]) return LABEL_SYNONYM_STEMS[clean];
+  let w = clean;
+  if (w.length >= 5) {
+    w = w.replace(/(ing|ed|es|er|ly|th)$/i, '');
+  } else if (w.length >= 4 && w.endsWith('s')) {
+    w = w.slice(0, -1);
+  }
+  return LABEL_NUMERAL_MAP[w] || LABEL_SYNONYM_STEMS[w] || w;
+}
+
+/**
+ * Return true when two clue labels are near-duplicate phrasings of the same observation
+ * (e.g. "Thirteen counted steps" vs "Thirteenth Stair Count"):
+ *  - >= 50% content-word stem overlap, OR
+ *  - matching key numeral + at least one shared content noun/stem.
+ */
+export function areLabelsNearDuplicate(a, b) {
+  const na = String(a || '').trim().toLowerCase();
+  const nb = String(b || '').trim().toLowerCase();
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if ((na.length >= 6 && nb.includes(na)) || (nb.length >= 6 && na.includes(nb))) return true;
+
+  const stemsA = new Set(na.split(/[\s\-/,.:;'"’]+/).map(stemLabelToken).filter(Boolean));
+  const stemsB = new Set(nb.split(/[\s\-/,.:;'"’]+/).map(stemLabelToken).filter(Boolean));
+  if (stemsA.size === 0 || stemsB.size === 0) return false;
+
+  let shared = 0;
+  let sharedNumeral = false;
+  let sharedNonNumeral = false;
+  for (const s of stemsA) {
+    if (stemsB.has(s)) {
+      shared += 1;
+      if (/^\d+$/.test(s)) sharedNumeral = true;
+      else sharedNonNumeral = true;
+    }
+  }
+  if (sharedNumeral && sharedNonNumeral) return true;
+  const minSize = Math.min(stemsA.size, stemsB.size);
+  return minSize > 0 && (shared / minSize) >= 0.5;
+}
+
 /**
  * Pick which truth pairs appear on this board:
  *  - Daily & Practice modes draw EXCLUSIVELY from curated 36-pair `PRACTICE_PAIRS`
@@ -1533,8 +1618,8 @@ export function formatDriftRevelation(aLabel, bLabel, seed = '', aKind = null, b
  *    NEVER repeats a single landmark or truth back-to-back!
  *  - Story mode prioritizes unmapped / foil-claimed authored `map.relations` whose BOTH
  *    endpoints exist in the player's collected `map.fragments` (current `caseNumber` first),
- *    strictly enforcing ZERO duplicate landmark labels, and supplementing ONLY from
- *    Case-001-authentic `CASE_001_STORY_FALLBACK_PAIRS` before ever touching `PRACTICE_PAIRS`!
+ *    strictly enforcing ZERO duplicate or near-duplicate landmark labels, and supplementing
+ *    ONLY from Case-001-authentic `CASE_001_STORY_FALLBACK_PAIRS` before ever touching `PRACTICE_PAIRS`!
  */
 export function selectBoardPairs(map, {
   targetPairs = 3,
@@ -1610,7 +1695,14 @@ export function selectBoardPairs(map, {
       if (!existing || existing.foilClaimed || existing.unresolvedReading) {
         const fa = fragById.get(rel.a);
         const fb = fragById.get(rel.b);
-        if (fa && fb && normLabel(fa.label) && normLabel(fb.label) && normLabel(fa.label) !== normLabel(fb.label)) {
+        if (
+          fa
+          && fb
+          && normLabel(fa.label)
+          && normLabel(fb.label)
+          && normLabel(fa.label) !== normLabel(fb.label)
+          && !areLabelsNearDuplicate(fa.label, fb.label)
+        ) {
           const relCaseMatch = Boolean(
             targetCaseKey && (
               normalizeCaseKey(rel.caseNumber) === targetCaseKey
@@ -1659,6 +1751,7 @@ export function selectBoardPairs(map, {
         const la = normLabel(cand.aLabel);
         const lb = normLabel(cand.bLabel);
         if (usedLabels.has(la) || usedLabels.has(lb)) continue;
+        if (areLabelsNearDuplicate(cand.aLabel, cand.bLabel)) continue;
         usedLabels.add(la);
         usedLabels.add(lb);
         const { _isCurrentCase, _order, ...clean } = cand;
@@ -1669,8 +1762,8 @@ export function selectBoardPairs(map, {
     // Tier 1a: Current-chapter authored relations first!
     takeFromCandidates(primaryRelations);
 
-    // Tier 1b (Part B / Part C / Story): pair ANY 2 unpaired CURRENT-CHAPTER fragments using
-    // scene-grounded noir revelations BEFORE touching older leftovers or static Case 001 fallbacks!
+    // Tier 1b (Part B / Part C / Story): pair ANY 2 unpaired, non-near-duplicate CURRENT-CHAPTER
+    // fragments using scene-grounded noir revelations BEFORE touching older leftovers or fallbacks!
     if (picked.length < targetPairs && targetCaseKey) {
       const usedTruths = new Set(picked.map((p) => p.revelation));
       const unpairedCaseFrags = [];
@@ -1684,7 +1777,9 @@ export function selectBoardPairs(map, {
       }
       while (picked.length < targetPairs && unpairedCaseFrags.length >= 2) {
         const fa = unpairedCaseFrags.shift();
-        const fb = unpairedCaseFrags.shift();
+        const partnerIdx = unpairedCaseFrags.findIndex((cand) => !areLabelsNearDuplicate(fa.label, cand.label));
+        if (partnerIdx === -1) continue;
+        const [fb] = unpairedCaseFrags.splice(partnerIdx, 1);
         usedLabels.add(normLabel(fa.label));
         usedLabels.add(normLabel(fb.label));
         const revelation = formatStoryPairRevelation(
@@ -1839,14 +1934,16 @@ function evaluateBridgeCrossingMetrics(routes) {
  *    across Pair 0's interior — 100% 0-tool solvable via the wrap, while 1 BRIDGE cuts a
  *    dramatic 3-tile direct overpass saving 4-6 tiles!
  */
-function buildInterleavedCrossingPair(size, rng) {
+function buildInterleavedCrossingPair(size, rng, crossingWeight = 1) {
   if (size < 6) return null;
   const horizontal = rng() < 0.5;
   const midChoices = [];
   for (let m = 1; m <= size - 2; m += 1) midChoices.push(m);
   const mid = midChoices[Math.floor(rng() * midChoices.length)];
   const wrapFar = rng() < 0.5;
-  const corridorLen = 4;
+  // On CROSSING NIGHT (`crossingWeight >= 2`), build a bold 5-tile wall forcing a deep 9-11 tile
+  // wrap-around vs a crisp 3-tile BRIDGE overpass (6-8 tiles saved!)
+  const corridorLen = crossingWeight >= 2 ? Math.min(size - 1, 5) : 4;
 
   let p0;
   let p1;
@@ -1856,7 +1953,7 @@ function buildInterleavedCrossingPair(size, rng) {
     for (let s = 0; s <= size - (corridorLen + 1); s += 1) startChoices.push(s);
     const s = startChoices[Math.floor(rng() * startChoices.length)];
     const wrapIdx = s + corridorLen;
-    const anchorOffset = rng() < 0.65 ? 1 : 2;
+    const anchorOffset = crossingWeight >= 2 ? 1 : (rng() < 0.65 ? 1 : 2);
     const anchorIdx = s + anchorOffset;
     p0 = [];
     for (let k = 0; k < corridorLen; k += 1) {
@@ -1875,7 +1972,7 @@ function buildInterleavedCrossingPair(size, rng) {
     for (let s = 1; s <= size - corridorLen; s += 1) startChoices.push(s);
     const s = startChoices[Math.floor(rng() * startChoices.length)];
     const wrapIdx = s - 1;
-    const anchorOffset = rng() < 0.65 ? 2 : 1;
+    const anchorOffset = crossingWeight >= 2 ? Math.max(1, corridorLen - 2) : (rng() < 0.65 ? 2 : 1);
     const anchorIdx = s + anchorOffset;
     p0 = [];
     for (let k = 0; k < corridorLen; k += 1) {
@@ -1934,7 +2031,7 @@ function carveDisjointRoutes(
   }
 
   const seededCrossingAttempts = (preferCrossing && size >= 6 && pairCount >= 2)
-    ? (crossingWeight >= 2 ? 44 : 28)
+    ? (crossingWeight >= 2 ? 56 : 28)
     : 0;
 
   for (let attempt = 0; attempt < 96; attempt += 1) {
@@ -1944,7 +2041,7 @@ function carveDisjointRoutes(
 
     let startPairIdx = 0;
     if (attempt < seededCrossingAttempts) {
-      const seedPair = buildInterleavedCrossingPair(size, rng);
+      const seedPair = buildInterleavedCrossingPair(size, rng, crossingWeight);
       if (seedPair) {
         for (const rt of seedPair) {
           rt.path.forEach((cell) => used.add(cellKey(cell.r, cell.c)));
@@ -2304,6 +2401,7 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
       nextClaimTiles: [],
+      step1ClaimsLandmark: false,
       totalBreachCount,
       blockedBreachCount: 0,
       activeBreachCount: 0,
@@ -2350,6 +2448,7 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
       nextClaimTiles: [],
+      step1ClaimsLandmark: false,
       totalBreachCount,
       blockedBreachCount: blockedWhileFrozen,
       activeBreachCount: 0,
@@ -2592,6 +2691,7 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: claimed.ids,
       threatenedPairGlyphs: claimed.glyphs,
       nextClaimTiles: stepKeys,
+      step1ClaimsLandmark: Boolean(steps[0]?.willClaimPairId),
       distanceToAnchor: fullPath.length,
       totalBreachCount: 1,
       blockedBreachCount: 0,
@@ -2635,6 +2735,7 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
       nextClaimTiles: [],
+      step1ClaimsLandmark: false,
       totalBreachCount,
       blockedBreachCount,
       activeBreachCount: 0,
@@ -2645,6 +2746,7 @@ export function computeRivalTelegraph(state) {
   // Dedupe allSteps by target cellKey across ALL active unfrozen breaches, preserving lowest step order (1 beats 2)
   const stepByKey = new Map();
   for (const bt of activeTelegraphs) {
+    bt.endsOnLandmarkClaim = Boolean(bt.steps.some((st) => Boolean(st.willClaimPairId)));
     for (const step of bt.steps) {
       const existing = stepByKey.get(step.key);
       if (!existing || step.order < existing.order) {
@@ -2660,6 +2762,7 @@ export function computeRivalTelegraph(state) {
   const activeBreachCount = activeTelegraphs.length;
   const tilesPerLock = activeBreachCount * surgeSteps;
   const nextClaimTiles = allSteps.map((s) => s.key);
+  const step1ClaimsLandmark = activeTelegraphs.some((bt) => Boolean(bt.steps[0]?.willClaimPairId));
 
   const primary = activeTelegraphs[0];
   return {
@@ -2671,6 +2774,7 @@ export function computeRivalTelegraph(state) {
     breachTelegraphs,
     targetKeys: nextClaimTiles,
     nextClaimTiles,
+    step1ClaimsLandmark,
     dangerLandmarkKeys,
     threatenedPairId: claimed.ids[0] || primary.targetPairId,
     threatenedPairIds: claimed.ids,
@@ -2688,7 +2792,7 @@ export function computeRivalTelegraph(state) {
  * `state.draft.path.length >= 2`, simulates locking `state.draft.pairId` along
  * `state.draft.path` and runs `computeRivalTelegraph` on that hypothetical board.
  *
- * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, projectedThawSteps, nextClaimTiles, totalBreachCount, blockedBreachCount, activeBreachCount, tilesPerLock, ...telegraph }`.
+ * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, projectedThawSteps, nextClaimTiles, step1ClaimsLandmark, totalBreachCount, blockedBreachCount, activeBreachCount, tilesPerLock, ...telegraph }`.
  */
 export function computeDraftPreviewTelegraph(state) {
   const baseTelegraph = state?.telegraph || (state ? computeRivalTelegraph(state) : {
@@ -2700,6 +2804,7 @@ export function computeDraftPreviewTelegraph(state) {
     breachTelegraphs: [],
     targetKeys: [],
     nextClaimTiles: [],
+    step1ClaimsLandmark: false,
     dangerLandmarkKeys: [],
     threatenedPairId: null,
     threatenedPairIds: [],
@@ -3418,25 +3523,35 @@ export function buildUnderMapPuzzle({
       breaches,
       barricadeWalls,
       hasCrossingOpportunity,
+      crossingMaxSavings: crossingMetrics.maxSavings || 0,
       wellSeparated,
       turn1AllContained,
     };
   };
 
-  // On 6x6 and 7x7 boards, retry deterministic sub-seeds (up to 10 attempts) so every generated
-  // board enforces dual-breach quadrant/half separation AND zero Turn-1 single-pair full containment!
-  const maxLayoutAttempts = (!useSignature001A && spec.size >= 6) ? 10 : 1;
+  // On 6x6 and 7x7 boards, retry deterministic sub-seeds so every generated board enforces:
+  //  - dual-breach quadrant/half separation
+  //  - zero Turn-1 single-pair full containment
+  //  - on CROSSING NIGHT (`extraCrossings === true`), a genuine high-value interleaved BRIDGE shortcut (`maxSavings >= 4`)!
+  const requireStrongCrossing = Boolean(dailyMod?.extraCrossings || dailyModifier === 'crossing_night');
+  const maxLayoutAttempts = (!useSignature001A && spec.size >= 6)
+    ? (requireStrongCrossing ? 14 : 10)
+    : 1;
   let chosenLayout = null;
   let bestLayoutScore = -Infinity;
   for (let attempt = 0; attempt < maxLayoutAttempts; attempt += 1) {
     const attemptRng = attempt === 0 ? rng : createRng(`${seed}_topo_${attempt}`);
     const layout = assembleBoardLayout(attemptRng);
-    if (layout.wellSeparated && !layout.turn1AllContained) {
+    const crossingSatisfied = !requireStrongCrossing
+      || (layout.hasCrossingOpportunity && (layout.crossingMaxSavings || 0) >= 4);
+    if (layout.wellSeparated && !layout.turn1AllContained && crossingSatisfied) {
       chosenLayout = layout;
       break;
     }
-    const layoutScore = (layout.wellSeparated ? 100 : 0) + (!layout.turn1AllContained ? 200 : 0)
-      + (layout.hasCrossingOpportunity ? 20 : 0);
+    const layoutScore = (layout.wellSeparated ? 100 : 0)
+      + (!layout.turn1AllContained ? 200 : 0)
+      + (requireStrongCrossing ? (layout.crossingMaxSavings || 0) * 28 : 0)
+      + (layout.hasCrossingOpportunity ? (requireStrongCrossing ? 90 : 20) : 0);
     if (layoutScore > bestLayoutScore) {
       bestLayoutScore = layoutScore;
       chosenLayout = layout;
@@ -3553,8 +3668,10 @@ export function buildUnderMapPuzzle({
     tools,
     rivalFrozenTurns: initialFrozenTurns,
     usedFreezeThisTurn: false,
+    freezeCooldownLocks: 0,
     usedPurgeStunThisTurn: false,
-    purgeStunCooldownLock: false,
+    purgeStunCooldownLocks: 0,
+    purgeStunCooldownLock: 0,
     turnsTaken: 0,
     toolsUsed: 0,
     undosUsed: 0,
@@ -3831,8 +3948,10 @@ function captureUndoSnapshot(state) {
     },
     rivalFrozenTurns: state.rivalFrozenTurns || 0,
     usedFreezeThisTurn: Boolean(state.usedFreezeThisTurn),
-    usedPurgeStunThisTurn: Boolean(state.usedPurgeStunThisTurn || state.purgeStunCooldownLock),
-    purgeStunCooldownLock: Boolean(state.purgeStunCooldownLock || state.usedPurgeStunThisTurn),
+    freezeCooldownLocks: Math.max(0, Math.floor(Number(state.freezeCooldownLocks) || 0)),
+    usedPurgeStunThisTurn: Boolean(state.usedPurgeStunThisTurn),
+    purgeStunCooldownLocks: Math.max(0, Math.floor(Number(state.purgeStunCooldownLocks ?? state.purgeStunCooldownLock) || 0)),
+    purgeStunCooldownLock: Math.max(0, Math.floor(Number(state.purgeStunCooldownLocks ?? state.purgeStunCooldownLock) || 0)),
     everClaimedLandmark: Boolean(state.everClaimedLandmark),
     turnsTaken: state.turnsTaken || 0,
     toolsUsed: state.toolsUsed || 0,
@@ -3875,8 +3994,10 @@ export function undoLastMove(state) {
     tools: { ...(prev.tools || {}) },
     rivalFrozenTurns: prev.rivalFrozenTurns || 0,
     usedFreezeThisTurn: Boolean(prev.usedFreezeThisTurn),
-    usedPurgeStunThisTurn: Boolean(prev.usedPurgeStunThisTurn || prev.purgeStunCooldownLock),
-    purgeStunCooldownLock: Boolean(prev.purgeStunCooldownLock || prev.usedPurgeStunThisTurn),
+    freezeCooldownLocks: Math.max(0, Math.floor(Number(prev.freezeCooldownLocks) || 0)),
+    usedPurgeStunThisTurn: Boolean(prev.usedPurgeStunThisTurn),
+    purgeStunCooldownLocks: Math.max(0, Math.floor(Number(prev.purgeStunCooldownLocks ?? prev.purgeStunCooldownLock) || 0)),
+    purgeStunCooldownLock: Math.max(0, Math.floor(Number(prev.purgeStunCooldownLocks ?? prev.purgeStunCooldownLock) || 0)),
     everClaimedLandmark: Boolean(prev.everClaimedLandmark),
     turnsTaken: prev.turnsTaken || 0,
     toolsUsed: prev.toolsUsed || 0,
@@ -4071,9 +4192,33 @@ function formatRelayAwardedLabel(rechargedToolIds) {
   return parts.join(' & ');
 }
 
+const RELAY_PRIORITY_ORDER = ['purge', 'bridge', 'freeze', 'clear'];
+
+/**
+ * Return the exact tool ID that a Signal Relay will recharge next on `state`
+ * (strictly the lowest-charged tool < STORY_TOOL_MAX_CAP, breaking ties by
+ * `['purge', 'bridge', 'freeze', 'clear']`), or `null` if all 4 tools are maxed.
+ */
+export function getNextRelayToolId(state) {
+  const tools = state?.tools;
+  if (!tools || typeof tools !== 'object') return null;
+  const eligible = RELAY_PRIORITY_ORDER.filter(
+    (id) => (Number(tools[id]) || 0) < STORY_TOOL_MAX_CAP,
+  );
+  if (eligible.length === 0) return null;
+  return eligible.reduce(
+    (best, id) => ((Number(tools[id]) || 0) < (Number(tools[best]) || 0) ? id : best),
+    eligible[0],
+  );
+}
+
 /**
  * Lock a completed circuit, push an undo snapshot, check Relay bonuses, then execute
  * Crimson Drift's telegraphed surge via `advanceRivalSurge`!
+ *
+ * Signal Relays ALWAYS recharge the strictly lowest tool (including FREEZE 0 -> 1 and
+ * PURGE 0 -> 1!). Anti-spam balance lives cleanly on 1-lock activation cooldowns
+ * (`freezeCooldownLocks` after casting FREEZE, `purgeStunCooldownLocks` after stunning a breach).
  */
 function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   const nextUndoStack = pushUndoSnapshot(state);
@@ -4084,38 +4229,17 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   const nextClaimedRelays = { ...state.claimedRelays };
   const nextTools = { ...state.tools };
   const rechargedToolIds = [];
-  let relaySkippedFreezeCooldown = false;
-  let relaySkippedPurgeCooldown = false;
-  const excludeFreeze = Boolean(state.usedFreezeThisTurn);
-  const excludePurge = Boolean(state.usedPurgeStunThisTurn || state.purgeStunCooldownLock);
   const chargesPerRelay = (
     state.storyPrep === 'relay_surge' || state.dailyModifier === 'relay_surge'
   ) ? 2 : 1;
 
-  // Check if the locked route passed through any unclaimed Signal Relay!
-  // Patch BOTH FREEZE and PURGE breach-stun + Signal Relay same-turn self-refund loopholes:
-  // exclude 'freeze' if FREEZE was activated this turn, and exclude 'purge' if PURGE stunned
-  // a Crimson Breach on this turn!
   for (const pt of completedPath) {
     const k = cellKey(pt.r, pt.c);
     if (state.cells[pt.r][pt.c] === CELL.RELAY && !nextClaimedRelays[k]) {
       nextClaimedRelays[k] = pair.pairId;
-      if (excludeFreeze && (nextTools.freeze || 0) < STORY_TOOL_MAX_CAP) {
-        relaySkippedFreezeCooldown = true;
-      }
-      if (excludePurge && (nextTools.purge || 0) < STORY_TOOL_MAX_CAP) {
-        relaySkippedPurgeCooldown = true;
-      }
-      const relayOrder = ['purge', 'bridge', 'freeze', 'clear'].filter(
-        (id) => !(id === 'freeze' && excludeFreeze) && !(id === 'purge' && excludePurge),
-      );
       for (let chargeIdx = 0; chargeIdx < chargesPerRelay; chargeIdx += 1) {
-        const eligible = relayOrder.filter((id) => (nextTools[id] || 0) < STORY_TOOL_MAX_CAP);
-        if (eligible.length === 0) break;
-        const pick = eligible.reduce(
-          (best, id) => ((nextTools[id] || 0) < (nextTools[best] || 0) ? id : best),
-          eligible[0],
-        );
+        const pick = getNextRelayToolId({ tools: nextTools });
+        if (!pick) break;
         nextTools[pick] = Math.min(STORY_TOOL_MAX_CAP, (nextTools[pick] || 0) + 1);
         rechargedToolIds.push(pick);
       }
@@ -4123,21 +4247,17 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   }
 
   const relayAwarded = formatRelayAwardedLabel(rechargedToolIds);
-  const cooldownNote = relaySkippedFreezeCooldown && relaySkippedPurgeCooldown
-    ? 'Freeze & Purge cool down 1 lock'
-    : relaySkippedFreezeCooldown
-      ? 'Freeze cools down 1 lock'
-      : relaySkippedPurgeCooldown
-        ? 'Purge stun cools down 1 lock'
-        : null;
+  const lockMessage = relayAwarded
+    ? `Circuit locked · Relay charged ${relayAwarded}!`
+    : 'Circuit locked · Truth surfaced.';
 
-  const lockMessage = cooldownNote
-    ? (relayAwarded
-      ? `Relay recharged ${relayAwarded} (${cooldownNote}).`
-      : `Circuit locked · Relay held (${cooldownNote}).`)
-    : (relayAwarded
-      ? `Circuit locked · Relay charged ${relayAwarded}!`
-      : 'Circuit locked · Truth surfaced.');
+  // 1-lock activation cooldown progression:
+  //  - Casting FREEZE on Lock N sets `freezeCooldownLocks = 1` for Lock N+1, then clears to 0 on Lock N+2.
+  //  - Stunning a breach with PURGE on Lock N sets `purgeStunCooldownLocks = 1` for Lock N+1, then clears to 0 on Lock N+2.
+  const prevFreezeCd = Math.max(0, Math.floor(Number(state.freezeCooldownLocks) || 0));
+  const prevPurgeCd = Math.max(0, Math.floor(Number(state.purgeStunCooldownLocks ?? state.purgeStunCooldownLock) || 0));
+  const nextFreezeCooldownLocks = state.usedFreezeThisTurn ? 1 : Math.max(0, prevFreezeCd - 1);
+  const nextPurgeStunCooldownLocks = state.usedPurgeStunThisTurn ? 1 : Math.max(0, prevPurgeCd - 1);
 
   const nextState = {
     ...state,
@@ -4147,12 +4267,14 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     undoStack: nextUndoStack,
     canUndo: nextUndoStack.length > 0,
     usedFreezeThisTurn: false,
+    freezeCooldownLocks: nextFreezeCooldownLocks,
     usedPurgeStunThisTurn: false,
-    purgeStunCooldownLock: false,
-    relaySkippedFreezeCooldown,
-    lastLockRelaySkippedFreeze: relaySkippedFreezeCooldown,
-    relaySkippedPurgeCooldown,
-    lastLockRelaySkippedPurge: relaySkippedPurgeCooldown,
+    purgeStunCooldownLocks: nextPurgeStunCooldownLocks,
+    purgeStunCooldownLock: nextPurgeStunCooldownLocks,
+    relaySkippedFreezeCooldown: false,
+    lastLockRelaySkippedFreeze: false,
+    relaySkippedPurgeCooldown: false,
+    lastLockRelaySkippedPurge: false,
     draft: null,
     turnsTaken: state.turnsTaken + 1,
     lastEvent: {
@@ -4160,8 +4282,8 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
       pairId: pair.pairId,
       tone: 'success',
       relayAwarded,
-      relaySkippedFreezeCooldown,
-      relaySkippedPurgeCooldown,
+      relaySkippedFreezeCooldown: false,
+      relaySkippedPurgeCooldown: false,
       message: lockMessage,
     },
   };
@@ -4169,8 +4291,8 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   return advanceRivalSurge(nextState, {
     pairId: pair.pairId,
     relayAwarded,
-    relaySkippedFreezeCooldown,
-    relaySkippedPurgeCooldown,
+    relaySkippedFreezeCooldown: false,
+    relaySkippedPurgeCooldown: false,
   });
 }
 
@@ -4306,16 +4428,24 @@ export function getValidToolTargets(state, toolId) {
   });
 
   if (toolId === 'purge') {
-    // (a) Non-anchor crimson spread tiles
-    // (b) Rival-claimed landmark endpoints (rescuable!)
-    // (c) Active unstunned breach cells (stun for 1 lock!)
+    // (a) Non-anchor crimson spread tiles (ALWAYS allowed, even during breach-stun cooldown!)
+    // (b) Rival-claimed landmark endpoints (ALWAYS rescuable!)
+    // (c) Active unstunned breach cells (stun for 1 lock — subject to 1-lock breach-stun cooldown!)
+    const purgeStunCooling = Boolean(
+      state.usedPurgeStunThisTurn
+      || (Number(state.purgeStunCooldownLocks ?? state.purgeStunCooldownLock) || 0) > 0,
+    );
     for (let r = 0; r < state.size; r += 1) {
       for (let c = 0; c < state.size; c += 1) {
         const k = cellKey(r, c);
         const t = state.cells[r][c];
         if (t === CELL.CRIMSON && !anchorKeys.has(k)) {
           targets.add(k);
-        } else if (t === CELL.BREACH && !((state.stunnedBreaches?.[k] || 0) > 0)) {
+        } else if (
+          t === CELL.BREACH
+          && !purgeStunCooling
+          && !((state.stunnedBreaches?.[k] || 0) > 0)
+        ) {
           targets.add(k);
         }
       }
@@ -4357,7 +4487,8 @@ export function activateTool(state, toolId) {
   }
   if ((state.tools[toolId] || 0) <= 0) return state;
 
-  // FREEZE fires immediately on tap (zero target needed!), capped at max 1 frozen turn!
+  // FREEZE fires immediately on tap (zero target needed!), capped at max 1 frozen turn
+  // and subject to a transparent 1-lock activation cooldown (`freezeCooldownLocks`) after use!
   if (toolId === 'freeze') {
     if ((state.rivalFrozenTurns || 0) >= 1) {
       return {
@@ -4367,6 +4498,17 @@ export function activateTool(state, toolId) {
           type: 'tool_no_target',
           tone: 'muted',
           message: 'Crimson Drift is already frozen this turn.',
+        },
+      };
+    }
+    if ((Number(state.freezeCooldownLocks) || 0) > 0) {
+      return {
+        ...state,
+        activeTool: null,
+        lastEvent: {
+          type: 'tool_cooldown',
+          tone: 'cyan',
+          message: 'FREEZE cools down for 1 lock after use.',
         },
       };
     }
@@ -4392,13 +4534,19 @@ export function activateTool(state, toolId) {
 
   const targets = getValidToolTargets(state, toolId);
   if (targets.size === 0) {
+    const isPurgeStunCooldown = toolId === 'purge' && Boolean(
+      state.usedPurgeStunThisTurn
+      || (Number(state.purgeStunCooldownLocks ?? state.purgeStunCooldownLock) || 0) > 0,
+    );
     return {
       ...state,
       activeTool: null,
       lastEvent: {
-        type: 'tool_no_target',
-        tone: 'muted',
-        message: `No valid targets for ${TOOL_META[toolId]?.label || toolId} right now.`,
+        type: isPurgeStunCooldown ? 'tool_cooldown' : 'tool_no_target',
+        tone: isPurgeStunCooldown ? 'violet' : 'muted',
+        message: isPurgeStunCooldown
+          ? 'Breach stun cools down for 1 lock (PURGE can still cleanse ink or rescue landmarks).'
+          : `No valid targets for ${TOOL_META[toolId]?.label || toolId} right now.`,
       },
     };
   }
@@ -4565,7 +4713,8 @@ export function applyToolAt(state, r, c) {
         canUndo: nextUndoStack.length > 0,
         stunnedBreaches: nextStunned,
         usedPurgeStunThisTurn: true,
-        purgeStunCooldownLock: true,
+        purgeStunCooldownLocks: 0,
+        purgeStunCooldownLock: 0,
         lastEvent: {
           type: 'tool_purge',
           breachKey: k,
@@ -4943,8 +5092,10 @@ function sanitizeUndoSnapshot(rawSnap, size, pairIds) {
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(rawSnap.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(rawSnap.usedFreezeThisTurn),
-    usedPurgeStunThisTurn: Boolean(rawSnap.usedPurgeStunThisTurn || rawSnap.purgeStunCooldownLock),
-    purgeStunCooldownLock: Boolean(rawSnap.purgeStunCooldownLock || rawSnap.usedPurgeStunThisTurn),
+    freezeCooldownLocks: Math.max(0, Math.min(2, Math.floor(Number(rawSnap.freezeCooldownLocks) || 0))),
+    usedPurgeStunThisTurn: Boolean(rawSnap.usedPurgeStunThisTurn),
+    purgeStunCooldownLocks: Math.max(0, Math.min(2, Math.floor(Number(rawSnap.purgeStunCooldownLocks ?? rawSnap.purgeStunCooldownLock) || 0))),
+    purgeStunCooldownLock: Math.max(0, Math.min(2, Math.floor(Number(rawSnap.purgeStunCooldownLocks ?? rawSnap.purgeStunCooldownLock) || 0))),
     everClaimedLandmark: Boolean(rawSnap.everClaimedLandmark || Object.keys(claimedByRival).length > 0),
     turnsTaken: Math.max(0, Math.floor(Number(rawSnap.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(rawSnap.toolsUsed) || 0)),
@@ -5065,8 +5216,10 @@ export function serializePuzzleState(puzzle) {
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(puzzle.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(puzzle.usedFreezeThisTurn),
-    usedPurgeStunThisTurn: Boolean(puzzle.usedPurgeStunThisTurn || puzzle.purgeStunCooldownLock),
-    purgeStunCooldownLock: Boolean(puzzle.purgeStunCooldownLock || puzzle.usedPurgeStunThisTurn),
+    freezeCooldownLocks: Math.max(0, Math.min(2, Math.floor(Number(puzzle.freezeCooldownLocks) || 0))),
+    usedPurgeStunThisTurn: Boolean(puzzle.usedPurgeStunThisTurn),
+    purgeStunCooldownLocks: Math.max(0, Math.min(2, Math.floor(Number(puzzle.purgeStunCooldownLocks ?? puzzle.purgeStunCooldownLock) || 0))),
+    purgeStunCooldownLock: Math.max(0, Math.min(2, Math.floor(Number(puzzle.purgeStunCooldownLocks ?? puzzle.purgeStunCooldownLock) || 0))),
     everClaimedLandmark: Boolean(puzzle.everClaimedLandmark || Object.keys(puzzle.claimedByRival || {}).length > 0),
     bonusRelays: Math.max(0, Math.floor(Number(puzzle.bonusRelays) || (puzzle.bonusRelayFromClues ? 1 : 0))),
     bonusRelayFromClues: Boolean(puzzle.bonusRelayFromClues || (Number(puzzle.bonusRelays) || 0) > 0),
@@ -5331,8 +5484,10 @@ export function restorePuzzleState(saved) {
     tools,
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(raw.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(raw.usedFreezeThisTurn),
-    usedPurgeStunThisTurn: Boolean(raw.usedPurgeStunThisTurn || raw.purgeStunCooldownLock),
-    purgeStunCooldownLock: Boolean(raw.purgeStunCooldownLock || raw.usedPurgeStunThisTurn),
+    freezeCooldownLocks: Math.max(0, Math.min(2, Math.floor(Number(raw.freezeCooldownLocks) || 0))),
+    usedPurgeStunThisTurn: Boolean(raw.usedPurgeStunThisTurn),
+    purgeStunCooldownLocks: Math.max(0, Math.min(2, Math.floor(Number(raw.purgeStunCooldownLocks ?? raw.purgeStunCooldownLock) || 0))),
+    purgeStunCooldownLock: Math.max(0, Math.min(2, Math.floor(Number(raw.purgeStunCooldownLocks ?? raw.purgeStunCooldownLock) || 0))),
     turnsTaken: Math.max(0, Math.floor(Number(raw.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(raw.toolsUsed) || 0)),
     undosUsed: Math.max(0, Math.floor(Number(raw.undosUsed) || 0)),

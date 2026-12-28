@@ -541,26 +541,30 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3: 4 tool pills ALWAYS mounted at t=0 (0px shift, >=44px!) + orientation whisper + SCENE 1/3 · MAP AFTER 3 pill
+    // Fresh Screen 3 (001A Scene 1 before micro-map): progressive same-height Investigation Strip with ZERO premature tool jargon
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 's03-investigation-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('Tap underlined clues to charge your 4 grid tools');
+    expect(getAllText(tree).join(' ')).toContain('INVESTIGATE THE SCENE · TAP UNDERLINED CLUES');
+    expect(tree.root.findByProps({ testID: 's03-clue-dot-person' })).toBeTruthy();
+    expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
     expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
     expect(getAllText(tree)).toContain('SCENE 1/3 · MAP AFTER 3');
-    expect(tree.root.findByProps({ testID: 'tool-pill-freeze' }).props.accessibilityLabel).toBe('FREEZE tool uncharged (0/1)');
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     expect(reader.props.hideInitialCueStrip).toBe(true);
 
-    // Pin Clue #1 (person -> FREEZE): shows FREEZE 1/1 ONLY — ZERO phantom PURGE 1!
+    // Pin Clue #1 (person -> FREEZE) while still in S03 Investigation Strip, then solve 3x3 SealMicroMap ->
+    // seamlessly swaps (0px shift!) into the 4 charged 44px grid tools with FREEZE 1/1 ONLY (ZERO phantom PURGE 1!)
     act(() => {
       reader.props.onExamineFragment({
         label: 'Benny',
         kind: 'person',
         phrase: 'Benny',
       });
+      reader.props.onSealMicroMapComplete();
     });
-    expect(tree.root.findAllByProps({ testID: 'undermap-starter-hint' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 's03-investigation-strip' })).toHaveLength(0);
     const freezePill = tree.root.findByProps({ testID: 'tool-pill-freeze' });
     const purgePill = tree.root.findByProps({ testID: 'tool-pill-purge' });
     expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1/1)');
@@ -570,9 +574,6 @@ describe('CaseFileScreen', () => {
     expect(getAllText(tree)).toContain('CLEAR');
     expect(getAllText(tree)).toContain('FREEZE');
     expect(getAllText(tree)).toContain('PURGE');
-    // Concise zero-truncation helper caption appears beneath tool pills
-    const firstPinNode = tree.root.findByProps({ testID: 'undermap-first-pin-context' });
-    expect(firstPinNode.props.children).toBe('Tap any tool pill to preview');
 
     // Sticky tool bar pills meet mobile-safe >= 44px touch height
     const pillStyle = StyleSheet.flatten(
@@ -582,7 +583,7 @@ describe('CaseFileScreen', () => {
     );
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // Tapping a pill renders floating absolute popover with 44x44 close button, unified copy, and S05 plain explainer
+    // Tapping a pill renders floating absolute popover with 44x44 close button, unified copy, and typographic → arrows
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
     act(() => {
       purgePill.props.onPress();
@@ -592,8 +593,7 @@ describe('CaseFileScreen', () => {
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
     expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a claimed landmark.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
-    const explainerNode = tree.root.findByProps({ testID: 'undermap-tool-plain-explainer' });
-    expect(explainerNode.props.children).toContain('Crimson Drift spreads 2 streets each time you lock a clue pair.');
+    expect(getAllText(tree).join(' ')).toContain('Symbol → Bridge');
     const closePreviewBtn = findButton(tree, 'Close tool preview');
     const closePreviewStyle = StyleSheet.flatten(
       typeof closePreviewBtn.props.style === 'function'
@@ -633,9 +633,8 @@ describe('CaseFileScreen', () => {
       capForTool: 1,
     });
 
-    // Completing SealMicroMap clears first-pin caption and reveals concise Scene 1 teaser
+    // Pinning Scene 1 clues reveals concise Scene 1 teaser
     act(() => {
-      reader.props.onSealMicroMapComplete();
       reader.props.onAnomalyProgress({
         found: 2,
         total: 2,
@@ -1261,6 +1260,105 @@ describe('CaseFileScreen', () => {
       deductionSolved: true,
       deductionBonusTool: 'bridge',
     });
+
+    // Interactive CHOOSE YOUR EDGE specialist picker lets player switch between +1 BRIDGE / +1 FREEZE / +1 PURGE (>=44px)
+    expect(tree.root.findByProps({ testID: 'deduction-choose-edge' })).toBeTruthy();
+    const freezeEdgeBtn = tree.root.findByProps({ testID: 'deduction-edge-freeze' });
+    const freezeEdgeStyle = StyleSheet.flatten(
+      typeof freezeEdgeBtn.props.style === 'function'
+        ? freezeEdgeBtn.props.style({ pressed: false })
+        : freezeEdgeBtn.props.style,
+    );
+    expect(freezeEdgeStyle.minHeight).toBeGreaterThanOrEqual(44);
+    act(() => {
+      freezeEdgeBtn.props.onPress();
+    });
+    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 FREEZE EARNED');
+    expect(globalThis.__DEAD_LETTERS_CASE_PERKS__['001A']).toMatchObject({
+      deductionSolved: true,
+      deductionBonusTool: 'freeze',
+    });
+
+    act(() => tree.unmount());
+  });
+
+  test('never leaks untaken sibling-branch fragments or relations into onIngestFragments on Descend', () => {
+    const onIngestFragments = jest.fn();
+    const onSolveCase = jest.fn();
+    const branchNarrative = {
+      opening: { text: 'Ray stood at Tullys bar watching cold rain on the cellar door.' },
+      firstChoice: {
+        prompt: 'Next move?',
+        options: [
+          { key: '1A', title: 'Check cellar', response: 'He spotted a Brass Bolt on the frame.' },
+          { key: '1B', title: 'Ask Tully', response: 'Tully slid a Torn Stub across the counter.' },
+        ],
+      },
+      secondChoices: [
+        {
+          afterChoice: '1A',
+          prompt: 'Go deeper?',
+          options: [
+            { key: '1A-2A', title: 'Top step', response: 'A Third Riser Mark gleamed in the chalk.' },
+            { key: '1A-2B', title: 'Lower latch', response: 'A Salt Ring ringed the iron hinge.' },
+          ],
+        },
+      ],
+    };
+    const sceneFragments = [
+      { label: 'Brass Bolt', kind: 'symbol', phrase: 'Brass Bolt' },
+      { label: 'Third Riser Mark', kind: 'symbol', phrase: 'Third Riser Mark' },
+      { label: 'Salt Ring', kind: 'phenomenon', phrase: 'Salt Ring' },
+    ];
+    const sceneRelations = [
+      { a: 'Brass Bolt', b: 'Third Riser Mark', revelation: 'Untaken 2A branch truth.' },
+      { a: 'Brass Bolt', b: 'Salt Ring', revelation: 'Taken 2B branch truth.' },
+    ];
+
+    const { tree } = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001B',
+        storyMeta: {
+          caseNumber: '001B',
+          chapter: 1,
+          subchapter: 2,
+          branchingNarrative: branchNarrative,
+          fragments: sceneFragments,
+          relations: sceneRelations,
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        startedAt: '2026-12-28T04:10:00.000Z',
+        activeCaseNumber: '001B',
+        underMap: { fragments: [], relations: [] },
+      }),
+      screenProps: {
+        onIngestFragments,
+      },
+    });
+
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    // Take 1A -> 2B ONLY (never 2A!)
+    act(() => {
+      reader.props.onFirstChoice('1A', 'barricade_breach');
+      reader.props.onSecondChoice({ path: '1A-2B', secondPrep: 'double_freeze' });
+      reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2B', path: '1A-2B', evidence: [] });
+    });
+
+    const descendBtn = tree.root.find(
+      (n) => typeof n.props?.onPress === 'function' && /descend/i.test(String(n.props?.accessibilityLabel || '')),
+    );
+    act(() => {
+      descendBtn.props.onPress();
+    });
+
+    expect(onIngestFragments).toHaveBeenCalled();
+    const [ingestedFrags, ingestedRels] = onIngestFragments.mock.calls[onIngestFragments.mock.calls.length - 1];
+    const fragLabels = ingestedFrags.map((f) => f.label);
+    expect(fragLabels).toContain('Brass Bolt');
+    expect(fragLabels).toContain('Salt Ring');
+    expect(fragLabels).not.toContain('Third Riser Mark');
+    expect(ingestedRels.map((r) => r.b)).toEqual(['Salt Ring']);
 
     act(() => tree.unmount());
   });

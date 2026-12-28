@@ -682,5 +682,40 @@ describe('branching narrative prose cleaning', () => {
     expect(possessiveDed.prompt).not.toMatch(/\bthe Tully's\b/i);
     expect(possessiveDed.options[0].label).not.toMatch(/\bThe Tully's\b/i);
     expect(possessiveDed.options[1].label).not.toMatch(/\bA Ray's\b/i);
+
+    // Wave 15: Semantic duplicate-clue pair guard rejects "Thirteen counted steps" <-> "Thirteenth Stair Count"
+    expect(validationMethods._areLabelsNearDuplicate('Thirteen counted steps', 'Thirteenth Stair Count')).toBe(true);
+    expect(validationMethods._areLabelsNearDuplicate('Thirteen counted steps', 'Brass Stamp Wheel')).toBe(false);
+    const dedupedRels = validationMethods._ensureConnectableRelations(
+      [
+        { label: 'Thirteen Counted Steps', kind: 'place', phrase: 'thirteen counted steps' },
+        { label: 'Thirteenth Stair Count', kind: 'phenomenon', phrase: 'thirteenth stair count' },
+        { label: 'Brass Stamp Wheel', kind: 'symbol', phrase: 'brass stamp wheel' },
+        { label: 'Tully', kind: 'person', phrase: 'Tully' },
+      ],
+      [
+        {
+          aLabel: 'Thirteen Counted Steps',
+          bLabel: 'Thirteenth Stair Count',
+          revelation: 'Thirteen counted steps match the thirteenth stair count.',
+          scope: 'chapter',
+        },
+      ],
+      2,
+      {},
+    );
+    expect(
+      dedupedRels.some(
+        (r) => validationMethods._areLabelsNearDuplicate(r.aLabel, r.bLabel),
+      ),
+    ).toBe(false);
+
+    // Wave 15: Unquoted spoken dialogue right before speech tag is repaired cleanly without touching existing quotes
+    const quoted = validationMethods._cleanBranchingProse(
+      'you swallowed a bad subpoena, Tully said.\n\n"Check the stairs," Ray answered.',
+      { ensureTerminalPunctuation: true },
+    );
+    expect(quoted).toContain('"You swallowed a bad subpoena," Tully said.');
+    expect(quoted).toContain('"Check the stairs," Ray answered.');
   });
 });

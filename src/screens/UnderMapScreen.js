@@ -36,7 +36,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import UnderMapBoard from '../components/UnderMapBoard';
 import FieldNoteCard from '../components/FieldNoteCard';
-import { setAchievementToastBottomOffset } from '../components/AchievementToast';
+import { setAchievementToastTopOffset } from '../components/AchievementToast';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
@@ -68,6 +68,7 @@ import {
   startDraftAt,
   undoLastMove,
 } from '../utils/underMapGrid';
+import * as gridApi from '../utils/underMapGrid';
 import { FIELD_NOTES } from '../data/fieldNotes';
 import { analytics } from '../services/AnalyticsService';
 import { COLORS } from '../constants/colors';
@@ -903,14 +904,14 @@ export default function UnderMapScreen({ navigation, route }) {
     if (dispatchTimerRef.current) clearTimeout(dispatchTimerRef.current);
   }, []);
 
-  // Reset residual window scroll on web mount & dock AchievementToast safely below grid
+  // Reset residual window scroll on web mount & dock AchievementToast in empty header-to-grid lane (168px)
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo(0, 0);
     }
-    setAchievementToastBottomOffset?.(118);
+    setAchievementToastTopOffset?.(168);
     return () => {
-      setAchievementToastBottomOffset?.(18);
+      setAchievementToastTopOffset?.(58);
     };
   }, []);
 
@@ -1253,7 +1254,7 @@ export default function UnderMapScreen({ navigation, route }) {
       const isFastFinish = fastFinishRef.current;
       fastFinishRef.current = false;
       let summaryDelayMs = isFastFinish
-        ? (reducedMotion ? 180 : 600)
+        ? (reducedMotion ? 180 : 950)
         : (reducedMotion ? 260 : 1400);
       if (next.status === 'mastery') {
         audio?.playVictory?.();
@@ -1419,11 +1420,13 @@ export default function UnderMapScreen({ navigation, route }) {
         triggerSelection();
         const k = cellKey(r, c);
         const alreadyClaimed = Boolean(prev.claimedRelays?.[k]);
+        const nextRelayId = typeof gridApi.getNextRelayToolId === 'function' ? gridApi.getNextRelayToolId(prev) : null;
+        const nextRelayLabel = nextRelayId && TOOL_META[nextRelayId] ? TOOL_META[nextRelayId].label : 'Clue Tool';
         flashFeedNotice({
-          kicker: alreadyClaimed ? 'SIGNAL RELAY · DISCHARGED' : 'SIGNAL RELAY · +1 CLUE TOOL',
+          kicker: alreadyClaimed ? 'SIGNAL RELAY · DISCHARGED' : `SIGNAL RELAY · +1 ${nextRelayLabel}`,
           body: alreadyClaimed
-            ? '⚡ SIGNAL RELAY · Already recharged +1 Clue Tool on this board.'
-            : '⚡ SIGNAL RELAY · Route any line through this tile to recharge +1 Clue Tool.',
+            ? '✦ SIGNAL RELAY · Already recharged +1 Clue Tool on this board.'
+            : `✦ SIGNAL RELAY · Route any line through this tile to recharge +1 ${nextRelayLabel}.`,
           color: alreadyClaimed ? COLORS.amberLight : COLORS.underCyan,
           icon: 'lightning-bolt',
         }, 3600);
@@ -1445,6 +1448,16 @@ export default function UnderMapScreen({ navigation, route }) {
     setInspectedAnchor(null);
     setUndoConfirmVisible(false);
     const prev = puzzleRef.current;
+    if (toolId === 'freeze' && Number(prev.freezeCooldownLocks || 0) > 0 && prev.status === 'playing') {
+      const rem = Number(prev.freezeCooldownLocks || 1);
+      flashFeedNotice({
+        kicker: `FREEZE COOLDOWN · ${rem} ${rem === 1 ? 'LOCK' : 'LOCKS'}`,
+        body: 'FREEZE cools down for 1 lock after casting. Lock a pair to ready it again.',
+        color: COLORS.underCyan,
+        icon: 'snowflake',
+      }, 3200);
+      return;
+    }
     const prevToolsUsed = prev.toolsUsed || 0;
     const changed = applyTransition((cur) => activateTool(cur, toolId));
     if (changed && toolId === 'freeze' && (puzzleRef.current.toolsUsed || 0) > prevToolsUsed) {
@@ -1453,7 +1466,7 @@ export default function UnderMapScreen({ navigation, route }) {
         : [{ r: Math.floor((puzzleRef.current.size || 5) / 2), c: Math.floor((puzzleRef.current.size || 5) / 2) }];
       triggerToolImpact(breachPts, TOOL_META.freeze?.color || COLORS.underCyan, 'freeze');
     }
-  }, [applyTransition, triggerToolImpact]);
+  }, [applyTransition, flashFeedNotice, triggerToolImpact]);
 
   const handleFinishScarred = useCallback(() => {
     triggerSelection();
@@ -1868,9 +1881,13 @@ export default function UnderMapScreen({ navigation, route }) {
   );
   const isUnderParBonus = Boolean(
     puzzle.status === 'mastery'
-    && isGoldMastery
     && !isPuristBonus
-    && (puzzle.parBonus ?? (toolsUsedCount <= parTools)),
+    && toolsUsedCount <= parTools,
+  );
+  const isMajorityLost = Boolean(
+    puzzle.status !== 'mastery'
+    && totalPairs > 0
+    && rivalCount >= Math.ceil(totalPairs / 2),
   );
   const noUnlinkedPairsLeft = lockedCount + rivalCount >= totalPairs && rivalCount > 0 && puzzle.status === 'playing';
 
@@ -1998,9 +2015,9 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [revealedTruths]);
   const activeToolMeta = puzzle.activeTool ? TOOL_META[puzzle.activeTool] : null;
   const showDailyDispatchCard = Boolean(!asPuzzle && puzzle.mode === 'daily');
-  const summaryExtraBudget = (showDailyDispatchCard ? 150 : 0) + (!asPuzzle && rivalCount > 0 ? 54 : 0);
+  const summaryExtraBudget = (showDailyDispatchCard ? 54 : 0) + (!asPuzzle && rivalCount > 0 ? 48 : 0);
   const summaryScrollMaxH = Math.max(
-    115,
+    180,
     Math.min(340 - summaryExtraBudget, Math.floor(height * 0.37) - summaryExtraBudget),
   );
   const legendScrollMaxH = Math.min(720, Math.max(420, Math.floor(height * 0.78)));
@@ -2313,7 +2330,7 @@ export default function UnderMapScreen({ navigation, route }) {
                   ]}
                   numberOfLines={1}
                 >
-                  {`PAR ${toolsUsedCount}/${parTools}`}
+                  {`TOOLS ${toolsUsedCount}/${parTools} PAR`}
                 </Text>
               </View>
             </Pressable>
@@ -2362,7 +2379,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 </Text>
                 {hardMasteryCount > 0 ? (
                   <View testID="hard-mastery-badge" style={styles.hardMasteryPill}>
-                    <Text style={styles.hardMasteryText}>★{hardMasteryCount}</Text>
+                    <Text style={styles.hardMasteryText}>{`✓${hardMasteryCount}`}</Text>
                   </View>
                 ) : null}
               </Pressable>
@@ -2618,7 +2635,8 @@ export default function UnderMapScreen({ navigation, route }) {
             const meta = TOOL_META[tid];
             const charges = puzzle.tools[tid] || 0;
             const armed = puzzle.activeTool === tid;
-            const disabled = charges <= 0 || puzzle.status !== 'playing';
+            const onFreezeCooldown = tid === 'freeze' && Number(puzzle.freezeCooldownLocks || 0) > 0 && puzzle.status === 'playing';
+            const disabled = (!onFreezeCooldown && charges <= 0) || puzzle.status !== 'playing';
             return (
               <Pressable
                 key={tid}
@@ -2626,12 +2644,16 @@ export default function UnderMapScreen({ navigation, route }) {
                 onPress={() => handleToolPress(tid)}
                 disabled={disabled}
                 accessibilityRole="button"
-                accessibilityLabel={`${meta.label} tool, ${charges} charges remaining. ${formatRivalMessage(meta.shortDesc)}`}
-                accessibilityState={{ disabled, selected: armed }}
+                accessibilityLabel={
+                  onFreezeCooldown
+                    ? `${meta.label} tool cooling down for 1 lock, ${charges} charges remaining.`
+                    : `${meta.label} tool, ${charges} charges remaining. ${formatRivalMessage(meta.shortDesc)}`
+                }
+                accessibilityState={{ disabled: disabled || onFreezeCooldown, selected: armed }}
                 style={({ pressed }) => [
                   styles.toolBtn,
                   armed && { borderColor: meta.color, backgroundColor: `${meta.color}22` },
-                  disabled && styles.toolBtnDisabled,
+                  (disabled || onFreezeCooldown) && styles.toolBtnDisabled,
                   pressed && !disabled && { opacity: 0.8 },
                 ]}
               >
@@ -2639,15 +2661,26 @@ export default function UnderMapScreen({ navigation, route }) {
                   <MaterialCommunityIcons
                     name={meta.icon}
                     size={16}
-                    color={disabled ? COLORS.textMuted : armed ? '#FFFBF5' : meta.color}
+                    color={disabled || onFreezeCooldown ? COLORS.textMuted : armed ? '#FFFBF5' : meta.color}
                   />
-                  <View style={[styles.chargeBadge, { backgroundColor: disabled ? 'rgba(148,163,184,0.16)' : `${meta.color}2A` }]}>
-                    <Text style={[styles.chargeText, { color: disabled ? COLORS.textMuted : meta.color }]}>
-                      {charges}
+                  <View
+                    style={[
+                      styles.chargeBadge,
+                      {
+                        backgroundColor: onFreezeCooldown
+                          ? 'rgba(103,232,249,0.18)'
+                          : disabled
+                            ? 'rgba(148,163,184,0.16)'
+                            : `${meta.color}2A`,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.chargeText, { color: onFreezeCooldown ? COLORS.underCyan : disabled ? COLORS.textMuted : meta.color }]}>
+                      {onFreezeCooldown ? `COOL · ${Number(puzzle.freezeCooldownLocks || 1)}L` : charges}
                     </Text>
                   </View>
                 </View>
-                <Text style={[styles.toolLabel, armed && { color: '#FFFBF5' }, disabled && { color: COLORS.textMuted }]}>
+                <Text style={[styles.toolLabel, armed && { color: '#FFFBF5' }, (disabled || onFreezeCooldown) && { color: COLORS.textMuted }]}>
                   {meta.label}
                 </Text>
               </Pressable>
@@ -2798,11 +2831,13 @@ export default function UnderMapScreen({ navigation, route }) {
                       ? `✦ TRUTH ${revealedTruths.length}/${totalPairs} · ${latestTruth.relayCooldownNote}`
                       : `✦ TRUTH ${revealedTruths.length}/${totalPairs} SURFACED`}
               </Text>
-              {String(latestTruth.revelation || '').length > 155 ? (
+              {String(latestTruth.revelation || '').trim().length > 148 ? (
                 <Text style={styles.feedExpandHint}>TAP TO READ ›</Text>
               ) : null}
             </View>
-            <Text style={styles.feedTruthBody} numberOfLines={4}>{latestTruth.revelation}</Text>
+            <Text style={styles.feedTruthBody} numberOfLines={4}>
+              {truncateWords(latestTruth.revelation, 148)}
+            </Text>
           </Pressable>
         ) : (
           <View style={[styles.feedStrip, styles.feedStripFixed]}>
@@ -2892,7 +2927,7 @@ export default function UnderMapScreen({ navigation, route }) {
               </Text>
             </Pressable>
 
-            {puzzle.status === 'playing' && canContinueNow && !awaitingRescue ? (
+            {lockedCount >= 1 && puzzle.status === 'playing' && canContinueNow && !awaitingRescue ? (
               <Pressable
                 testID="skip-remaining-btn"
                 onPress={() => {
@@ -3263,7 +3298,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 ]}
               >
                 <MaterialCommunityIcons
-                  name={isGoldMastery ? 'crown-outline' : rivalCount > 0 ? 'alert-outline' : 'map-check-outline'}
+                  name={isGoldMastery ? 'crown-outline' : isMajorityLost ? 'shield-off-outline' : rivalCount > 0 ? 'alert-outline' : 'map-check-outline'}
                   size={16}
                   color={isGoldMastery ? COLORS.amberLight : rivalCount > 0 ? '#FF6B85' : COLORS.underCyan}
                 />
@@ -3283,7 +3318,9 @@ export default function UnderMapScreen({ navigation, route }) {
                     ? '★ GOLD MASTERY'
                     : puzzle.status === 'mastery'
                       ? '✓ CASE SEALED'
-                      : 'SCARRED CLEAR'}
+                      : isMajorityLost
+                        ? 'RIVAL TAKES DISTRICT'
+                        : 'SCARRED CLEAR'}
                 </Text>
               </View>
               <Pressable
@@ -3300,12 +3337,81 @@ export default function UnderMapScreen({ navigation, route }) {
             <Text style={styles.summaryTitle}>
               {puzzle.status === 'mastery'
                 ? 'Every thread in this district held.'
-                : rivalCount > 0 && lockedCount > 0
-                  ? `${lockedCount} truth${lockedCount === 1 ? '' : 's'} secured. ${rivalDisplayName} claimed ${rivalCount}.`
-                  : `${rivalDisplayName} reached the landmarks first.`}
+                : isMajorityLost
+                  ? "Crimson claimed the majority of Marden's grid."
+                  : rivalCount > 0 && lockedCount > 0
+                    ? `${lockedCount} truth${lockedCount === 1 ? '' : 's'} secured. ${rivalDisplayName} claimed ${rivalCount}.`
+                    : `${rivalDisplayName} reached the landmarks first.`}
             </Text>
 
-            {showDailyBonusCard ? (
+            {showDailyDispatchCard ? (
+              <View testID="daily-dispatch-card" style={styles.dailyDispatchCard}>
+                <View style={styles.dispatchCompactRow}>
+                  <View style={styles.dispatchCompactLeft}>
+                    <Text style={styles.dispatchKicker} numberOfLines={1}>
+                      {puzzle.dailyModifierLabel
+                        ? `DAILY DISPATCH · ${puzzle.dailyModifierLabel.split(' · ')[0]}`
+                        : `DAILY DISPATCH · ${todayKey}`}
+                    </Text>
+                    <View testID="daily-dispatch-pips" style={styles.dispatchPipRow}>
+                      {sortedSummaryPairs.map((pair) => {
+                        const locked = Boolean(puzzle.lockedPaths[pair.pairId]);
+                        const claimed = Boolean(puzzle.claimedByRival[pair.pairId]);
+                        return (
+                          <View
+                            key={`pip-${pair.pairId}`}
+                            style={[
+                              styles.dispatchPip,
+                              {
+                                borderColor: claimed ? '#FF4D6D' : locked ? pair.color : 'rgba(148,163,184,0.35)',
+                                backgroundColor: claimed ? 'rgba(255,77,109,0.28)' : locked ? `${pair.color}36` : 'rgba(22,24,40,0.8)',
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.dispatchPipText, { color: claimed ? '#FF6B85' : locked ? pair.color : COLORS.textMuted }]}>
+                              {pair.glyph}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                      <Text style={styles.dispatchToolsText}>
+                        {`${toolsUsedCount}/${parTools}`}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    testID="copy-daily-dispatch-btn"
+                    onPress={handleCopyDailyDispatch}
+                    style={({ pressed }) => [
+                      styles.copyDispatchBtn,
+                      dispatchCopied && styles.copyDispatchBtnDone,
+                      pressed && { opacity: 0.82 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy Daily Dispatch"
+                  >
+                    <MaterialCommunityIcons
+                      name={dispatchCopied ? 'check' : 'content-copy'}
+                      size={13}
+                      color={dispatchCopied ? '#06221A' : COLORS.amberLight}
+                    />
+                    <Text style={[styles.copyDispatchText, dispatchCopied && styles.copyDispatchTextDone]}>
+                      {dispatchCopied ? 'COPIED' : 'COPY'}
+                    </Text>
+                  </Pressable>
+                </View>
+                {showDailyBonusCard ? (
+                  <View testID="daily-drift-bonus-card" style={styles.dispatchBonusInlineRow}>
+                    <MaterialCommunityIcons name="calendar-star" size={12} color={COLORS.amberLight} />
+                    <Text style={styles.dispatchBonusInlineText} numberOfLines={1}>
+                      {dailyBonusAlreadyBankedRef.current
+                        ? '✦ DAILY BONUS BANKED (1/1 TODAY)'
+                        : `${resolvedDailyBankedLabel} BANKED FOR NEXT CASE`}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : showDailyBonusCard ? (
               <View testID="daily-drift-bonus-card" style={styles.dailyBonusPill}>
                 <MaterialCommunityIcons name="calendar-star" size={14} color={COLORS.amberLight} />
                 <Text style={styles.dailyBonusText}>
@@ -3313,65 +3419,6 @@ export default function UnderMapScreen({ navigation, route }) {
                     ? '✦ DAILY BONUS BANKED (1/1 TODAY)'
                     : `DAILY DRIFT BONUS · ${resolvedDailyBankedLabel} BANKED FOR NEXT CASE`}
                 </Text>
-              </View>
-            ) : null}
-
-            {showDailyDispatchCard ? (
-              <View testID="daily-dispatch-card" style={styles.dailyDispatchCard}>
-                <View style={styles.dispatchHeadRow}>
-                  <Text style={styles.dispatchKicker}>DAILY DRIFT DISPATCH</Text>
-                  <Text style={styles.dispatchDate}>{todayKey}</Text>
-                </View>
-                {puzzle.dailyModifierLabel ? (
-                  <Text style={styles.dispatchModifier} numberOfLines={1}>
-                    {puzzle.dailyModifierLabel}
-                  </Text>
-                ) : null}
-                <View testID="daily-dispatch-pips" style={styles.dispatchPipRow}>
-                  {sortedSummaryPairs.map((pair) => {
-                    const locked = Boolean(puzzle.lockedPaths[pair.pairId]);
-                    const claimed = Boolean(puzzle.claimedByRival[pair.pairId]);
-                    return (
-                      <View
-                        key={`pip-${pair.pairId}`}
-                        style={[
-                          styles.dispatchPip,
-                          {
-                            borderColor: claimed ? '#FF4D6D' : locked ? pair.color : 'rgba(148,163,184,0.35)',
-                            backgroundColor: claimed ? 'rgba(255,77,109,0.28)' : locked ? `${pair.color}36` : 'rgba(22,24,40,0.8)',
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.dispatchPipText, { color: claimed ? '#FF6B85' : locked ? pair.color : COLORS.textMuted }]}>
-                          {pair.glyph}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                  <Text style={styles.dispatchToolsText}>
-                    {`TOOLS: ${toolsUsedCount}/${parTools}`}
-                  </Text>
-                </View>
-                <Pressable
-                  testID="copy-daily-dispatch-btn"
-                  onPress={handleCopyDailyDispatch}
-                  style={({ pressed }) => [
-                    styles.copyDispatchBtn,
-                    dispatchCopied && styles.copyDispatchBtnDone,
-                    pressed && { opacity: 0.82 },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy Daily Dispatch"
-                >
-                  <MaterialCommunityIcons
-                    name={dispatchCopied ? 'check' : 'content-copy'}
-                    size={13}
-                    color={dispatchCopied ? '#06221A' : COLORS.amberLight}
-                  />
-                  <Text style={[styles.copyDispatchText, dispatchCopied && styles.copyDispatchTextDone]}>
-                    {dispatchCopied ? 'DISPATCH COPIED' : 'COPY DISPATCH'}
-                  </Text>
-                </Pressable>
               </View>
             ) : null}
 
@@ -3542,10 +3589,20 @@ export default function UnderMapScreen({ navigation, route }) {
                     disabled={continuing}
                     style={styles.modalGhostBtn}
                     accessibilityRole="button"
-                    accessibilityLabel={puzzle.status === 'mastery' ? 'Replay Grid' : 'Retry for Clean Mastery'}
+                    accessibilityLabel={
+                      puzzle.status === 'mastery'
+                        ? 'Replay Grid'
+                        : isMajorityLost
+                          ? 'Retry District'
+                          : 'Retry for Clean Mastery'
+                    }
                   >
                     <Text style={styles.modalGhostBtnText}>
-                      {puzzle.status === 'mastery' ? 'Replay Grid' : 'Retry for Clean Mastery'}
+                      {puzzle.status === 'mastery'
+                        ? 'Replay Grid'
+                        : isMajorityLost
+                          ? 'Retry District'
+                          : 'Retry for Clean Mastery'}
                     </Text>
                   </Pressable>
                 </>
@@ -3556,9 +3613,11 @@ export default function UnderMapScreen({ navigation, route }) {
                       onPress={executeRetryBoard}
                       style={styles.modalPrimaryBtn}
                       accessibilityRole="button"
-                      accessibilityLabel="Retry for Clean Mastery"
+                      accessibilityLabel={isMajorityLost ? 'Retry District' : 'Retry for Clean Mastery'}
                     >
-                      <Text style={styles.modalPrimaryBtnText}>Retry for Clean Mastery</Text>
+                      <Text style={styles.modalPrimaryBtnText}>
+                        {isMajorityLost ? 'Retry District' : 'Retry for Clean Mastery'}
+                      </Text>
                     </Pressable>
                   ) : null}
                   <Pressable
@@ -4629,76 +4688,66 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(241,197,114,0.12)',
   },
   dailyDispatchCard: {
-    borderRadius: 12,
-    borderWidth: 1.2,
-    borderColor: 'rgba(212,168,87,0.48)',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(212,168,87,0.46)',
     backgroundColor: 'rgba(18,16,32,0.92)',
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     gap: 5,
-    marginBottom: 2,
   },
-  dispatchHeadRow: {
+  dispatchCompactRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  dispatchCompactLeft: {
+    flex: 1,
+    gap: 4,
+  },
   dispatchKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 1.4,
+    fontSize: 9,
+    letterSpacing: 1.1,
     color: COLORS.amberLight,
-  },
-  dispatchDate: {
-    fontFamily: FONTS.mono,
-    fontSize: 9.5,
-    letterSpacing: 0.8,
-    color: COLORS.textMuted,
-  },
-  dispatchModifier: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.9,
-    color: '#F3EEFF',
   },
   dispatchPipRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     flexWrap: 'wrap',
   },
   dispatchPip: {
-    width: 22,
-    height: 22,
-    borderRadius: 5,
-    borderWidth: 1.2,
+    width: 19,
+    height: 19,
+    borderRadius: 4,
+    borderWidth: 1.1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dispatchPipText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
+    fontSize: 9,
   },
   dispatchToolsText: {
-    marginLeft: 'auto',
+    marginLeft: 4,
     fontFamily: FONTS.monoBold,
     fontSize: 9.5,
-    letterSpacing: 0.9,
+    letterSpacing: 0.8,
     color: COLORS.underCyan,
   },
   copyDispatchBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minHeight: 40,
-    borderRadius: 9,
+    gap: 4,
+    minHeight: 36,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(241,197,114,0.52)',
     backgroundColor: 'rgba(212,168,87,0.14)',
-    paddingHorizontal: 12,
-    marginTop: 2,
+    paddingHorizontal: 10,
   },
   copyDispatchBtnDone: {
     backgroundColor: '#34D399',
@@ -4706,12 +4755,27 @@ const styles = StyleSheet.create({
   },
   copyDispatchText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1,
+    fontSize: 9.5,
+    letterSpacing: 0.9,
     color: COLORS.amberLight,
   },
   copyDispatchTextDone: {
     color: '#06221A',
+  },
+  dispatchBonusInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(241,197,114,0.18)',
+  },
+  dispatchBonusInlineText: {
+    flex: 1,
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.2,
+    letterSpacing: 0.85,
+    color: COLORS.amberLight,
   },
   flawlessMedalPill: {
     borderColor: 'rgba(241,197,114,0.72)',

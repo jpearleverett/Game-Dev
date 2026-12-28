@@ -693,74 +693,74 @@
           ]
         },
         "deduction": {
-          "prompt": "Three impossible facts sit on Ray's blotter: wax set cold, his own handwriting, and November 28th fourteen days ahead. Which theory accounts for all three?",
+          "prompt": "Three impossible signs sit on Ray's blotter: wax set cold, his own handwriting, and November 28th fourteen days ahead. Which theory fits every sign?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "municipal_forger",
-              "label": "A broker from the older Marden harvested Ray's archived process affidavits to cast a counterfeit signature and lure him toward Fulton Exchange",
+              "label": "An echo from Marden's erased 1953 survey ledger copied Ray's old process hand and dated the envelope to the next seam alignment",
               "correct": false,
-              "reaction": "Close, yet even a master plate lifted from old affidavits cannot explain why the wax set cold or why November 28th sits fourteen days ahead."
+              "reaction": "Close, yet a ledger echo from 1953 would carry Ray's younger clerk script rather than the exact backward slant he uses tonight."
             },
             {
               "id": "future_ray_loop",
-              "label": "Ray himself will seal and send this warning fourteen days ahead on November 28th, pulling his own hand back across the seam under Fulton Exchange",
+              "label": "Ray himself will seal and send this warning fourteen days ahead on November 28th, reaching backward across the seam beneath Fulton Exchange",
               "correct": true,
-              "reaction": "Sharp call. Cold wax, a two-week future timestamp, and his exact living slant all fit a warning sent backward from November 28th."
+              "reaction": "Sharp call. Cold wax, his exact current slant, and November 28th fourteen days ahead all fit a warning sent back by Ray himself."
             },
             {
               "id": "rival_agency_test",
-              "label": "A corrupt clerk at the Marden Hall of Records forged Ray's signature on a backdated tax notice to tie him to Fulton Exchange",
+              "label": "Another reader moving along Marden's under-streets mirrored Ray's handwriting through cold silver ink to draw him past Fulton Exchange",
               "correct": false,
-              "reaction": "Plausible inside job, yet a crooked clerk could not stamp a future date onto tonight's photograph or set wax cold without melting it."
+              "reaction": "Strong noir instinct, yet another reader trying to bait Ray would not stamp an exact warning date fourteen days ahead of his own camera."
             }
           ]
         },
         "deductionOpened": {
-          "prompt": "Three impossible facts sit on Ray's blotter: wax set cold, his own handwriting, and November 28th fourteen days ahead. Which theory accounts for all three?",
+          "prompt": "Three impossible signs sit on Ray's blotter: wax set cold, his own handwriting, and November 28th fourteen days ahead. Which theory fits every sign?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "municipal_forger",
-              "label": "A broker from the older Marden harvested Ray's archived process affidavits to cast a counterfeit signature and lure him toward Fulton Exchange",
+              "label": "An echo from Marden's erased 1953 survey ledger copied Ray's old process hand and dated the envelope to the next seam alignment",
               "correct": false,
-              "reaction": "Close, yet even a master plate lifted from old affidavits cannot explain why the wax set cold or why November 28th sits fourteen days ahead."
+              "reaction": "Close, yet a ledger echo from 1953 would carry Ray's younger clerk script rather than the exact backward slant he uses tonight."
             },
             {
               "id": "future_ray_loop",
-              "label": "Ray himself will seal and send this warning fourteen days ahead on November 28th, pulling his own hand back across the seam under Fulton Exchange",
+              "label": "Ray himself will seal and send this warning fourteen days ahead on November 28th, reaching backward across the seam beneath Fulton Exchange",
               "correct": true,
-              "reaction": "Sharp call. Cold wax, a two-week future timestamp, and his exact living slant all fit a warning sent backward from November 28th."
+              "reaction": "Sharp call. Cold wax, his exact current slant, and November 28th fourteen days ahead all fit a warning sent back by Ray himself."
             },
             {
               "id": "rival_agency_test",
-              "label": "A corrupt clerk at the Marden Hall of Records forged Ray's signature on a backdated tax notice to tie him to Fulton Exchange",
+              "label": "Another reader moving along Marden's under-streets mirrored Ray's handwriting through cold silver ink to draw him past Fulton Exchange",
               "correct": false,
-              "reaction": "Plausible inside job, yet a crooked clerk could not stamp a future date onto tonight's photograph or set wax cold without melting it."
+              "reaction": "Strong noir instinct, yet another reader trying to bait Ray would not stamp an exact warning date fourteen days ahead of his own camera."
             }
           ]
         },
         "deductionSealed": {
-          "prompt": "Ray kept the wax unbroken, yet the sealed stock still gave itself away. Which reading accounts for the scentless cardstock, frost-pressed edge, and shifting ink?",
+          "prompt": "Ray left the wax unbroken, yet the sealed stock still gave itself away. Which reading explains the scentless slate paper, frost-pressed border, and shifting silver ink?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "wealthy_collector",
-              "label": "An older Marden guild pressed coded warnings onto imported slate paper to mark investigators getting too close to the cellar under Tully's",
+              "label": "An older ward buried beneath Tully's cellar presses cold boundary notices through floorboards whenever surface investigators cross its border",
               "correct": false,
-              "reaction": "Close, yet no earthly guild can keep paper bone-cold against warm palms or push raised marks up from inside seamless inkless stock."
+              "reaction": "Close, yet a cellar ward warning off trespassers would not arrive addressed to Ray by name in his own shifting slant at the front desk."
             },
             {
               "id": "second_marden_seam",
               "label": "The envelope crossed straight through from a second Marden pressed beneath this one, carrying raised border script outside any civic code",
               "correct": true,
-              "reaction": "Sharp call. Scentless slate-heavy stock, frost-pressed border marks, and cold silver strokes all point to the twin city beneath Marden."
+              "reaction": "Sharp call. Scentless slate-heavy stock, frost-pressed edge script, and cold silver strokes all point to the twin city beneath Marden."
             },
             {
               "id": "stolen_records_sleeve",
-              "label": "A courier from the sealed 1953 survey office lifted an unindexed dossier sleeve and stamped Ray's signature onto it as a territorial boundary claim",
+              "label": "A residue left inside the sealed 1953 survey vault bled onto Ray's own desk stock and re-stamped his signature with cold metallic dust",
               "correct": false,
-              "reaction": "Plausible lead on the survey office, yet Ray worked Records five years: no municipal sleeve smells of nothing or shifts away from warm lamplight."
+              "reaction": "Compelling archive lead, yet Benny carried this black stock in from outside Marden's hall, and no dust shifts away from warm lamplight."
             }
           ]
         }
