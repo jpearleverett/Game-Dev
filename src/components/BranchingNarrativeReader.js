@@ -348,15 +348,14 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
   const isUnderMapClue = Boolean(isFragment);
   const ink = isUnderMapClue
     ? (KIND_COLOR[kind] || COLORS.underViolet)
-    : (isRevealed ? '#CBD5E1' : '#E2E8F0');
-  const bg = isUnderMapClue
-    ? (isRevealed
-      ? (KIND_TINT_PINNED[kind] || 'rgba(194, 166, 255, 0.26)')
-      : (KIND_TINT[kind] || 'rgba(194, 166, 255, 0.16)'))
-    : (isRevealed ? 'rgba(226, 232, 240, 0.16)' : 'rgba(226, 232, 240, 0.12)');
-  const borderBottomColor = isUnderMapClue
-    ? (isRevealed ? ink : `${ink}CC`)
-    : (isRevealed ? 'rgba(203, 213, 225, 0.72)' : '#CBD5E1');
+    : '#C7BFB2';
+  const unpinnedBg = isUnderMapClue
+    ? (KIND_TINT[kind] || 'rgba(194, 166, 255, 0.14)')
+    : 'rgba(199, 191, 178, 0.09)';
+  const pinnedBg = isUnderMapClue
+    ? (KIND_TINT_PINNED[kind] || 'rgba(194, 166, 255, 0.08)')
+    : 'rgba(199, 191, 178, 0.06)';
+  const bg = isRevealed ? pinnedBg : unpinnedBg;
   const prefix = isRevealed
     ? '✓ '
     : isUnderMapClue
@@ -366,7 +365,7 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
   return (
     <Text
       onPress={handlePress}
-      hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+      testID={isUnderMapClue ? `inline-clue-${kind || 'clue'}` : 'inline-note'}
       accessibilityRole="button"
       accessibilityLabel={
         isUnderMapClue
@@ -375,19 +374,28 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
       }
       style={[
         isUnderMapClue ? styles.inlinePhrase : styles.inlineNotePhrase,
+        isRevealed && styles.inlinePhrasePinned,
         {
           color: ink,
           backgroundColor: highContrast
-            ? (isUnderMapClue ? 'rgba(255,255,255,0.18)' : 'rgba(226, 232, 240, 0.2)')
+            ? (isUnderMapClue ? 'rgba(255,255,255,0.16)' : 'rgba(199, 191, 178, 0.14)')
             : bg,
-          borderBottomColor,
+          textDecorationColor: isUnderMapClue ? ink : 'rgba(199, 191, 178, 0.65)',
         },
-        isUnderMapClue && {
-          textShadowColor: `${ink}55`,
+        isUnderMapClue && !isRevealed && {
+          textShadowColor: `${ink}44`,
           textShadowOffset: { width: 0, height: 0 },
-          textShadowRadius: 6,
+          textShadowRadius: 5,
         },
-        Platform.OS === 'web' && { cursor: 'pointer' },
+        Platform.OS === 'web' && {
+          display: 'inline',
+          cursor: 'pointer',
+          textUnderlineOffset: '3px',
+          textDecorationThickness: isUnderMapClue ? '1.5px' : '1px',
+          textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
+          paddingHorizontal: 2,
+          borderRadius: 3,
+        },
       ]}
     >
       {prefix}
@@ -404,8 +412,14 @@ const ProseBeat = React.memo(function ProseBeat({
   dropCap = false,
   colorBlindMode = false,
   highContrast = false,
+  afterParagraphIndex = -1,
+  afterParagraphElement = null,
 }) {
   const paragraphs = useMemo(() => formatReadableParagraphs(text), [text]);
+  const insertSlotIdx =
+    afterParagraphElement && paragraphs.length > 0
+      ? Math.min(Math.max(0, afterParagraphIndex), paragraphs.length - 1)
+      : -1;
 
   return (
     <View style={styles.proseWrap}>
@@ -413,49 +427,53 @@ const ProseBeat = React.memo(function ProseBeat({
         const segments = parseTextWithDetails(para, details);
         const showDropCap = dropCap && pIdx === 0;
         return (
-          <Text
-            key={pIdx}
-            style={[
-              styles.proseParagraph,
-              highContrast && styles.proseParagraphHighContrast,
-            ]}
-          >
-            {segments.map((seg, sIdx) => {
-              if (seg.type === 'text') {
-                if (showDropCap && sIdx === 0 && seg.content.length > 0) {
-                  const ci = seg.content.search(/\S/);
-                  if (ci !== -1) {
-                    const pre = seg.content.slice(0, ci);
-                    const cap = seg.content[ci];
-                    const rest = seg.content.slice(ci + 1);
-                    return (
-                      <Text key={sIdx}>
-                        {pre}
-                        <Text style={styles.dropCap}>{cap}</Text>
-                        {rest}
-                      </Text>
-                    );
+          <React.Fragment key={pIdx}>
+            <Text
+              style={[
+                styles.proseParagraph,
+                highContrast && styles.proseParagraphHighContrast,
+              ]}
+            >
+              {segments.map((seg, sIdx) => {
+                if (seg.type === 'text') {
+                  if (showDropCap && sIdx === 0 && seg.content.length > 0) {
+                    const ci = seg.content.search(/\S/);
+                    if (ci !== -1) {
+                      const pre = seg.content.slice(0, ci);
+                      const cap = seg.content[ci];
+                      const rest = seg.content.slice(ci + 1);
+                      return (
+                        <Text key={sIdx}>
+                          {pre}
+                          <Text style={styles.dropCap}>{cap}</Text>
+                          {rest}
+                        </Text>
+                      );
+                    }
                   }
+                  return <Text key={sIdx}>{seg.content}</Text>;
                 }
-                return <Text key={sIdx}>{seg.content}</Text>;
-              }
-              return (
-                <InlineTappablePhrase
-                  key={sIdx}
-                  phrase={seg.content}
-                  canonicalPhrase={seg.detail.phrase}
-                  note={seg.detail.note}
-                  evidenceCard={seg.detail.evidenceCard}
-                  kind={seg.detail.kind}
-                  isFragment={!!seg.detail.__fragment}
-                  onTap={onDetailTap}
-                  isRevealed={revealedDetails.has(seg.detail.phrase)}
-                  colorBlindMode={colorBlindMode}
-                  highContrast={highContrast}
-                />
-              );
-            })}
-          </Text>
+                return (
+                  <InlineTappablePhrase
+                    key={sIdx}
+                    phrase={seg.content}
+                    canonicalPhrase={seg.detail.phrase}
+                    note={seg.detail.note}
+                    evidenceCard={seg.detail.evidenceCard}
+                    kind={seg.detail.kind}
+                    isFragment={!!seg.detail.__fragment}
+                    onTap={onDetailTap}
+                    isRevealed={revealedDetails.has(seg.detail.phrase)}
+                    colorBlindMode={colorBlindMode}
+                    highContrast={highContrast}
+                  />
+                );
+              })}
+            </Text>
+            {pIdx === insertSlotIdx ? (
+              <View style={styles.inlineSlotWrap}>{afterParagraphElement}</View>
+            ) : null}
+          </React.Fragment>
         );
       })}
     </View>
@@ -522,21 +540,18 @@ export function formatClueTitle(rawTitle) {
 const FIRST_CHOICE_EDGES = {
   methodical: {
     key: 'methodical',
-    tag: 'METHODICAL · +1 RELAY',
-    partATag: 'METHODICAL · +1 Relay (recharges a tool)',
-    insight: '✦ CLUE INSIGHT · Steady trace · Grants +1 Signal Relay on the city grid.',
+    tag: 'METHODICAL · +1 SIGNAL RELAY',
+    insight: '✦ CLUE INSIGHT · Relays recharge spent tools on The Under-Map.',
   },
   bold: {
     key: 'bold',
     tag: 'BOLD · +1 CLEAR',
-    partATag: 'BOLD · +1 Clear (breaks walls)',
-    insight: '✦ CLUE INSIGHT · Direct push · Starts with +1 Clear charge on the city grid.',
+    insight: '✦ CLUE INSIGHT · Clear shatters barricades blocking direct routes.',
   },
   observant: {
     key: 'observant',
-    tag: 'OBSERVANT · BREACH DELAYED',
-    partATag: 'OBSERVANT · Delays red spread 1 move',
-    insight: '✦ CLUE INSIGHT · Careful read · Delays rival spread for 1 lock on the city grid.',
+    tag: 'OBSERVANT · BREACH DELAYED 1 LOCK',
+    insight: '✦ CLUE INSIGHT · Freezes Crimson Drift on Lock 1.',
   },
 };
 const FIRST_CHOICE_ORDER = ['methodical', 'bold', 'observant'];
@@ -544,18 +559,18 @@ const FIRST_CHOICE_ORDER = ['methodical', 'bold', 'observant'];
 const PART_B_FIRST_CHOICE_EDGES = {
   barricade_breach: {
     key: 'barricade_breach',
-    tag: 'BREACH CUT · -2 Walls & +1 Clear',
-    insight: '✦ CLUE INSIGHT · Breaches alleys · Removes 2 barricades & adds +1 Clear.',
+    tag: 'BREACH CUT · -2 BARRICADES · +1 CLEAR',
+    insight: '✦ CLUE INSIGHT · Clears alleys so direct routes open early.',
   },
   fortified: {
     key: 'fortified',
-    tag: 'FORTIFIED · +1 Bridge & +1 Purge',
-    insight: '✦ CLUE INSIGHT · Heavy loadout · Starts with +1 Bridge & +1 Purge.',
+    tag: 'FORTIFIED · +1 BRIDGE · +1 PURGE',
+    insight: '✦ CLUE INSIGHT · Overpasses and Purge handle dual breaches.',
   },
   stalled: {
     key: 'stalled',
-    tag: 'STALLED · Delays Breach 1 Lock',
-    insight: '✦ CLUE INSIGHT · Holds the breach · Delays rival spread for 1 lock.',
+    tag: 'STALLED · BREACH DELAYED 1 LOCK',
+    insight: '✦ CLUE INSIGHT · Freezes Crimson Drift on Lock 1.',
   },
 };
 const PART_B_FIRST_CHOICE_ORDER = ['barricade_breach', 'fortified', 'stalled'];
@@ -564,37 +579,65 @@ const SECOND_CHOICE_PREPS = {
   bridge: {
     key: 'bridge',
     tag: 'PREP · +1 BRIDGE',
-    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Bridge on the city grid.',
+    insight: '✦ CLUE INSIGHT · Overpasses let two threads cross cleanly.',
   },
   clear: {
     key: 'clear',
     tag: 'PREP · +1 CLEAR',
-    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Clear on the city grid.',
+    insight: '✦ CLUE INSIGHT · Opens a sealed street barricade on demand.',
   },
   freeze: {
     key: 'freeze',
     tag: 'PREP · +1 FREEZE',
-    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Freeze on the city grid.',
+    insight: '✦ CLUE INSIGHT · Halts Crimson Drift for 1 full lock.',
   },
   purge: {
     key: 'purge',
     tag: 'PREP · +1 PURGE',
-    insight: '✦ CLUE INSIGHT · Tactical prep · Starts with +1 Purge on the city grid.',
+    insight: '✦ CLUE INSIGHT · Cleanses Crimson Drift or rescues a lost pair.',
   },
 };
 const SECOND_CHOICE_ORDER = ['bridge', 'clear', 'purge'];
 
+const PART_B_SECOND_CHOICE_PREPS = {
+  relay_surge: {
+    key: 'relay_surge',
+    tag: 'PREP · RELAY SURGE (+2)',
+    insight: '✦ CLUE INSIGHT · Signal Relays recharge 2 spent tools instead of 1.',
+  },
+  double_freeze: {
+    key: 'double_freeze',
+    tag: 'PREP · +1 FREEZE',
+    insight: '✦ CLUE INSIGHT · Holds dual breaches still for 1 full lock.',
+  },
+  purge_ready: {
+    key: 'purge_ready',
+    tag: 'PREP · +1 PURGE',
+    insight: '✦ CLUE INSIGHT · Erases encroaching ink or rescues a claimed pair.',
+  },
+};
+const PART_B_SECOND_CHOICE_ORDER = ['relay_surge', 'double_freeze', 'purge_ready'];
+
 export function resolveChoiceBadge(option, idx, decisionStage = 'first', caseNumber = '001A') {
+  const normCn = String(caseNumber || '001A').replace(/[-\s]/g, '').toUpperCase();
+  const isPartB = normCn.endsWith('B');
+
   if (decisionStage === 'second') {
     const rawPrep = String(option?.prep || '').trim().toLowerCase();
+    if (isPartB) {
+      const mappedBPrep =
+        PART_B_SECOND_CHOICE_PREPS[rawPrep]
+          ? rawPrep
+          : ({ bridge: 'relay_surge', clear: 'double_freeze', freeze: 'double_freeze', purge: 'purge_ready' }[rawPrep]
+            || PART_B_SECOND_CHOICE_ORDER[idx % PART_B_SECOND_CHOICE_ORDER.length]);
+      return PART_B_SECOND_CHOICE_PREPS[mappedBPrep];
+    }
     const prepKey = SECOND_CHOICE_PREPS[rawPrep]
       ? rawPrep
       : SECOND_CHOICE_ORDER[idx % SECOND_CHOICE_ORDER.length];
     return SECOND_CHOICE_PREPS[prepKey];
   }
 
-  const normCn = String(caseNumber || '001A').replace(/[-\s]/g, '').toUpperCase();
-  const isPartB = normCn.endsWith('B');
   if (isPartB) {
     const rawApproach = String(option?.approach || '').trim().toLowerCase();
     const mappedB =
@@ -609,11 +652,7 @@ export function resolveChoiceBadge(option, idx, decisionStage = 'first', caseNum
   const approachKey = FIRST_CHOICE_EDGES[rawApproach]
     ? rawApproach
     : FIRST_CHOICE_ORDER[idx % FIRST_CHOICE_ORDER.length];
-  const base = FIRST_CHOICE_EDGES[approachKey];
-  if (normCn === '001A') {
-    return { ...base, tag: base.partATag || base.tag };
-  }
-  return base;
+  return FIRST_CHOICE_EDGES[approachKey];
 }
 
 const DecisionBlock = React.memo(function DecisionBlock({
@@ -766,9 +805,13 @@ export const ObservationToast = React.memo(function ObservationToast({
     ? 'DETECTIVE NOTE · OPTIONAL'
     : overflowMeta
       ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
-      : (detail.allClueToolsFull || detail.toolMaxed)
-        ? 'CLUE PINNED · ALL 4 TOOLS READY'
-        : baseToolMeta.badgeText;
+      : detail.isFirstBonusRelayClue
+        ? 'CLUE 5+ · +1 BONUS RELAY'
+        : detail.bonusRelayFromClues
+          ? 'CLUE PINNED · BONUS RELAY ARMED'
+          : (detail.allClueToolsFull || detail.toolMaxed)
+            ? 'CLUE PINNED · ALL 4 TOOLS READY'
+            : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
   return (
@@ -1412,6 +1455,8 @@ export default function BranchingNarrativeReader({
     let overflowTool = null;
     let toolMaxed = false;
     let allClueToolsFull = false;
+    let bonusRelayFromClues = false;
+    let isFirstBonusRelayClue = false;
     let capForTool = toolClueCap;
 
     if (detail.isFragment) {
@@ -1420,6 +1465,8 @@ export default function BranchingNarrativeReader({
         overflowTool = fb.overflowTool || null;
         toolMaxed = Boolean(fb.toolMaxed);
         allClueToolsFull = Boolean(fb.allClueToolsFull);
+        bonusRelayFromClues = Boolean(fb.bonusRelayFromClues);
+        isFirstBonusRelayClue = Boolean(fb.isFirstBonusRelayClue);
         if (Number.isFinite(Number(fb.capForTool)) && Number(fb.capForTool) > 0) {
           capForTool = Number(fb.capForTool);
         }
@@ -1431,7 +1478,15 @@ export default function BranchingNarrativeReader({
       }
     }
 
-    emitObservation({ ...detail, overflowTool, toolMaxed, allClueToolsFull, capForTool });
+    emitObservation({
+      ...detail,
+      overflowTool,
+      toolMaxed,
+      allClueToolsFull,
+      bonusRelayFromClues,
+      isFirstBonusRelayClue,
+      capForTool,
+    });
     if (!detail.isRevealed) {
       setRevealedDetails((prev) => new Set(prev).add(detail.phrase));
       if (detail.isFragment) {
@@ -1505,9 +1560,11 @@ export default function BranchingNarrativeReader({
   }
 
   const showCueStrip = anomalyProgress.total > 0 && !(hideInitialCueStrip && anomalyProgress.found === 0);
-  const showSealMicroMap =
-    String(caseNumber || '').toUpperCase() === '001A'
+  const canShowSealMicroMap =
+    String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase() === '001A'
     && !initialChoice?.secondChoice;
+  const showScene1MicroMap = canShowSealMicroMap && anomalyProgress.openingFound >= 2;
+  const showScene2MicroMap = canShowSealMicroMap && !showScene1MicroMap;
 
   return (
     <View style={[styles.container, style]}>
@@ -1611,7 +1668,7 @@ export default function BranchingNarrativeReader({
         <View style={styles.cueStrip}>
           <Text style={[styles.cueText, anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone]}>
             {anomalyProgress.found === 0
-              ? '◆ Tap colored phrases in the story to pin clues.'
+              ? '◆ Tap colored clues to arm tools for The Under-Map.'
               : anomalyProgress.found >= anomalyProgress.total
                 ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
                 : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
@@ -1627,6 +1684,15 @@ export default function BranchingNarrativeReader({
         dropCap
         colorBlindMode={colorBlindMode}
         highContrast={highContrast}
+        afterParagraphIndex={1}
+        afterParagraphElement={
+          showScene1MicroMap ? (
+            <SealMicroMap
+              reducedMotion={reducedMotion}
+              onComplete={onSealMicroMapComplete}
+            />
+          ) : null
+        }
       />
 
       {/* CHOICE 1: District Edge */}
@@ -1644,10 +1710,10 @@ export default function BranchingNarrativeReader({
         />
       ) : null}
 
-      {/* BEAT 2: INLINE 3x3 INK TRACE HOOK (001A) + MIDDLE PANEL + PROSE */}
+      {/* BEAT 2: MIDDLE PANEL + PROSE (with SealMicroMap fallback only if player skipped Scene 1 clues) */}
       {currentMiddleSegment ? (
         <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
-          {showSealMicroMap ? (
+          {showScene2MicroMap ? (
             <SealMicroMap
               reducedMotion={reducedMotion}
               onComplete={onSealMicroMapComplete}
@@ -1893,21 +1959,20 @@ const styles = StyleSheet.create({
   },
   inlinePhrase: {
     fontWeight: '600',
-    minHeight: 36,
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-    borderBottomWidth: 1.5,
+    textDecorationLine: 'underline',
     overflow: 'visible',
   },
   inlineNotePhrase: {
     fontWeight: '500',
-    minHeight: 36,
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-    borderBottomWidth: 1,
+    textDecorationLine: 'underline',
     overflow: 'visible',
+  },
+  inlinePhrasePinned: {
+    fontStyle: 'italic',
+  },
+  inlineSlotWrap: {
+    marginHorizontal: -20,
+    marginVertical: 6,
   },
   decisionWrap: {
     paddingHorizontal: 20,

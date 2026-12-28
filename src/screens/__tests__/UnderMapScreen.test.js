@@ -317,7 +317,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 4, 4)).toBeTruthy();
   });
 
-  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid and displays distinct Part B wrapping perk chips', () => {
+  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with live Gold Par tracker and Part B BREACH CUT + RELAY SURGE chips', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: true, caseNumber: '001B' },
       gameOverrides: {
@@ -330,18 +330,20 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 5, 5)).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('001·B');
+    expect(tree.root.findByProps({ testID: 'hud-par-tracker' })).toBeTruthy();
+    expect(texts).toContain('★ GOLD · PAR 0/2');
     expect(texts).toContain('0/4');
     expect(texts).toContain('06');
-    // Part B Choice 1A -> distinct BREACH CUT edge + Choice 2A -> +1 BRIDGE rendered as separate wrapping chips!
+    // Part B Choice 1A -> BREACH CUT + Choice 2A -> RELAY SURGE rendered as separate wrapping chips!
     expect(tree.root.findByProps({ testID: 'story-edge-ribbon' })).toBeTruthy();
     expect(texts).toContain('BREACH CUT · -2 BARRICADES · +1 CLEAR');
-    expect(texts).toContain('+1 BRIDGE');
+    expect(texts).toContain('RELAY SURGE (+2 CHARGES)');
     // 001B dual-breach telegraphs BOTH breaches!
     const step1Badges = tree.root.findAllByProps({ testID: 'telegraph-step-1' });
     expect(step1Badges.length).toBeGreaterThanOrEqual(2);
   });
 
-  test('wires dead_letters_case_perks_v1 OBSERVANT Turn-0 frost (BREACH DELAYED · 1 LOCK), Choice 2 prep, and Detective Deduction wrapping chips', () => {
+  test('wires OBSERVANT Turn-0 frost, dims consumed delay chip to ✓ BREACH DELAYED · USED after Lock #1, and shows +1 CLUE RELAY on 5+ clues', () => {
     globalThis.__DEAD_LETTERS_CASE_PERKS__ = {
       '001A': {
         firstApproach: 'observant',
@@ -350,16 +352,62 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
         deductionSolved: true,
       },
     };
-    const { tree } = mountUnderMap();
-    const texts = getAllText(tree);
-    expect(texts).toContain('BREACH DELAYED · 1 LOCK');
+    const extraFrag = { id: 'f_5', kind: 'symbol', label: 'Stamped wax ridge', discoveredInCases: ['001A'] };
+    const { tree, game } = mountUnderMap({
+      gameOverrides: {
+        storyCampaign: {
+          underMap: {
+            fragments: [
+              { ...FRAG_A, discoveredInCases: ['001A'] },
+              { ...FRAG_B, discoveredInCases: ['001A'] },
+              { ...FRAG_C, discoveredInCases: ['001A'] },
+              { ...FRAG_D, discoveredInCases: ['001A'] },
+              extraFrag,
+            ],
+            relations: [
+              { a: FRAG_A.id, b: FRAG_B.id, revelation: 'The seal came from Fulton Exchange.' },
+              { a: FRAG_C.id, b: FRAG_D.id, revelation: 'Benny carried the inkless envelope up the stairs.' },
+            ],
+          },
+        },
+      },
+    });
+    const initTexts = getAllText(tree);
+    expect(initTexts).toContain('BREACH DELAYED · 1 LOCK');
     expect(tree.root.findByProps({ testID: 'story-edge-ribbon' })).toBeTruthy();
-    expect(texts).toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
-    expect(texts).toContain('+1 CLEAR');
-    expect(texts).toContain('DEDUCTION +1 BRIDGE');
+    expect(initTexts).toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
+    expect(initTexts).toContain('+1 CLEAR');
+    expect(initTexts).toContain('DEDUCTION +1 BRIDGE');
+    expect(tree.root.findByProps({ testID: 'bonus-clue-relay-chip' })).toBeTruthy();
+    expect(initTexts).toContain('+1 CLUE RELAY');
+
+    // Lock Pair 0 -> consumes the 1-lock Observant delay -> chip dims cleanly to ✓ BREACH DELAYED · USED!
+    const expectedPuzzle = buildUnderMapPuzzle({
+      map: normalizeUnderMap(game.progress.storyCampaign.underMap),
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      dailyBonus: 0,
+      storyEdge: 'observant',
+      storyPrep: 'clear',
+      deductionBonusTool: 'bridge',
+    });
+    tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
+    const afterLockTexts = getAllText(tree);
+    expect(afterLockTexts).toContain('BREACH DELAYED · USED');
+    expect(afterLockTexts).not.toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
+
+    // Firing FREEZE on Turn 2 must NOT un-dim the already-consumed Turn-1 Observant chip!
+    act(() => {
+      tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
+    });
+    const afterFreezeTexts = getAllText(tree);
+    expect(afterFreezeTexts).toContain('BREACH DELAYED · USED');
+    expect(afterFreezeTexts).not.toContain('OBSERVANT · BREACH DELAYED (1 LOCK)');
   });
 
-  test('shows first-time 1-card Tactical Primer overlay with Signal Relay 4th row and marks underMapBriefing seen', () => {
+  test('shows first-time 1-card Tactical Primer overlay with unified Crimson Drift pivot rule and Signal Relay row', () => {
     const { tree, game } = mountUnderMap({
       gameOverrides: {
         progress: { seenLessons: { underMapBriefing: false } },
@@ -369,7 +417,8 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('Trace Lines');
-    expect(texts).toContain('Crimson Threat');
+    expect(texts).toContain('Crimson Drift');
+    expect(texts.some((t) => t.includes('Locking a line walls off Crimson Drift and makes arrows pivot immediately.'))).toBe(true);
     expect(texts).toContain('Clue Tools');
     expect(texts).toContain('Signal Relay');
     expect(texts.some((t) => t.includes('Route any line through ⚡ to recharge +1 Clue Tool.'))).toBe(true);
@@ -422,8 +471,12 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(getAllText(tree)).not.toContain('TACTICAL LEGEND');
   });
 
-  test('activates FREEZE with singular 1 LOCK + tool-impact-ring, arms CLEAR, stuns breach via PURGE, and flashes tap-routing hint', () => {
-    const { tree, game } = mountUnderMap();
+  test('activates FREEZE with 700ms multi-ring impact burst, arms CLEAR, stuns breach via PURGE, and flashes tap-routing hint', () => {
+    const { tree, game } = mountUnderMap({
+      gameOverrides: {
+        progress: { settings: { reducedMotion: false } },
+      },
+    });
     const expectedPuzzle = buildUnderMapPuzzle({
       map: normalizeUnderMap(game.progress.storyCampaign.underMap),
       chapter: 1,
@@ -437,7 +490,12 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     act(() => {
       freezeBtn.props.onPress();
     });
-    // 280ms tactile radial tool-impact ring appears immediately on FREEZE!
+    // 700ms multi-ring tactile radial burst stays visible past 450ms!
+    expect(tree.root.findByProps({ testID: 'tool-impact-ring' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'tool-impact-secondary' })).toBeTruthy();
+    act(() => {
+      jest.advanceTimersByTime(450);
+    });
     expect(tree.root.findByProps({ testID: 'tool-impact-ring' })).toBeTruthy();
     const afterFreeze = getAllText(tree);
     expect(afterFreeze).toContain('RIVAL FROZEN · 1 LOCK');
@@ -453,7 +511,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       clearBtn.props.onPress();
     });
 
-    // PURGE stuns an active breach for 1 lock and renders violet stun badge + tool-impact-ring
+    // PURGE stuns an active breach for 1 lock and renders violet stun badge + multi-ring burst
     const breach = expectedPuzzle.breaches[0];
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-purge' }).props.onPress();
@@ -462,6 +520,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       findCell(tree, breach.r, breach.c).props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'tool-impact-ring' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'tool-impact-secondary' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: `breach-stun-${breach.r}-${breach.c}` })).toBeTruthy();
 
     // Start tap-routing from Pair A endpoint a, then tap a far non-adjacent open street
@@ -550,17 +609,18 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(getAllText(tree)).toContain('✦ ALL THREADS LOCKED');
     expect(getAllText(tree)).not.toContain('Continue Story →');
 
-    // Still holding at 650ms, opens cleanly by 900ms
+    // Still holding at 1100ms (motion clips capture solved glowing board!), opens cleanly at 1400ms
     act(() => {
-      jest.advanceTimersByTime(650);
+      jest.advanceTimersByTime(1100);
     });
     expect(getAllText(tree)).not.toContain('Continue Story →');
     act(() => {
-      jest.advanceTimersByTime(250);
+      jest.advanceTimersByTime(300);
     });
 
     // Over-par tool clear (2 tools on 5x5 where Par = 1) displays ✓ CASE SEALED cleanly with zero duplicate glyphs!
     const summaryTexts = getAllText(tree);
+    expect(summaryTexts).toContain('PAR 2/1');
     expect(summaryTexts).toContain('✓ CASE SEALED');
     expect(summaryTexts).not.toContain('★ GOLD MASTERY');
     expect(summaryTexts).toContain('2 TOOLS · 0 UNDOS · PAR 1');
@@ -608,7 +668,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '001B' });
   });
 
-  test('gates "Skip remaining ›" until >= 2 locked or rival claim, and DescentHold Return to Desk navigates cleanly', async () => {
+  test('shows "Skip remaining ›" consistently once >= 1 pair is locked, and DescentHold Return to Desk navigates cleanly', async () => {
     const pendingPromise = new Promise(() => {});
     const { tree, game, navigation } = mountUnderMap({
       gameOverrides: {
@@ -624,16 +684,17 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       dailyBonus: 0,
     });
 
-    // Freeze first so locking Pair 0 does not trigger a rival claim -> at 1 locked, Skip remaining stays HIDDEN!
+    // At 0 locked: Skip remaining stays hidden
+    expect(getAllText(tree)).not.toContain('Skip remaining ›');
+
+    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · PAR 1/1 AND "Skip remaining ›" appears!
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });
     tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
-    expect(getAllText(tree)).not.toContain('Skip remaining ›');
-
-    // Lock Pair 1 (2/3 locked) -> "Skip remaining ›" appears!
-    tapPath(tree, expectedPuzzle.pairs[1].solutionRoute);
-    expect(getAllText(tree)).toContain('Skip remaining ›');
+    const midTexts = getAllText(tree);
+    expect(midTexts).toContain('★ GOLD · PAR 1/1');
+    expect(midTexts).toContain('Skip remaining ›');
 
     act(() => {
       findButton(tree, 'Continue Story').props.onPress();
@@ -647,7 +708,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findAllByProps({ testID: 'descent-hold-overlay' })).toHaveLength(0);
   });
 
-  test('awards ★ GOLD MASTERY + NO-TOOL PURIST bonus on 0-tool 0-undo run and persists GOLD & PURIST counters', async () => {
+  test('awards ★ GOLD MASTERY + NO-TOOL PURIST bonus on 0-tool 0-undo run and persists GOLD, PURIST & streak counters', async () => {
     const storyBase = buildUnderMapPuzzle({
       map: normalizeUnderMap(makeGame().progress.storyCampaign.underMap),
       chapter: 1,
@@ -694,10 +755,10 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Lock final pair cleanly with 0 tools & 0 undos -> 220ms reducedMotion beat opens Summary!
+    // Lock final pair cleanly with 0 tools & 0 undos -> 260ms reducedMotion beat opens Summary!
     tapPath(tree, finalPair.solutionRoute);
     act(() => {
-      jest.advanceTimersByTime(220);
+      jest.advanceTimersByTime(260);
     });
 
     const summaryTexts = getAllText(tree);
@@ -707,6 +768,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(summaryTexts).toContain('NO-TOOL PURIST · 0 CLUE TOOLS USED');
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_pure_mastery_count_v1', '1');
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_flawless_mastery_count_v1', '1');
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_best_streak_v1', expect.any(String));
   });
 
   test('UNDO rewinds last move, RETRY shows non-expiring confirm bar and preserves canonical story pairs', () => {
@@ -1069,14 +1131,14 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(rescueTexts).toContain('LAST CHANCE · PURGE RESCUE');
     expect(rescueTexts).toContain('LAST CHANCE · Tap PURGE to rescue a red ✕ landmark, or Finish Scarred');
 
-    // Tapping Finish Scarred shows CASE SEALED · SCARRED beat before opening Summary after 220ms (reducedMotion)!
+    // Tapping Finish Scarred shows CASE SEALED · SCARRED beat before opening Summary after 260ms (reducedMotion)!
     act(() => {
       tree.root.findByProps({ testID: 'finish-scarred-btn' }).props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'board-victory-banner' })).toBeTruthy();
     expect(getAllText(tree)).toContain('CASE SEALED · SCARRED');
     act(() => {
-      jest.advanceTimersByTime(220);
+      jest.advanceTimersByTime(260);
     });
 
     const texts = getAllText(tree);
@@ -1085,6 +1147,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).not.toContain('RIVAL CONTAINED');
     expect(texts.some((t) => t.includes('The Other Reader'))).toBe(false);
     expect(texts).toContain('DAILY DRIFT BONUS · +1 BRIDGE BANKED FOR NEXT CASE');
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('undermap_daily_completed_dates_v1', expect.any(String));
     expect(findButton(tree, 'Retry for Clean Mastery')).toBeTruthy();
     expect(findButton(tree, 'Play another grid')).toBeTruthy();
     expect(findButton(tree, 'Return to Desk')).toBeTruthy();

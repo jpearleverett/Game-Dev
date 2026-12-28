@@ -657,6 +657,241 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(selectBoardPairs(map, { targetPairs: 3, mode: 'story', caseNumber: '001A' })).toHaveLength(3);
     Object.values(TOOL_META).forEach((meta) => expect(meta.shortDesc).not.toContain('—'));
     Object.values(STORY_EDGE_LABELS).forEach((lbl) => expect(lbl).not.toContain('—'));
+    Object.values(STORY_PREP_LABELS).forEach((lbl) => expect(lbl).not.toContain('—'));
     expect(advanceRivalSurge({ ...dlState, pairs: dlState.pairs, lockedPaths: { p1: p1Straight, p2: [] }, rivalFrozenTurns: 1 }).rivalFrozenTurns).toBe(0);
   });
+
+  test('WAVE 7 OVERFLOW CLUES (5+) -> +1 BONUS SIGNAL RELAY (bonusRelayFromClues) + serialization', () => {
+    const countRelays = (p) => p.cells.flat().filter((c) => c === CELL.RELAY).length;
+
+    let m = createBlankUnderMap();
+    m = addFragments(m, [{ label: 'Clue 1', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001A', chapter: 1 }]);
+    m = addFragments(m, [{ label: 'Clue 2', kind: FRAGMENT_KIND.PLACE, caseNumber: '001A', chapter: 1 }]);
+    m = addFragments(m, [{ label: 'Clue 3', kind: FRAGMENT_KIND.PERSON, caseNumber: '001A', chapter: 1 }]);
+    m = addFragments(m, [{ label: 'Clue 4', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001A', chapter: 1 }]);
+
+    const d4 = computeCaseToolDetails(m, { caseNumber: '001A', applyFloor: false });
+    expect(d4.totalBaseClueCap).toBe(4);
+    expect(d4.extraClueCount).toBe(0);
+    expect(d4.bonusRelayFromClues).toBe(false);
+
+    const p4 = buildUnderMapPuzzle({ map: m, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    expect(p4.bonusRelayFromClues).toBe(false);
+    expect(countRelays(p4)).toBe(1);
+
+    // Pre-ingest simulation for Clue #5 reports bonusRelayFromClues: true & isFirstBonusRelayClue: true!
+    const sim5 = getFragmentToolGrant(m, { label: 'Clue 5', kind: FRAGMENT_KIND.PLACE }, { caseNumber: '001A' });
+    expect(sim5).toMatchObject({
+      capped: true,
+      allClueToolsFull: true,
+      bonusRelayFromClues: true,
+      isFirstBonusRelayClue: true,
+    });
+
+    // Pin Clue #5 -> extraClueCount: 1, bonusRelayFromClues: true -> +1 extra Signal Relay on Under-Map!
+    m = addFragments(m, [{ label: 'Clue 5', kind: FRAGMENT_KIND.PLACE, caseNumber: '001A', chapter: 1 }]);
+    const d5 = computeCaseToolDetails(m, { caseNumber: '001A', applyFloor: false });
+    expect(d5.extraClueCount).toBe(1);
+    expect(d5.bonusRelayFromClues).toBe(true);
+    expect(d5.fragmentAwardsByKey['clue 5']).toMatchObject({
+      capped: true,
+      bonusRelayFromClues: true,
+      isFirstBonusRelayClue: true,
+    });
+
+    const p5 = buildUnderMapPuzzle({ map: m, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    expect(p5.bonusRelayFromClues).toBe(true);
+    expect(countRelays(p5)).toBe(2);
+
+    // Even with methodical (+1) + bonusRelayFromClues (+1) -> cleanly capped at 3 relays max!
+    const p5Methodical = buildUnderMapPuzzle({
+      map: m,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      storyEdge: 'methodical',
+    });
+    expect(countRelays(p5Methodical)).toBeLessThanOrEqual(3);
+    expect(countRelays(p5Methodical)).toBe(3);
+
+    // Persists bonusRelayFromClues through reload
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(p5)));
+    expect(restored.bonusRelayFromClues).toBe(true);
+  });
+
+  test('WAVE 7 STRICT GOLD MASTERY: claimed landmark disqualifies Gold Mastery even after PURGE rescue comeback (reset only on UNDO/RETRY)', () => {
+    const cells = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => CELL.OPEN));
+    cells[3][0] = CELL.BREACH;
+
+    const base = {
+      seed: 'strict_gold_test',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 4,
+      actLabel: 'ISSUE 01·A · 5×5',
+      surgeSteps: 2,
+      parMoves: 2,
+      parTools: 1,
+      zeroToolBonus: false,
+      goldMastery: false,
+      puristBonus: false,
+      cleanNoUndoMastery: false,
+      flawlessMastery: false,
+      everClaimedLandmark: false,
+      awaitingRescueDecision: false,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 0, c: 2 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 3, c: 1 }, b: { r: 3, c: 3 }, aLabel: 'Fulton', bLabel: 'Pier', solutionRoute: [] },
+      ],
+      breaches: [{ r: 3, c: 0 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // Lock p1 -> Breach at (3,0) claims p2 at (3,1)! everClaimedLandmark becomes true!
+    const afterClaim = extendDraftTo(extendDraftTo(startDraftAt(base, 0, 0), 0, 1), 0, 2);
+    expect(afterClaim.claimedByRival.p2).toBe(true);
+    expect(afterClaim.everClaimedLandmark).toBe(true);
+
+    // Rescue p2 with PURGE (toolsUsed=1 <= parTools=1, undosUsed=0): everClaimedLandmark STAYS true!
+    const rescued = applyToolAt(activateTool(afterClaim, 'purge'), 3, 1);
+    expect(rescued.claimedByRival.p2).toBeUndefined();
+    expect(rescued.everClaimedLandmark).toBe(true);
+
+    // Persists everClaimedLandmark across reload!
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(rescued)));
+    expect(restored.everClaimedLandmark).toBe(true);
+
+    // Complete p2 -> status is 'mastery' (comeback!), BUT goldMastery MUST be FALSE!
+    const finished = extendDraftTo(extendDraftTo(startDraftAt(restored, 3, 1), 3, 2), 3, 3);
+    expect(finished.status).toBe('mastery');
+    expect(finished.toolsUsed).toBe(1);
+    expect(finished.undosUsed).toBe(0);
+    expect(finished.everClaimedLandmark).toBe(true);
+    expect(finished.goldMastery).toBe(false);
+    expect(finished.puristBonus).toBe(false);
+
+    // Undoing the claim turn restores everClaimedLandmark back to false (while undosUsed becomes 1)
+    const undoneClaim = undoLastMove(afterClaim);
+    expect(undoneClaim.everClaimedLandmark).toBe(false);
+    expect(undoneClaim.undosUsed).toBe(1);
+  });
+
+  test('WAVE 7 PART B CHOICE-2 PERKS: relay_surge (+2 charges per Relay), double_freeze, purge_ready & persistence', () => {
+    expect(STORY_PREP_LABELS.relay_surge).toBe('PREP · RELAY SURGE (+2 CHARGES)');
+    expect(STORY_PREP_LABELS.double_freeze).toBe('PREP · +1 FREEZE');
+    expect(STORY_PREP_LABELS.purge_ready).toBe('PREP · +1 PURGE');
+
+    const map = makeRichMap();
+    const baseB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
+    const dfB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyPrep: 'double_freeze' });
+    expect(dfB.storyPrep).toBe('double_freeze');
+    expect(dfB.storyPrepLabel).toBe('PREP · +1 FREEZE');
+    expect(dfB.tools.freeze).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.freeze + 1));
+
+    const prB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyPrep: 'purge_ready' });
+    expect(prB.storyPrep).toBe('purge_ready');
+    expect(prB.storyPrepLabel).toBe('PREP · +1 PURGE');
+    expect(prB.tools.purge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.purge + 1));
+
+    // relay_surge: crossing a Signal Relay recharges 2 below-cap tools (and persists across reload!)
+    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+    cells[0][1] = CELL.RELAY;
+    cells[4][4] = CELL.BREACH;
+    const surgeState = {
+      seed: 'relay_surge_test',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 5,
+      actLabel: 'ISSUE 01·B · 6×6 · DUAL BREACH',
+      surgeSteps: 2,
+      parMoves: 2,
+      parTools: 2,
+      storyPrep: 'relay_surge',
+      storyPrepLabel: STORY_PREP_LABELS.relay_surge,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 0, c: 2 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [] },
+        { pairId: 'p2', glyph: 'B', a: { r: 2, c: 0 }, b: { r: 2, c: 2 }, aLabel: 'Fulton', bLabel: 'Pier', solutionRoute: [] },
+      ],
+      breaches: [{ r: 4, c: 4 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 0, clear: 1, freeze: 1, purge: 0 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    const restoredSurge = restorePuzzleState(JSON.stringify(serializePuzzleState(surgeState)));
+    expect(restoredSurge.storyPrep).toBe('relay_surge');
+    expect(restoredSurge.storyPrepLabel).toBe('PREP · RELAY SURGE (+2 CHARGES)');
+
+    // Crossing Relay (0,1) recharges BOTH empty tools: PURGE (0->1) AND BRIDGE (0->1)!
+    const afterSurge = extendDraftTo(extendDraftTo(startDraftAt(restoredSurge, 0, 0), 0, 1), 0, 2);
+    expect(afterSurge.tools.purge).toBe(1);
+    expect(afterSurge.tools.bridge).toBe(1);
+    expect(afterSurge.lastEvent?.relayAwarded).toBe('PURGE & BRIDGE');
+  });
+
+  test('WAVE 7 PART B PAIR RELEVANCE: synthesizes from unpaired 001B fragments BEFORE Case 001 fallbacks and deprioritizes 3:00 AM Brass Horn on Part B', () => {
+    const partBMap = {
+      fragments: [
+        { id: 'b1', label: 'Missing 1953 Survey Sheet', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B', detail: 'Sliced cleanly.' },
+        { id: 'b2', label: 'Civic Archive Spine', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B', detail: 'Razor mark.' },
+        { id: 'b3', label: 'Dead Gray Smear', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B', detail: 'Cold soot.' },
+        { id: 'b4', label: 'Graphite Rubbing', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B', detail: 'Raised letters.' },
+        { id: 'b5', label: 'Basement Freight Door', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B', detail: 'Locked from inside.' },
+        { id: 'b6', label: 'Clerk Margin Initials', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B', detail: '1952 transfer.' },
+      ],
+      relations: [
+        { id: 'rb1', a: 'b1', b: 'b2', caseNumber: '001B', revelation: 'Sheet Nineteen was cut cleanly from the Civic Archive spine.' },
+      ],
+      connections: [],
+      nodes: [],
+    };
+
+    // 1 authored 001B relation + 4 unpaired 001B fragments -> Pairs 2 & 3 built from 001B fragments!
+    const pairs = selectBoardPairs(partBMap, { targetPairs: 4, mode: 'story', seed: '001B_rel_test', caseNumber: '001B' });
+    expect(pairs).toHaveLength(4);
+    expect(pairs[0].aLabel).toBe('Missing 1953 Survey Sheet');
+    expect(pairs[1].aLabel).toBe('Dead Gray Smear');
+    expect(pairs[1].bLabel).toBe('Graphite Rubbing');
+    expect(pairs[2].aLabel).toBe('Basement Freight Door');
+    expect(pairs[2].bLabel).toBe('Clerk Margin Initials');
+    // Pair 4 falls back cleanly WITHOUT injecting Part A's "3:00 AM Brass Horn"!
+    pairs.forEach((p) => {
+      expect(p.aLabel).not.toMatch(/Brass Horn/i);
+      expect(p.bLabel).not.toMatch(/Brass Horn/i);
+    });
+  });
 });
+

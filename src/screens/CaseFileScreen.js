@@ -167,34 +167,30 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
     return aOk && bOk;
   }) || rels[0] || null;
 
-  const primaryA = formatClueTitle(matchedRel?.aLabel || pool[0]?.label || "the sealed mark");
-  const primaryB = formatClueTitle(matchedRel?.bLabel || pool[1]?.label || "the missing filing");
-  const secondaryC = formatClueTitle(
-    pool.find(
-      (f) => f.label.toLowerCase() !== primaryA.toLowerCase() && f.label.toLowerCase() !== primaryB.toLowerCase(),
-    )?.label || "Marden's civic registry",
-  );
+  const primaryRev = String(matchedRel?.revelation || "").trim();
   const kindToTool = { symbol: "bridge", place: "clear", person: "freeze", phenomenon: "purge" };
   const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
 
   const rawOptions = [
     {
       id: "evidence_match",
-      label: `${primaryA} and ${primaryB} were planted by the same hand to seal off a second Marden hidden inside the city ledger`,
+      label: "The missing city records and physical marks belong to the same deliberate cover-up hiding a second Marden beneath the map",
       correct: true,
-      reaction: `Sharp call. ${primaryA} and ${primaryB} fit together like two halves of a boundary seal, confirming the omission was intentional.`,
+      reaction: primaryRev
+        ? `Sharp call. ${primaryRev}`
+        : "Sharp call. Every physical trace points to the same boundary hidden inside Marden's own records.",
     },
     {
       id: "broker_leverage",
-      label: `An information broker fabricated ${primaryA} to blackmail municipal officials over ${secondaryC} without any hidden district`,
+      label: "An outside broker forged the marks strictly as political blackmail against City Hall without any hidden seam below the district",
       correct: false,
-      reaction: `Close, but blackmail over ${secondaryC} does not explain why ${primaryB} reacts differently under Ray's own eyes.`,
+      reaction: "Close, but ordinary blackmail does not explain why Marden's own archive keeps sealing off the same boundary.",
     },
     {
       id: "rival_investigator",
-      label: `A rival investigator altered ${primaryB} first to keep Ray off the trail while quietly buying up the parcel behind ${primaryA}`,
+      label: "A rival private investigator altered the ledgers overnight to throw Ray off a routine waterfront parcel buyout",
       correct: false,
-      reaction: `Not quite. Look closer at ${primaryA} and ${primaryB}: no rival investigator could rewrite decades of city filings overnight.`,
+      reaction: "Not quite. No rival investigator could erase seventy years of matching filings and marks across town overnight.",
     },
   ];
 
@@ -203,7 +199,7 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
 
   return {
-    prompt: "Ray weighs every clue before stepping onto the street grid. Which hypothesis holds up across all of the evidence?",
+    prompt: "Ray weighs every clue before descending into The Under-Map. Which hypothesis holds up across all of the evidence?",
     bonusTool,
     options,
   };
@@ -278,10 +274,10 @@ function clearFirstChoiceDraft(draftKey) {
 }
 
 const PRE_MAP_TOOL_TIPS = {
-  bridge: 'BRIDGE · Lets two traced lines cross over each other on the city grid.',
-  clear: 'CLEAR · Opens a sealed street barricade on the city grid.',
-  freeze: 'FREEZE · Halts rival spread on the city grid for 1 move.',
-  purge: 'PURGE · Cleanses rival ink or rescues a lost pair on the city grid.',
+  bridge: 'BRIDGE · Lets two traced lines cross over each other on The Under-Map.',
+  clear: 'CLEAR · Opens a sealed barricade on The Under-Map.',
+  freeze: 'FREEZE · Halts Crimson Drift on The Under-Map for 1 lock.',
+  purge: 'PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under-Map.',
 };
 
 const TOOL_CATEGORY_MAP_KEY = 'Symbol -> Bridge · Place -> Clear · Person -> Freeze · Phenomenon -> Purge';
@@ -1300,8 +1296,12 @@ export default function CaseFileScreen({
   const handleSecondChoice = useCallback((result) => {
     if (!result?.path) return;
     if (caseNumber) {
+      const normCn = String(caseNumber).replace(/[-\s]/g, '').toUpperCase();
       const letter = String(result.path).slice(-1).toUpperCase();
-      const inferredPrep = result.secondPrep || ({ A: 'bridge', B: 'clear', C: 'purge' }[letter] || 'bridge');
+      const defaultPrepMap = normCn.endsWith('B')
+        ? { A: 'relay_surge', B: 'double_freeze', C: 'purge_ready' }
+        : { A: 'bridge', B: 'clear', C: 'purge' };
+      const inferredPrep = result.secondPrep || defaultPrepMap[letter] || (normCn.endsWith('B') ? 'relay_surge' : 'bridge');
       const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, { secondPrep: inferredPrep });
       if (next) setCasePerks(next);
     }
@@ -1471,7 +1471,11 @@ export default function CaseFileScreen({
         });
       }
     }
-  }, [activeDeduction, selectedDeductionId, caseNumber, storyCampaign?.startedAt, updateProgress]);
+    // Smoothly scroll Descend into the Under-Map CTA straight into view after a brief layout tick
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd?.({ animated: !reducedMotion });
+    }, 120);
+  }, [activeDeduction, selectedDeductionId, caseNumber, storyCampaign?.startedAt, updateProgress, reducedMotion]);
 
   // Legacy linear narrative (for Chapter 1 or fallback)
   const narrative = useMemo(() => {
@@ -2017,10 +2021,17 @@ export default function CaseFileScreen({
     }
   }, [previewLoadout, reducedMotion]);
 
-  // Compute exact primary / smart-overflow / all-4-ready grant for ObservationToast via single source of truth
+  // Compute exact primary / smart-overflow / Clue 5+ bonus relay grant via single source of truth
   const resolveClueToolFeedback = useCallback((detail) => {
     if (!detail?.isFragment) {
-      return { overflowTool: null, toolMaxed: false, allClueToolsFull: false, capForTool: STORY_TOOL_CLUE_CAP };
+      return {
+        overflowTool: null,
+        toolMaxed: false,
+        allClueToolsFull: false,
+        bonusRelayFromClues: false,
+        isFirstBonusRelayClue: false,
+        capForTool: STORY_TOOL_CLUE_CAP,
+      };
     }
     const fragLabel = detail.evidenceCard || detail.phrase || '';
     const grant = getFragmentToolGrant(
@@ -2044,15 +2055,36 @@ export default function CaseFileScreen({
       },
     );
     if (!grant) {
-      return { overflowTool: null, toolMaxed: false, allClueToolsFull: false, capForTool: STORY_TOOL_CLUE_CAP };
+      return {
+        overflowTool: null,
+        toolMaxed: false,
+        allClueToolsFull: false,
+        bonusRelayFromClues: false,
+        isFirstBonusRelayClue: false,
+        capForTool: STORY_TOOL_CLUE_CAP,
+      };
     }
+    const allFull = Boolean(grant.allClueToolsFull || grant.capped);
+    const priorCaseClues = toolDetails.caseFragmentCount || 0;
+    const grantsBonusRelay = Boolean(grant.bonusRelayFromClues || (allFull && priorCaseClues >= 4));
+    const isFirstBonusRelay = Boolean(grantsBonusRelay && priorCaseClues === 4);
     return {
       overflowTool: grant.wasOverflow ? grant.grantedToolId : null,
       toolMaxed: Boolean(grant.capped),
-      allClueToolsFull: Boolean(grant.allClueToolsFull || grant.capped),
+      allClueToolsFull: allFull,
+      bonusRelayFromClues: grantsBonusRelay,
+      isFirstBonusRelayClue: isFirstBonusRelay,
       capForTool: grant.capForTool || STORY_TOOL_CLUE_CAP,
     };
-  }, [previewUnderMap, dailyBonus, caseNumber, activeStoryEdge, activeStoryPrep, activeDeductionBonusTool]);
+  }, [
+    previewUnderMap,
+    dailyBonus,
+    caseNumber,
+    activeStoryEdge,
+    activeStoryPrep,
+    activeDeductionBonusTool,
+    toolDetails.caseFragmentCount,
+  ]);
 
   const casePinnedCount = toolDetails.caseFragmentCount || 0;
   const chargedToolsCount = useMemo(
@@ -2111,11 +2143,36 @@ export default function CaseFileScreen({
     )
     : null;
 
+  // Pull ALL actual completed mapped truth revelations directly from confirmedNodes (never raw landmark labels!)
+  const realMappedTruths = useMemo(() => {
+    const raw = confirmedNodes(storyCampaign?.underMap);
+    const seen = new Set();
+    const out = [];
+    const sorted = [...raw].sort((a, b) => {
+      const ta = a?.at ? Date.parse(a.at) : 0;
+      const tb = b?.at ? Date.parse(b.at) : 0;
+      return tb - ta;
+    });
+    for (const node of sorted) {
+      const rev = String(node?.revelation || '').trim();
+      if (!rev || node?.unresolvedReading || node?.foilClaimed) continue;
+      const key = rev.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(rev);
+    }
+    return out;
+  }, [storyCampaign?.underMap]);
+
+  const recapTruthList = realMappedTruths.length > 0
+    ? realMappedTruths
+    : visibleEchoes.map((e) => String(e?.nodeRef || '').trim()).filter(Boolean);
+
   // Consolidate stacked Part B/C recaps (PREVIOUSLY + MAPPED TRUTHS + EARLIER SCENES) into ONE
   // sleek single-row collapsible strip (collapsed by default) so Scene 1 art & prose sit above the fold!
   const recapPartCount =
     (summaryContent ? 1 : 0)
-    + (showEchoCard ? 1 : 0)
+    + (recapTruthList.length > 0 ? 1 : 0)
     + (caseHistory.length > 0 ? 1 : 0);
   const useConsolidatedRecap = Boolean(
     isStoryMode
@@ -2125,8 +2182,8 @@ export default function CaseFileScreen({
   );
   const consolidatedRecapLabel = useMemo(() => {
     const parts = [];
-    if (showEchoCard && visibleEchoes.length > 0) {
-      parts.push(`${visibleEchoes.length} MAPPED TRUTH${visibleEchoes.length === 1 ? '' : 'S'}`);
+    if (recapTruthList.length > 0) {
+      parts.push(`${recapTruthList.length} TRUTH${recapTruthList.length === 1 ? '' : 'S'}`);
     }
     if (caseHistory.length > 0) {
       parts.push(`${caseHistory.length} SCENE${caseHistory.length === 1 ? '' : 'S'}`);
@@ -2134,8 +2191,8 @@ export default function CaseFileScreen({
     if (parts.length === 0 && summaryContent) {
       parts.push('PRIOR BRIEF');
     }
-    return `CASE RECAP · ${parts.join(' & ')}`;
-  }, [showEchoCard, visibleEchoes.length, caseHistory.length, summaryContent]);
+    return `RECAP · ${parts.join(' · ')}`;
+  }, [recapTruthList.length, caseHistory.length, summaryContent]);
 
   useEffect(() => {
     setRecapStripOpen(false);
@@ -2178,7 +2235,7 @@ export default function CaseFileScreen({
         )}
       </View>
 
-      {/* Compact live tool status strip beneath header (hidden on Part C Theory Board chapters) */}
+      {/* Compact live 2-line tool status strip beneath header (hidden on Part C Theory Board chapters) */}
       {showUnderMapStrip ? (
         <View style={styles.underMapStrip} testID="undermap-ready-strip">
           {showToolPills ? (
@@ -2218,28 +2275,39 @@ export default function CaseFileScreen({
                           pressed && { opacity: 0.78 },
                         ]}
                       >
-                        <View
-                          style={[
-                            styles.underMapToolDot,
-                            { backgroundColor: meta.color, opacity: active ? 1 : 0.7 },
-                          ]}
-                        />
-                        <MaterialCommunityIcons
-                          name={meta.icon}
-                          size={16}
-                          color={meta.color}
-                          style={!active && styles.underMapToolIconDim}
-                        />
-                        <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
-                          <Text
+                        <View style={styles.underMapToolTopRow}>
+                          <View
                             style={[
-                              styles.underMapToolCount,
-                              active ? { color: meta.color } : styles.underMapToolCountDim,
+                              styles.underMapToolDot,
+                              { backgroundColor: meta.color, opacity: active ? 1 : 0.7 },
                             ]}
-                          >
-                            {count}
+                          />
+                          <MaterialCommunityIcons
+                            name={meta.icon}
+                            size={15}
+                            color={meta.color}
+                            style={!active && styles.underMapToolIconDim}
+                          />
+                          <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
+                            <Text
+                              style={[
+                                styles.underMapToolCount,
+                                active ? { color: meta.color } : styles.underMapToolCountDim,
+                              ]}
+                            >
+                              {count}
+                            </Text>
+                            <Text style={styles.underMapToolCap}>/{cap}</Text>
                           </Text>
-                          <Text style={styles.underMapToolCap}>/{cap}</Text>
+                        </View>
+                        <Text
+                          style={[
+                            styles.underMapToolLabel,
+                            active && { color: meta.color },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {meta.label}
                         </Text>
                       </Pressable>
                     </Animated.View>
@@ -2251,7 +2319,7 @@ export default function CaseFileScreen({
             <View style={styles.underMapStarterRow} testID="undermap-starter-hint">
               <MaterialCommunityIcons name="compass-outline" size={14} color={COLORS.underCyan} />
               <Text style={styles.underMapStarterText}>
-                ◆ Tap colored clues to arm tools for Marden's street grid.
+                ◆ Tap colored clues to arm tools for The Under-Map.
               </Text>
             </View>
           )}
@@ -2270,12 +2338,12 @@ export default function CaseFileScreen({
             </View>
           ) : showFirstPinContext ? (
             <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={2}>
-              Clue tools charge for Marden's city grid ahead. Tap any pill to preview.
+              Clue tools charge for The Under-Map ahead. Tap any pill to preview.
             </Text>
           ) : showToolTeaser ? (
             <Text style={styles.underMapTeaserText} numberOfLines={2}>
               {chargedToolsCount > 0
-                ? '✦ Clues pinned: these tactical tools unlock on the city grid after this scene.'
+                ? '✦ Clues pinned: these tactical tools unlock on The Under-Map after this scene.'
                 : '◆ Pin colored story phrases to charge Bridge, Clear, Freeze, and Purge tools.'}
             </Text>
           ) : null}
@@ -2315,7 +2383,7 @@ export default function CaseFileScreen({
           <View style={styles.mastheadRule} />
         </View>
 
-        {/* Consolidated single-row collapsible Case Recap on Part B/C so opening art & prose sit immediately above the fold */}
+        {/* Consolidated single-row collapsible Case Recap on Part B/C with guaranteed unclipped right chevron */}
         {useConsolidatedRecap ? (
           <View style={[styles.paddedBlock, { marginBottom: 12 }]}>
             <Pressable
@@ -2325,14 +2393,21 @@ export default function CaseFileScreen({
               accessibilityRole="button"
               accessibilityLabel={recapStripOpen ? 'Collapse case recap' : 'Expand case recap'}
             >
+              <View style={styles.recapToggleLeft}>
+                <MaterialCommunityIcons
+                  name="book-open-variant"
+                  size={15}
+                  color="#C9A25B"
+                />
+                <Text style={styles.recapCollapsibleText} numberOfLines={1}>
+                  {consolidatedRecapLabel}
+                </Text>
+              </View>
               <MaterialCommunityIcons
-                name={recapStripOpen ? 'chevron-up' : 'book-open-variant'}
-                size={15}
+                name={recapStripOpen ? 'chevron-up' : 'chevron-down'}
+                size={18}
                 color="#C9A25B"
               />
-              <Text style={styles.recapCollapsibleText} numberOfLines={1}>
-                {consolidatedRecapLabel} {recapStripOpen ? '▴' : '▾'}
-              </Text>
             </Pressable>
 
             {recapStripOpen ? (
@@ -2346,11 +2421,11 @@ export default function CaseFileScreen({
                   </View>
                 ) : null}
 
-                {showEchoCard ? (
+                {recapTruthList.length > 0 ? (
                   <View style={styles.echoCard}>
-                    <Text style={styles.echoKicker}>↳ FOLLOWS FROM WHAT YOU MAPPED</Text>
-                    {visibleEchoes.map((e, i) => (
-                      <Text key={i} style={styles.echoFrom}>“{e.nodeRef}”</Text>
+                    <Text style={styles.echoKicker}>↳ MAPPED TRUTHS</Text>
+                    {recapTruthList.map((truth, i) => (
+                      <Text key={i} style={styles.echoFrom}>“{truth}”</Text>
                     ))}
                   </View>
                 ) : null}
@@ -2556,7 +2631,7 @@ export default function CaseFileScreen({
             <View style={styles.deduceCard} testID="deduce-the-lead-card">
               <View style={styles.deduceHeaderRow}>
                 <MaterialCommunityIcons name="magnify" size={15} color={COLORS.amberLight} />
-                <Text style={styles.deduceKicker}>DETECTIVE DEDUCTION · CONNECT THE EVIDENCE</Text>
+                <Text style={styles.deduceKicker}>DETECTIVE DEDUCTION · +1 BONUS TOOL FOR A SHARP READ</Text>
               </View>
               <Text style={styles.deducePrompt}>{activeDeduction.prompt}</Text>
               <View style={styles.deduceOptionList}>
@@ -2779,8 +2854,8 @@ const styles = StyleSheet.create({
   recapCollapsibleToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: 10,
     minHeight: 44,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -2789,10 +2864,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(201, 162, 91, 0.34)',
   },
+  recapToggleLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
   recapCollapsibleText: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
-    letterSpacing: 1.3,
+    letterSpacing: 1.1,
     color: '#E6DCC8',
     flexShrink: 1,
   },
@@ -2967,24 +3049,30 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   underMapToolAnimWrap: {
     flex: 1,
   },
   underMapToolChip: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minHeight: 42,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 999,
+    gap: 2,
+    minHeight: 46,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.14)',
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  underMapToolTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
   underMapToolDot: {
     width: 6,
@@ -3002,7 +3090,7 @@ const styles = StyleSheet.create({
   },
   underMapToolCount: {
     fontFamily: FONTS.monoBold,
-    fontSize: 13,
+    fontSize: 12.5,
     letterSpacing: 0,
   },
   underMapToolCountDim: {
@@ -3011,9 +3099,15 @@ const styles = StyleSheet.create({
   },
   underMapToolCap: {
     fontFamily: FONTS.mono,
-    fontSize: 10.5,
+    fontSize: 10,
     color: COLORS.textMuted,
     opacity: 0.7,
+  },
+  underMapToolLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    color: COLORS.textSecondary,
   },
   underMapTooltipBox: {
     paddingHorizontal: 10,

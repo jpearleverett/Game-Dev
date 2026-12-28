@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import ScreenSurface from '../components/ScreenSurface';
@@ -10,15 +10,47 @@ import Reveal from '../components/motion/Reveal';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
+import {
+  getStoryEntry,
+  getStoryEntryAsync,
+  isDynamicChapter,
+  resolveStoryPathKey,
+  subscribeGeneratedCache,
+  getGeneratedCacheVersion,
+} from '../data/storyContent';
 import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 
+const FIRST_KEYS = ['1A', '1B', '1C'];
+const SECOND_SUFFIXES = ['2A', '2B', '2C'];
+
+function validGeneratedTitle(value) {
+  return typeof value === 'string' && value.trim() && value.trim() !== 'Untitled' ? value.trim() : null;
+}
+
+function getPreviousBranchingPath(caseNumber, branchingChoices) {
+  if (!caseNumber || !Array.isArray(branchingChoices)) return null;
+  const letter = String(caseNumber).slice(3, 4).toUpperCase();
+  if (letter !== 'B' && letter !== 'C') return null;
+  const prevLetter = letter === 'B' ? 'A' : 'B';
+  const prevCaseNumber = `${String(caseNumber).slice(0, 3)}${prevLetter}`;
+  const prevChoice = branchingChoices.find((bc) => bc?.caseNumber === prevCaseNumber);
+  return prevChoice?.secondChoice || null;
+}
+
 export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBack }) {
-  const completedCaseNumbers = progress?.storyCampaign?.completedCaseNumbers || [];
-  const activeCaseNumber = progress?.storyCampaign?.activeCaseNumber || '001A';
-  const branchingChoices = Array.isArray(progress?.storyCampaign?.branchingChoices)
-    ? progress.storyCampaign.branchingChoices
+  const storyCacheVersion = useSyncExternalStore(
+    subscribeGeneratedCache,
+    getGeneratedCacheVersion,
+    getGeneratedCacheVersion,
+  );
+  const storyCampaign = progress?.storyCampaign || {};
+  const completedCaseNumbers = storyCampaign.completedCaseNumbers || [];
+  const activeCaseNumber = storyCampaign.activeCaseNumber || '001A';
+  const branchingChoices = Array.isArray(storyCampaign.branchingChoices)
+    ? storyCampaign.branchingChoices
     : [];
-  const underMap = progress?.storyCampaign?.underMap || null;
+  const underMap = storyCampaign.underMap || null;
+  const [hydratedTitles, setHydratedTitles] = useState({});
 
   const truthsByCase = useMemo(() => {
     const counts = {};
@@ -75,21 +107,103 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
           const solved = solvedIds.includes(caseData.id)
             || completedCaseNumbers.includes(caseData.caseNumber);
           const failed = failedIds.includes(caseData.id);
-          const branchEntry = branchingChoices.find(
-            (bc) => bc?.caseNumber === caseData.caseNumber && bc?.isComplete !== false,
+
+          // Resolve generated title from cache / campaign state before falling back to static title
+          const pathKey = resolveStoryPathKey(caseData.caseNumber, storyCampaign);
+          const prevPath = getPreviousBranchingPath(caseData.caseNumber, branchingChoices);
+          const cachedEntry = getStoryEntry(caseData.caseNumber, pathKey, prevPath);
+          const campaignGeneratedTitle =
+            validGeneratedTitle(storyCampaign?.generatedSubchapters?.[caseData.caseNumber]?.title)
+            || validGeneratedTitle(storyCampaign?.generatedTitles?.[caseData.caseNumber]);
+          const resolvedTitle =
+            validGeneratedTitle(cachedEntry?.title)
+            || validGeneratedTitle(hydratedTitles[caseData.caseNumber])
+            || campaignGeneratedTitle
+            || caseData.title;
+
+          const caseBranches = branchingChoices.filter(
+            (bc) => bc?.caseNumber === caseData.caseNumber,
           );
+          const completedBranch = caseBranches.find((bc) => bc?.isComplete !== false) || caseBranches[0] || null;
+          const takenFirstSet = new Set(
+            caseBranches.map((bc) => String(bc?.firstChoice || '').trim().toUpperCase()).filter(Boolean),
+          );
+          const takenSecondSuffixSet = new Set(
+            caseBranches
+              .map((bc) => {
+                const raw = String(bc?.secondChoice || '').trim().toUpperCase();
+                const match = raw.match(/(2[ABC])$/);
+                return match ? match[1] : '';
+              })
+              .filter(Boolean),
+          );
+
           const truthsMapped = truthsByCase[caseData.caseNumber] || 0;
-          const branchLabel = branchEntry?.secondChoice
-            ? `Branch ${branchEntry.secondChoice} explored`
+          const branchLabel = completedBranch?.secondChoice
+            ? `Branch ${completedBranch.secondChoice} explored`
             : solved
               ? 'Branch explored'
               : 'Branch open';
           const coverageLabel = `${truthsMapped} ${truthsMapped === 1 ? 'truth' : 'truths'} mapped · ${branchLabel}`;
-          return { ...caseData, unlocked, solved, failed, coverageLabel };
+          return {
+            ...caseData,
+            title: resolvedTitle,
+            pathKey,
+            prevPath,
+            unlocked,
+            solved,
+            failed,
+            coverageLabel,
+            takenFirstSet,
+            takenSecondSuffixSet,
+            hasAlternateBranch: takenFirstSet.size > 0 || solved || failed,
+          };
         })
         .filter((c) => c.unlocked || c.solved || c.caseNumber === '001A'),
-    [cases, progress, completedCaseNumbers, activeCaseNumber, branchingChoices, truthsByCase],
+    [
+      cases,
+      progress,
+      storyCampaign,
+      completedCaseNumbers,
+      activeCaseNumber,
+      branchingChoices,
+      truthsByCase,
+      hydratedTitles,
+      storyCacheVersion,
+    ],
   );
+
+  // Async-hydrate any dynamic chapter titles from AsyncStorage if not yet warm in RAM
+  useEffect(() => {
+    const missing = enrichedCases.filter(
+      (c) => isDynamicChapter(c.caseNumber) && !hydratedTitles[c.caseNumber],
+    );
+    if (!missing.length) return undefined;
+    let cancelled = false;
+    Promise.all(
+      missing.map(async (c) => {
+        try {
+          const entry = await getStoryEntryAsync(c.caseNumber, c.pathKey, c.prevPath);
+          const title = validGeneratedTitle(entry?.title);
+          return title ? [c.caseNumber, title] : null;
+        } catch (_e) {
+          return null;
+        }
+      }),
+    ).then((pairs) => {
+      if (cancelled) return;
+      const updates = {};
+      pairs.forEach((p) => {
+        if (p) updates[p[0]] = p[1];
+      });
+      if (Object.keys(updates).length > 0) {
+        setHydratedTitles((prev) => ({ ...prev, ...updates }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enrichedCases, hydratedTitles]);
 
   const reducedMotion = !!progress?.settings?.reducedMotion;
 
@@ -148,16 +262,70 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                 </View>
               ) : null}
               {item.unlocked ? (
-                <SecondaryButton
-                  label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
-                  icon={item.solved
-                    ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} />
-                    : item.failed
-                      ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
-                      : <MaterialCommunityIcons name="magnify" size={18} color={COLORS.textSecondary} />
-                  }
-                  onPress={() => onSelectCase?.(item.id)}
-                />
+                <View style={styles.branchTreeBox} testID={`archive-branch-tree-${item.caseNumber}`}>
+                  <View style={styles.branchRow}>
+                    <Text style={styles.branchTierLabel}>CHOICE 1</Text>
+                    <View style={styles.branchPillGroup}>
+                      {FIRST_KEYS.map((k) => {
+                        const taken = item.takenFirstSet.has(k);
+                        return (
+                          <View
+                            key={k}
+                            style={[styles.branchPill, taken ? styles.branchPillTaken : styles.branchPillOpen]}
+                          >
+                            <Text style={[styles.branchPillText, taken && styles.branchPillTextTaken]}>
+                              {taken ? `✓ ${k}` : `${k} · OPEN`}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                  <View style={styles.branchRow}>
+                    <Text style={styles.branchTierLabel}>CHOICE 2</Text>
+                    <View style={styles.branchPillGroup}>
+                      {SECOND_SUFFIXES.map((k) => {
+                        const taken = item.takenSecondSuffixSet.has(k);
+                        return (
+                          <View
+                            key={k}
+                            style={[styles.branchPill, taken ? styles.branchPillTaken : styles.branchPillOpen]}
+                          >
+                            <Text style={[styles.branchPillText, taken && styles.branchPillTextTaken]}>
+                              {taken ? `✓ ${k}` : `${k} · OPEN`}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </View>
+              ) : null}
+              {item.unlocked ? (
+                <View style={styles.actionRow}>
+                  <SecondaryButton
+                    label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
+                    icon={item.solved
+                      ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} />
+                      : item.failed
+                        ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
+                        : <MaterialCommunityIcons name="magnify" size={18} color={COLORS.textSecondary} />
+                    }
+                    onPress={() => onSelectCase?.(item.id)}
+                  />
+                  {item.hasAlternateBranch ? (
+                    <Pressable
+                      style={styles.replayBranchBtn}
+                      onPress={() => onSelectCase?.(item.id, { replayFromStart: true })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Replay alternate branch for ${item.title}`}
+                      testID={`archive-replay-${item.caseNumber}`}
+                    >
+                      <MaterialCommunityIcons name="source-branch" size={15} color={COLORS.amberLight} />
+                      <Text style={styles.replayBranchText}>REPLAY ALTERNATE BRANCH</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               ) : (
                 <Text style={styles.lockedCopy}>Unlocks as the investigation progresses.</Text>
               )}
@@ -312,6 +480,80 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.mono,
     fontSize: 11,
     letterSpacing: 0.5,
+    color: COLORS.amberLight,
+  },
+  branchTreeBox: {
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.sm,
+    backgroundColor: 'rgba(18, 15, 22, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.08)',
+  },
+  branchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  branchTierLabel: {
+    width: 60,
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 1,
+    color: COLORS.textMuted,
+  },
+  branchPillGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  branchPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  branchPillTaken: {
+    backgroundColor: 'rgba(212, 168, 87, 0.18)',
+    borderColor: 'rgba(212, 168, 87, 0.65)',
+  },
+  branchPillOpen: {
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderColor: 'rgba(245, 230, 205, 0.14)',
+  },
+  branchPillText: {
+    fontFamily: FONTS.mono,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    color: COLORS.textMuted,
+  },
+  branchPillTextTaken: {
+    fontFamily: FONTS.monoBold,
+    color: COLORS.amberLight,
+  },
+  actionRow: {
+    gap: 8,
+    marginTop: 2,
+  },
+  replayBranchBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.45)',
+    backgroundColor: 'rgba(212, 168, 87, 0.12)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  replayBranchText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.3,
     color: COLORS.amberLight,
   },
   lockedCopy: {

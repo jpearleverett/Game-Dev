@@ -132,7 +132,7 @@ export default function UnderMapBoard({
     return () => anim.stop();
   }, [containedPulse, lockBurst, lockedPulsePairId, reducedMotion]);
 
-  // Tactile 280ms radial ripple whenever BRIDGE, CLEAR, FREEZE, or PURGE fires
+  // Tactile 700ms (220ms reducedMotion) multi-ring radial burst whenever BRIDGE, CLEAR, FREEZE, or PURGE fires
   useEffect(() => {
     if (!toolImpact) {
       impactAnim.setValue(0);
@@ -145,8 +145,8 @@ export default function UnderMapBoard({
     impactAnim.setValue(0);
     const anim = Animated.timing(impactAnim, {
       toValue: 1,
-      duration: 280,
-      easing: Easing.out(Easing.quad),
+      duration: 700,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
     anim.start();
@@ -368,8 +368,10 @@ export default function UnderMapBoard({
   const lockPulseScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [1, 1.2] });
   const lockRingScale = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.48] });
   const lockRingOpacity = lockBurst.interpolate({ inputRange: [0, 1], outputRange: [0, 0.95] });
-  const impactRingScale = impactAnim.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1.65] });
-  const impactRingOpacity = impactAnim.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0.95, 0.85, 0] });
+  const impactRingScale = impactAnim.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1.85] });
+  const impactRingOpacity = impactAnim.interpolate({ inputRange: [0, 0.2, 0.72, 1], outputRange: [0.96, 0.9, 0.45, 0] });
+  const impactSecondaryScale = impactAnim.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0.3, 1.15, 1.48] });
+  const impactSecondaryOpacity = impactAnim.interpolate({ inputRange: [0, 0.15, 0.65, 1], outputRange: [0.95, 0.85, 0.4, 0] });
   const [boardLayoutReady, setBoardLayoutReady] = useState(false);
 
   const handleLayout = useCallback(() => {
@@ -861,30 +863,72 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Tactile 280ms radial tool-impact ripple over target cell(s) */}
+            {/* Tactile 700ms distinct multi-ring radial burst per tool (CLEAR/PURGE/FREEZE/BRIDGE) */}
             {toolImpact && Array.isArray(toolImpact.cells) ? toolImpact.cells.map((pt, idx) => {
-              const ringSize = Math.round(cellSize * 0.84);
+              const ringSize = Math.round(cellSize * 0.88);
+              const innerSize = Math.round(cellSize * 0.58);
               const cx = (pt.c + 0.5) * cellSize;
               const cy = (pt.r + 0.5) * cellSize;
+              const tid = toolImpact.toolId || 'clear';
+              const impactColor = toolImpact.color || COLORS.amberLight;
+              const isClear = tid === 'clear';
+              const isFreeze = tid === 'freeze';
+              const isBridge = tid === 'bridge';
+              const iconName = isFreeze
+                ? 'snowflake'
+                : isBridge
+                  ? 'bridge'
+                  : isClear
+                    ? 'pickaxe'
+                    : 'fire';
               return (
-                <Animated.View
-                  key={`impact-${toolImpact.key || 0}-${pt.r}-${pt.c}-${idx}`}
-                  testID={idx === 0 ? 'tool-impact-ring' : `tool-impact-ring-${idx}`}
-                  style={[
-                    styles.toolImpactRing,
-                    {
-                      width: ringSize,
-                      height: ringSize,
-                      borderRadius: ringSize / 2,
-                      left: cx - ringSize / 2,
-                      top: cy - ringSize / 2,
-                      borderColor: toolImpact.color || COLORS.amberLight,
-                      backgroundColor: `${toolImpact.color || COLORS.amberLight}26`,
-                      opacity: impactRingOpacity,
-                      transform: [{ scale: impactRingScale }],
-                    },
-                  ]}
-                />
+                <React.Fragment key={`impact-${toolImpact.key || 0}-${pt.r}-${pt.c}-${idx}`}>
+                  <Animated.View
+                    testID={idx === 0 ? 'tool-impact-ring' : `tool-impact-ring-${idx}`}
+                    style={[
+                      styles.toolImpactRing,
+                      {
+                        width: ringSize,
+                        height: ringSize,
+                        borderRadius: isBridge ? 10 : ringSize / 2,
+                        borderStyle: isBridge ? 'dashed' : 'solid',
+                        left: cx - ringSize / 2,
+                        top: cy - ringSize / 2,
+                        borderColor: impactColor,
+                        backgroundColor: `${impactColor}2A`,
+                        opacity: impactRingOpacity,
+                        transform: [{ scale: impactRingScale }],
+                      },
+                    ]}
+                  />
+                  <Animated.View
+                    testID={idx === 0 ? 'tool-impact-secondary' : `tool-impact-secondary-${idx}`}
+                    style={[
+                      styles.toolImpactRing,
+                      {
+                        width: innerSize,
+                        height: innerSize,
+                        borderRadius: isClear ? 6 : innerSize / 2,
+                        left: cx - innerSize / 2,
+                        top: cy - innerSize / 2,
+                        borderColor: '#FFFBF5',
+                        backgroundColor: `${impactColor}3D`,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: impactSecondaryOpacity,
+                        transform: isClear
+                          ? [{ rotate: '45deg' }, { scale: impactSecondaryScale }]
+                          : [{ scale: impactSecondaryScale }],
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={iconName}
+                      size={Math.max(14, Math.round(cellSize * 0.3))}
+                      color="#FFFBF5"
+                    />
+                  </Animated.View>
+                </React.Fragment>
               );
             }) : null}
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('expo-image', () => {
@@ -295,47 +295,57 @@ describe('BranchingNarrativeReader', () => {
     unmountClean(tree);
   });
 
-  test('renders inline 3x3 SealMicroMap with honest red-creep containment after Choice 1 in Case 001A, plain-English Part A badges, and distinct Choice 2 prep badges', () => {
+  test('renders inline typographic clue spans (no box height), mounts 3x3 SealMicroMap directly in Scene 1 after Clue #2, and renders deduplicated Choice 1 & Choice 2 badges', () => {
     const onSealMicroMapComplete = jest.fn();
     const onFirstChoice = jest.fn();
-    const tree = mount({ caseNumber: '001A', onSealMicroMapComplete, onFirstChoice });
+    const base = narrative(para('ending', 30));
+    base.opening.text = [
+      'At 4:47, Benny handed Ray a Cold Brass Key at the front desk.',
+      'Across the rain-wet hall stood The Silver Staircase leading beneath Marden.',
+      'Ray checked the wax and knew this envelope did not belong to ordinary mail.',
+    ].join('\n\n');
+    base.opening.details = [
+      { phrase: 'Cold Brass Key', note: 'Never warmed.', evidenceCard: 'Cold Brass Key', kind: 'symbol', __fragment: true },
+      { phrase: 'The Silver Staircase', note: 'Turns wrong.', evidenceCard: 'Silver Staircase', kind: 'place', __fragment: true },
+    ];
+    const tree = mount({ caseNumber: '001A', branchingNarrative: base, onSealMicroMapComplete, onFirstChoice });
 
-    // Choice 1 renders plain-English Issue 01 Part A District Edge badges
+    // Inline clues are pure baseline-aligned typographic Text spans (underline, NO minHeight/borderBottomWidth box!)
+    const clueSpan = tree.root.findByProps({ testID: 'inline-clue-symbol' });
+    const clueStyle = StyleSheet.flatten(clueSpan.props.style);
+    expect(clueStyle.textDecorationLine).toBe('underline');
+    expect(clueStyle.minHeight).toBeUndefined();
+    expect(clueStyle.borderBottomWidth).toBeUndefined();
+
+    // Choice 1 renders deduplicated District Edge badges
     const preTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(preTexts).toContain('METHODICAL · +1 Relay (recharges a tool)');
-    expect(preTexts).toContain('BOLD · +1 Clear (breaks walls)');
-    expect(preTexts).toContain('OBSERVANT · Delays red spread 1 move');
+    expect(preTexts).toContain('METHODICAL · +1 SIGNAL RELAY');
+    expect(preTexts).toContain('BOLD · +1 CLEAR');
+    expect(preTexts).toContain('OBSERVANT · BREACH DELAYED 1 LOCK');
 
-    // Not rendered before Choice 1
+    // SealMicroMap is NOT rendered before Clue #2 is pinned
     expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
 
-    // Tap Choice 1A -> Scene 2 unfolds with SealMicroMap + pulsing Crimson Spark at (2,0) and east 1-> arrow at (2,1)
-    const choice1A = tree.root.findAll(
-      (n) =>
-        typeof n.props?.onPress === 'function'
-        && String(n.props?.accessibilityLabel || '').includes('Follow it down into the flooded lower vault'),
-    )[0];
+    // Pin Clue #1 & Clue #2 -> SealMicroMap mounts IMMEDIATELY inside Scene 1 (inside 60 seconds!)
     act(() => {
-      choice1A.props.onPress();
+      tree.root.findByProps({ testID: 'inline-clue-symbol' }).props.onPress();
     });
-    expect(onFirstChoice).toHaveBeenCalledWith('1A', 'methodical');
+    expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
+    act(() => {
+      tree.root.findByProps({ testID: 'inline-clue-place' }).props.onPress();
+    });
     expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-crimson-spark' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
 
-    // Choice 2 renders distinct Tactical Prep badges (not repeating METHODICAL/BOLD/OBSERVANT)
-    const midTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(midTexts).toContain('PREP · +1 BRIDGE');
-    expect(midTexts).toContain('PREP · +1 CLEAR');
-    expect(midTexts).toContain('PREP · +1 PURGE');
-
-    // Zero premature ley-line or Under-Map jargon inside SealMicroMap
+    // Unified The Under-Map / Crimson Drift terminology inside SealMicroMap
     const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)
       .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
       .join(' ');
-    expect(microTexts).not.toMatch(/ley-line|Under-Map/i);
+    expect(microTexts).toContain('TRACE THE UNDER-MAP · 3×3');
+    expect(microTexts).toContain('Crimson Drift');
 
-    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) literally blocks the creep!
+    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
     const tapCell = (r, c) => {
       act(() => {
         tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
@@ -353,12 +363,27 @@ describe('BranchingNarrativeReader', () => {
       const c = n.props.children;
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
-    expect(allTexts.some((t) => t.includes('CREEP BLOCKED · INK SEALED'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('CRIMSON BLOCKED · SEAL LOCKED'))).toBe(true);
     expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
+
+    // Tap Choice 1A -> Scene 2 unfolds with distinct Choice 2 prep badges
+    const choice1A = tree.root.findAll(
+      (n) =>
+        typeof n.props?.onPress === 'function'
+        && String(n.props?.accessibilityLabel || '').includes('Follow it down into the flooded lower vault'),
+    )[0];
+    act(() => {
+      choice1A.props.onPress();
+    });
+    expect(onFirstChoice).toHaveBeenCalledWith('1A', 'methodical');
+    const midTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(midTexts).toContain('PREP · +1 BRIDGE');
+    expect(midTexts).toContain('PREP · +1 CLEAR');
+    expect(midTexts).toContain('PREP · +1 PURGE');
     unmountClean(tree);
   });
 
-  test('renders distinct Part B Choice 1 badges (BREACH CUT, FORTIFIED, STALLED) and preserves trailing periods after inline clue pills', () => {
+  test('renders distinct Part B Choice 1 & Choice 2 badges (BREACH CUT/FORTIFIED/STALLED + RELAY SURGE) and preserves trailing periods after inline clue pills', () => {
     const { parseTextWithDetails } = require('../BranchingNarrativeReader');
 
     // 1. Trailing periods right after a clue phrase MUST stay outside the highlight span, never dropped
@@ -377,13 +402,14 @@ describe('BranchingNarrativeReader', () => {
     expect(segs2[1]).toMatchObject({ type: 'tappable', content: 'the frost-pressed edge' });
     expect(segs2[2].content.startsWith('. Behind')).toBe(true);
 
-    // 3. Part B Choice 1 displays fresh tactical badges distinct from Part A
+    // 3. Part B Choice 1 & Choice 2 display fresh tactical badges distinct from Part A
     const onFirstChoice = jest.fn();
-    const partBTree = mount({ caseNumber: '001B', onFirstChoice });
+    const onSecondChoice = jest.fn();
+    const partBTree = mount({ caseNumber: '001B', onFirstChoice, onSecondChoice });
     const textsB = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(textsB).toContain('BREACH CUT · -2 Walls & +1 Clear');
-    expect(textsB).toContain('FORTIFIED · +1 Bridge & +1 Purge');
-    expect(textsB).toContain('STALLED · Delays Breach 1 Lock');
+    expect(textsB).toContain('BREACH CUT · -2 BARRICADES · +1 CLEAR');
+    expect(textsB).toContain('FORTIFIED · +1 BRIDGE · +1 PURGE');
+    expect(textsB).toContain('STALLED · BREACH DELAYED 1 LOCK');
 
     const firstBtn = partBTree.root.findAll(
       (n) => typeof n.props?.onPress === 'function' && String(n.props?.accessibilityLabel || '').includes('Follow it down'),
@@ -392,6 +418,20 @@ describe('BranchingNarrativeReader', () => {
       firstBtn.props.onPress();
     });
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'barricade_breach');
+
+    // Part B Choice 2 displays fresh Wave 7 prep badges (RELAY SURGE (+2), +1 FREEZE, +1 PURGE)
+    const textsB2 = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(textsB2).toContain('PREP · RELAY SURGE (+2)');
+    expect(textsB2).toContain('PREP · +1 FREEZE');
+    expect(textsB2).toContain('PREP · +1 PURGE');
+
+    const secondBtn = partBTree.root.findAll(
+      (n) => typeof n.props?.onPress === 'function' && String(n.props?.accessibilityLabel || '').includes('Keep going'),
+    )[0];
+    act(() => {
+      secondBtn.props.onPress();
+    });
+    expect(onSecondChoice).toHaveBeenCalledWith(expect.objectContaining({ secondPrep: 'relay_surge' }));
     unmountClean(partBTree);
   });
 

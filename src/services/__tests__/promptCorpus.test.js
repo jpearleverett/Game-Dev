@@ -179,12 +179,14 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/SHARED OPENING/i);
     expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
     expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
-    expect(sys).toMatch(/115-150 words/i);
-    expect(sys).toMatch(/4-5 crisp, high-impact anomalies/i);
+    expect(sys).toMatch(/95-130 words/i);
+    expect(sys).toMatch(/4 crisp, high-impact anomalies/i);
     expect(sys).toMatch(/NEVER cut off Scene 3 mid-confrontation/i);
     expect(sys).toMatch(/NEVER contradict confirmed mapped truths/i);
     expect(sys).toMatch(/NEVER write templated formulas like "X is what wakes Y"/i);
+    expect(sys).toMatch(/NEVER paste raw capitalized clue titles verbatim mid-sentence/i);
     expect(sys).toMatch(/NEVER write trivial prankster/i);
+    expect(sys).toMatch(/EXACT physical location described in paragraph 1/i);
     expect(sys).toMatch(/deduction \(optional\)/i);
     expect(sys).toMatch(/always pick an indoor locationKey/i);
   });

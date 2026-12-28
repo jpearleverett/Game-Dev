@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import ScreenSurface from '../components/ScreenSurface';
 import ShareCard from '../components/ShareCard';
 import { FIELD_NOTE_LIST } from '../data/fieldNotes';
@@ -19,10 +20,50 @@ import {
   arcNodeCount,
   bestFlawlessStreak,
   dailyStreak,
+  pendingProbeBonus,
   FRAGMENT_KIND,
 } from '../data/underMap';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
+
+const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
+const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+const BEST_STREAK_STORAGE_KEY = 'undermap_best_streak_v1';
+
+function readSyncInt(key) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const parsed = parseInt(window.localStorage.getItem(key) || '0', 10);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    }
+  } catch (_e) {
+    // Ignore storage access errors
+  }
+  return 0;
+}
+
+function readSyncDailyDates() {
+  const out = new Set();
+  const addList = (arr) => {
+    if (Array.isArray(arr)) {
+      arr.forEach((v) => { if (typeof v === 'string' && v.trim()) out.add(v.trim()); });
+    }
+  };
+  try {
+    addList(globalThis?.__DEAD_LETTERS_DAILY_DATES__);
+  } catch (_e) {
+    // Ignore unavailable global
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(DAILY_COMPLETED_DATES_KEY);
+      if (raw) addList(JSON.parse(raw));
+    }
+  } catch (_e) {
+    // Ignore malformed or restricted storage
+  }
+  return Array.from(out);
+}
 
 const KIND_COLOR = {
   [FRAGMENT_KIND.SYMBOL]: COLORS.kindSymbol,
@@ -75,8 +116,60 @@ function Section({ title, count, children }) {
 
 export default function CodexScreen({ navigation }) {
   const { progress } = useGame();
-  const map = useMemo(() => normalizeUnderMap(progress?.storyCampaign?.underMap), [progress?.storyCampaign?.underMap]);
+  const rawUnderMap = progress?.storyCampaign?.underMap || null;
+  const map = useMemo(() => normalizeUnderMap(rawUnderMap), [rawUnderMap]);
   const [sharing, setSharing] = useState(false);
+  const [persistedStats, setPersistedStats] = useState(() => ({
+    goldCount: readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY),
+    bestStreak: readSyncInt(BEST_STREAK_STORAGE_KEY),
+    dailyDates: readSyncDailyDates(),
+  }));
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncPersisted = async () => {
+      let goldCount = readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY);
+      let bestStreak = readSyncInt(BEST_STREAK_STORAGE_KEY);
+      const dateSet = new Set(readSyncDailyDates());
+      try {
+        const [rawGold, rawBest, rawDates] = await Promise.all([
+          AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
+          AsyncStorage.getItem(BEST_STREAK_STORAGE_KEY),
+          AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
+        ]);
+        const parsedGold = parseInt(rawGold || '0', 10);
+        const parsedBest = parseInt(rawBest || '0', 10);
+        if (Number.isFinite(parsedGold) && parsedGold > goldCount) goldCount = parsedGold;
+        if (Number.isFinite(parsedBest) && parsedBest > bestStreak) bestStreak = parsedBest;
+        if (rawDates) {
+          const parsedDates = JSON.parse(rawDates);
+          if (Array.isArray(parsedDates)) {
+            parsedDates.forEach((d) => { if (typeof d === 'string' && d.trim()) dateSet.add(d.trim()); });
+          }
+        }
+      } catch (_e) {
+        // Ignore unavailable AsyncStorage or malformed JSON
+      }
+      const nextDates = Array.from(dateSet);
+      if (!cancelled) {
+        setPersistedStats((prev) => {
+          if (
+            prev.goldCount === goldCount
+            && prev.bestStreak === bestStreak
+            && prev.dailyDates.length === nextDates.length
+            && prev.dailyDates.every((d, i) => d === nextDates[i])
+          ) {
+            return prev;
+          }
+          return { goldCount, bestStreak, dailyDates: nextDates };
+        });
+      }
+    };
+    syncPersisted();
+    return () => {
+      cancelled = true;
+    };
+  }, [rawUnderMap]);
 
   const cl = useMemo(() => clarity(map), [map]);
   const variant = useMemo(() => endingVariant(map), [map]);
@@ -125,8 +218,38 @@ export default function CodexScreen({ navigation }) {
   }, [map.fragments]);
 
   const empty = map.fragments.length === 0 && theories.length === 0;
-  const daysMapped = Math.max(dailyStreak(map), map.bestDailyStreak || 0);
-  const streakVal = bestFlawlessStreak(map);
+  const daysMapped = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const dates = new Set();
+    const addDate = (val) => {
+      if (typeof val === 'string' && val.trim()) dates.add(val.trim());
+    };
+    const addList = (arr) => {
+      if (Array.isArray(arr)) arr.forEach(addDate);
+    };
+    addList(persistedStats.dailyDates);
+    addList(rawUnderMap?.dailyStirDates);
+    addList(rawUnderMap?.dailyCompletedDates);
+    addList(progress?.dailyCompletedDates);
+    addList(progress?.dailyStats?.completedDates);
+    addDate(map.lastDailyResolved);
+    addDate(rawUnderMap?.dailyStirSettledDate);
+    addDate(rawUnderMap?.dailyPracticeCompletedDate);
+    if (map.dailyStir?.resolved) {
+      addDate(map.dailyStir.date || todayKey);
+    }
+    if (pendingProbeBonus(map) > 0) {
+      addDate(map.dailyStir?.date || todayKey);
+    }
+    return Math.max(dailyStreak(map), map.bestDailyStreak || 0, dates.size);
+  }, [map, rawUnderMap, persistedStats.dailyDates, progress?.dailyCompletedDates, progress?.dailyStats?.completedDates]);
+
+  const streakVal = Math.max(
+    bestFlawlessStreak(map),
+    Number(rawUnderMap?.bestDailyFlawlessStreak) || 0,
+    persistedStats.bestStreak,
+    persistedStats.goldCount,
+  );
 
   return (
     <ScreenSurface variant="default" glow="violet" frameless contentStyle={styles.surface}>

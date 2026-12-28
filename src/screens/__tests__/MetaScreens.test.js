@@ -1431,6 +1431,7 @@ describe('Meta Screens', () => {
         if (key === 'undermap_hard_mastery_count_v1') return '2';
         if (key === 'undermap_pure_mastery_count_v1') return '3';
         if (key === 'undermap_flawless_mastery_count_v1') return '1';
+        if (key === 'undermap_daily_completed_dates_v1') return JSON.stringify(['2026-12-27']);
         return null;
       });
 
@@ -1459,7 +1460,7 @@ describe('Meta Screens', () => {
             relations: [],
             nodes: [{ id: 'node_r1', revelation: longTruth }],
             theories: [],
-            pendingProbeBonus: 1,
+            pendingProbeBonus: 0,
             dailyStir: { date: '2026-12-27', fragmentId: 'frag_symbol_wax', resolved: false },
           },
         },
@@ -1508,9 +1509,57 @@ describe('Meta Screens', () => {
       expect(tree.root.findByProps({ testID: 'desk-branch-archive-btn' })).toBeTruthy();
       expect(texts).toContain('BRANCH ARCHIVE');
       expect(texts).toContain('+1 PURGE READY');
+      expect(tree.root.findByProps({ testID: 'desk-case-banked-bonus-pill' })).toBeTruthy();
+      expect(texts).toContain('✦ +1 PURGE BANKED FROM DAILY DRIFT');
       expect(texts).toContain('GOLD ★1');
       expect(texts).toContain('PURIST ★3');
       expect(texts).toContain('7×7 HARD ★2');
+
+      getItemSpy.mockRestore();
+      act(() => tree.unmount());
+    });
+
+    test('CodexScreen accurately counts DAILY THREADS MAPPED (1 DAY) and BEST STREAK (2) after clearing Daily Drift + Gold Mastery even when dailyStir.resolved stayed false', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage');
+      const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
+        if (key === 'undermap_daily_completed_dates_v1') return JSON.stringify(['2026-12-27']);
+        if (key === 'undermap_best_streak_v1') return '2';
+        return null;
+      });
+      mockGameState = {
+        ...mockGameState,
+        progress: {
+          settings: { reducedMotion: true },
+          storyCampaign: {
+            chapter: 1,
+            completed: false,
+            underMap: {
+              fragments: [{ id: 'f1', label: 'Wax Seal', kind: 'symbol', seen: 1, caseNumber: '001A' }],
+              relations: [],
+              nodes: [{ id: 'n1', revelation: 'Wax Seal matches Fulton Exchange.' }],
+              theories: [],
+              dailyStreak: 0,
+              bestDailyStreak: 0,
+              bestFlawlessStreak: 1,
+              pendingProbeBonus: 0,
+              dailyStir: { date: '2026-12-27', fragmentId: 'f1', resolved: false },
+            },
+          },
+        },
+      };
+
+      let tree;
+      await act(async () => {
+        tree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const texts = getAllText(tree);
+      expect(texts).toContain('1 DAY');
+      expect(texts).not.toContain('0 DAYS');
+      // BEST STREAK reflects both Story Gold + Daily Gold (2, not stuck at 1)
+      expect(texts).toContain('2');
 
       getItemSpy.mockRestore();
       act(() => tree.unmount());
@@ -1618,7 +1667,12 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('ArchiveScreen renders sticky Back header and per-chapter truths mapped & branch explored coverage badge', () => {
+    test('ArchiveScreen renders sticky Back header, syncs generated titles, renders visual Branch Replay Tree (1A/1B/1C -> 2A/2B/2C), and invokes Replay Alternate Branch', () => {
+      updateGeneratedCache('001B', 'ROOT', {
+        caseNumber: '001B',
+        title: 'Sheet Nineteen',
+      });
+      const onSelectCase = jest.fn();
       const sampleCases = SEASON_ONE_CASES.slice(0, 2);
       const progress = {
         unlockedCaseIds: [1, 2],
@@ -1651,14 +1705,32 @@ describe('Meta Screens', () => {
       let tree;
       act(() => {
         tree = renderer.create(
-          <ArchiveScreen cases={sampleCases} progress={progress} onSelectCase={jest.fn()} onBack={jest.fn()} />,
+          <ArchiveScreen cases={sampleCases} progress={progress} onSelectCase={onSelectCase} onBack={jest.fn()} />,
         );
       });
+
+      const texts = getAllText(tree);
+      // Synced generated title for 001B replaces static "The Paper Trail Breaks"
+      expect(texts).toContain('Sheet Nineteen');
+      expect(texts).not.toContain('The Paper Trail Breaks');
 
       expect(tree.root.findByProps({ testID: 'archive-sticky-header' })).toBeTruthy();
       const covA = tree.root.findByProps({ testID: 'archive-coverage-001A' });
       const covAText = covA.findAllByType(Text).map((t) => t.props.children).join(' ');
       expect(covAText).toContain('2 truths mapped · Branch 1A-2B explored');
+
+      const treeA = tree.root.findByProps({ testID: 'archive-branch-tree-001A' });
+      const treeAText = treeA.findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(treeAText).toContain('✓ 1A');
+      expect(treeAText).toContain('1B · OPEN');
+      expect(treeAText).toContain('✓ 2B');
+      expect(treeAText).toContain('2A · OPEN');
+
+      const replayBtn = tree.root.findByProps({ testID: 'archive-replay-001A' });
+      act(() => {
+        replayBtn.props.onPress();
+      });
+      expect(onSelectCase).toHaveBeenCalledWith(1, { replayFromStart: true });
 
       const covB = tree.root.findByProps({ testID: 'archive-coverage-001B' });
       const covBText = covB.findAllByType(Text).map((t) => t.props.children).join(' ');

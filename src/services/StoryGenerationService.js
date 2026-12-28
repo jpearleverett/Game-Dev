@@ -204,25 +204,58 @@ function readPanelImageFromEntry(entry, nodeKey = 'opening') {
 }
 
 const EXTERIOR_KEYS = new Set(['threshold_rain', 'underbridge_market']);
-const EXPLICIT_EXTERIOR_CAPTION_RE = /\b(?:street|alley|curb|dock|pier|wharf|harbor|rainstorm|sidewalk|viaduct|bridge|crosswalk|loading dock)\b/i;
+const EXPLICIT_EXTERIOR_CAPTION_RE = /\b(?:street|alley|curb|dock|pier|wharf|harbor|rainstorm|sidewalk|viaduct|bridge|crosswalk|loading dock|empty lot|stoop)\b/i;
+const FULTON_THRESHOLD_PROSE_RE = /\b(?:fulton\s+exchange|cellar\s+stairs|iron\s+gate|back\s+alley|empty\s+lot|front\s+stoop|padlocked\s+doors|limestone\s+steps)\b/i;
+const ARCHIVE_CAPTION_RE = /\b(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i;
 const INDOOR_RULES = [
-  { key: 'civic_archive', re: /\b(?:archive|records|ledger|survey|drawer|vault|microfilm|plat|annex|reading room|filing)\b/i },
-  { key: 'office', re: /\b(?:office|desk|blotter|typewriter|third-floor|cabinet|venetian blind)\b/i },
+  { key: 'fulton_exchange', re: /\b(?:fulton\s+exchange|graphite\s+rubbing|front\s+jamb|door\s+jamb|jamb|lintel|doorway|brass\s+hinge|interior\s+door|hallway|stairwell|corridor|back\s+hall|lobby)\b/i },
   { key: 'tullys_bar', re: /\b(?:booth|cellar|basement|tully|tavern|barstool|barroom|whiskey|backroom)\b/i },
-  { key: 'perrin_penthouse', re: /\b(?:penthouse|high-rise|twelfth-floor|glass suite|slate floor)\b/i },
-  { key: 'fulton_exchange', re: /\b(?:graphite rubbing|front jamb|door jamb|jamb|lintel|doorway|brass hinge|interior door|fulton|hallway|stairwell|corridor|back hall|lobby)\b/i },
+  { key: 'office', re: /\b(?:office|desk|blotter|typewriter|third-floor|cabinet|venetian\s+blind)\b/i },
+  { key: 'perrin_penthouse', re: /\b(?:penthouse|high-rise|twelfth-floor|glass\s+suite|slate\s+floor)\b/i },
+  { key: 'civic_archive', re: /\b(?:archive|records|ledger|survey|drawer|vault|microfilm|plat|annex|reading\s+room|filing)\b/i },
 ];
 
 /**
  * Guarantee indoor captions/beats ("GRAPHITE RUBBING", "FRONT JAMB", "ARCHIVE", "DESK",
- * "CELLAR", "BOOTH") resolve to indoor visual plates instead of rainy exterior street stairs.
+ * "CELLAR", "BOOTH") resolve to indoor visual plates instead of rainy exterior street stairs,
+ * AND prevent Fulton Exchange cellar stairs / stoop / alley / gate / threshold scenes from
+ * being mislabeled "MARDEN CIVIC ARCHIVE".
  */
-export function ensureIndoorVisualBeat(visualBeat) {
+export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const caption = String(visualBeat.caption || '').trim();
+  const proseHead = typeof openingProse === 'string'
+    ? openingProse.trim().split(/\n\s*\n/).slice(0, 2).join(' ').slice(0, 420)
+    : '';
+
+  // Guard 1: If opening prose places Ray on Fulton Exchange's cellar stairs, stoop, gate,
+  // alley, or threshold (without entering Civic Archive), NEVER let it stay mislabeled
+  // as "MARDEN CIVIC ARCHIVE".
+  const inCivicArchiveExplicit = /\b(?:entered|stepped\s+into|inside|basement\s+of|reading\s+room\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(proseHead);
+  if (
+    proseHead
+    && !inCivicArchiveExplicit
+    && FULTON_THRESHOLD_PROSE_RE.test(proseHead)
+    && (String(visualBeat.locationKey || '').toLowerCase() === 'civic_archive' || ARCHIVE_CAPTION_RE.test(caption))
+  ) {
+    const isFulton = /\bfulton\s+exchange\b/i.test(proseHead);
+    const targetKey = isFulton ? 'fulton_exchange' : (/\b(?:cellar|basement|tully)\b/i.test(proseHead) ? 'tullys_bar' : 'fulton_exchange');
+    const targetDisplay = isFulton ? 'FULTON EXCHANGE' : 'FULTON CELLAR STAIRS';
+    let nextCaption = caption;
+    if (ARCHIVE_CAPTION_RE.test(caption)) {
+      const tsPrefix = caption.match(/^(\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*)/i);
+      nextCaption = tsPrefix ? `${tsPrefix[1]}${targetDisplay}` : caption.replace(ARCHIVE_CAPTION_RE, targetDisplay);
+    }
+    return {
+      ...visualBeat,
+      locationKey: targetKey,
+      caption: nextCaption,
+    };
+  }
+
   const loc = String(visualBeat.locationKey || '').trim().toLowerCase();
   if (loc && !EXTERIOR_KEYS.has(loc)) return visualBeat;
 
-  const caption = String(visualBeat.caption || '').trim();
   if (EXPLICIT_EXTERIOR_CAPTION_RE.test(caption)) return visualBeat;
 
   const probe = `${caption} ${visualBeat.subject || ''} ${visualBeat.action || ''}`.trim();
@@ -300,8 +333,8 @@ export function sanitizePreviouslyRecap(entry, { underMap = null } = {}) {
 }
 
 /**
- * Sanitize a freshly generated dynamic entry: enforce indoor visualBeat plates across all
- * branching nodes and strip Scene 1 spoilers from `previously`.
+ * Sanitize a freshly generated dynamic entry: enforce indoor/threshold visualBeat alignment
+ * across all branching nodes and strip Scene 1 spoilers from `previously`.
  */
 export function sanitizeGeneratedEntry(entry, { underMap = null } = {}) {
   if (!entry || typeof entry !== 'object') return entry;
@@ -317,7 +350,7 @@ export function sanitizeGeneratedEntry(entry, { underMap = null } = {}) {
     let bnChanged = false;
     let nextOpening = bn.opening;
     if (bn.opening?.visualBeat) {
-      const fixed = ensureIndoorVisualBeat(bn.opening.visualBeat);
+      const fixed = ensureIndoorVisualBeat(bn.opening.visualBeat, bn.opening.text || '');
       if (fixed !== bn.opening.visualBeat) {
         nextOpening = { ...bn.opening, visualBeat: fixed };
         bnChanged = true;
@@ -329,7 +362,7 @@ export function sanitizeGeneratedEntry(entry, { underMap = null } = {}) {
       let optChanged = false;
       const mapped = bn.firstChoice.options.map((opt) => {
         if (!opt?.visualBeat) return opt;
-        const fixed = ensureIndoorVisualBeat(opt.visualBeat);
+        const fixed = ensureIndoorVisualBeat(opt.visualBeat, opt.response || '');
         if (fixed !== opt.visualBeat) {
           optChanged = true;
           return { ...opt, visualBeat: fixed };
@@ -350,7 +383,7 @@ export function sanitizeGeneratedEntry(entry, { underMap = null } = {}) {
         let innerChanged = false;
         const inner = sc.options.map((opt) => {
           if (!opt?.visualBeat) return opt;
-          const fixed = ensureIndoorVisualBeat(opt.visualBeat);
+          const fixed = ensureIndoorVisualBeat(opt.visualBeat, opt.response || '');
           if (fixed !== opt.visualBeat) {
             innerChanged = true;
             return { ...opt, visualBeat: fixed };
@@ -651,7 +684,7 @@ const enhancedServiceMethods = {
 
     this._panelPrewarmInFlight.add(prewarmKey);
     try {
-      const normalizedBeat = ensureIndoorVisualBeat(visualBeat);
+      const normalizedBeat = ensureIndoorVisualBeat(visualBeat, entry.branchingNarrative?.opening?.text || '');
       const res = await panelService.getOrGeneratePanel({
         caseNumber,
         pathKey,
@@ -672,6 +705,19 @@ const enhancedServiceMethods = {
     } finally {
       this._panelPrewarmInFlight.delete(prewarmKey);
     }
+  },
+
+  /**
+   * Look up a cached generated chapter title synchronously (used by Desk & Archive screens).
+   */
+  getCachedSubchapterTitle(caseNumber, pathKey = 'ROOT') {
+    if (!caseNumber) return null;
+    const normalizedPath = normalizeStoryPathKey(pathKey || 'ROOT');
+    const cached = getStoryEntry(caseNumber, normalizedPath);
+    if (cached?.title && cached.title !== 'Untitled') return String(cached.title).trim();
+    const fromMem = this.generatedStory?.chapters?.[`${caseNumber}_${normalizedPath}`];
+    if (fromMem?.title && fromMem.title !== 'Untitled') return String(fromMem.title).trim();
+    return null;
   },
 
   /**

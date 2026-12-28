@@ -60,7 +60,7 @@ export const FIELD_NOTES = {
     icon: 'calendar-star',
     title: 'The Daily Marden Drift',
     body:
-      'Once a day, Marden reshuffles a fresh 6×6 street grid on your Desk. Clear it to bank a bonus Clue Tool for your next story descent, or tap NEW anytime for unlimited practice grids.',
+      'Once a day, Marden reshuffles a fresh 6×6 Under-Map board on your Desk. Clear it to bank a bonus Clue Tool for your next story descent, or tap NEW anytime for unlimited practice boards.',
   },
 };
 

@@ -148,6 +148,9 @@ export const STORY_PREP_LABELS = {
   clear: 'PREP · +1 CLEAR',
   freeze: 'PREP · +1 FREEZE',
   purge: 'PREP · +1 PURGE',
+  relay_surge: 'PREP · RELAY SURGE (+2 CHARGES)',
+  double_freeze: 'PREP · +1 FREEZE',
+  purge_ready: 'PREP · +1 PURGE',
 };
 
 export const DAILY_DRIFT_MODIFIERS = [
@@ -943,6 +946,19 @@ function normalizeToolId(toolId) {
  *    `storyEdge` (`bold`/`barricade_breach` +1 clear, `fortified` +1 bridge/+1 purge, `scouted` +1 bridge),
  *    `storyPrep` (+1 tool), `deductionBonusTool` (+1 tool), and `dailyBonus` (+1 purge, then +1 bridge).
  */
+function normalizeStoryPrep(prep) {
+  const k = String(prep || '').trim().toLowerCase();
+  return STORY_PREP_LABELS[k] ? k : null;
+}
+
+function resolveStoryPrepBonusTool(normPrep) {
+  if (!normPrep) return null;
+  if (TOOL_IDS.includes(normPrep)) return normPrep;
+  if (normPrep === 'double_freeze') return 'freeze';
+  if (normPrep === 'purge_ready') return 'purge';
+  return null;
+}
+
 export function computeCaseToolDetails(map, {
   dailyBonus = 0,
   mode = 'story',
@@ -961,6 +977,7 @@ export function computeCaseToolDetails(map, {
   const specialtyAward = null;
   let floorApplied = false;
   let caseFragmentCount = 0;
+  let overflowRelayIndex = 0;
 
   if (mode === 'daily' || mode === 'practice') {
     rawEarned.bridge = 1;
@@ -980,6 +997,8 @@ export function computeCaseToolDetails(map, {
       let wasOverflow = false;
       let capped = false;
       let allClueToolsFull = false;
+      let bonusRelayFromClues = false;
+      let isFirstBonusRelayClue = false;
       let chargeAfter = rawEarned[primary];
 
       if (rawEarned[primary] < STORY_TOOL_CLUE_CAP) {
@@ -1003,6 +1022,9 @@ export function computeCaseToolDetails(map, {
         } else {
           capped = true;
           allClueToolsFull = true;
+          bonusRelayFromClues = true;
+          overflowRelayIndex += 1;
+          isFirstBonusRelayClue = overflowRelayIndex === 1;
           chargeAfter = rawEarned[primary];
         }
       }
@@ -1015,6 +1037,8 @@ export function computeCaseToolDetails(map, {
         wasSpecialty: false,
         capped,
         allClueToolsFull,
+        bonusRelayFromClues,
+        isFirstBonusRelayClue,
         chargeAfter,
       });
     }
@@ -1056,10 +1080,11 @@ export function computeCaseToolDetails(map, {
     extraBonusCounts.bridge += 1;
   }
 
-  const normPrep = normalizeToolId(storyPrep);
-  if (normPrep) {
-    tools[normPrep] = Math.min(STORY_TOOL_MAX_CAP, tools[normPrep] + 1);
-    extraBonusCounts[normPrep] += 1;
+  const normPrep = normalizeStoryPrep(storyPrep);
+  const prepBonusTool = resolveStoryPrepBonusTool(normPrep);
+  if (prepBonusTool) {
+    tools[prepBonusTool] = Math.min(STORY_TOOL_MAX_CAP, tools[prepBonusTool] + 1);
+    extraBonusCounts[prepBonusTool] += 1;
   }
 
   const normDeduction = normalizeToolId(deductionBonusTool);
@@ -1093,6 +1118,8 @@ export function computeCaseToolDetails(map, {
       wasSpecialty: false,
       capped: rec.capped,
       allClueToolsFull: rec.allClueToolsFull,
+      bonusRelayFromClues: rec.bonusRelayFromClues,
+      isFirstBonusRelayClue: rec.isFirstBonusRelayClue,
       chargeAfter: rec.capped ? finalTools[effectiveTool] : Math.min(toolCaps[effectiveTool], rec.chargeAfter + extraBonusCounts[effectiveTool]),
       capForTool: toolCaps[effectiveTool] || STORY_TOOL_CLUE_CAP,
     };
@@ -1102,8 +1129,11 @@ export function computeCaseToolDetails(map, {
     if (idKey) fragmentAwardsByKey[idKey] = entry;
   }
 
+  const totalBaseClueCap = STORY_TOOL_TOTAL_CLUE_CAP;
   const totalRawEarned = rawEarned.bridge + rawEarned.clear + rawEarned.freeze + rawEarned.purge;
-  const allClueToolsFull = totalRawEarned >= STORY_TOOL_TOTAL_CLUE_CAP;
+  const allClueToolsFull = totalRawEarned >= totalBaseClueCap;
+  const extraClueCount = mode === 'story' ? Math.max(0, caseFragmentCount - totalBaseClueCap) : 0;
+  const bonusRelayFromClues = mode === 'story' && extraClueCount >= 1;
 
   return {
     tools: finalTools,
@@ -1116,6 +1146,9 @@ export function computeCaseToolDetails(map, {
     dailyBonusTool: dailyBonusTools.length > 0 ? dailyBonusTools[0] : null,
     dailyBonusTools,
     caseFragmentCount,
+    totalBaseClueCap,
+    extraClueCount,
+    bonusRelayFromClues,
     atTotalClueCap: allClueToolsFull,
     allClueToolsFull,
   };
@@ -1174,6 +1207,8 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
         wasSpecialty: false,
         capped: false,
         allClueToolsFull: false,
+        bonusRelayFromClues: false,
+        isFirstBonusRelayClue: false,
         chargeAfter,
         capForTool,
       };
@@ -1189,6 +1224,8 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
         wasSpecialty: false,
         capped: false,
         allClueToolsFull: false,
+        bonusRelayFromClues: false,
+        isFirstBonusRelayClue: false,
         chargeAfter,
         capForTool,
       };
@@ -1200,6 +1237,8 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
       wasSpecialty: false,
       capped: true,
       allClueToolsFull: true,
+      bonusRelayFromClues: true,
+      isFirstBonusRelayClue: details.extraClueCount === 0,
       chargeAfter: details.tools[primary] || raw[primary],
       capForTool: details.toolCaps[primary] || STORY_TOOL_CLUE_CAP,
     };
@@ -1386,11 +1425,73 @@ export function selectBoardPairs(map, {
       picked.push(clean);
     }
 
-    // Supplement remaining Story slots with Case-001-authentic fallback pairs FIRST (never generic harbor pairs!)
+    // Tier 2 (Part B / Part C / Story): pair unpaired CURRENT-CHAPTER fragments using bespoke
+    // standalone noir revelations BEFORE ever pulling static Case 001 fallback pairs!
+    if (picked.length < targetPairs && targetCaseKey) {
+      const usedTruths = new Set(picked.map((p) => p.revelation));
+      const unpairedCaseFrags = [];
+      const seenFragLabels = new Set(usedLabels);
+      for (const f of m.fragments) {
+        if (!f || !fragmentMatchesCase(f, targetCaseKey)) continue;
+        const fl = normLabel(f.label);
+        if (!fl || seenFragLabels.has(fl)) continue;
+        seenFragLabels.add(fl);
+        unpairedCaseFrags.push(f);
+      }
+      while (picked.length < targetPairs && unpairedCaseFrags.length >= 2) {
+        const fa = unpairedCaseFrags.shift();
+        const fb = unpairedCaseFrags.shift();
+        usedLabels.add(normLabel(fa.label));
+        usedLabels.add(normLabel(fb.label));
+        const { pool: kindPool, first, second } = resolveDriftPoolAndArgs(
+          fa.label,
+          fb.label,
+          fa.kind,
+          fb.kind,
+        );
+        const startIdx = hashSeed(`${seed}|${picked.length}|${fa.label}|${fb.label}`) % kindPool.length;
+        let revelation = kindPool[startIdx](first, second);
+        for (let step = 0; step < kindPool.length; step += 1) {
+          const cand = kindPool[(startIdx + step) % kindPool.length](first, second);
+          if (!usedTruths.has(cand)) {
+            revelation = cand;
+            break;
+          }
+        }
+        usedTruths.add(revelation);
+        picked.push({
+          pairId: `case_frag_${picked.length}_${fa.id}`,
+          relationId: null,
+          isStoryRelation: false,
+          wasFoilClaimed: false,
+          aId: fa.id,
+          bId: fb.id,
+          aLabel: fa.label,
+          bLabel: fb.label,
+          aDetail: fa.detail || 'Pinned in this chapter.',
+          bDetail: fb.detail || 'Linked across the district.',
+          aKind: fa.kind,
+          bKind: fb.kind,
+          revelation,
+          scope: 'chapter',
+        });
+      }
+    }
+
+    // Tier 3: Supplement remaining Story slots with Case-001-authentic fallback pairs
+    // (deprioritizing Part A's 3:00 AM Brass Horn on Part B / Part C boards!)
     if (picked.length < targetPairs) {
       const rng = createRng(`${seed}:${size || ''}_story_fallback`);
+      const isLaterSubchapter = targetCaseKey.endsWith('B') || targetCaseKey.endsWith('C');
+      const primaryCaseFallbacks = isLaterSubchapter
+        ? CASE_001_STORY_FALLBACK_PAIRS.filter((p) => !/brass horn/i.test(p.aLabel) && !/brass horn/i.test(p.bLabel))
+        : CASE_001_STORY_FALLBACK_PAIRS;
+      const deferredCaseFallbacks = isLaterSubchapter
+        ? CASE_001_STORY_FALLBACK_PAIRS.filter((p) => /brass horn/i.test(p.aLabel) || /brass horn/i.test(p.bLabel))
+        : [];
       const storyPool = [
-        ...shuffled(CASE_001_STORY_FALLBACK_PAIRS, rng),
+        ...shuffled(primaryCaseFallbacks, rng),
+        ...deferredCaseFallbacks,
         ...shuffled(PRACTICE_PAIRS, rng),
       ];
       let poolIdx = 0;
@@ -2339,12 +2440,23 @@ export function buildUnderMapPuzzle({
 
   const normalizedStoryEdge = normalizeStoryEdge(storyEdge);
   const storyEdgeLabel = normalizedStoryEdge ? STORY_EDGE_LABELS[normalizedStoryEdge] : null;
-  const normalizedStoryPrep = normalizeToolId(storyPrep);
+  const normalizedStoryPrep = normalizeStoryPrep(storyPrep);
   const storyPrepLabel = normalizedStoryPrep ? STORY_PREP_LABELS[normalizedStoryPrep] : null;
   const normalizedDeductionTool = normalizeToolId(deductionBonusTool);
   const deductionBonusLabel = normalizedDeductionTool
     ? `DEDUCTION · +1 ${TOOL_META[normalizedDeductionTool].label}`
     : null;
+
+  const toolDetails = computeCaseToolDetails(m, {
+    dailyBonus,
+    mode,
+    caseNumber: mode === 'story' ? caseNumber : null,
+    applyFloor: true,
+    storyEdge: normalizedStoryEdge,
+    storyPrep: normalizedStoryPrep,
+    deductionBonusTool: normalizedDeductionTool,
+  });
+  const bonusRelayFromClues = Boolean(mode === 'story' && toolDetails.bonusRelayFromClues);
 
   const spec = getBoardSpec({
     chapter,
@@ -2371,9 +2483,14 @@ export function buildUnderMapPuzzle({
       + (dailyMod?.extraBarricades || 0)
       - (normalizedStoryEdge === 'barricade_breach' ? 2 : 0),
   );
-  const effectiveRelayCount = Math.max(
-    spec.relayCount + (normalizedStoryEdge === 'methodical' || normalizedStoryEdge === 'scouted' ? 1 : 0),
-    dailyMod?.minRelays || 0,
+  const effectiveRelayCount = Math.min(
+    3,
+    Math.max(
+      spec.relayCount
+        + (normalizedStoryEdge === 'methodical' || normalizedStoryEdge === 'scouted' ? 1 : 0)
+        + (bonusRelayFromClues ? 1 : 0),
+      dailyMod?.minRelays || 0,
+    ),
   );
 
   const selectedPairs = (Array.isArray(pinnedPairs) && pinnedPairs.length > 0)
@@ -2600,15 +2717,7 @@ export function buildUnderMapPuzzle({
     barricadesPlaced += 1;
   }
 
-  const baseTools = computeToolLoadout(m, {
-    dailyBonus,
-    mode,
-    caseNumber: mode === 'story' ? caseNumber : null,
-    applyFloor: true,
-    storyEdge: normalizedStoryEdge,
-    storyPrep: normalizedStoryPrep,
-    deductionBonusTool: normalizedDeductionTool,
-  });
+  const baseTools = toolDetails.tools;
   const tools = dailyMod?.bonusTool
     ? {
         ...baseTools,
@@ -2645,6 +2754,8 @@ export function buildUnderMapPuzzle({
     deductionBonusLabel,
     dailyModifier,
     dailyModifierLabel,
+    bonusRelayFromClues,
+    everClaimedLandmark: false,
     awaitingRescueDecision: false,
     relaySkippedFreezeCooldown: false,
     lastLockRelaySkippedFreeze: false,
@@ -2939,6 +3050,7 @@ function captureUndoSnapshot(state) {
     },
     rivalFrozenTurns: state.rivalFrozenTurns || 0,
     usedFreezeThisTurn: Boolean(state.usedFreezeThisTurn),
+    everClaimedLandmark: Boolean(state.everClaimedLandmark),
     turnsTaken: state.turnsTaken || 0,
     toolsUsed: state.toolsUsed || 0,
     lastEvent: state.lastEvent && typeof state.lastEvent === 'object' ? { ...state.lastEvent } : null,
@@ -2980,6 +3092,7 @@ export function undoLastMove(state) {
     tools: { ...(prev.tools || {}) },
     rivalFrozenTurns: prev.rivalFrozenTurns || 0,
     usedFreezeThisTurn: Boolean(prev.usedFreezeThisTurn),
+    everClaimedLandmark: Boolean(prev.everClaimedLandmark),
     turnsTaken: prev.turnsTaken || 0,
     toolsUsed: prev.toolsUsed || 0,
     undosUsed: (state.undosUsed || 0) + 1,
@@ -3115,10 +3228,15 @@ export function advanceRivalSurge(state, {
     }
   }
 
+  const everClaimedLandmark = Boolean(
+    state.everClaimedLandmark || claimedPair || Object.keys(nextClaimedByRival).length > 0,
+  );
+
   return finalizeStatus({
     ...state,
     cells: nextCells,
     claimedByRival: nextClaimedByRival,
+    everClaimedLandmark,
     stunnedBreaches: nextStunned,
     lastEvent: claimedPair
       ? {
@@ -3144,8 +3262,9 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   };
   const nextClaimedRelays = { ...state.claimedRelays };
   const nextTools = { ...state.tools };
-  let relayAwarded = null;
+  const rechargedLabels = [];
   let relaySkippedFreezeCooldown = false;
+  const chargesPerRelay = state.storyPrep === 'relay_surge' ? 2 : 1;
 
   // Check if the locked route passed through any unclaimed Signal Relay!
   // Patch FREEZE + Signal Relay infinite stun loophole: if FREEZE was activated this turn,
@@ -3160,17 +3279,20 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
       const relayOrder = state.usedFreezeThisTurn
         ? ['purge', 'bridge', 'clear']
         : ['purge', 'bridge', 'freeze', 'clear'];
-      const eligible = relayOrder.filter((id) => (nextTools[id] || 0) < STORY_TOOL_MAX_CAP);
-      if (eligible.length > 0) {
+      for (let chargeIdx = 0; chargeIdx < chargesPerRelay; chargeIdx += 1) {
+        const eligible = relayOrder.filter((id) => (nextTools[id] || 0) < STORY_TOOL_MAX_CAP);
+        if (eligible.length === 0) break;
         const pick = eligible.reduce(
           (best, id) => ((nextTools[id] || 0) < (nextTools[best] || 0) ? id : best),
           eligible[0],
         );
         nextTools[pick] = Math.min(STORY_TOOL_MAX_CAP, (nextTools[pick] || 0) + 1);
-        relayAwarded = TOOL_META[pick].label;
+        rechargedLabels.push(TOOL_META[pick].label);
       }
     }
   }
+
+  const relayAwarded = rechargedLabels.length > 0 ? rechargedLabels.join(' & ') : null;
 
   const lockMessage = relaySkippedFreezeCooldown
     ? (relayAwarded
@@ -3210,8 +3332,9 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
 }
 
 /**
- * Check whether all pairs are resolved and compute final rank, parTools, goldMastery,
- * puristBonus, cleanNoUndoMastery, bankedToolLabel, and last-chance PURGE rescue window.
+ * Check whether all pairs are resolved and compute final rank, parTools, strict goldMastery
+ * (`0 Claims · 0 Undos · <= Par Tools`), puristBonus, cleanNoUndoMastery, bankedToolLabel,
+ * and last-chance PURGE rescue window.
  *
  * When `activeUnclaimed === 0` AND `rivalCount > 0` AND `tools.purge > 0` (and not `forceFinish`),
  * keeps `status: 'playing'` with `awaitingRescueDecision: true` so the player can spend PURGE
@@ -3248,13 +3371,14 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
 
   const toolsUsed = Math.max(0, Math.floor(Number(state.toolsUsed) || 0));
   const undosUsed = Math.max(0, Math.floor(Number(state.undosUsed) || 0));
+  const everClaimedLandmark = Boolean(state.everClaimedLandmark || rivalCount > 0);
   const parTools = Number.isFinite(state.parTools)
     ? Math.max(1, Math.floor(state.parTools))
     : getParToolsForBoard(state.size);
   const zeroToolBonus = status === 'mastery' && toolsUsed === 0;
-  const cleanNoUndoMastery = status === 'mastery' && undosUsed === 0;
-  const goldMastery = status === 'mastery' && undosUsed === 0 && toolsUsed <= parTools;
-  const puristBonus = status === 'mastery' && toolsUsed === 0 && undosUsed === 0;
+  const cleanNoUndoMastery = status === 'mastery' && undosUsed === 0 && !everClaimedLandmark;
+  const goldMastery = status === 'mastery' && undosUsed === 0 && !everClaimedLandmark && toolsUsed <= parTools;
+  const puristBonus = status === 'mastery' && toolsUsed === 0 && undosUsed === 0 && !everClaimedLandmark;
   const flawlessMastery = puristBonus;
   let bankedToolId = null;
   let bankedToolLabel = null;
@@ -3274,6 +3398,7 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
     parTools,
     toolsUsed,
     undosUsed,
+    everClaimedLandmark,
     zeroToolBonus,
     goldMastery,
     puristBonus,
@@ -3922,6 +4047,7 @@ function sanitizeUndoSnapshot(rawSnap, size, pairIds) {
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(rawSnap.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(rawSnap.usedFreezeThisTurn),
+    everClaimedLandmark: Boolean(rawSnap.everClaimedLandmark || Object.keys(claimedByRival).length > 0),
     turnsTaken: Math.max(0, Math.floor(Number(rawSnap.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(rawSnap.toolsUsed) || 0)),
     lastEvent: rawSnap.lastEvent && typeof rawSnap.lastEvent === 'object' ? { ...rawSnap.lastEvent } : null,
@@ -3973,7 +4099,7 @@ export function serializePuzzleState(puzzle) {
     : [];
 
   const normEdge = normalizeStoryEdge(puzzle.storyEdge);
-  const normPrep = normalizeToolId(puzzle.storyPrep);
+  const normPrep = normalizeStoryPrep(puzzle.storyPrep);
   const normDeduction = normalizeToolId(puzzle.deductionBonusTool);
   const normDailyMod = normalizeDailyModifierId(puzzle.dailyModifier);
   const dailyModObj = normDailyMod ? DAILY_DRIFT_MODIFIERS.find((m) => m.id === normDailyMod) : null;
@@ -4034,6 +4160,8 @@ export function serializePuzzleState(puzzle) {
     },
     rivalFrozenTurns: Math.max(0, Math.min(1, Math.floor(Number(puzzle.rivalFrozenTurns) || 0))),
     usedFreezeThisTurn: Boolean(puzzle.usedFreezeThisTurn),
+    everClaimedLandmark: Boolean(puzzle.everClaimedLandmark || Object.keys(puzzle.claimedByRival || {}).length > 0),
+    bonusRelayFromClues: Boolean(puzzle.bonusRelayFromClues),
     turnsTaken: Math.max(0, Math.floor(Number(puzzle.turnsTaken) || 0)),
     toolsUsed: Math.max(0, Math.floor(Number(puzzle.toolsUsed) || 0)),
     undosUsed: Math.max(0, Math.floor(Number(puzzle.undosUsed) || 0)),
@@ -4214,7 +4342,7 @@ export function restorePuzzleState(saved) {
   };
 
   const restoredStoryEdge = normalizeStoryEdge(raw.storyEdge);
-  const restoredStoryPrep = normalizeToolId(raw.storyPrep);
+  const restoredStoryPrep = normalizeStoryPrep(raw.storyPrep);
   const restoredDeductionTool = normalizeToolId(raw.deductionBonusTool);
   const restoredDailyMod = normalizeDailyModifierId(raw.dailyModifier);
   const dailyModObj = restoredDailyMod ? DAILY_DRIFT_MODIFIERS.find((m) => m.id === restoredDailyMod) : null;
@@ -4253,6 +4381,8 @@ export function restorePuzzleState(saved) {
         ? raw.dailyModifierLabel.trim()
         : dailyModObj.label)
       : null,
+    bonusRelayFromClues: Boolean(raw.bonusRelayFromClues),
+    everClaimedLandmark: Boolean(raw.everClaimedLandmark || Object.keys(claimedByRival).length > 0),
     cells,
     pairs,
     breaches,

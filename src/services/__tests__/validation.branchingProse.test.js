@@ -415,8 +415,32 @@ describe('branching narrative prose cleaning', () => {
     expect(out.branchingNarrative.opening.details[0].phrase).toBe('dead gray smear');
     expect(out.fragments.map((f) => f.label)).toEqual(expect.arrayContaining(['Dead Gray Smear', 'Iron Salt Ring']));
     out.relations.forEach((r) => {
-      expect(r.revelation).not.toMatch(/is what wakes/i);
+      expect(r.revelation).not.toMatch(/is what wakes|points straight at|linking two corners/i);
       expect(r.revelation).not.toContain('—');
     });
+    // Generic clue labels integrate smoothly in lowercase mid-sentence
+    const derived = validationMethods._deriveBondRelation(
+      { label: 'Dry Chalk Smear', kind: 'phenomenon' },
+      { label: 'Cold Iron Hinge', kind: 'phenomenon' },
+    );
+    expect(derived.revelation).toContain('cold iron hinge');
+    expect(derived.revelation).not.toContain('Cold Iron Hinge');
+    expect(derived.revelation).not.toMatch(/points straight at|linking two corners/i);
+  });
+
+  test('_alignVisualBeatWithProse never rebrands Fulton Exchange cellar stairs as MARDEN CIVIC ARCHIVE', () => {
+    const out = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'Ray descended the wet cellar stairs behind the iron gate, thinking back to the survey drawer he had inspected earlier.',
+        visualBeat: {
+          locationKey: 'fulton_exchange',
+          caption: '9:48 PM, FULTON EXCHANGE',
+        },
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+    expect(out.opening.visualBeat.locationKey).toBe('fulton_exchange');
+    expect(out.opening.visualBeat.caption).toBe('9:48 PM, FULTON EXCHANGE');
   });
 });

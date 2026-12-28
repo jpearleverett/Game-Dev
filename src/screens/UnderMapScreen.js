@@ -75,6 +75,9 @@ const BRASS_INK = '#12101A';
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
+const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+const CURRENT_STREAK_KEY = 'undermap_current_streak_v1';
+const BEST_STREAK_KEY = 'undermap_best_streak_v1';
 const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
 
 const HOLD_STEPS = [
@@ -96,8 +99,8 @@ const PRIMER_ROWS = [
     id: 'threat',
     icon: 'flare',
     color: '#FF5A79',
-    title: 'Crimson Threat',
-    body: 'Red arrows advance 2 tiles after every locked line. Wall them off to trap the breach.',
+    title: 'Crimson Drift',
+    body: 'Locking a line walls off Crimson Drift and makes arrows pivot immediately.',
   },
   {
     id: 'tools',
@@ -213,10 +216,20 @@ function deriveStoryEdge(storyCampaign, caseNumber, casePerks) {
   return null;
 }
 
+const VALID_STORY_PREPS = new Set([
+  'bridge',
+  'clear',
+  'freeze',
+  'purge',
+  'relay_surge',
+  'double_freeze',
+  'purge_ready',
+]);
+
 function deriveStoryPrep(storyCampaign, caseNumber, casePerks) {
   const entry = findBranchingChoice(storyCampaign, caseNumber);
-  const explicit = String(casePerks?.secondPrep || entry?.secondPrep || '').toLowerCase();
-  if (explicit === 'bridge' || explicit === 'clear' || explicit === 'freeze' || explicit === 'purge') {
+  const explicit = String(casePerks?.secondPrep || entry?.secondPrep || '').trim().toLowerCase();
+  if (VALID_STORY_PREPS.has(explicit)) {
     return explicit;
   }
   const rawChoice = entry?.secondChoice || '';
@@ -224,10 +237,59 @@ function deriveStoryPrep(storyCampaign, caseNumber, casePerks) {
   const parts = String(rawChoice).split('-');
   const secondToken = parts.length > 1 ? parts[parts.length - 1] : rawChoice;
   const letter = extractChoiceLetter(secondToken, '2');
+  const isPartB = normalizeCaseCode(caseNumber).endsWith('B');
+  if (isPartB) {
+    if (letter === 'A') return 'relay_surge';
+    if (letter === 'B') return 'double_freeze';
+    if (letter === 'C') return 'purge_ready';
+    return null;
+  }
   if (letter === 'A') return 'bridge';
   if (letter === 'B') return 'clear';
   if (letter === 'C') return 'purge';
   return null;
+}
+
+function recordDailyCompletedDate(dayKey) {
+  if (!dayKey) return;
+  try {
+    const set = new Set();
+    if (typeof globalThis !== 'undefined' && Array.isArray(globalThis.__DEAD_LETTERS_DAILY_DATES__)) {
+      globalThis.__DEAD_LETTERS_DAILY_DATES__.forEach((d) => { if (d) set.add(String(d)); });
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      const raw = globalThis.localStorage.getItem(DAILY_COMPLETED_DATES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) parsed.forEach((d) => { if (d) set.add(String(d)); });
+      }
+    }
+    set.add(String(dayKey));
+    const list = Array.from(set).sort();
+    const encoded = JSON.stringify(list);
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_DAILY_DATES__ = list;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.setItem(DAILY_COMPLETED_DATES_KEY, encoded);
+      }
+    }
+    AsyncStorage.setItem(DAILY_COMPLETED_DATES_KEY, encoded).catch(() => {});
+  } catch (_e) {
+    // ignore storage errors
+  }
+}
+
+function recordMasteryStreak(isCleanWin) {
+  try {
+    const prevCurrent = readCounterSync(CURRENT_STREAK_KEY);
+    const prevBest = readCounterSync(BEST_STREAK_KEY);
+    const nextCurrent = isCleanWin ? prevCurrent + 1 : 0;
+    const nextBest = Math.max(prevBest, nextCurrent);
+    writeCounterValue(CURRENT_STREAK_KEY, nextCurrent);
+    writeCounterValue(BEST_STREAK_KEY, nextBest);
+  } catch (_e) {
+    // ignore storage errors
+  }
 }
 
 function deriveDeductionBonusTool(routeParams, storyCampaign, caseNumber, casePerks) {
@@ -869,7 +931,7 @@ export default function UnderMapScreen({ navigation, route }) {
       triggerSelection();
     }
 
-    // Trigger 900ms (220ms reducedMotion) Golden Victory / Scarred Beat before Summary opens!
+    // Trigger 1400ms (260ms reducedMotion) Golden Victory / Scarred Beat before Summary opens!
     if (prev.status === 'playing' && next.status !== 'playing') {
       if (next.status === 'mastery') {
         audio?.playVictory?.();
@@ -886,11 +948,12 @@ export default function UnderMapScreen({ navigation, route }) {
         }
         const nextPar = Number(next.parTools ?? (next.size <= 5 ? 1 : next.size === 6 ? 2 : 3));
         const earnedGold = Boolean(
-          next.goldMastery ?? ((next.undosUsed || 0) === 0 && (next.toolsUsed || 0) <= nextPar),
+          next.goldMastery ?? ((next.undosUsed || 0) === 0 && !next.everClaimedLandmark && (next.toolsUsed || 0) <= nextPar),
         );
         const earnedPurist = Boolean(
-          next.puristBonus ?? ((next.toolsUsed || 0) === 0 && (next.undosUsed || 0) === 0),
+          next.puristBonus ?? ((next.toolsUsed || 0) === 0 && (next.undosUsed || 0) === 0 && !next.everClaimedLandmark),
         );
+        recordMasteryStreak(earnedGold || nextRivalCount === 0);
         if (earnedGold) {
           setFlawlessMasteryCount((prevCount) => {
             const nextCount = prevCount + 1;
@@ -906,19 +969,22 @@ export default function UnderMapScreen({ navigation, route }) {
           });
         }
       } else if (nextRivalCount > 0) {
+        recordMasteryStreak(false);
         setFinishBanner({
           tone: 'danger',
           text: 'CASE SEALED · SCARRED',
         });
       } else {
+        recordMasteryStreak(true);
         setFinishBanner({
           tone: 'complete',
           text: '✦ DISTRICT MAPPED · TRUTHS SURFACED!',
         });
       }
 
-      // Settle today's Daily Stir on freeform Daily Grid completion
+      // Settle today's Daily Stir on freeform Daily Grid completion & record daily completed date
       if (!asPuzzle && next.status !== 'scarred') {
+        recordDailyCompletedDate(todayKey);
         const expectedBanked = next.bankedToolLabel || getBankedToolForDailyBonus(dailyBonus).label;
         const firstStory = next.pairs.find((p) => p.isStoryRelation && next.lockedPaths[p.pairId]);
         if (firstStory) {
@@ -936,7 +1002,7 @@ export default function UnderMapScreen({ navigation, route }) {
       if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
       summaryTimerRef.current = setTimeout(
         () => setSummaryVisible(true),
-        reducedMotion ? 220 : 900,
+        reducedMotion ? 260 : 1400,
       );
     }
     return true;
@@ -956,14 +1022,14 @@ export default function UnderMapScreen({ navigation, route }) {
     todayKey,
   ]);
 
-  const triggerToolImpact = useCallback((cellsList, color) => {
+  const triggerToolImpact = useCallback((cellsList, color, toolId = 'clear') => {
     if (!Array.isArray(cellsList) || cellsList.length === 0) return;
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
     impactSeqRef.current += 1;
-    setToolImpact({ cells: cellsList, color: color || COLORS.amberLight, key: impactSeqRef.current });
+    setToolImpact({ cells: cellsList, color: color || COLORS.amberLight, toolId, key: impactSeqRef.current });
     impactTimerRef.current = setTimeout(() => {
       setToolImpact(null);
-    }, reducedMotion ? 110 : 280);
+    }, reducedMotion ? 220 : 700);
   }, [reducedMotion]);
 
   const handleStartDrag = useCallback((r, c) => {
@@ -989,7 +1055,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
     if (changed && armedTool && (puzzleRef.current.toolsUsed || 0) > prevToolsUsed) {
       const meta = TOOL_META[armedTool];
-      triggerToolImpact([{ r, c }], meta?.color || COLORS.amberLight);
+      triggerToolImpact([{ r, c }], meta?.color || COLORS.amberLight, armedTool);
     }
 
     if (!changed && !armedTool && prev.status === 'playing') {
@@ -1027,7 +1093,7 @@ export default function UnderMapScreen({ navigation, route }) {
       const breachPts = Array.isArray(puzzleRef.current.breaches) && puzzleRef.current.breaches.length > 0
         ? puzzleRef.current.breaches
         : [{ r: Math.floor((puzzleRef.current.size || 5) / 2), c: Math.floor((puzzleRef.current.size || 5) / 2) }];
-      triggerToolImpact(breachPts, TOOL_META.freeze?.color || COLORS.underCyan);
+      triggerToolImpact(breachPts, TOOL_META.freeze?.color || COLORS.underCyan, 'freeze');
     }
   }, [applyTransition, triggerToolImpact]);
 
@@ -1336,7 +1402,7 @@ export default function UnderMapScreen({ navigation, route }) {
     return `IF LOCKED HERE · Crimson claims ${head} & ${tail}!`;
   }, [previewClaimGlyphs]);
   const canContinueNow = asPuzzle && (
-    lockedCount >= 2
+    lockedCount >= 1
     || rivalCount > 0
     || puzzle.status !== 'playing'
     || remainingStoryRelations === 0
@@ -1356,13 +1422,15 @@ export default function UnderMapScreen({ navigation, route }) {
   const toolsUsedCount = Number(puzzle.toolsUsed || 0);
   const undosUsedCount = Number(puzzle.undosUsed || 0);
   const parTools = Number(puzzle.parTools ?? (puzzle.size <= 5 ? 1 : puzzle.size === 6 ? 2 : 3));
+  const everClaimed = Boolean(puzzle.everClaimedLandmark);
+  const goldStillLive = !everClaimed && rivalCount === 0 && undosUsedCount === 0 && toolsUsedCount <= parTools;
   const isGoldMastery = Boolean(
     puzzle.status === 'mastery'
-    && (puzzle.goldMastery ?? (undosUsedCount === 0 && toolsUsedCount <= parTools)),
+    && (puzzle.goldMastery ?? (undosUsedCount === 0 && !everClaimed && toolsUsedCount <= parTools)),
   );
   const isPuristBonus = Boolean(
     puzzle.status === 'mastery'
-    && (puzzle.puristBonus ?? (toolsUsedCount === 0 && undosUsedCount === 0)),
+    && (puzzle.puristBonus ?? (toolsUsedCount === 0 && undosUsedCount === 0 && !everClaimed)),
   );
   const noUnlinkedPairsLeft = lockedCount + rivalCount >= totalPairs && rivalCount > 0 && puzzle.status === 'playing';
 
@@ -1442,7 +1510,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const latestTruth = revealedTruths[0] || null;
   const activeToolMeta = puzzle.activeTool ? TOOL_META[puzzle.activeTool] : null;
   const summaryScrollMaxH = Math.min(340, Math.max(245, Math.floor(height * 0.37)));
-  const legendScrollMaxH = Math.min(540, Math.max(320, Math.floor(height * 0.66)));
+  const legendScrollMaxH = Math.min(600, Math.max(380, Math.floor(height * 0.72)));
   const showDailyBonusCard = Boolean(
     !asPuzzle
     && puzzle.status !== 'scarred'
@@ -1457,23 +1525,48 @@ export default function UnderMapScreen({ navigation, route }) {
   const storyPerkChips = useMemo(() => {
     const chips = [];
     if (puzzle.storyEdgeLabel) {
-      chips.push({ id: 'edge', icon: 'compass-rose', text: String(puzzle.storyEdgeLabel) });
+      const isOneShotDelay = puzzle.storyEdge === 'observant' || puzzle.storyEdge === 'stalled';
+      const delayConsumed = isOneShotDelay && lockedCount > 0;
+      chips.push({
+        id: 'edge',
+        icon: delayConsumed ? 'check-circle-outline' : 'compass-rose',
+        text: delayConsumed ? 'BREACH DELAYED · USED' : String(puzzle.storyEdgeLabel),
+        used: delayConsumed,
+      });
     }
     if (puzzle.storyPrepLabel) {
       const compactPrep = chips.length > 0
         ? String(puzzle.storyPrepLabel).replace(/^PREP\s*·\s*/i, '')
         : String(puzzle.storyPrepLabel);
-      chips.push({ id: 'prep', icon: 'toolbox-outline', text: compactPrep });
+      chips.push({ id: 'prep', icon: 'toolbox-outline', text: compactPrep, used: false });
     }
     if (puzzle.deductionBonusTool) {
       chips.push({
         id: 'deduction',
         icon: 'star-four-points-outline',
         text: `DEDUCTION +1 ${String(puzzle.deductionBonusTool).toUpperCase()}`,
+        used: false,
+      });
+    }
+    if (puzzle.bonusRelayFromClues) {
+      chips.push({
+        id: 'clue_relay',
+        testID: 'bonus-clue-relay-chip',
+        icon: 'lightning-bolt',
+        text: '+1 CLUE RELAY',
+        used: false,
       });
     }
     return chips;
-  }, [puzzle.deductionBonusTool, puzzle.storyEdgeLabel, puzzle.storyPrepLabel]);
+  }, [
+    lockedCount,
+    puzzle.bonusRelayFromClues,
+    puzzle.deductionBonusTool,
+    puzzle.rivalFrozenTurns,
+    puzzle.storyEdge,
+    puzzle.storyEdgeLabel,
+    puzzle.storyPrepLabel,
+  ]);
   const dailyModifierRibbon = !asPuzzle && puzzle.mode === 'daily' && puzzle.dailyModifierLabel
     ? `TODAY'S DRIFT · ${puzzle.dailyModifierLabel}`
     : null;
@@ -1582,12 +1675,31 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         </View>
 
-        {/* Compact Mode Badge + Desk 6x6 STD / 7x7 HARD Toggle */}
+        {/* Compact Mode Badge + Live Gold Par Tracker + Desk 6x6 STD / 7x7 HARD Toggle */}
         <View style={styles.modeRow}>
-          <View style={styles.modeChip}>
-            <Text style={styles.modeChipText}>
-              {asPuzzle ? `${(gateCaseNumber || '001A').slice(0, 3)}·${beatLetter}` : puzzle.actLabel}
-            </Text>
+          <View style={styles.modeLeftGroup}>
+            <View style={styles.modeChip}>
+              <Text style={styles.modeChipText}>
+                {asPuzzle ? `${(gateCaseNumber || '001A').slice(0, 3)}·${beatLetter}` : puzzle.actLabel}
+              </Text>
+            </View>
+            <View
+              testID="hud-par-tracker"
+              style={[
+                styles.parTrackerPill,
+                goldStillLive ? styles.parTrackerGold : styles.parTrackerSlate,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.parTrackerText,
+                  goldStillLive ? styles.parTrackerTextGold : styles.parTrackerTextSlate,
+                ]}
+                numberOfLines={1}
+              >
+                {goldStillLive ? `★ GOLD · PAR ${toolsUsedCount}/${parTools}` : `PAR ${toolsUsedCount}/${parTools}`}
+              </Text>
+            </View>
           </View>
 
           {!asPuzzle ? (
@@ -1641,13 +1753,23 @@ export default function UnderMapScreen({ navigation, route }) {
           ) : null}
         </View>
 
-        {/* Wrapping Story Route & Prep Perk Chips (zero truncation at 412px) */}
+        {/* Wrapping Story Route & Prep Perk Chips (zero truncation at 412px; consumed one-shot chips dim cleanly) */}
         {asPuzzle && storyPerkChips.length > 0 ? (
           <View testID="story-edge-ribbon" style={styles.storyPerkWrap}>
             {storyPerkChips.map((chip) => (
-              <View key={chip.id} style={styles.storyPerkChip}>
-                <MaterialCommunityIcons name={chip.icon} size={11} color={COLORS.amberLight} />
-                <Text style={styles.storyEdgeText}>{chip.text}</Text>
+              <View
+                key={chip.id}
+                testID={chip.testID}
+                style={[styles.storyPerkChip, chip.used && styles.storyPerkChipUsed]}
+              >
+                <MaterialCommunityIcons
+                  name={chip.icon}
+                  size={11}
+                  color={chip.used ? COLORS.textMuted : COLORS.amberLight}
+                />
+                <Text style={[styles.storyEdgeText, chip.used && styles.storyEdgeTextUsed]}>
+                  {chip.text}
+                </Text>
               </View>
             ))}
           </View>
@@ -2559,6 +2681,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  modeLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flexShrink: 1,
+  },
   modeChip: {
     alignSelf: 'flex-start',
     paddingHorizontal: 7,
@@ -2573,6 +2702,31 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     letterSpacing: 1.2,
     color: COLORS.underCyan,
+  },
+  parTrackerPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  parTrackerGold: {
+    borderColor: 'rgba(241,197,114,0.55)',
+    backgroundColor: 'rgba(212,168,87,0.16)',
+  },
+  parTrackerSlate: {
+    borderColor: 'rgba(148,163,184,0.3)',
+    backgroundColor: 'rgba(24,26,42,0.85)',
+  },
+  parTrackerText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.9,
+  },
+  parTrackerTextGold: {
+    color: COLORS.amberLight,
+  },
+  parTrackerTextSlate: {
+    color: COLORS.textMuted,
   },
   storyPerkWrap: {
     flexDirection: 'row',
@@ -2591,11 +2745,19 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(212,168,87,0.48)',
     backgroundColor: 'rgba(212,168,87,0.14)',
   },
+  storyPerkChipUsed: {
+    borderColor: 'rgba(148,163,184,0.28)',
+    backgroundColor: 'rgba(22,24,38,0.78)',
+    opacity: 0.78,
+  },
   storyEdgeText: {
     fontFamily: FONTS.monoBold,
     fontSize: 8.5,
     letterSpacing: 0.7,
     color: COLORS.amberLight,
+  },
+  storyEdgeTextUsed: {
+    color: COLORS.textMuted,
   },
   dailyModifierRibbon: {
     flexDirection: 'row',
@@ -3145,14 +3307,14 @@ const styles = StyleSheet.create({
   },
   legendCard: {
     width: '100%',
-    maxWidth: 384,
-    maxHeight: '92%',
+    maxWidth: 388,
+    maxHeight: '94%',
     borderRadius: 18,
     borderWidth: 1,
     borderColor: 'rgba(212,168,87,0.38)',
     backgroundColor: '#131122',
-    padding: 15,
-    gap: 9,
+    padding: 13,
+    gap: 7,
     shadowColor: '#000',
     shadowOpacity: 0.6,
     shadowRadius: 24,
@@ -3167,15 +3329,15 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   legendScroll: {
-    maxHeight: 500,
+    maxHeight: 580,
   },
   legendScrollContent: {
-    gap: 6,
-    paddingBottom: 4,
+    gap: 5,
+    paddingBottom: 2,
   },
   legendSectionLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
+    fontSize: 9.5,
     letterSpacing: 1.8,
     color: COLORS.textMuted,
   },
@@ -3203,13 +3365,13 @@ const styles = StyleSheet.create({
   },
   legendItemTitle: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
+    fontSize: 11,
     color: '#F5F0FF',
   },
   legendItemDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 11.5,
-    lineHeight: 15,
+    fontSize: 12.5,
+    lineHeight: 16.5,
     color: COLORS.textSecondary,
   },
   legendToolGrid: {
@@ -3224,7 +3386,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     backgroundColor: 'rgba(18,20,34,0.88)',
     paddingHorizontal: 9,
-    paddingVertical: 7,
+    paddingVertical: 6,
     gap: 3,
   },
   legendToolHead: {
@@ -3234,13 +3396,13 @@ const styles = StyleSheet.create({
   },
   legendToolName: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
+    fontSize: 10.5,
     letterSpacing: 0.9,
   },
   legendToolDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 11,
-    lineHeight: 14.5,
+    fontSize: 12,
+    lineHeight: 15.5,
     color: COLORS.textSecondary,
   },
   modalKicker: {

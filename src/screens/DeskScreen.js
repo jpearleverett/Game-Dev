@@ -39,6 +39,27 @@ import { triggerSelection } from '../utils/haptics';
 const HARD_MASTERY_STORAGE_KEY = 'undermap_hard_mastery_count_v1';
 const PURE_MASTERY_STORAGE_KEY = 'undermap_pure_mastery_count_v1';
 const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
+const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
+
+function readSyncDailyCompletedToday(dateKey) {
+  const key = String(dateKey || '').trim();
+  if (!key) return false;
+  const hasKey = (arr) => Array.isArray(arr) && arr.some((d) => String(d || '').trim() === key);
+  try {
+    if (hasKey(globalThis?.__DEAD_LETTERS_DAILY_DATES__)) return true;
+  } catch (_e) {
+    // Ignore unavailable global
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(DAILY_COMPLETED_DATES_KEY);
+      if (raw && hasKey(JSON.parse(raw))) return true;
+    }
+  } catch (_e) {
+    // Ignore restricted/malformed storage
+  }
+  return false;
+}
 
 const FALLBACK_DAILY_MODIFIERS = [
   { id: 'high_tide', label: 'HIGH TIDE · 2 SIGNAL RELAYS' },
@@ -178,6 +199,7 @@ export default function DeskScreen({
     hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
     pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
     flawless: readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
+    dailyCompletedToday: readSyncDailyCompletedToday(todayDateKey),
   }));
 
   useEffect(() => {
@@ -186,11 +208,13 @@ export default function DeskScreen({
       let hard = readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY);
       let pure = readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY);
       let flawless = readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY);
+      let dailyCompletedToday = readSyncDailyCompletedToday(todayDateKey);
       try {
-        const [rawHard, rawPure, rawFlawless] = await Promise.all([
+        const [rawHard, rawPure, rawFlawless, rawDates] = await Promise.all([
           AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
+          AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
         ]);
         const parsedHard = parseInt(rawHard || '0', 10);
         const parsedPure = parseInt(rawPure || '0', 10);
@@ -198,14 +222,23 @@ export default function DeskScreen({
         if (Number.isFinite(parsedHard) && parsedHard > hard) hard = parsedHard;
         if (Number.isFinite(parsedPure) && parsedPure > pure) pure = parsedPure;
         if (Number.isFinite(parsedFlawless) && parsedFlawless > flawless) flawless = parsedFlawless;
+        if (!dailyCompletedToday && rawDates) {
+          const parsedDates = JSON.parse(rawDates);
+          if (Array.isArray(parsedDates) && parsedDates.some((d) => String(d || '').trim() === todayDateKey)) {
+            dailyCompletedToday = true;
+          }
+        }
       } catch (_e) {
         // Ignore unavailable AsyncStorage
       }
       if (!cancelled) {
         setMasteryCounts((prev) => (
-          prev.hard === hard && prev.pure === pure && prev.flawless === flawless
+          prev.hard === hard
+          && prev.pure === pure
+          && prev.flawless === flawless
+          && prev.dailyCompletedToday === dailyCompletedToday
             ? prev
-            : { hard, pure, flawless }
+            : { hard, pure, flawless, dailyCompletedToday }
         ));
       }
     };
@@ -217,7 +250,7 @@ export default function DeskScreen({
       cancelled = true;
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [navigation, storyCacheVersion, truths, fragments]);
+  }, [navigation, storyCacheVersion, truths, fragments, todayDateKey]);
 
   useEffect(() => {
     onDrawDailyStir?.();
@@ -436,7 +469,10 @@ export default function DeskScreen({
     || 'Untitled Case File';
   const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
   const hasDailyStir = Boolean(stirFragment && !stir?.resolved);
-  const bankedBonusCount = pendingProbeBonus(underMap);
+  const bankedBonusCount = Math.max(
+    pendingProbeBonus(underMap),
+    masteryCounts.dailyCompletedToday ? 1 : 0,
+  );
   const bankedToolBadge = bankedBonusCount <= 0
     ? null
     : bankedBonusCount % 2 === 1
@@ -545,6 +581,16 @@ export default function DeskScreen({
                   );
                 })}
               </View>
+
+              {bankedBonusCount > 0 && !campaignDone ? (
+                <View style={styles.caseBankedBonusPill} testID="desk-case-banked-bonus-pill">
+                  <Text style={styles.caseBankedBonusText}>
+                    {bankedBonusCount === 1
+                      ? '✦ +1 PURGE BANKED FROM DAILY DRIFT'
+                      : `✦ +1 PURGE & +1 BRIDGE BANKED FROM DAILY DRIFT`}
+                  </Text>
+                </View>
+              ) : null}
 
               <PressableScale
                 onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
@@ -910,6 +956,23 @@ const styles = StyleSheet.create({
   stageLabelActive: {
     color: COLORS.amberLight,
     fontFamily: FONTS.monoBold,
+  },
+  caseBankedBonusPill: {
+    alignSelf: 'flex-start',
+    marginTop: -6,
+    marginBottom: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(212, 168, 87, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.55)',
+  },
+  caseBankedBonusText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: COLORS.amberLight,
   },
   primaryCta: {
     flexDirection: 'row',

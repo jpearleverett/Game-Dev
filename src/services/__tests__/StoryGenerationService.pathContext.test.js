@@ -367,6 +367,30 @@ describe('StoryGenerationService path-scoped context', () => {
     const fixedRecap = sanitizePreviouslyRecap(contradictoryEntry, { underMap: razorMap });
     expect(fixedRecap).not.toMatch(/never torn out/i);
     expect(fixedRecap).toContain('Sheet Nineteen was razor-cut from the 1953 ledger.');
+
+    // Part C Fulton Exchange cellar stairs MUST NEVER stay mislabeled "MARDEN CIVIC ARCHIVE"
+    const cellarEntry = {
+      caseNumber: '001C',
+      title: 'The Threshold',
+      branchingNarrative: {
+        opening: {
+          text: 'Ray stood at the bottom of Fulton Exchange cellar stairs in the cold rain, holding the torn sheet he recalled from the archive.',
+          visualBeat: {
+            locationKey: 'civic_archive',
+            caption: '10:15 PM, MARDEN CIVIC ARCHIVE',
+            subject: 'Dark stone cellar stairs',
+          },
+        },
+      },
+    };
+    const fixedCellar = sanitizeGeneratedEntry(cellarEntry, { underMap: razorMap });
+    expect(fixedCellar.branchingNarrative.opening.visualBeat.locationKey).toBe('fulton_exchange');
+    expect(fixedCellar.branchingNarrative.opening.visualBeat.caption).toBe('10:15 PM, FULTON EXCHANGE');
+
+    // getCachedSubchapterTitle resolves cached generated title synchronously
+    const { updateGeneratedCache } = require('../../data/storyContent');
+    updateGeneratedCache('001B', 'ROOT', { caseNumber: '001B', title: 'Sheet Nineteen' });
+    expect(storyGenerationService.getCachedSubchapterTitle('001B', 'ROOT')).toBe('Sheet Nineteen');
   });
 });
 

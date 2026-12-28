@@ -541,10 +541,10 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper, ZERO Under-Map jargon
+    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper with unified The Under-Map name
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools for Marden\'s street grid.');
+    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools for The Under-Map.');
     expect(getAllText(tree).join(' ')).not.toContain('Under-Map tools');
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
 
@@ -564,23 +564,28 @@ describe('CaseFileScreen', () => {
     const purgePill = tree.root.findByProps({ testID: 'tool-pill-purge' });
     expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1/1)');
     expect(purgePill.props.accessibilityLabel).toBe('PURGE tool uncharged (0/1)');
+    // 2-line pills surface readable labels (BRIDGE/CLEAR/FREEZE/PURGE) before tapping
+    expect(getAllText(tree)).toContain('BRIDGE');
+    expect(getAllText(tree)).toContain('CLEAR');
+    expect(getAllText(tree)).toContain('FREEZE');
+    expect(getAllText(tree)).toContain('PURGE');
     // First-pin atmospheric caption appears beneath newly revealed tool pills on Issue 01
     expect(tree.root.findByProps({ testID: 'undermap-first-pin-context' })).toBeTruthy();
 
-    // CaseFile tool pills enforce >= 40px touch height
+    // CaseFile 2-line tool pills enforce >= 46px touch height
     const pillStyle = StyleSheet.flatten(
       typeof freezePill.props.style === 'function'
         ? freezePill.props.style({ pressed: false })
         : freezePill.props.style,
     );
-    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(40);
+    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(46);
 
-    // Tapping a pill before entering Under-Map shows plain-English pre-map copy with crisp #F4F0FF contrast
+    // Tapping a pill before entering Under-Map shows unified The Under-Map / Crimson Drift copy with crisp #F4F0FF contrast
     act(() => {
       purgePill.props.onPress();
     });
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
-    expect(tooltipNode.props.children).toContain('PURGE · Cleanses rival ink or rescues a lost pair on the city grid.');
+    expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under-Map.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
 
     // Scrolling > 40px auto-dismisses the expanded tool tooltip cleanly
@@ -602,6 +607,8 @@ describe('CaseFileScreen', () => {
       overflowTool: 'bridge',
       toolMaxed: false,
       allClueToolsFull: false,
+      bonusRelayFromClues: false,
+      isFirstBonusRelayClue: false,
       capForTool: 1,
     });
 
@@ -617,7 +624,7 @@ describe('CaseFileScreen', () => {
       });
     });
     expect(
-      getAllText(tree).some((t) => t.includes('tactical tools unlock on the city grid')),
+      getAllText(tree).some((t) => t.includes('tactical tools unlock on The Under-Map')),
     ).toBe(true);
 
     act(() => tree.unmount());
@@ -863,20 +870,38 @@ describe('CaseFileScreen', () => {
     );
     expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // When all 4 base clue tools are already full, displays friendly CLUE PINNED · ALL 4 TOOLS READY
+    // Clue #5+ displays CLUE 5+ · +1 BONUS SIGNAL RELAY ON THE UNDER-MAP, then CLUE PINNED · BONUS RELAY ARMED
     act(() => {
       reader.props.onObservationChange({
-        phrase: 'maxed-phrase',
-        evidenceCard: 'Extra Place Clue',
-        note: 'Already at tool cap.',
+        phrase: 'fifth-clue-phrase',
+        evidenceCard: 'Fifth Clue',
+        note: 'Unlocks bonus Signal Relay.',
         kind: 'place',
         isFragment: true,
         toolMaxed: true,
         allClueToolsFull: true,
+        bonusRelayFromClues: true,
+        isFirstBonusRelayClue: true,
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('CLUE PINNED · ALL 4 TOOLS READY');
+    expect(getAllText(tree)).toContain('CLUE 5+ · +1 BONUS RELAY');
+
+    act(() => {
+      reader.props.onObservationChange({
+        phrase: 'sixth-clue-phrase',
+        evidenceCard: 'Sixth Clue',
+        note: 'Bonus relay already armed.',
+        kind: 'symbol',
+        isFragment: true,
+        toolMaxed: true,
+        allClueToolsFull: true,
+        bonusRelayFromClues: true,
+        isFirstBonusRelayClue: false,
+        capForTool: 1,
+      });
+    });
+    expect(getAllText(tree)).toContain('CLUE PINNED · BONUS RELAY ARMED');
 
     // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
@@ -1043,6 +1068,7 @@ describe('CaseFileScreen', () => {
     });
     const sealedText = getAllText(sealed.tree).join(' ');
     expect(sealedText).toContain('frost-pressed border');
+    expect(sealedText).toContain('+1 BONUS TOOL FOR A SHARP READ');
     expect(sealedText).not.toContain('November 28th');
     act(() => sealed.tree.unmount());
 
@@ -1211,7 +1237,7 @@ describe('CaseFileScreen', () => {
     jest.useRealTimers();
   });
 
-  test('AchievementToast renders as 100% opaque full-width top slide-in banner (top=0, left=0, right=0, #121521, pointerEvents="none", zero button role)', () => {
+  test('AchievementToast renders as zero-overlap in-flow banner (no position absolute, overflow hidden, #121521, pointerEvents="none", zero button role)', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
@@ -1226,14 +1252,12 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
-    expect(wrapStyle.top).toBe(0);
-    expect(wrapStyle.left).toBe(0);
-    expect(wrapStyle.right).toBe(0);
-    expect(wrapStyle.bottom).toBeUndefined();
+    // Strictly IN-FLOW (pushes navigator down rather than absolutely overlapping headers/buttons!)
+    expect(wrapStyle.position).toBeUndefined();
+    expect(wrapStyle.overflow).toBe('hidden');
+    expect(wrapStyle.width).toBe('100%');
     expect(wrapStyle.backgroundColor).toBe('#121521');
     expect(wrapStyle.borderBottomColor).toBe('#D4A853');
-    expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(9000);
-    expect(wrapStyle.elevation).toBeGreaterThanOrEqual(50);
     const toastTexts = getAllText(toastTree).join(' ');
     expect(toastTexts).toContain('ACHIEVEMENT UNLOCKED ·');
     expect(toastTexts).toContain('The Map Takes Shape');

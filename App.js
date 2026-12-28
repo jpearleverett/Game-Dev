@@ -166,13 +166,20 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar barStyle="light-content" />
+      <AchievementToast
+        toast={achievementToast}
+        onDismiss={dismissAchievementToast}
+        reducedMotion={reducedMotion}
+      />
       <LLMDebugOverlay
         visible={verboseMode}
         onClose={handleCloseVerboseOverlay}
       />
-      <NavigationContainer ref={navigationRef} onStateChange={onStateChange}>
-        <AppNavigator fontsReady={fontsReady} audio={audioController} />
-      </NavigationContainer>
+      <View style={{ flex: 1 }}>
+        <NavigationContainer ref={navigationRef} onStateChange={onStateChange}>
+          <AppNavigator fontsReady={fontsReady} audio={audioController} />
+        </NavigationContainer>
+      </View>
       <StoryGenerationOverlay
         visible={showGenerationOverlay}
         status={storyGeneration?.status}
@@ -185,11 +192,6 @@ function AppContent({ fontsReady, audioController, onStateChange }) {
         onRetry={handleRetry}
         onGoToSettings={handleGoToSettings}
         onBackToHub={handleBackToHub}
-      />
-      <AchievementToast
-        toast={achievementToast}
-        onDismiss={dismissAchievementToast}
-        reducedMotion={reducedMotion}
       />
     </View>
   );

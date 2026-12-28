@@ -162,14 +162,14 @@ export default function SealMicroMap({
     if (BARRICADE_KEYS.has(k)) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('Blocked block. Route through the center toward the red [1 ->] tile.');
+        setHint('Blocked alley. Route through the center toward the [1 ->] tile.');
       }
       return;
     }
     if (k === SPARK_KEY) {
       if (!fromDrag) {
         (haptics.triggerLight || haptics.impactHaptic)?.();
-        setHint('Red creep spreads east. Trace through the [1 ->] tile to cut it off.');
+        setHint('Crimson Drift spreads east. Trace through the [1 ->] tile to cut it off.');
       }
       return;
     }
@@ -414,7 +414,7 @@ export default function SealMicroMap({
             color={solved ? COLORS.amberLight : COLORS.underCyan}
           />
           <Text style={[styles.kicker, solved && styles.kickerSolved]}>
-            {solved ? 'INK SEALED' : 'TRACE THE INK · 3×3'}
+            {solved ? 'SEAL LOCKED' : 'TRACE THE UNDER-MAP · 3×3'}
           </Text>
         </View>
 
@@ -427,7 +427,7 @@ export default function SealMicroMap({
             hitSlop={8}
             style={({ pressed }) => [styles.skipBtn, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
-            accessibilityLabel="Skip ink trace"
+            accessibilityLabel="Skip Under-Map trace"
           >
             <Text style={styles.skipText}>Skip ›</Text>
           </Pressable>
@@ -436,8 +436,8 @@ export default function SealMicroMap({
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
         {solved
-          ? (blockedCreep ? '✦ CREEP BLOCKED · INK SEALED' : '✦ INK SEALED · THREAD LOCKED')
-          : 'TRACE THE INK · Drag A to A to cut off the red creep.'}
+          ? (blockedCreep ? '✦ CRIMSON BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
+          : 'Drag A to A to cut off Crimson Drift.'}
       </Text>
 
       <View
@@ -513,7 +513,7 @@ export default function SealMicroMap({
           ))}
         </View>
 
-        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Spark + east 1-> arrow (zIndex 2) */}
+        {/* LAYER 2: Solid opaque endpoint badges, barricades, Crimson Drift + east 1-> arrow (zIndex 2) */}
         <View style={[StyleSheet.absoluteFill, styles.layerBadges]} pointerEvents="none">
           {[0, 1, 2].map((r) => (
             <View key={r} style={styles.row}>
@@ -560,7 +560,7 @@ export default function SealMicroMap({
                           color={solved ? '#94A3B8' : '#FCA5A5'}
                         />
                         <Text style={[styles.sparkText, solved && styles.sparkTextContained]}>
-                          {solved ? 'HELD' : 'CREEP'}
+                          {solved ? 'HELD' : 'DRIFT'}
                         </Text>
                       </Animated.View>
                     ) : isSparkTarget && !inPath ? (
@@ -610,7 +610,7 @@ export default function SealMicroMap({
                           : isBarricade
                             ? 'Sealed barricade'
                             : isSpark
-                              ? 'Red creep threat'
+                              ? 'Crimson Drift breach'
                               : `Street tile row ${r + 1} column ${c + 1}`
                     }
                     style={styles.hitCell}

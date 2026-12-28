@@ -656,74 +656,121 @@ class ValidationMethods {
   }
 
   /**
-   * CONNECT GUARANTEE: varied diegetic Raymond-Chandler noir truths between two real
-   * scene fragments, referencing ONLY the two endpoints directly (zero templated
-   * "X is what wakes Y" phrasing, zero meta chapter titles, zero em dashes).
+   * Integrate a clue label naturally inside a sentence: keeps proper nouns
+   * (characters, named streets/buildings/months/sheet numbers) capitalized while
+   * smoothly lowercasing generic descriptive phrases when mid-sentence.
+   */
+  _naturalCluePhrase(label, { kind = null, atStart = false } = {}) {
+    const clean = String(label || '').trim();
+    if (!clean) return clean;
+    const PROPER_WORD_RE = /^(?:ray|coyle|margot|perrin|benny|tully|sal|petrosian|marden|fulton|exchange|acheron|avenue|pier|civic|archive|underbridge|market|january|february|march|april|may|june|july|august|september|october|november|december|sheet|hall|city|street|road|lane|dock|harbor|nineteen|four|\d+[a-z]{0,2})$/i;
+    const isProper = kind === 'person'
+      || /\b(?:avenue|exchange|archive|market|penthouse|bar|pier|marden|fulton|perrin|coyle|tully|benny|sheet\s+\w+|november|december|october)\b/i.test(clean);
+
+    let phrased = clean;
+    if (!isProper) {
+      phrased = clean
+        .split(/\s+/)
+        .map((w) => (PROPER_WORD_RE.test(w.replace(/[^a-z0-9]/gi, '')) ? w : w.toLowerCase()))
+        .join(' ');
+    }
+    if (atStart) {
+      return phrased.charAt(0).toUpperCase() + phrased.slice(1);
+    }
+    return phrased;
+  }
+
+  /**
+   * CONNECT GUARANTEE: natural, poetic Raymond-Chandler noir truths between two real
+   * scene fragments with lowercase-integrated mid-sentence clue phrasing (zero clunky
+   * boilerplate, zero templated "X is what wakes Y", zero meta titles, zero em dashes).
    */
   _deriveBondRelation(fa, fb) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
-    const byKind = (k) => (fa.kind === k ? fa.label : fb.label);
+    const byKindObj = (k) => (fa.kind === k ? fa : fb);
     const seedStr = `${fa.label}::${fb.label}`;
     let hash = 0;
     for (let i = 0; i < seedStr.length; i += 1) {
       hash = ((hash * 31) + seedStr.charCodeAt(i)) >>> 0;
     }
     const pick = (pool) => pool[hash % pool.length];
+    const fmt = (frag, atStart = false) => this._naturalCluePhrase(frag.label, { kind: frag.kind, atStart });
+    const withArt = (frag, atStart = false) => {
+      const text = fmt(frag, false);
+      const startsProper = frag.kind === 'person' || /^[A-Z]/.test(text) || /^(?:the|a|an|his|her|their)\b/i.test(text);
+      const out = startsProper ? text : `the ${text}`;
+      return atStart ? out.charAt(0).toUpperCase() + out.slice(1) : out;
+    };
 
     let revelation;
     let falseReadings;
     switch (pairKey) {
       case 'place|symbol': {
-        const sym = byKind('symbol');
-        const place = byKind('place');
+        const sym = byKindObj('symbol');
+        const place = byKindObj('place');
         revelation = pick([
-          `${sym} was scored straight into ${place} by hand, marking the threshold before Ray ever got there.`,
-          `Someone cut ${sym} into ${place} as a deed of claim, not a warning.`,
-          `${sym} matches the mortar notch along ${place}; the mark and the building keep the same ledger.`,
+          `${withArt(sym, true)} was cut by hand into ${withArt(place)} long before Ray reached the door.`,
+          `Someone scored ${withArt(sym)} into ${withArt(place)} as a quiet deed of ownership, not a warning.`,
+          `${withArt(sym, true)} matches the cold chisel work along ${withArt(place)}; both belong to the same hand.`,
         ]);
-        falseReadings = [`${sym} is only weathered graffiti left on ${place}.`, `${place} and ${sym} crossed paths by sheer chance.`];
+        falseReadings = [
+          `${withArt(sym, true)} is only old street graffiti left near ${withArt(place)}.`,
+          `${withArt(place, true)} and ${withArt(sym)} crossed paths by ordinary coincidence.`,
+        ];
         break;
       }
       case 'person|phenomenon': {
-        const per = byKind('person');
-        const phe = byKind('phenomenon');
+        const per = byKindObj('person');
+        const phe = byKindObj('phenomenon');
         revelation = pick([
-          `${phe} follows ${per} from block to block, as though the rain remembers whose coat it soaked.`,
-          `Every time ${per} turns up in Marden, ${phe} settles right behind them.`,
-          `${per} never arrives alone; ${phe} keeps pace at their shoulder wherever the street narrows.`,
+          `Wherever ${fmt(per)} steps off the curb, ${withArt(phe)} gathers quietly behind them.`,
+          `${withArt(phe, true)} trails ${fmt(per)} from block to block, as though the night keeps their scent.`,
+          `Whenever ${fmt(per)} turns up after dark, ${withArt(phe)} arrives on the very next draft.`,
         ]);
-        falseReadings = [`${per} merely stood too close to ${phe}.`, `${phe} is ordinary coastal weather with no tie to ${per}.`];
+        falseReadings = [
+          `${fmt(per, true)} merely walked too close to ${withArt(phe)}.`,
+          `${withArt(phe, true)} is coastal weather with no tie to ${fmt(per)}.`,
+        ];
         break;
       }
       case 'person|place': {
-        const per = byKind('person');
-        const place = byKind('place');
+        const per = byKindObj('person');
+        const place = byKindObj('place');
         revelation = pick([
-          `${place} still holds the dust of ${per}'s passing, as if they never left the room.`,
-          `${per} signed into ${place} under ink no clerk recognizes, yet the doorway still answers.`,
-          `The trail from ${per} bends straight back to ${place}, right down to the cold latch.`,
+          `${withArt(place, true)} still holds the dust of ${fmt(per)}'s passing, warm beneath the lock.`,
+          `${fmt(per, true)} signed into ${withArt(place)} under ink no city clerk keeps on file.`,
+          `Every track left by ${fmt(per)} bends straight back to ${withArt(place)} before midnight.`,
         ]);
-        falseReadings = [`${per} never set foot near ${place}.`, `Seeing ${per} and ${place} linked is a clerical mix-up.`];
+        falseReadings = [
+          `${fmt(per, true)} never set foot anywhere near ${withArt(place)}.`,
+          `Seeing ${fmt(per)} linked to ${withArt(place)} is only a clerical mix-up.`,
+        ];
         break;
       }
       case 'phenomenon|symbol': {
-        const sym = byKind('symbol');
-        const phe = byKind('phenomenon');
+        const sym = byKindObj('symbol');
+        const phe = byKindObj('phenomenon');
         revelation = pick([
-          `Wherever ${sym} turns up on dry stone, ${phe} arrives minutes later on the exact same draft.`,
-          `${sym} acts like a brass tuning fork for ${phe}; once the mark dries, the air goes out of true.`,
-          `The ink of ${sym} and the chill of ${phe} carry the same unspoken timestamp across Marden.`,
+          `Minutes after ${withArt(sym)} dries on cold stone, ${withArt(phe)} settles over the sill.`,
+          `${withArt(sym, true)} draws ${withArt(phe)} like wet iron draws rust along the harbor.`,
+          `The fresh ink of ${withArt(sym)} and the chill of ${withArt(phe)} share the exact same hour.`,
         ]);
-        falseReadings = [`${phe} would happen with or without ${sym}.`, `${sym} is ornamental; ${phe} has a mundane cause.`];
+        falseReadings = [
+          `${withArt(phe, true)} would linger here with or without ${withArt(sym)}.`,
+          `${withArt(sym, true)} is ornamental; ${withArt(phe)} has an ordinary cause.`,
+        ];
         break;
       }
       default: {
         revelation = pick([
-          `${fa.label} and ${fb.label} belong to the same unfiled entry, two halves of a route nobody logged.`,
-          `Set ${fa.label} beside ${fb.label} and the street grid stops adding up by ordinary ink.`,
-          `${fa.label} points straight at ${fb.label}, linking two corners of Marden the archive tried to split.`,
+          `${withArt(fa, true)} and ${withArt(fb)} carry the same unfiled signature beneath the street.`,
+          `Put ${withArt(fa)} beside ${withArt(fb)} and the night's timeline stops adding up by ordinary ink.`,
+          `Both ${withArt(fa)} and ${withArt(fb)} were planted along the same hidden route through Marden.`,
         ]);
-        falseReadings = [`${fa.label} and ${fb.label} are unrelated scraps from the same night.`, `One explains the other through ordinary Marden paperwork.`];
+        falseReadings = [
+          `${withArt(fa, true)} and ${withArt(fb)} are unrelated scraps from the same rainy evening.`,
+          `One explains the other through ordinary Marden paperwork.`,
+        ];
       }
     }
     return { aLabel: fa.label, bLabel: fb.label, revelation, falseReadings, scope: 'chapter' };
@@ -1574,7 +1621,7 @@ class ValidationMethods {
       {
         key: 'fulton_exchange',
         display: 'FULTON EXCHANGE',
-        proseRe: /\b(?:at\s+fulton\s+exchange|inside\s+fulton\s+exchange|outside\s+fulton\s+exchange|steps\s+of\s+fulton\s+exchange|padlocked\s+doors\s+of\s+fulton\s+exchange|front\s+of\s+fulton\s+exchange|arrived\s+at\s+fulton\s+exchange|reached\s+fulton\s+exchange|entered\s+fulton\s+exchange|fulton\s+exchange(?:'s|\u2019s)?\s+(?:doors?|lobby|steps|windows?|brick|limestone|archway|threshold))\b/i,
+        proseRe: /\b(?:at\s+fulton\s+exchange|inside\s+fulton\s+exchange|outside\s+fulton\s+exchange|beneath\s+fulton\s+exchange|behind\s+fulton\s+exchange|steps\s+of\s+fulton\s+exchange|cellar\s+stairs\s+of\s+fulton\s+exchange|padlocked\s+doors\s+of\s+fulton\s+exchange|front\s+of\s+fulton\s+exchange|arrived\s+at\s+fulton\s+exchange|reached\s+fulton\s+exchange|entered\s+fulton\s+exchange|fulton\s+exchange(?:'s|\u2019s)?\s+(?:doors?|lobby|steps|stairs|cellar|stoop|alley|lot|gate|windows?|brick|limestone|archway|threshold))\b/i,
         captionRe: /\bfulton(?:\s+exchange)?\b/i,
       },
     ];
@@ -1583,6 +1630,16 @@ class ValidationMethods {
     if (matchedProseSpecs.length !== 1) return visualBeat;
 
     const actualSetting = matchedProseSpecs[0];
+    // Never rebrand cellar stairs, stoop, alley, empty lot, or iron gate threshold scenes
+    // as MARDEN CIVIC ARCHIVE unless the opening explicitly states Ray entered the archive.
+    if (
+      actualSetting.key === 'civic_archive'
+      && /\b(?:cellar\s+stairs|front\s+stoop|back\s+alley|empty\s+lot|iron\s+gate|rain-slick|threshold)\b/i.test(openingSlice)
+      && !/\b(?:entered|stepped\s+into|inside|reading\s+room\s+of|basement\s+of)\s+(?:the\s+)?(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i.test(openingSlice)
+    ) {
+      return visualBeat;
+    }
+
     const caption = String(visualBeat.caption || '').trim();
     // Never treat a relative landmark qualifier in a caption ("ABOVE TULLY'S BAR") as a mismatched venue.
     const captionWithoutRelative = caption.replace(
@@ -2177,7 +2234,7 @@ class ValidationMethods {
     // second-choice response bodies are intentionally generated on demand.
     if (bn && bn.opening && bn.firstChoice && bn.secondChoices && !isLayer1Partial(bn)) {
       const countWords = (text) => (text || '').split(/\s+/).filter(w => w.length > 0).length;
-      const MIN_SEGMENT_WORDS = 110;  // Warning floor per segment (target is 125-165 words for crisp mobile noir pacing).
+      const MIN_SEGMENT_WORDS = 85;  // Warning floor per segment (target is 95-130 words for crisp mobile noir pacing).
       const MIN_PATH_WORDS = MIN_WORDS_PER_SUBCHAPTER;  // Each complete path should meet subchapter minimum
 
       // Validate opening
