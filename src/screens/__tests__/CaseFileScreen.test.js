@@ -541,13 +541,13 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3: 1 crisp line top hint (zero orphan wrap) + SCENE 1 OF 3 · UNDER-MAP AHEAD beat pill
+    // Fresh Screen 3: 4 tool pills ALWAYS mounted at t=0 (0px vertical shift on Clue #1!) + 1-line starter whisper + SCENE 1 OF 3 pill
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
     expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools');
     expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
     expect(getAllText(tree)).toContain('SCENE 1 OF 3 · UNDER\u2011MAP AHEAD');
-    expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
+    expect(tree.root.findByProps({ testID: 'tool-pill-freeze' }).props.accessibilityLabel).toBe('FREEZE tool uncharged (0/1)');
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     expect(reader.props.hideInitialCueStrip).toBe(true);
@@ -582,7 +582,7 @@ describe('CaseFileScreen', () => {
     );
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(38);
 
-    // Tapping a pill renders floating absolute popover with 44x44 close button & unified Crimson Drift copy
+    // Tapping a pill renders floating absolute popover with 44x44 close button, unified copy, and S05 plain explainer
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
     act(() => {
       purgePill.props.onPress();
@@ -592,6 +592,8 @@ describe('CaseFileScreen', () => {
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
     expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a claimed landmark.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
+    const explainerNode = tree.root.findByProps({ testID: 'undermap-tool-plain-explainer' });
+    expect(explainerNode.props.children).toContain('Crimson Drift spreads 2 streets each time you lock a clue pair.');
     const closePreviewBtn = findButton(tree, 'Close tool preview');
     const closePreviewStyle = StyleSheet.flatten(
       typeof closePreviewBtn.props.style === 'function'
@@ -624,6 +626,7 @@ describe('CaseFileScreen', () => {
       allClueToolsFull: false,
       bonusRelayFromClues: false,
       isFirstBonusRelayClue: false,
+      isFullDossierBonus: false,
       fullDossierBonusTool: null,
       capForTool: 1,
     });
@@ -967,38 +970,36 @@ describe('CaseFileScreen', () => {
     );
     expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // Clue #5+ displays explicit (1/1 MAX) cap: CLUE 5+ · BONUS RELAY (1/1 MAX)
+    // Full Dossier final clue displays ✦ FULL DOSSIER · +1 BONUS RELAY; earlier maxed clue displays CLUE PINNED · ALL 4 TOOLS READY
     act(() => {
       reader.props.onObservationChange({
         phrase: 'fifth-clue-phrase',
         evidenceCard: 'Fifth Clue',
-        note: 'Unlocks bonus Signal Relay.',
+        note: 'Unlocks Full Dossier Signal Relay.',
         kind: 'place',
         isFragment: true,
         toolMaxed: true,
         allClueToolsFull: true,
-        bonusRelayFromClues: true,
-        isFirstBonusRelayClue: true,
+        isFullDossierBonus: true,
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('CLUE 5+ · BONUS RELAY (1/1 MAX)');
+    expect(getAllText(tree)).toContain('✦ FULL DOSSIER · +1 BONUS RELAY');
 
     act(() => {
       reader.props.onObservationChange({
         phrase: 'sixth-clue-phrase',
         evidenceCard: 'Sixth Clue',
-        note: 'Bonus relay already armed.',
+        note: 'All four tools charged.',
         kind: 'symbol',
         isFragment: true,
         toolMaxed: true,
         allClueToolsFull: true,
-        bonusRelayFromClues: true,
-        isFirstBonusRelayClue: false,
+        isFullDossierBonus: false,
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('CLUE PINNED · BONUS RELAY (1/1 MAX)');
+    expect(getAllText(tree)).toContain('CLUE PINNED · ALL 4 TOOLS READY');
 
     // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
@@ -1351,9 +1352,10 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
-    // True floating overlay docked below top header (ZERO 40px flex shift & never overlaps < DESK / ? / UNDO!)
+    // True bottom-safe floating overlay (ZERO flex shift & never overlaps < DESK, tool bar, or ? / UNDO / RETRY!)
     expect(wrapStyle.position).toBe('absolute');
-    expect(wrapStyle.top).toBeGreaterThanOrEqual(58);
+    expect(wrapStyle.bottom).toBeGreaterThanOrEqual(18);
+    expect(wrapStyle.top).toBeUndefined();
     expect(wrapStyle.left).toBe(16);
     expect(wrapStyle.right).toBe(16);
     expect(wrapStyle.zIndex).toBe(1000);

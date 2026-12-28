@@ -179,8 +179,11 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/SHARED OPENING/i);
     expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
     expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
-    expect(sys).toMatch(/95-130 words/i);
-    expect(sys).toMatch(/4-5 crisp, high-impact anomalies/i);
+    expect(sys).toMatch(/strictly 2 crisp paragraphs per scene \(65-95 words max/i);
+    expect(sys).toMatch(/Arithmetic & physical consistency/i);
+    expect(sys).toMatch(/ALWAYS place at least 1 inline clue inside Paragraph 1 of Scene 1/i);
+    expect(sys).toMatch(/NEVER naming an unintroduced character/i);
+    expect(sys).toMatch(/4-5 crisp, high-impact, semantically distinct anomalies/i);
     expect(sys).toMatch(/NEVER cut off Scene 3 mid-confrontation/i);
     expect(sys).toMatch(/NEVER contradict confirmed mapped truths/i);
     expect(sys).toMatch(/NEVER write templated formulas like "X is what wakes Y"/i);

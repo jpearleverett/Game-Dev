@@ -367,14 +367,13 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
     : `Read detective note: ${phrase}`;
   const testId = isUnderMapClue ? `inline-clue-${kind || 'clue'}` : 'inline-note';
   const resolvedBg = highContrast
-    ? (isUnderMapClue ? 'rgba(255,255,255,0.16)' : 'rgba(199, 191, 178, 0.14)')
-    : bg;
+    ? (isUnderMapClue ? 'rgba(255,255,255,0.14)' : 'rgba(199, 191, 178, 0.12)')
+    : 'transparent';
   const decorationColor = isUnderMapClue ? ink : 'rgba(199, 191, 178, 0.65)';
 
-  // On React Native Web, <Text accessibilityRole="button"> replaces <span> with an HTML <button>
-  // (a replaced inline-block box that cannot wrap word-by-word across lines!). Render a true inline
-  // HTML <span role="button"> so clues wrap seamlessly word-by-word mid-sentence while staying 100%
-  // accessible, keyboard-focusable, and clickable via [role="button"].
+  // Magazine-grade editorial inline ink on Web: luminous colored italic text with clean
+  // continuous underline, transparent background (ZERO split rounded boxes across line breaks!),
+  // 1px horizontal padding (ZERO gap before trailing punctuation), and 6px vertical padding (>= 32px tap target).
   if (Platform.OS === 'web') {
     return React.createElement(
       'span',
@@ -400,7 +399,7 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           color: ink,
           backgroundColor: resolvedBg,
           fontWeight: isUnderMapClue ? '600' : '500',
-          fontStyle: isRevealed ? 'italic' : 'normal',
+          fontStyle: 'italic',
           textDecorationLine: 'underline',
           textDecorationColor: decorationColor,
           textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
@@ -408,12 +407,10 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           textUnderlineOffset: '3px',
           paddingTop: '6px',
           paddingBottom: '6px',
-          paddingLeft: '3px',
-          paddingRight: '3px',
-          borderRadius: '4px',
-          boxDecorationBreak: 'clone',
-          WebkitBoxDecorationBreak: 'clone',
-          textShadow: isUnderMapClue && !isRevealed ? `0 0 5px ${ink}44` : 'none',
+          paddingLeft: '1px',
+          paddingRight: '1px',
+          borderRadius: 0,
+          textShadow: isUnderMapClue && !isRevealed ? `0 0 6px ${ink}44` : 'none',
         },
       },
       prefix,
@@ -429,7 +426,7 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
       accessibilityLabel={a11yLabel}
       style={[
         isUnderMapClue ? styles.inlinePhrase : styles.inlineNotePhrase,
-        isRevealed && styles.inlinePhrasePinned,
+        styles.inlinePhrasePinned,
         {
           color: ink,
           backgroundColor: resolvedBg,
@@ -743,6 +740,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   normalizeOptionKey,
   scenePinnedCount = 0,
   uncollectedAboveCount = 0,
+  onJumpToUncollectedClue,
   decisionStage = 'first',
   caseNumber = '001A',
   reducedMotion = false,
@@ -785,11 +783,20 @@ const DecisionBlock = React.memo(function DecisionBlock({
         <View style={styles.decisionRule} />
       </View>
       {uncollectedAboveCount > 0 ? (
-        <View style={styles.uncollectedHintPill} testID="uncollected-clues-hint">
+        <Pressable
+          onPress={() => {
+            hapticLight();
+            onJumpToUncollectedClue?.(decisionStage);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Jump up to ${uncollectedAboveCount} uncollected clue${uncollectedAboveCount === 1 ? '' : 's'} above`}
+          style={({ pressed }) => [styles.uncollectedHintPill, pressed && { opacity: 0.72 }]}
+          testID="uncollected-clues-hint"
+        >
           <Text style={styles.uncollectedHintText}>
-            ◆ {uncollectedAboveCount} uncollected clue{uncollectedAboveCount === 1 ? '' : 's'} above
+            ◆ {uncollectedAboveCount} uncollected clue{uncollectedAboveCount === 1 ? '' : 's'} above ↑
           </Text>
-        </View>
+        </Pressable>
       ) : null}
       {prompt ? <Text style={styles.decisionPrompt}>{prompt}</Text> : null}
       <View style={styles.decisionList}>
@@ -903,17 +910,15 @@ export const ObservationToast = React.memo(function ObservationToast({
     ? 'DETECTIVE NOTE · OPTIONAL'
     : isTheoryClue
       ? 'THEORY EVIDENCE PINNED'
-      : dossierMeta
-        ? `✦ FULL DOSSIER · +1 ${dossierMeta.tool}`
-        : overflowMeta
-          ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
-          : detail.isFirstBonusRelayClue
-            ? 'CLUE 5+ · BONUS RELAY (1/1 MAX)'
-            : detail.bonusRelayFromClues
-              ? 'CLUE PINNED · BONUS RELAY (1/1 MAX)'
-              : (detail.allClueToolsFull || detail.toolMaxed)
-                ? 'CLUE PINNED · ALL 4 TOOLS READY'
-                : baseToolMeta.badgeText;
+      : detail.isFullDossierBonus
+        ? '✦ FULL DOSSIER · +1 BONUS RELAY'
+        : dossierMeta
+          ? `✦ FULL DOSSIER · +1 ${dossierMeta.tool}`
+          : overflowMeta
+            ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
+            : (detail.allClueToolsFull || detail.toolMaxed)
+              ? 'CLUE PINNED · ALL 4 TOOLS READY'
+              : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
   // Slim non-blocking whisper card for BOTH clues and optional detective notes
@@ -1026,6 +1031,7 @@ export default function BranchingNarrativeReader({
   hideInitialCueStrip = false,
   hideHistoryStrip = false,
   onSealMicroMapComplete = null,
+  onJumpToUncollectedClue = null,
   style,
   secondChoiceLoading = false,
   secondChoiceError = null,
@@ -1568,6 +1574,7 @@ export default function BranchingNarrativeReader({
     let allClueToolsFull = false;
     let bonusRelayFromClues = false;
     let isFirstBonusRelayClue = false;
+    let isFullDossierBonus = false;
     let fullDossierBonusTool = null;
     let capForTool = toolClueCap;
 
@@ -1579,6 +1586,7 @@ export default function BranchingNarrativeReader({
         allClueToolsFull = Boolean(fb.allClueToolsFull);
         bonusRelayFromClues = Boolean(fb.bonusRelayFromClues);
         isFirstBonusRelayClue = Boolean(fb.isFirstBonusRelayClue);
+        isFullDossierBonus = Boolean(fb.isFullDossierBonus);
         fullDossierBonusTool = fb.fullDossierBonusTool || null;
         if (Number.isFinite(Number(fb.capForTool)) && Number(fb.capForTool) > 0) {
           capForTool = Number(fb.capForTool);
@@ -1600,6 +1608,7 @@ export default function BranchingNarrativeReader({
       allClueToolsFull,
       bonusRelayFromClues,
       isFirstBonusRelayClue,
+      isFullDossierBonus,
       fullDossierBonusTool,
       capForTool,
     });
@@ -1825,6 +1834,7 @@ export default function BranchingNarrativeReader({
           normalizeOptionKey={normalizeFirstKey}
           scenePinnedCount={anomalyProgress.openingFound}
           uncollectedAboveCount={Math.max(0, (anomalyProgress.openingTotal || 0) - (anomalyProgress.openingFound || 0))}
+          onJumpToUncollectedClue={onJumpToUncollectedClue}
           decisionStage="first"
           caseNumber={caseNumber}
           reducedMotion={reducedMotion}
@@ -1875,6 +1885,7 @@ export default function BranchingNarrativeReader({
           normalizeOptionKey={normalizeSecondKey}
           scenePinnedCount={anomalyProgress.found}
           uncollectedAboveCount={Math.max(0, (anomalyProgress.total || 0) - (anomalyProgress.found || 0))}
+          onJumpToUncollectedClue={onJumpToUncollectedClue}
           decisionStage="second"
           caseNumber={caseNumber}
           reducedMotion={reducedMotion}

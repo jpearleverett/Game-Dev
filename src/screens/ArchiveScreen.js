@@ -462,6 +462,10 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
         <View style={styles.caseStack}>
           {enrichedCases.map((item, idx) => (
             <Reveal key={item.id} index={Math.min(idx, 8)} reducedMotion={reducedMotion} distance={12} style={[styles.caseCard, !item.unlocked && styles.caseCardLocked]}>
+              <View style={styles.cardCornerOverlay} pointerEvents="none">
+                <View style={[styles.cardCornerTick, styles.cardCornerTR]} />
+                <View style={[styles.cardCornerTick, styles.cardCornerBR]} />
+              </View>
               <View style={styles.caseHeader}>
                 <Text style={styles.caseNumber}>#{item.caseNumber}</Text>
                 <View style={styles.statusPillGroup}>
@@ -536,6 +540,9 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                       })}
                     </View>
                   </View>
+                  <Text style={styles.branchDiffHint} testID={`archive-branch-hint-${item.caseNumber}`}>
+                    {`${Math.max(0, 6 - (item.takenFirstSet.size + item.takenSecondSuffixSet.size))} open branch choices unlock alternate scenes, witnesses, and starting perks`}
+                  </Text>
                 </View>
               ) : null}
               {item.unlocked ? (
@@ -711,14 +718,38 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   caseCard: {
+    position: 'relative',
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderLeftWidth: 3,
-    borderColor: COLORS.panelOutline,
+    borderColor: 'rgba(212, 168, 87, 0.24)',
     borderLeftColor: COLORS.accentSecondary,
     backgroundColor: 'rgba(0,0,0,0.30)',
     padding: SPACING.lg,
     gap: SPACING.sm,
+    overflow: 'hidden',
+  },
+  cardCornerOverlay: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    bottom: 5,
+    width: 14,
+  },
+  cardCornerTick: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderColor: 'rgba(241, 197, 114, 0.48)',
+  },
+  cardCornerTR: { top: 0, right: 0, borderTopWidth: 1.5, borderRightWidth: 1.5 },
+  cardCornerBR: { bottom: 0, right: 0, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
+  branchDiffHint: {
+    fontFamily: FONTS.primary,
+    fontSize: 11,
+    lineHeight: 15,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   caseCardLocked: {
     opacity: 0.6,

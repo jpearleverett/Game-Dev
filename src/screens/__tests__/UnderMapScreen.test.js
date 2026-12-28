@@ -326,7 +326,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 4, 4)).toBeTruthy();
   });
 
-  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with 4/LOCK · 2 BREACHES alert, tappable ★ GOLD · 0 USED tooltip, and Part B chips', () => {
+  test('escalates Case 001B to a 6x6 dual-breach 4-pair grid with 4/LOCK · IN RANGE / BREACHES alert, tappable ★ GOLD · PAR 0/2 tooltip, and Part B chips', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: true, caseNumber: '001B' },
       gameOverrides: {
@@ -339,11 +339,11 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(findCell(tree, 5, 5)).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('001·B');
-    expect(texts).toContain('4/LOCK · 2 BREACHES');
+    expect(texts.some((t) => /^4\/LOCK · (IN RANGE|2 BREACHES)$/.test(t))).toBe(true);
     const parTracker = tree.root.findByProps({ testID: 'hud-par-tracker' });
     expect(parTracker).toBeTruthy();
-    expect(texts).toContain('★ GOLD · 0 USED');
-    // Tapping ★ GOLD · 0 USED reveals inline Gold criteria tooltip!
+    expect(texts).toContain('★ GOLD · PAR 0/2');
+    // Tapping ★ GOLD · PAR 0/2 reveals inline Gold criteria tooltip!
     act(() => {
       parTracker.props.onPress();
     });
@@ -360,7 +360,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(step1Badges.length).toBeGreaterThanOrEqual(2);
   });
 
-  test('wires OBSERVANT projected thaw arrows, compact +N PERKS strip, Daily Drift banked redemption, and dims consumed chip after Lock #1', () => {
+  test('wires OBSERVANT projected thaw arrows, compact +N PERKS strip, FULL DOSSIER · +1 BONUS RELAY, Daily Drift redemption, and dims consumed chip after Lock #1', () => {
     const todayKey = new Date().toISOString().slice(0, 10);
     globalThis.__DEAD_LETTERS_DAILY_DATES__ = [todayKey];
     globalThis.__DEAD_LETTERS_CASE_PERKS__ = {
@@ -369,6 +369,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
         secondPrep: 'clear',
         deductionBonusTool: 'bridge',
         deductionSolved: true,
+        allCluesFound: true,
       },
     };
     const extraFrag = { id: 'f_5', kind: 'symbol', label: 'Stamped wax ridge', discoveredInCases: ['001A'] };
@@ -410,8 +411,8 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     const expandedTexts = getAllText(tree);
     expect(expandedTexts).toContain('+1 CLEAR');
     expect(expandedTexts).toContain('DEDUCTION +1 BRIDGE');
-    expect(tree.root.findByProps({ testID: 'bonus-clue-relay-chip' })).toBeTruthy();
-    expect(expandedTexts).toContain('+1 CLUE RELAY');
+    expect(tree.root.findByProps({ testID: 'full-dossier-bonus-chip' })).toBeTruthy();
+    expect(expandedTexts).toContain('FULL DOSSIER · +1 BONUS RELAY');
     expect(tree.root.findByProps({ testID: 'daily-bonus-applied-chip' })).toBeTruthy();
 
     // Lock Pair 0 -> consumes the 1-lock Observant delay -> chip dims cleanly to BREACH DELAYED · USED AND persists story truth!
@@ -425,6 +426,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       storyEdge: 'observant',
       storyPrep: 'clear',
       deductionBonusTool: 'bridge',
+      allCluesFound: true,
     });
     tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
     const afterLockTexts = getAllText(tree);
@@ -504,7 +506,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findAllByProps({ testID: 'undermap-primer-overlay' })).toHaveLength(0);
   });
 
-  test('opens compact unclipped Tactical Legend modal with Red Square Outline, Dashed Amber Ring, Signal Relay freeze/purge cooldown, and ★ Gold Mastery & Tool Caps', () => {
+  test('opens compact unclipped Tactical Legend modal with Stunned (1) Preview, Red Square Outline, Dashed Amber Ring, Signal Relay cooldown, and ★ Gold Mastery & Tool Caps', () => {
     const { tree } = mountUnderMap();
 
     act(() => {
@@ -520,6 +522,8 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(
       texts.some((t) => t.includes('Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.')),
     ).toBe(true);
+    expect(tree.root.findByProps({ testID: 'legend-stunned-preview-row' })).toBeTruthy();
+    expect(texts).toContain('Stunned / Frozen Dashed (1) Preview');
     expect(tree.root.findByProps({ testID: 'legend-red-outline-row' })).toBeTruthy();
     expect(texts).toContain('Red Square Outline');
     expect(texts).toContain('Claimed on next lock if unblocked!');
@@ -766,13 +770,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     // At 0 locked: Skip remaining stays hidden
     expect(getAllText(tree)).not.toContain('Skip remaining ›');
 
-    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · 1 USED AND "Skip remaining ›" appears!
+    // Freeze + lock Pair 0 (1/3 locked) -> live HUD shows ★ GOLD · PAR 1/1 AND "Skip remaining ›" appears!
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });
     tapPath(tree, expectedPuzzle.pairs[0].solutionRoute);
     const midTexts = getAllText(tree);
-    expect(midTexts).toContain('★ GOLD · 1 USED');
+    expect(midTexts).toContain('★ GOLD · PAR 1/1');
     expect(midTexts).toContain('Skip remaining ›');
 
     // Tapping Skip remaining opens inline confirmation strip first (Cancel keeps playing!)
@@ -1157,7 +1161,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
 
     const afterRescue = getAllText(tree);
-    expect(afterRescue).toContain('✦ LANDMARK RESCUED');
+    expect(afterRescue).toContain(`✦ LANDMARK RESCUED · PAIR ${claimedPair.glyph} BACK IN PLAY`);
     expect(afterRescue).toContain(`Pair ${claimedPair.glyph} is open again! Link it before Crimson returns.`);
 
     // Automatic deadlock warning card renders ROUTE BLOCKED with 44px UNDO/RETRY row
@@ -1345,9 +1349,9 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
 
   test('CLEAR shatters barricade with callout, tap-to-trace shows halo & neighbor dots, and Fast-Seal Final Pair seals cleanly for ★ GOLD MASTERY + UNDER PAR', () => {
     const { tree } = mountUnderMap();
-    // Start tap-to-trace on Pair A (1,0) -> glowing anchor halo & valid neighbor step dots appear!
+    // Start tap-to-trace on Wave 12 signature Pair A (0,1) -> glowing anchor halo & valid neighbor step dot (1,1) appear!
     act(() => {
-      findCell(tree, 1, 0).props.onPress();
+      findCell(tree, 0, 1).props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'draft-anchor-halo' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'valid-neighbor-dot-1-1' })).toBeTruthy();
@@ -1361,22 +1365,19 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       tree.root.findByProps({ testID: 'tool-btn-clear' }).props.onPress();
     });
     act(() => {
-      findCell(tree, 3, 2).props.onPress();
+      findCell(tree, 2, 3).props.onPress();
     });
     expect(getAllText(tree)).toContain('✦ BARRICADE SHATTERED');
 
-    // Lock Pair C across cleared (3,2) to cage breach (2,2) 100% cleanly!
+    // Lock Pair C across cleared (2,3) to cage breach (2,1) 100% cleanly!
     tapPath(tree, [
-      { r: 3, c: 0 },
       { r: 4, c: 0 },
       { r: 4, c: 1 },
       { r: 4, c: 2 },
       { r: 3, c: 2 },
-      { r: 3, c: 3 },
+      { r: 2, c: 2 },
       { r: 2, c: 3 },
-      { r: 2, c: 4 },
-      { r: 3, c: 4 },
-      { r: 4, c: 4 },
+      { r: 3, c: 3 },
       { r: 4, c: 3 },
     ]);
 

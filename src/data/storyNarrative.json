@@ -710,9 +710,9 @@
             },
             {
               "id": "rival_agency_test",
-              "label": "Margot Perrin altered Marden's civic filings to rewrite Ray's past records and bind his name to an abandoned cannery lease before midnight",
+              "label": "A corrupt clerk at the Marden Hall of Records forged Ray's signature on a backdated tax notice to tie him to Fulton Exchange",
               "correct": false,
-              "reaction": "Sharp instinct on Margot, yet altering past filings would not stamp a future date onto tonight's photograph or forge ink that dodges cameras."
+              "reaction": "Plausible inside job, yet a crooked clerk could not stamp a future date onto tonight's photograph or set wax cold without melting it."
             }
           ]
         },
@@ -734,9 +734,9 @@
             },
             {
               "id": "rival_agency_test",
-              "label": "Margot Perrin altered Marden's civic filings to rewrite Ray's past records and bind his name to an abandoned cannery lease before midnight",
+              "label": "A corrupt clerk at the Marden Hall of Records forged Ray's signature on a backdated tax notice to tie him to Fulton Exchange",
               "correct": false,
-              "reaction": "Sharp instinct on Margot, yet altering past filings would not stamp a future date onto tonight's photograph or forge ink that dodges cameras."
+              "reaction": "Plausible inside job, yet a crooked clerk could not stamp a future date onto tonight's photograph or set wax cold without melting it."
             }
           ]
         },

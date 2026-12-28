@@ -31,6 +31,7 @@ import DecisionPanel from "../components/case-file/DecisionPanel";
 import { useGame } from "../context/GameContext";
 import { FIELD_NOTES } from "../data/fieldNotes";
 import FieldNoteCard from "../components/FieldNoteCard";
+import { setAchievementToastBottomOffset } from "../components/AchievementToast";
 
 import { FONTS, FONT_SIZES } from "../constants/typography";
 import { COLORS } from "../constants/colors";
@@ -176,20 +177,20 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const mentionsWaterfront = /\b(dock|harbor|cannery|canneries|fulton|alley|curb|limestone|stoop)\b/i.test(proseLower);
 
   // All 3 options are comparable-length, genuinely plausible noir hypotheses grounded strictly
-  // in the realized scene venue (never pasting uncollected clue labels solely into the right answer!).
+  // in the realized scene's specific physical contradiction (ZERO unintroduced characters like Margot Perrin!).
   const rawOptions = mentionsArchiveVenue
     ? [
         {
           id: "evidence_match",
-          label: "The missing entries and matching physical marks belong to a deliberate boundary hiding a second Marden beneath the civic plat",
+          label: "The excised survey entries were scrubbed to keep an unmapped sub-street boundary from surfacing on any public plat",
           correct: true,
-          reaction: "Sharp call. Ray connects the edited filings and physical traces into a clear tactical read for The Under\u2011Map.",
+          reaction: "Sharp call. Ray connects the missing filings and physical marks into a crisp tactical read for The Under\u2011Map.",
         },
         {
           id: "broker_leverage",
-          label: "Margot Perrin lifted selective survey sheets from the vault to hold zoning leverage over old harbor parcel owners",
+          label: "An unnamed broker inside City Hall pulled selective parcel records from the vault to hold quiet leverage over waterfront landlords",
           correct: false,
-          reaction: "Plausible motive, yet zoning blackmail cannot account for physical marks that ignore how ordinary stone and ink behave.",
+          reaction: "Plausible motive, yet zoning leverage cannot account for physical marks that defy how ordinary stone and ink behave.",
         },
         {
           id: "rival_investigator",
@@ -202,43 +203,43 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
       ? [
           {
             id: "evidence_match",
-            label: "The impossible drafts, cold seams, and stray music under the boards are bleeding straight through from a twin Marden below",
+            label: "The cold masonry draft and stray acoustics below the floor are leaking across an active seam where lower rooms overlap",
             correct: true,
             reaction: "Sharp call. Ray ties the impossible sensory traces beneath the building into a crisp tactical read for The Under\u2011Map.",
           },
           {
             id: "broker_leverage",
-            label: "An older Marden syndicate runs sealed passageways under this block and left coded marks to warn off uninvited investigators",
+            label: "An older harbor syndicate maintains bricked-off cellar vaults under this block and chalked boundary marks to deter snooping",
             correct: false,
-            reaction: "Plausible street theory, yet sealed tunnels cannot account for cold seals or sounds that obey a different floorplan.",
+            reaction: "Plausible street theory, yet sealed vaults cannot account for bone-cold seams or sounds from an absent floorplan.",
           },
           {
             id: "rival_investigator",
-            label: "Someone tied to Margot Perrin staged the marks around the lower stairs to steer Ray toward a prepared meeting below street level",
+            label: "A quiet intermediary rigged the lower stairwell vents and chalked decoys along the landing to steer Ray into an ambush",
             correct: false,
-            reaction: "Sharp instinct on Margot, yet staged props do not keep stone freezing or answer acoustics from an absent room.",
+            reaction: "Sharp caution, yet rigged vents do not keep mortar freezing or answer footsteps with music from no room below.",
           },
         ]
       : [
           {
             id: "evidence_match",
             label: mentionsWaterfront
-              ? "The fresh boundary marks and impossible anomalies along this block trace an active seam dividing Marden from a second city beneath it"
-              : "Every physical anomaly Ray uncovered in this scene traces an active seam dividing Marden from a hidden second city underneath",
+              ? "The fresh curb marks and impossible masonry along this block pin down an active seam crossing right under street level"
+              : "The contradictory physical traces in this scene pin down an active threshold where Marden's hidden street grid meets surface stone",
             correct: true,
             reaction: "Sharp call. Ray locks onto the pattern linking these traces and carries an extra tactical edge onto The Under\u2011Map.",
           },
           {
             id: "broker_leverage",
-            label: "Margot Perrin's couriers planted matching trail markers along the district to test whether Ray can read the city's old boundary code",
+            label: "Paid couriers planted matching boundary markers across this stretch to test whether Ray can read an old harbor cipher",
             correct: false,
-            reaction: "Plausible read on Margot, yet couriers cannot manufacture physical anomalies that defy ordinary light, warmth, or stone.",
+            reaction: "Plausible read, yet couriers cannot manufacture physical anomalies that defy ordinary rain, warmth, or stone.",
           },
           {
             id: "rival_investigator",
-            label: "An earlier investigator followed the same trail through this neighborhood and left coded warnings behind before disappearing from Marden",
+            label: "An earlier private detective worked this exact corner and left coded warnings along the stonework before vanishing from town",
             correct: false,
-            reaction: "Compelling lead, yet a vanished investigator's notes would not explain phenomena still shifting right under Ray's eyes.",
+            reaction: "Compelling lead, yet a vanished detective's chalk would not explain phenomena still shifting right under Ray's eyes.",
           },
         ];
 
@@ -247,7 +248,7 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
 
   return {
-    prompt: "Ray weighs the evidence before descending into The Under\u2011Map. Which hypothesis holds up across every sign?",
+    prompt: "Ray weighs the contradiction in this scene before descending into The Under\u2011Map. Which reading holds up?",
     bonusTool,
     options,
   };
@@ -596,6 +597,12 @@ export default function CaseFileScreen({
   }, []);
 
   const isPartCCase = String(activeCase?.caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
+  const scrollMetricsRef = useRef({ contentHeight: 0, viewportHeight: 0 });
+
+  useEffect(() => {
+    setAchievementToastBottomOffset(activeObservation ? 176 : 22);
+    return () => setAchievementToastBottomOffset(18);
+  }, [activeObservation]);
 
   const handleObservationChange = useCallback((detail) => {
     if (detail) {
@@ -607,11 +614,32 @@ export default function CaseFileScreen({
         ? { ...detail, isTheoryPart: true }
         : detail;
       setActiveObservation(tagged);
+
+      // Only nudge when near the bottom of the current scene so Choice C stays clear above the card
+      const { contentHeight, viewportHeight } = scrollMetricsRef.current;
+      if (contentHeight > 0 && viewportHeight > 0) {
+        const distFromBottom = contentHeight - (scrollYRef.current + viewportHeight);
+        if (distFromBottom < 220 && scrollRef.current?.scrollTo) {
+          const targetY = Math.max(0, scrollYRef.current + 120);
+          observationScrollAnchorRef.current = targetY;
+          scrollRef.current.scrollTo({ y: targetY, animated: !reducedMotion });
+        }
+      }
     } else {
       observationScrollAnchorRef.current = null;
       setActiveObservation(null);
     }
-  }, [isPartCCase]);
+  }, [isPartCCase, reducedMotion]);
+
+  const handleJumpToUncollectedClue = useCallback((stage) => {
+    setActiveObservation(null);
+    observationScrollAnchorRef.current = null;
+    if (!scrollRef.current?.scrollTo) return;
+    const targetY = stage === 'first'
+      ? 240
+      : Math.max(0, scrollYRef.current - 460);
+    scrollRef.current.scrollTo({ y: targetY, animated: !reducedMotion });
+  }, [reducedMotion]);
 
   const handleToggleToolTip = useCallback((toolId) => {
     triggerSelection();
@@ -670,7 +698,14 @@ export default function CaseFileScreen({
   }, [activeCase?.caseNumber, reducedMotion, chapterFadeAnim, chapterSlideAnim]);
 
   const handleScroll = useCallback((event) => {
-    const y = event?.nativeEvent?.contentOffset?.y;
+    const ne = event?.nativeEvent;
+    const y = ne?.contentOffset?.y;
+    if (ne?.contentSize?.height && ne?.layoutMeasurement?.height) {
+      scrollMetricsRef.current = {
+        contentHeight: ne.contentSize.height,
+        viewportHeight: ne.layoutMeasurement.height,
+      };
+    }
     if (typeof y === 'number' && Number.isFinite(y)) {
       scrollYRef.current = y;
       const withinTapGrace = Date.now() - lastInnerTapAtRef.current < 180;
@@ -2418,25 +2453,20 @@ export default function CaseFileScreen({
         allClueToolsFull: false,
         bonusRelayFromClues: false,
         isFirstBonusRelayClue: false,
+        isFullDossierBonus: false,
         fullDossierBonusTool: null,
         capForTool: STORY_TOOL_CLUE_CAP,
       };
     }
     const allFull = Boolean(grant.allClueToolsFull || grant.capped);
-    const priorCaseClues = toolDetails.caseFragmentCount || 0;
-    const grantsBonusRelay = Boolean(grant.bonusRelayFromClues || (allFull && priorCaseClues >= 4));
-    const isFirstBonusRelay = Boolean(
-      grant.isFirstBonusRelayClue !== undefined
-        ? grant.isFirstBonusRelayClue
-        : (grantsBonusRelay && priorCaseClues === 4),
-    );
     return {
       overflowTool: grant.wasOverflow ? grant.grantedToolId : null,
       toolMaxed: Boolean(grant.capped),
       allClueToolsFull: allFull,
-      bonusRelayFromClues: grantsBonusRelay,
-      isFirstBonusRelayClue: isFirstBonusRelay,
-      fullDossierBonusTool: willCompleteDossier ? (grant.fullDossierBonusTool || toolDetails.fullDossierBonusTool || null) : null,
+      bonusRelayFromClues: Boolean(willCompleteDossier),
+      isFirstBonusRelayClue: false,
+      isFullDossierBonus: Boolean(willCompleteDossier),
+      fullDossierBonusTool: null,
       capForTool: grant.capForTool || STORY_TOOL_CLUE_CAP,
     };
   }, [
@@ -2451,8 +2481,6 @@ export default function CaseFileScreen({
     canDescend,
     anomalyProgress.found,
     anomalyProgress.total,
-    toolDetails.caseFragmentCount,
-    toolDetails.fullDossierBonusTool,
   ]);
 
   const casePinnedCount = toolDetails.caseFragmentCount || 0;
@@ -2469,9 +2497,8 @@ export default function CaseFileScreen({
   const normCaseNumberUpper = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase();
   const isPartCTheory = normCaseNumberUpper.endsWith('C');
 
-  const showToolPills = Boolean(
-    !isPartCTheory && (casePinnedCount > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0 || chargedToolsCount > 0),
-  );
+  // Always mount the 4-tool dock from t=0 on Part A/B (muted until charged) -> ZERO vertical shift on Clue #1!
+  const showToolPills = Boolean(!isPartCTheory);
 
   // Hide Under-Map tool strip cleanly on Part C (Theory Board chapters)
   const showUnderMapStrip = Boolean(
@@ -2656,10 +2683,12 @@ export default function CaseFileScreen({
                         style={({ pressed }) => [
                           styles.underMapToolChip,
                           { borderColor: active ? `${meta.color}77` : `${meta.color}30` },
+                          !active && { opacity: 0.78 },
                           active && {
                             backgroundColor: `${meta.color}1E`,
                           },
                           selected && {
+                            opacity: 1,
                             borderColor: meta.color,
                             backgroundColor: `${meta.color}2E`,
                           },
@@ -2706,21 +2735,18 @@ export default function CaseFileScreen({
                 })}
               </View>
             </View>
-          ) : (
-            <View style={styles.underMapStarterRow} testID="undermap-starter-hint">
-              <MaterialCommunityIcons name="compass-outline" size={14} color={COLORS.underCyan} />
-              <Text style={styles.underMapStarterText} numberOfLines={1}>
-                ◆ Tap colored clues to arm tools
-              </Text>
-            </View>
-          )}
+          ) : null}
 
-          {/* Fixed-height 28px status caption slot beneath tool pills -> ZERO vertical prose jump! */}
+          {/* Fixed-height 28px status caption slot beneath always-mounted tool pills -> ZERO vertical prose jump! */}
           {showToolPills ? (
             <View style={styles.underMapStatusRowFixed}>
-              {toolDetails.fullDossierBonusTool ? (
+              {isFullDossierFound || toolDetails.fullDossierBonusLabel ? (
                 <Text style={styles.underMapDailyStatusText} testID="full-dossier-bonus-hint" numberOfLines={1}>
-                  {`✦ FULL DOSSIER · +1 ${String(toolDetails.fullDossierBonusTool).toUpperCase()}`}
+                  {`✦ ${toolDetails.fullDossierBonusLabel || 'FULL DOSSIER · +1 BONUS RELAY'}`}
+                </Text>
+              ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (
+                <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
+                  ◆ Tap colored clues to arm tools
                 </Text>
               ) : showFirstPinContext ? (
                 <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={1}>
@@ -2763,6 +2789,14 @@ export default function CaseFileScreen({
                   <MaterialCommunityIcons name="close" size={18} color={COLORS.offWhite} />
                 </Pressable>
               </View>
+              {!hasEnteredUnderMap && !sealMicroMapSolved ? (
+                <Text
+                  testID="undermap-tool-plain-explainer"
+                  style={styles.underMapTooltipPlainExplainer}
+                >
+                  {'On The Under\u2011Map grid ahead, Crimson Drift spreads 2 streets each time you lock a clue pair.'}
+                </Text>
+              ) : null}
               <Text style={styles.underMapTooltipMapKey}>
                 {TOOL_CATEGORY_MAP_KEY}
               </Text>
@@ -3002,9 +3036,10 @@ export default function CaseFileScreen({
               clueKindCounts={clueKindCounts}
               toolClueCap={STORY_TOOL_CLUE_CAP}
               resolveClueToolFeedback={resolveClueToolFeedback}
-              hideInitialCueStrip={!showToolPills}
+              hideInitialCueStrip={showUnderMapStrip}
               hideHistoryStrip={useConsolidatedRecap}
               onSealMicroMapComplete={() => setSealMicroMapSolved(true)}
+              onJumpToUncollectedClue={handleJumpToUncollectedClue}
               mappedEchoTruths={visibleEchoes}
               history={caseHistory}
             />
@@ -3625,6 +3660,13 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     letterSpacing: 0.25,
     color: '#F4F0FF',
+  },
+  underMapTooltipPlainExplainer: {
+    fontFamily: FONTS.primary,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: '#D6D0E8',
+    marginTop: 2,
   },
   underMapTooltipMapKey: {
     fontFamily: FONTS.mono,

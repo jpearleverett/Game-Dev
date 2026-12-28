@@ -298,6 +298,7 @@ describe('BranchingNarrativeReader', () => {
   test('renders inline typographic clue spans, mounts 3x3 SealMicroMap permanently from t=0 with 1->2 Crimson Drift preview, and renders deduplicated Choice 1 & Choice 2 badges', () => {
     const onSealMicroMapComplete = jest.fn();
     const onFirstChoice = jest.fn();
+    const onJumpToUncollectedClue = jest.fn();
     const base = narrative(para('ending', 30));
     base.opening.text = [
       'At 4:47, Benny handed Ray a Cold Brass Key at the front desk.',
@@ -308,12 +309,14 @@ describe('BranchingNarrativeReader', () => {
       { phrase: 'Cold Brass Key', note: 'Never warmed.', evidenceCard: 'Cold Brass Key', kind: 'symbol', __fragment: true },
       { phrase: 'The Silver Staircase', note: 'Turns wrong.', evidenceCard: 'Silver Staircase', kind: 'place', __fragment: true },
     ];
-    const tree = mount({ caseNumber: '001A', branchingNarrative: base, onSealMicroMapComplete, onFirstChoice });
+    const tree = mount({ caseNumber: '001A', branchingNarrative: base, onSealMicroMapComplete, onFirstChoice, onJumpToUncollectedClue });
 
-    // Inline clues are pure baseline-aligned typographic Text spans (underline, NO minHeight/borderBottomWidth box!)
+    // Magazine-grade editorial inline clues: luminous italic underlined ink with ZERO boxy background fills
     const clueSpan = tree.root.findByProps({ testID: 'inline-clue-symbol' });
     const clueStyle = StyleSheet.flatten(clueSpan.props.style);
     expect(clueStyle.textDecorationLine).toBe('underline');
+    expect(clueStyle.backgroundColor).toBe('transparent');
+    expect(clueStyle.fontStyle).toBe('italic');
     expect(clueStyle.minHeight).toBeUndefined();
     expect(clueStyle.borderBottomWidth).toBeUndefined();
 
@@ -323,14 +326,19 @@ describe('BranchingNarrativeReader', () => {
     expect(preTexts).toContain('BOLD · +1 CLEAR');
     expect(preTexts).toContain('OBSERVANT · BREACH DELAYED 1 LOCK');
 
-    // SealMicroMap is PERMANENTLY mounted from t=0 right after Paragraph 1 (ZERO scroll jump on Clue #2!)
+    // SealMicroMap is PERMANENTLY mounted from t=0 right after Paragraph 2 (ZERO scroll jump on Clue #2!)
     expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-crimson-spark' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
 
-    // Uncollected clues hint surfaces cleanly above Choice 1 when clues remain unpinned
-    expect(tree.root.findByProps({ testID: 'uncollected-clues-hint' })).toBeTruthy();
+    // Tappable uncollected clues hint surfaces above Choice 1 and scrolls back up on press
+    const uncollectedBtn = tree.root.findByProps({ testID: 'uncollected-clues-hint' });
+    expect(uncollectedBtn).toBeTruthy();
+    act(() => {
+      uncollectedBtn.props.onPress();
+    });
+    expect(onJumpToUncollectedClue).toHaveBeenCalledWith('first');
 
     // Teaches Crimson Drift + 2 tiles each time you lock a pair (1->2) + Drag or tap controls
     const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)

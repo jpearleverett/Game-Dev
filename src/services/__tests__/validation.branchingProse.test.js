@@ -542,5 +542,85 @@ describe('branching narrative prose cleaning', () => {
     expect(wave11Seg.opening.details[0].phrase).toBe('blank slot beside a tiny brass notch');
     expect(wave11Seg.opening.visualBeat.locationKey).toBe('threshold_rain');
     expect(wave11Seg.opening.visualBeat.caption).toBe('6:14 PM, CALLOW STREET');
+
+    // Wave 12: trailing-conjunction snap ("fresh and" -> "fresh and wet"), cross-scene semantic dedupe
+    // ("Dry rain-proof mortar" blocks "Dry White Mortar"), and deterministic <= 125-word conciseness guard
+    const longFiller = Array.from({ length: 12 }, (_, idx) => `Rain drummed steadily along stone gutter number ${idx + 1} without a single passing cab in sight.`).join(' ');
+    const wave12Seg = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: `Ray knelt beside the dry rain-proof mortar along the lower sill.\n\nThe hinge grease looked fresh and wet along the jamb. ${longFiller}\n\nAnother raindrop slid down the cold window.\n\nA fourth paragraph of pure ambient mist drifted past.`,
+        details: [
+          { phrase: 'dry rain-proof mortar', note: 'Dry in a downpour.', kind: 'place', evidenceCard: 'Dry Rain-Proof Mortar' },
+          { phrase: 'fresh and', note: 'Recently oiled.', kind: 'phenomenon', evidenceCard: 'Fresh Hinge Grease' },
+        ],
+        visualBeat: { locationKey: 'fulton_exchange', caption: '5:46 PM, FULTON EXCHANGE' },
+      },
+      firstChoice: {
+        options: [
+          {
+            key: '1A',
+            response: 'Inside the alley, Ray brushed dry white mortar off the corner bricks.',
+            details: [
+              // Shares >= 2 stems (dry + mortar) with opening -> MUST be deduped across scenes!
+              { phrase: 'dry white mortar', note: 'Duplicate mortar.', kind: 'place', evidenceCard: 'Dry White Mortar' },
+            ],
+          },
+        ],
+      },
+      secondChoices: [],
+    });
+    expect(wave12Seg.opening.details[1].phrase).toBe('fresh and wet');
+    expect(wave12Seg.firstChoice.options[0].details).toHaveLength(0);
+    expect(wave12Seg.opening.text.split(/\s+/).length).toBeLessThanOrEqual(125);
+    expect(wave12Seg.opening.text.split(/\n\s*\n/).length).toBeLessThanOrEqual(3);
+    expect(wave12Seg.opening.text.toLowerCase()).toContain('dry rain-proof mortar');
+    expect(wave12Seg.opening.text.toLowerCase()).toContain('fresh and wet');
+
+    // Wave 12: Entity-Introduction Guard scrubs unintroduced Margot Perrin & Sal Petrosian from deductions
+    const scrubbedDed = validationMethods._normalizeDeduction(
+      {
+        prompt: 'Who altered the survey index before Ray arrived?',
+        options: [
+          { id: 'a', label: 'Margot Perrin forged the survey stamp to lure Ray east.', correct: false, reaction: 'Margot Perrin never entered the room.' },
+          { id: 'b', label: 'Sal Petrosian bribed the night watchman.', correct: false, reaction: 'Sal Petrosian stayed on the docks.' },
+          { id: 'c', label: 'The mortar stayed dry because the wall belongs to a deeper layer.', correct: true, reaction: 'Ray marked the mortar seam.' },
+        ],
+      },
+      {
+        previously: 'Ray found an envelope in his office.',
+        branchingNarrative: { opening: { text: 'Ray stood alone at Fulton Exchange checking the mortar.' } },
+      },
+    );
+    expect(scrubbedDed.options[0].label).not.toMatch(/Margot|Perrin/i);
+    expect(scrubbedDed.options[0].label).toMatch(/unnamed clerk/i);
+    expect(scrubbedDed.options[1].label).not.toMatch(/Sal|Petrosian/i);
+    expect(scrubbedDed.options[1].label).toMatch(/harbor/i);
+
+    // Wave 12: Generic "altered municipal record beneath Marden" replaced with venue-grounded truth
+    const venueRels = validationMethods._ensureConnectableRelations(
+      [
+        { label: 'Dry Mortar', kind: 'phenomenon', phrase: 'dry mortar' },
+        { label: 'Warm Brass', kind: 'phenomenon', phrase: 'warm brass' },
+      ],
+      [
+        {
+          aLabel: 'Dry Mortar',
+          bLabel: 'Warm Brass',
+          revelation: 'Dry mortar and warm brass point to the same altered municipal record beneath Marden.',
+          scope: 'chapter',
+        },
+      ],
+      1,
+      {
+        branchingNarrative: {
+          opening: {
+            text: 'Ray stood outside Fulton Exchange in the rain.',
+            visualBeat: { locationKey: 'fulton_exchange', caption: '5:46 PM, FULTON EXCHANGE' },
+          },
+        },
+      },
+    );
+    expect(venueRels[0].revelation).not.toMatch(/altered municipal record beneath Marden/i);
+    expect(venueRels[0].revelation).toContain('Fulton Exchange');
   });
 });

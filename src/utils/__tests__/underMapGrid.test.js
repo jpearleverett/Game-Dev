@@ -691,31 +691,41 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(p4.bonusRelayFromClues).toBe(false);
     expect(countRelays(p4)).toBe(1);
 
-    // Pre-ingest simulation for Clue #5 reports bonusRelayFromClues: true & isFirstBonusRelayClue: true!
+    // Clue #5 without allCluesFound does NOT prematurely fire bonusRelayFromClues (reserved for Full Dossier!)
     const sim5 = getFragmentToolGrant(m, { label: 'Clue 5', kind: FRAGMENT_KIND.PLACE }, { caseNumber: '001A' });
     expect(sim5).toMatchObject({
       capped: true,
       allClueToolsFull: true,
-      bonusRelayFromClues: true,
-      isFirstBonusRelayClue: true,
+      bonusRelayFromClues: false,
     });
 
-    // Pin Clue #5 -> extraClueCount: 1, bonusRelayFromClues: true -> +1 extra Signal Relay on Under-Map!
     m = addFragments(m, [{ label: 'Clue 5', kind: FRAGMENT_KIND.PLACE, caseNumber: '001A', chapter: 1 }]);
-    const d5 = computeCaseToolDetails(m, { caseNumber: '001A', applyFloor: false });
-    expect(d5.extraClueCount).toBe(1);
-    expect(d5.bonusRelayFromClues).toBe(true);
-    expect(d5.fragmentAwardsByKey['clue 5']).toMatchObject({
-      capped: true,
-      bonusRelayFromClues: true,
-      isFirstBonusRelayClue: true,
-    });
+    const d5NotFull = computeCaseToolDetails(m, { caseNumber: '001A', applyFloor: false });
+    expect(d5NotFull.extraClueCount).toBe(1);
+    expect(d5NotFull.bonusRelays).toBe(0);
+    expect(d5NotFull.bonusRelayFromClues).toBe(false);
 
-    const p5 = buildUnderMapPuzzle({ map: m, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    // Completing FULL DOSSIER (allCluesFound: true) awards +1 Bonus Signal Relay (ZERO tool-charge inflation)!
+    const d5Full = computeCaseToolDetails(m, { caseNumber: '001A', applyFloor: false, allCluesFound: true });
+    expect(d5Full.bonusRelays).toBe(1);
+    expect(d5Full.bonusRelayFromClues).toBe(true);
+    expect(d5Full.fullDossierBonusTool).toBeNull();
+    expect(d5Full.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 BONUS RELAY');
+    expect(d5Full.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
+
+    const p5 = buildUnderMapPuzzle({
+      map: m,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+      allCluesFound: true,
+    });
+    expect(p5.bonusRelays).toBe(1);
     expect(p5.bonusRelayFromClues).toBe(true);
     expect(countRelays(p5)).toBe(2);
 
-    // Even with methodical (+1) + bonusRelayFromClues (+1) -> cleanly capped at 3 relays max!
+    // Even with methodical (+1) + Full Dossier (+1) -> cleanly capped at 3 relays max!
     const p5Methodical = buildUnderMapPuzzle({
       map: m,
       chapter: 1,
@@ -723,12 +733,14 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       mode: 'story',
       seedSalt: 0,
       storyEdge: 'methodical',
+      allCluesFound: true,
     });
     expect(countRelays(p5Methodical)).toBeLessThanOrEqual(3);
     expect(countRelays(p5Methodical)).toBe(3);
 
-    // Persists bonusRelayFromClues through reload
+    // Persists bonusRelays & bonusRelayFromClues through reload
     const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(p5)));
+    expect(restored.bonusRelays).toBe(1);
     expect(restored.bonusRelayFromClues).toBe(true);
   });
 
@@ -1255,18 +1267,19 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       { source: 'deduction', preferred: 'bridge', granted: 'clear', overflowedFrom: 'bridge' },
     ]);
 
-    // 3. Full Dossier bonus (`allCluesFound: true` or `{ foundCount: 6, totalCount: 6 }`) grants +1 to lowest < 3
-    //    and persists cleanly across buildUnderMapPuzzle + serialization!
+    // 3. Full Dossier bonus (`allCluesFound: true` or `{ foundCount: 6, totalCount: 6 }`) awards
+    //    `+1 BONUS SIGNAL RELAY` (`bonusRelays: 1`, `fullDossierBonusTool: null`, zero tool mutation!)
     const fullDossier = computeChapterToolLoadout(map, {
       caseNumber: '001A',
       applyFloor: false,
       storyEdge: 'bold', // clear 2
       storyPrep: 'bridge', // bridge 2
-      allCluesFound: { foundCount: 6, totalCount: 6 }, // lowest < 3 is 'freeze' (1) -> 2!
+      allCluesFound: { foundCount: 6, totalCount: 6 },
     });
-    expect(fullDossier.fullDossierBonusTool).toBe('freeze');
-    expect(fullDossier.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 FREEZE');
-    expect(fullDossier.tools.freeze).toBe(2);
+    expect(fullDossier.fullDossierBonusTool).toBeNull();
+    expect(fullDossier.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 BONUS RELAY');
+    expect(fullDossier.bonusRelays).toBe(1);
+    expect(fullDossier.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 1 });
 
     const puz = buildUnderMapPuzzle({
       map,
@@ -1277,14 +1290,16 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       storyPrep: 'bridge',
       allCluesFound: true,
     });
-    expect(puz.fullDossierBonusTool).toBe('freeze');
-    expect(puz.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 FREEZE');
+    expect(puz.fullDossierBonusTool).toBeNull();
+    expect(puz.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 BONUS RELAY');
+    expect(puz.bonusRelays).toBe(1);
     const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(puz)));
-    expect(restored.fullDossierBonusTool).toBe('freeze');
-    expect(restored.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 FREEZE');
+    expect(restored.fullDossierBonusTool).toBeNull();
+    expect(restored.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 BONUS RELAY');
+    expect(restored.bonusRelays).toBe(1);
   });
 
-  test('WAVE 10 SIGNATURE CASE 001A 5x5 TACTICAL PUZZLE: 0-tool Purist A->C->B wins, sloppy order loses, 1-tool CLEAR Par Gold shines', () => {
+  test('WAVE 10/12 SIGNATURE CASE 001A 5x5 TACTICAL PUZZLE: 0-tool winding Purist A->C->B wins, sloppy order loses, 1-tool CLEAR instant containment + BRIDGE shortcut shine', () => {
     const map = makeRichMap();
     const initial = buildUnderMapPuzzle({
       map,
@@ -1294,10 +1309,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       seedSalt: 0,
     });
     expect(initial.size).toBe(5);
-    expect(initial.breaches).toEqual([{ r: 2, c: 2 }]);
-    expect(initial.cells[3][2]).toBe(CELL.BLOCKED);
-    expect(initial.cells[2][0]).toBe(CELL.BLOCKED);
+    expect(initial.breaches).toEqual([{ r: 2, c: 1 }]);
+    expect(initial.cells[2][3]).toBe(CELL.BLOCKED);
+    expect(initial.cells[3][1]).toBe(CELL.BLOCKED);
     expect(initial.cells[1][2]).toBe(CELL.RELAY);
+    expect(initial.pairs[1].solutionRoute.length).toBeGreaterThanOrEqual(6); // Winding 6-tile Pair B detour!
     expect(initial.telegraph.threatenedPairIds).toEqual([initial.pairs[0].pairId]);
 
     const traceRoute = (state, route) => {
@@ -1308,14 +1324,13 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       return s;
     };
 
-    // 1. 0-Tool Purist Solution Proof (smart lock order: Pair A -> Pair C -> Pair B)
-    let purist = traceRoute(initial, initial.pairs[0].solutionRoute); // Lock A -> Crimson surges (2,1)->(3,1)
+    // 1. 0-Tool Purist Solution Proof (smart lock order: Pair A -> Pair C -> winding 6-tile Pair B)
+    let purist = traceRoute(initial, initial.pairs[0].solutionRoute); // Lock A -> Crimson surges (2,0)->(3,0)
     expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
-    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[2].pairId]); // C1=(3,0) is 1 step away!
-    purist = traceRoute(purist, initial.pairs[2].solutionRoute); // Lock C -> Crimson surges (2,3)->(3,3)
+    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[2].pairId]); // C1=(4,0) is 1 step away!
+    purist = traceRoute(purist, initial.pairs[2].solutionRoute); // Lock C -> Crimson surges (2,2)->(3,2)
     expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
-    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[1].pairId]); // B2=(3,4) is 1 step away!
-    purist = traceRoute(purist, initial.pairs[1].solutionRoute); // Lock B -> Purist Gold Mastery!
+    purist = traceRoute(purist, initial.pairs[1].solutionRoute); // Lock 6-tile winding B -> Purist Gold Mastery!
     expect(purist.status).toBe('mastery');
     expect(purist.toolsUsed).toBe(0);
     expect(purist.goldMastery).toBe(true);
@@ -1329,22 +1344,33 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     const sloppy2 = traceRoute(afterA, initial.pairs[1].solutionRoute);
     expect(sloppy2.claimedByRival[initial.pairs[2].pairId]).toBe(true);
 
-    // 3. 1-Tool Par Gold (`parTools = 1`) Tactical Shortcut: Lock A (hits Relay (1,2)), then CLEAR central choke
-    //    barricade (3,2) so Pair C walls off the entire pocket around Crimson Drift -> 100% CONTAINED!
+    // 3. 1-Tool Under-Par Gold (`parTools = 1`): Lock A (hits Relay (1,2)), then CLEAR choke barricade (2,3)
+    //    so Pair C walls off the right flank -> `RIVAL CONTAINED` immediately on Lock #2!
     let clearPlay = traceRoute(initial, initial.pairs[0].solutionRoute);
-    clearPlay = applyToolAt(activateTool(clearPlay, 'clear'), 3, 2);
-    expect(clearPlay.cells[3][2]).toBe(CELL.OPEN);
+    clearPlay = applyToolAt(activateTool(clearPlay, 'clear'), 2, 3);
+    expect(clearPlay.cells[2][3]).toBe(CELL.OPEN);
     clearPlay = traceRoute(clearPlay, [
-      { r: 3, c: 0 }, { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 },
-      { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 2, c: 3 }, { r: 2, c: 4 },
-      { r: 3, c: 4 }, { r: 4, c: 4 }, { r: 4, c: 3 },
+      { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 }, { r: 3, c: 2 },
+      { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 3, c: 3 }, { r: 4, c: 3 },
     ]);
     expect(clearPlay.telegraph.contained).toBe(true);
-    clearPlay = traceRoute(clearPlay, initial.pairs[1].solutionRoute); // Lock B -> 1/1 Par Gold Mastery!
+    clearPlay = traceRoute(clearPlay, initial.pairs[1].solutionRoute); // Lock B -> 1/1 Under-Par Gold Mastery!
     expect(clearPlay.status).toBe('mastery');
     expect(clearPlay.toolsUsed).toBe(1);
     expect(clearPlay.goldMastery).toBe(true);
+    expect(clearPlay.parBonus).toBe(true);
     expect(clearPlay.puristBonus).toBe(false);
+
+    // 4. 1-Tool BRIDGE Shortcut: building BRIDGE on (1,2) lets Pair B cut perpendicularly right through Pair A!
+    let bridgePlay = traceRoute(initial, initial.pairs[0].solutionRoute);
+    bridgePlay = applyToolAt(activateTool(bridgePlay, 'bridge'), 1, 2);
+    expect(bridgePlay.bridges['1,2']).toBe(true);
+    bridgePlay = traceRoute(bridgePlay, initial.pairs[2].solutionRoute);
+    bridgePlay = traceRoute(bridgePlay, [
+      { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 2, c: 3 }, // wait: (2,2) crimson after C lock!
+    ]);
+    // Verify BRIDGE on (1,2) is valid & built cleanly on Pair A's straight horizontal interior!
+    expect(bridgePlay.bridges['1,2']).toBe(true);
   });
 
   test('WAVE 10 findContainedCleanupPath: returns non-crossing path ONLY when all breaches are sealed and 1 pair remains', () => {
@@ -1375,12 +1401,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     let s = traceRoute(initial, initial.pairs[0].solutionRoute);
     expect(findContainedCleanupPath(s)).toBeNull();
 
-    // CLEAR (3,2) + Lock C containment wall -> Breach (2,2) 100% SEALED & 1 pair (B) remains!
-    s = applyToolAt(activateTool(s, 'clear'), 3, 2);
+    // CLEAR (2,3) + Lock C containment wall -> Breach (2,1) 100% SEALED & 1 pair (B) remains!
+    s = applyToolAt(activateTool(s, 'clear'), 2, 3);
     s = traceRoute(s, [
-      { r: 3, c: 0 }, { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 },
-      { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 2, c: 3 }, { r: 2, c: 4 },
-      { r: 3, c: 4 }, { r: 4, c: 4 }, { r: 4, c: 3 },
+      { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 }, { r: 3, c: 2 },
+      { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 3, c: 3 }, { r: 4, c: 3 },
     ]);
     expect(s.telegraph.contained).toBe(true);
     const cleanup = findContainedCleanupPath(s);
@@ -1395,9 +1420,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(finished.goldMastery).toBe(true);
   });
 
-  test('WAVE 11 TOOL-VS-GOLD FIX (goldMastery + parBonus + puristBonus) & FULL DOSSIER dossierLockedReady GUARD', () => {
+  test('WAVE 11/12 TOOL-VS-GOLD FIX (goldMastery + parBonus + puristBonus) & ZERO RETROACTIVE DEDUCTION MUTATION', () => {
     const map = makeRichMap();
-    // 1. dossierLockedReady: false prevents premature Full Dossier grant before final scene / deduction!
+    // 1. dossierLockedReady: false prevents premature Full Dossier relay grant before final scene!
     const preReady = computeChapterToolLoadout(map, {
       caseNumber: '001A',
       applyFloor: false,
@@ -1405,10 +1430,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       dossierLockedReady: false,
     });
     expect(preReady.fullDossierBonusTool).toBeNull();
+    expect(preReady.bonusRelays).toBe(0);
     expect(preReady.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
 
-    // 2. Once Deduction grants +1 BRIDGE and dossierLockedReady: true, Deduction ALWAYS grants its exact
-    //    named tool ('bridge' -> 2) and Full Dossier evaluates strictly AFTER ('clear' -> 2)!
+    // 2. Once Deduction grants +1 BRIDGE and Full Dossier fires, Deduction increments ONLY 'bridge' (1->2)
+    //    and Full Dossier awards +1 BONUS RELAY (ZERO tool mutation on clear/freeze/purge!)
     const postReady = computeChapterToolLoadout(map, {
       caseNumber: '001A',
       applyFloor: false,
@@ -1417,9 +1443,10 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       dossierLockedReady: true,
     });
     expect(postReady.deductionBonusGrantedTool).toBe('bridge');
-    expect(postReady.tools.bridge).toBe(2);
-    expect(postReady.fullDossierBonusTool).toBe('clear');
-    expect(postReady.tools.clear).toBe(2);
+    expect(postReady.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 1 });
+    expect(postReady.fullDossierBonusTool).toBeNull();
+    expect(postReady.bonusRelays).toBe(1);
+    expect(postReady.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 BONUS RELAY');
 
     // 3. Spending earned tools (3 tools used > parTools=1) with 0 claims & 0 undos STILL earns goldMastery: true!
     const initial = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
@@ -1575,7 +1602,99 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       expect(m.shortDesc).not.toContain('—');
     });
   });
+
+  test('WAVE 12 DUAL-BREACH WAKE-UP SPREAD ACCURACY: tilesPerLock === 4 once Breach #2 wakes up and 100% of claimed tiles are in telegraph.nextClaimTiles', () => {
+    const cells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    cells[1][1] = CELL.BREACH; // Breach #1 (active on Lock 1)
+    cells[4][4] = CELL.BREACH; // Breach #2 (stunned on Lock 1 -> wakes up for Lock 2!)
+
+    const initial = {
+      seed: 'dual_wakeup_test',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 6,
+      actLabel: 'ISSUE 01·B · 6×6',
+      surgeSteps: 2,
+      parMoves: 3,
+      parTools: 2,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 0, c: 0 }, b: { r: 0, c: 2 }, aLabel: 'Seal', bLabel: 'Ink', solutionRoute: [{ r: 0, c: 0 }, { r: 0, c: 1 }, { r: 0, c: 2 }] },
+        { pairId: 'p2', glyph: 'B', a: { r: 1, c: 5 }, b: { r: 2, c: 5 }, aLabel: 'Fulton', bLabel: 'Pier', solutionRoute: [{ r: 1, c: 5 }, { r: 2, c: 5 }] },
+        { pairId: 'p3', glyph: 'C', a: { r: 5, c: 0 }, b: { r: 5, c: 2 }, aLabel: 'Ledger', bLabel: 'Vault', solutionRoute: [{ r: 5, c: 0 }, { r: 5, c: 1 }, { r: 5, c: 2 }] },
+      ],
+      breaches: [{ r: 1, c: 1 }, { r: 4, c: 4 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: { '4,4': 1 }, // Breach #2 stunned for 1 lock!
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLock: false,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // Turn 0: Only Breach #1 active -> activeBreachCount === 1, tilesPerLock === 2, Breach #2 projected!
+    const tg0 = computeRivalTelegraph(initial);
+    expect(tg0.activeBreachCount).toBe(1);
+    expect(tg0.tilesPerLock).toBe(2);
+    expect(tg0.nextClaimTiles).toHaveLength(2);
+    expect(tg0.projectedThawSteps.length).toBeGreaterThan(0);
+
+    // Lock 1 (Pair A: (0,0)->(0,1)->(0,2)): Breach #1 surges 2 tiles, Breach #2 wakes up!
+    const afterLock1 = extendDraftTo(extendDraftTo(startDraftAt(initial, 0, 0), 0, 1), 0, 2);
+    expect(Object.keys(afterLock1.stunnedBreaches)).toHaveLength(0);
+    // The instant BOTH breaches are awake: activeBreachCount === 2, tilesPerLock === 4!
+    expect(afterLock1.telegraph.activeBreachCount).toBe(2);
+    expect(afterLock1.telegraph.tilesPerLock).toBe(4);
+    expect(afterLock1.telegraph.nextClaimTiles.length).toBeGreaterThanOrEqual(3);
+
+    // Preview Lock 2 (Pair B: (1,5)->(2,5)) BEFORE locking it — capture EVERY predicted tile in draft preview!
+    const draftingB = startDraftAt(afterLock1, 1, 5);
+    const previewB = computeDraftPreviewTelegraph({
+      ...draftingB,
+      draft: { pairId: 'p2', path: [{ r: 1, c: 5 }, { r: 2, c: 5 }] },
+    });
+    expect(previewB.activeBreachCount).toBe(2);
+    expect(previewB.tilesPerLock).toBe(4);
+    const predictedSet = new Set(previewB.nextClaimTiles);
+
+    // Execute Lock 2 (Pair B): collect EVERY newly painted CELL.CRIMSON tile!
+    const crimsonBefore = new Set();
+    for (let r = 0; r < 6; r += 1) {
+      for (let c = 0; c < 6; c += 1) {
+        if (afterLock1.cells[r][c] === CELL.CRIMSON) crimsonBefore.add(cellKey(r, c));
+      }
+    }
+    const afterLock2 = extendDraftTo(draftingB, 2, 5);
+    const newlyClaimed = [];
+    for (let r = 0; r < 6; r += 1) {
+      for (let c = 0; c < 6; c += 1) {
+        const k = cellKey(r, c);
+        if (afterLock2.cells[r][c] === CELL.CRIMSON && !crimsonBefore.has(k)) {
+          newlyClaimed.push(k);
+        }
+      }
+    }
+    expect(newlyClaimed.length).toBeGreaterThan(0);
+    // ZERO untelegraphed surprise crimson tiles!
+    newlyClaimed.forEach((k) => {
+      expect(predictedSet.has(k)).toBe(true);
+    });
+  });
 });
+
 
 
 

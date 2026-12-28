@@ -1,8 +1,28 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
+
+const DEFAULT_BOTTOM_OFFSET = 18;
+let sharedBottomOffset = DEFAULT_BOTTOM_OFFSET;
+const bottomOffsetListeners = new Set();
+
+/**
+ * Allows screens with bottom-docked cards (e.g. CaseFileScreen open clue card or
+ * UnderMapScreen bottom bar) to lift the floating AchievementToast cleanly above
+ * active bottom controls without editing App.js or shifting layout.
+ */
+export function setAchievementToastBottomOffset(px) {
+  const next = Number.isFinite(Number(px)) && Number(px) >= 0
+    ? Number(px)
+    : DEFAULT_BOTTOM_OFFSET;
+  if (next === sharedBottomOffset) return;
+  sharedBottomOffset = next;
+  bottomOffsetListeners.forEach((fn) => {
+    try { fn(next); } catch (_e) { /* ignore */ }
+  });
+}
 
 function useSafeInsetsOptional() {
   try {
@@ -13,15 +33,35 @@ function useSafeInsetsOptional() {
 }
 
 /**
- * True floating overlay achievement pill (ZERO flex layout shift!).
- * Positioned absolutely at top: insets.top + 8, left: 16, right: 16, zIndex: 1000
- * with pointerEvents="none", smooth native-driver slide+fade, solid #121521 fill,
- * #D4A853 brass border, and 1.8s auto-dismiss — never pushes headers or prose down.
+ * True floating bottom-safe overlay achievement pill (ZERO flex layout shift,
+ * ZERO header / tool-bar / ? / UNDO / RETRY overlap!).
+ * Positioned absolutely at bottom: Math.max(insets.bottom + 8, bottomOffset),
+ * left: 16, right: 16, zIndex: 1000, pointerEvents="none".
  */
-export default function AchievementToast({ toast, onDismiss, reducedMotion = false }) {
+export default function AchievementToast({
+  toast,
+  onDismiss,
+  reducedMotion = false,
+  bottomOffset = null,
+}) {
   const insets = useSafeInsetsOptional();
-  const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -14)).current;
+  const bottomInset = Math.max(0, Math.min(insets?.bottom || 0, 40));
+  const [dynamicBottom, setDynamicBottom] = useState(sharedBottomOffset);
+
+  useEffect(() => {
+    bottomOffsetListeners.add(setDynamicBottom);
+    setDynamicBottom(sharedBottomOffset);
+    return () => {
+      bottomOffsetListeners.delete(setDynamicBottom);
+    };
+  }, []);
+
+  const effectiveBottomOffset = Number.isFinite(Number(bottomOffset)) && bottomOffset !== null
+    ? Number(bottomOffset)
+    : dynamicBottom;
+  const resolvedBottom = Math.max(bottomInset + 8, effectiveBottomOffset);
+
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 14)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -34,7 +74,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       translateY.setValue(0);
       opacity.setValue(1);
     } else {
-      translateY.setValue(-14);
+      translateY.setValue(14);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
         Animated.timing(translateY, {
@@ -60,7 +100,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       }
       exitAnim = Animated.parallel([
         Animated.timing(translateY, {
-          toValue: -12,
+          toValue: 10,
           duration: 170,
           easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
@@ -100,7 +140,7 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       style={[
         styles.wrap,
         {
-          top: topInset + 58,
+          bottom: resolvedBottom,
           opacity,
           transform: [{ translateY }],
         },

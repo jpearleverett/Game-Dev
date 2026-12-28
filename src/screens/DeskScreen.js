@@ -903,10 +903,16 @@ export default function DeskScreen({
         </View>
 
         <Stagger reducedMotion={reducedMotion} distance={14}>
-          {/* Current Issue Card — dark editorial, zero skeuomorphic clutter */}
+          {/* Current Issue Card: dark editorial with tactile brass hairline frame */}
           <View style={styles.sectionPad}>
             <View style={styles.issueCard}>
               <View style={styles.issueAccentBar} pointerEvents="none" />
+              <View style={styles.brassInnerFrame} pointerEvents="none" testID="desk-case-brass-frame">
+                <View style={[styles.brassCorner, styles.brassCornerTL]} />
+                <View style={[styles.brassCorner, styles.brassCornerTR]} />
+                <View style={[styles.brassCorner, styles.brassCornerBL]} />
+                <View style={[styles.brassCorner, styles.brassCornerBR]} />
+              </View>
               <View style={styles.issueHeaderRow}>
                 <Text style={styles.issueCode}>CASE {chapterStr} · {letter}</Text>
                 <View style={[styles.statusPill, (solved || campaignDone) && styles.statusPillClosed]}>
@@ -1233,7 +1239,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#171310',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.12)',
+    borderColor: 'rgba(212, 168, 87, 0.28)',
     padding: 20,
     paddingLeft: 23,
     overflow: 'hidden',
@@ -1251,6 +1257,26 @@ const styles = StyleSheet.create({
     width: 4,
     backgroundColor: COLORS.amberLight,
   },
+  brassInnerFrame: {
+    position: 'absolute',
+    top: 5,
+    left: 8,
+    right: 5,
+    bottom: 5,
+    borderRadius: 11,
+    borderWidth: 0.75,
+    borderColor: 'rgba(212, 168, 87, 0.14)',
+  },
+  brassCorner: {
+    position: 'absolute',
+    width: 9,
+    height: 9,
+    borderColor: 'rgba(241, 197, 114, 0.52)',
+  },
+  brassCornerTL: { top: -1, left: -1, borderTopWidth: 1.5, borderLeftWidth: 1.5, borderTopLeftRadius: 5 },
+  brassCornerTR: { top: -1, right: -1, borderTopWidth: 1.5, borderRightWidth: 1.5, borderTopRightRadius: 5 },
+  brassCornerBL: { bottom: -1, left: -1, borderBottomWidth: 1.5, borderLeftWidth: 1.5, borderBottomLeftRadius: 5 },
+  brassCornerBR: { bottom: -1, right: -1, borderBottomWidth: 1.5, borderRightWidth: 1.5, borderBottomRightRadius: 5 },
   issueHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',

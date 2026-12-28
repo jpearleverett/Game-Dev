@@ -1185,6 +1185,11 @@ export default function UnderMapBoard({
             {celebrateMastery ? (
               <View testID="board-mastery-glow" style={styles.masteryGlowOverlay} />
             ) : null}
+            {/* Subtle brass blueprint corner registration ticks */}
+            <View style={[styles.bpCorner, styles.bpCornerTL]} pointerEvents="none" />
+            <View style={[styles.bpCorner, styles.bpCornerTR]} pointerEvents="none" />
+            <View style={[styles.bpCorner, styles.bpCornerBL]} pointerEvents="none" />
+            <View style={[styles.bpCorner, styles.bpCornerBR]} pointerEvents="none" />
           </View>
         </View>
 
@@ -1239,7 +1244,7 @@ const styles = StyleSheet.create({
   boardOuter: {
     borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: 'rgba(167, 139, 250, 0.34)',
+    borderColor: 'rgba(212, 168, 87, 0.42)',
     backgroundColor: '#0A0B14',
     overflow: 'hidden',
     position: 'relative',
@@ -1249,6 +1254,16 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 12,
   },
+  bpCorner: {
+    position: 'absolute',
+    width: 11,
+    height: 11,
+    borderColor: 'rgba(241, 197, 114, 0.55)',
+  },
+  bpCornerTL: { top: 4, left: 4, borderTopWidth: 1.5, borderLeftWidth: 1.5, borderTopLeftRadius: 3 },
+  bpCornerTR: { top: 4, right: 4, borderTopWidth: 1.5, borderRightWidth: 1.5, borderTopRightRadius: 3 },
+  bpCornerBL: { bottom: 4, left: 4, borderBottomWidth: 1.5, borderLeftWidth: 1.5, borderBottomLeftRadius: 3 },
+  bpCornerBR: { bottom: 4, right: 4, borderBottomWidth: 1.5, borderRightWidth: 1.5, borderBottomRightRadius: 3 },
   boardOuterMastery: {
     borderWidth: 2,
     borderColor: '#F1C572',

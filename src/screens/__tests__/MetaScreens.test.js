@@ -2023,6 +2023,7 @@ describe('Meta Screens', () => {
         await Promise.resolve();
       });
       const deskTexts = getAllText(deskTree);
+      expect(deskTree.root.findByProps({ testID: 'desk-case-brass-frame' })).toBeTruthy();
       expect(deskTexts).toContain('GOLD ★1');
       expect(deskTexts).not.toContain('GOLD ★2');
       // Cumulative 6 (001A) + 4 (001B) = 10 CLUES
@@ -2066,6 +2067,7 @@ describe('Meta Screens', () => {
       expect(roadmapText).toContain('4 / 18 routes explored');
       expect(roadmapText).toContain('Replay any branch freely · your main Issue 01 progress stays safe');
       expect(archiveTree.root.findByProps({ testID: 'archive-replay-reassurance' })).toBeTruthy();
+      expect(archiveTree.root.findByProps({ testID: 'archive-branch-hint-001A' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-gold-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-purist-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findAllByProps({ testID: 'archive-gold-badge-001B' })).toHaveLength(0);

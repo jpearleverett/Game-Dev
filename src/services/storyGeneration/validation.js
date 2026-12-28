@@ -143,10 +143,17 @@ class ValidationMethods {
         beliefResolution: this._normalizeBeliefResolution(parsed.beliefResolution, requestUnderMap),
         // THE OTHER READER: the name the model gave the foil, if any.
         foilName: this._normalizeFoilName(parsed.foilName),
-        // OPTIONAL DETECTIVE DEDUCTION BEAT: grounded 1-tap inference before Under-Map.
-        deduction: this._normalizeDeduction(parsed.deduction),
+        // OPTIONAL DETECTIVE DEDUCTION BEAT: grounded 1-tap inference before Under-Map
+        // with entity-introduction guard (never naming unintroduced Margot Perrin / Sal Petrosian).
+        deduction: null,
         pathDecisions: null,
       };
+      result.deduction = this._normalizeDeduction(parsed.deduction, {
+        previously: result.previously,
+        narrative: result.narrative,
+        branchingNarrative: result.branchingNarrative,
+        requestUnderMap,
+      });
 
       // EXAMINE robustness: the model reliably fills branching `details` but often
       // omits top-level `fragments`. Derive collectable fragments from the prose
@@ -275,29 +282,39 @@ class ValidationMethods {
     };
 
     const cleanPhrase = (t) => this._cleanBranchingProse(t, { ensureTerminalPunctuation: false });
-    const TRAILING_DANGLING_RE = /\b(?:a|an|the|tiny|small|old|new|thin|cold|warm|dark|wet|pale|red|black|white|gray|fresh|dry|heavy|empty|narrow|broken|torn|missing|faint|sharp|loose|single|double|brass|iron|steel|silver|copper|bronze|chalk|wax|ink|stone|glass|paper|wooden|brick|leather|beside|near|from|with|into|onto|of|on|in|at|by|for|to|their|his|her)$/i;
+    const TRAILING_DANGLING_RE = /\b(?:a|an|the|and|or|but|nor|yet|so|very|quite|too|still|just|almost|tiny|small|old|new|thin|cold|warm|dark|wet|pale|red|black|white|gray|fresh|dry|heavy|empty|narrow|broken|torn|missing|faint|sharp|loose|single|double|brass|iron|steel|silver|copper|bronze|chalk|wax|ink|stone|glass|paper|wooden|brick|leather|beside|near|from|with|into|onto|of|on|in|at|by|for|to|their|his|her)$/i;
+    const CONJUNCTION_OR_MOD_END_RE = /\b(?:and|or|but|nor|yet|so|very|quite|too|a|an|the|beside|near|from|with|into|onto|of|on|in|at|by|for|to|their|his|her)$/i;
     const snapDetailPhrase = (phrase, proseText) => {
       const raw = String(phrase || '').trim();
       if (!raw || typeof proseText !== 'string' || !proseText) return raw;
       if (!TRAILING_DANGLING_RE.test(raw)) return raw;
-      // Locate verbatim in prose and extend smoothly by 1-2 noun words up to punctuation
+      // Locate verbatim in prose and extend smoothly onto the complete following adjective/noun
       const idx = proseText.toLowerCase().indexOf(raw.toLowerCase());
       if (idx >= 0) {
         const after = proseText.slice(idx + raw.length);
-        const nounExt = after.match(/^(\s+[a-zA-Z0-9'-]+(?:\s+[a-zA-Z0-9'-]+)?)/);
-        if (nounExt) {
-          const words = nounExt[1].trim().split(/\s+/);
-          // Take first word if it completes the noun, or 2 words if first is another modifier
-          const ext = TRAILING_DANGLING_RE.test(words[0]) && words[1]
-            ? `${words[0]} ${words[1]}`
-            : words[0];
-          const candidate = `${proseText.slice(idx, idx + raw.length)} ${ext}`.replace(/[.,;:!?]+$/, '').trim();
-          if (candidate.split(/\s+/).length <= 7 && !TRAILING_DANGLING_RE.test(candidate)) {
+        const extMatch = after.match(/^(\s+[a-zA-Z0-9'-]+(?:\s+[a-zA-Z0-9'-]+)?(?:\s+[a-zA-Z0-9'-]+)?)/);
+        if (extMatch) {
+          const words = extMatch[1].trim().split(/\s+/);
+          let acc = proseText.slice(idx, idx + raw.length);
+          const endsWithConj = CONJUNCTION_OR_MOD_END_RE.test(raw);
+          for (let i = 0; i < words.length && acc.split(/\s+/).length < 7; i += 1) {
+            const wClean = words[i].replace(/[.,;:!?]+$/, '');
+            if (!wClean) break;
+            acc = `${acc} ${wClean}`;
+            // After a conjunction like "fresh and" + adjective "wet" (at clause end or before preposition), stop cleanly!
+            const nextW = words[i + 1] ? words[i + 1].replace(/[.,;:!?]+$/, '') : '';
+            if (endsWithConj && i === 0 && (!nextW || /^(?:along|across|in|on|at|from|near|under|over|by|for|to|with|that|which|where|when)$/i.test(nextW))) {
+              break;
+            }
+            if (!TRAILING_DANGLING_RE.test(acc)) break;
+          }
+          const candidate = acc.replace(/[.,;:!?]+$/, '').trim();
+          if (candidate.split(/\s+/).length <= 7 && !CONJUNCTION_OR_MOD_END_RE.test(candidate)) {
             return candidate;
           }
         }
       }
-      // Fallback: trim dangling trailing modifiers back to the preceding complete noun
+      // Fallback: trim dangling trailing modifiers/conjunctions back to the preceding complete word
       const trimmedWords = raw.split(/\s+/);
       while (trimmedWords.length > 2 && TRAILING_DANGLING_RE.test(trimmedWords[trimmedWords.length - 1])) {
         trimmedWords.pop();
@@ -305,13 +322,105 @@ class ValidationMethods {
       return trimmedWords.join(' ');
     };
 
+    const SEMANTIC_STOP = new Set([
+      'the', 'and', 'for', 'from', 'with', 'into', 'onto', 'that', 'this', 'near', 'over', 'under',
+      'was', 'were', 'his', 'her', 'its', 'out', 'off', 'not', 'but', 'one', 'two', 'three', 'new',
+      'old', 'dark', 'pale', 'faint', 'small', 'tiny', 'heavy', 'thin', 'along', 'beside', 'across',
+    ]);
+    const contentStems = (text) => {
+      const words = String(text || '')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3 && !SEMANTIC_STOP.has(w))
+        .map((w) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
+      return new Set(words);
+    };
+    const sharesSemanticClue = (stemsA, stemsB) => {
+      if (!stemsA.size || !stemsB.size) return false;
+      let shared = 0;
+      stemsA.forEach((s) => { if (stemsB.has(s)) shared += 1; });
+      return shared >= 2;
+    };
+
+    // Deterministic conciseness guard: trims bloated generated scenes (> 125 words)
+    // cleanly at sentence boundaries (and drops excess 4th+ non-clue fluff paragraphs)
+    // while preserving 100% of inline clue phrases, crisp multi-speaker dialogue, & dramatic beats.
+    const trimVerboseSceneProse = (text, details = [], maxWords = 125) => {
+      if (typeof text !== 'string' || !text.trim()) return text;
+      const countWords = (s) => (s.trim() ? s.trim().split(/\s+/).length : 0);
+      if (countWords(text) <= maxWords) return text;
+      const rawParas = text.trim().split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+
+      const cluePhrases = (Array.isArray(details) ? details : [])
+        .map((d) => String(d?.phrase || '').trim().toLowerCase())
+        .filter(Boolean);
+      const hasClue = (str) => {
+        const low = str.toLowerCase();
+        return cluePhrases.some((p) => low.includes(p));
+      };
+      const splitSentences = (para) => {
+        const matches = para.match(/[^.!?]+(?:[.!?]+["'\u201D\u2019]?|$)/g);
+        return (matches || [para]).map((s) => s.trim()).filter(Boolean);
+      };
+
+      const paraSentences = rawParas.map((p) => splitSentences(p));
+      // 1. If > 3 paragraphs, drop non-clue middle/tail paragraphs (keeping paragraph 0 & clue paragraphs)
+      while (paraSentences.length > 3) {
+        let dropIdx = -1;
+        for (let i = paraSentences.length - 1; i >= 1; i -= 1) {
+          if (!hasClue(paraSentences[i].join(' '))) {
+            dropIdx = i;
+            break;
+          }
+        }
+        if (dropIdx === -1) break;
+        paraSentences.splice(dropIdx, 1);
+      }
+
+      // 2. While total word count exceeds maxWords, trim trailing non-clue sentences from the longest paragraph
+      const totalWords = () => paraSentences.reduce((sum, sents) => sum + countWords(sents.join(' ')), 0);
+      let guard = 0;
+      while (totalWords() > maxWords && guard < 40) {
+        guard += 1;
+        let removed = false;
+        // Prefer trimming non-clue sentences from paragraphs with >= 2 sentences (never dropping opening sentence 0,0)
+        const order = paraSentences
+          .map((sents, idx) => ({ idx, words: countWords(sents.join(' ')), len: sents.length }))
+          .sort((a, b) => b.words - a.words);
+        for (const item of order) {
+          const sents = paraSentences[item.idx];
+          if (sents.length <= 1) continue;
+          // Scan from back to front for a non-clue sentence (protecting index 0 of paragraph 0)
+          for (let sIdx = sents.length - 1; sIdx >= (item.idx === 0 ? 1 : 0); sIdx -= 1) {
+            if (!hasClue(sents[sIdx])) {
+              sents.splice(sIdx, 1);
+              removed = true;
+              break;
+            }
+          }
+          if (removed) break;
+        }
+        if (!removed) break;
+      }
+
+      const trimmed = paraSentences
+        .map((sents) => sents.join(' ').trim())
+        .filter(Boolean)
+        .join('\n\n');
+      // Safety verification: every clue phrase must still appear verbatim
+      const trimmedLow = trimmed.toLowerCase();
+      if (cluePhrases.some((p) => !trimmedLow.includes(p))) return text;
+      return trimmed || text;
+    };
+
     // A detail's `phrase` is looked up verbatim in the cleaned prose, so it has
     // to be cleaned identically (without forcing a trailing period), snapped to a
-    // complete noun phrase, and strictly deduplicated (1 highlight per clue per scene).
-    const cleanDetails = (details, segmentProse = '') => {
+    // complete noun phrase, and strictly deduplicated both within-scene AND cross-scene.
+    const cleanDetails = (details, segmentProse = '', priorClueMeta = []) => {
       if (!Array.isArray(details)) return details;
-      const seenPhrases = new Set();
-      const seenCards = new Set();
+      const seenPhrases = new Set(priorClueMeta.map((m) => m.phraseKey).filter(Boolean));
+      const seenCards = new Set(priorClueMeta.map((m) => m.cardKey).filter(Boolean));
+      const seenStemSets = priorClueMeta.map((m) => m.stems).filter((s) => s && s.size > 0);
       const out = [];
       for (const d of details) {
         if (!d || typeof d !== 'object') continue;
@@ -324,10 +433,13 @@ class ValidationMethods {
           : d.evidenceCard;
         const phraseKey = String(snappedPhrase || '').trim().toLowerCase();
         const cardKey = String(nextCard || '').trim().toLowerCase();
+        const stems = contentStems(`${nextCard || ''} ${snappedPhrase || ''}`);
         if (phraseKey && seenPhrases.has(phraseKey)) continue;
         if (cardKey && seenCards.has(cardKey)) continue;
+        if (stems.size >= 2 && seenStemSets.some((prev) => sharesSemanticClue(stems, prev))) continue;
         if (phraseKey) seenPhrases.add(phraseKey);
         if (cardKey) seenCards.add(cardKey);
+        if (stems.size >= 2) seenStemSets.push(stems);
         out.push({
           ...d,
           phrase: snappedPhrase,
@@ -336,9 +448,16 @@ class ValidationMethods {
       }
       return out;
     };
+    const toClueMeta = (details) => (Array.isArray(details) ? details : []).map((d) => ({
+      phraseKey: String(d?.phrase || '').trim().toLowerCase(),
+      cardKey: String(d?.evidenceCard || '').trim().toLowerCase(),
+      stems: contentStems(`${d?.evidenceCard || ''} ${d?.phrase || ''}`),
+    }));
+
     const cleanSegment = (t, cleanedDetails) => {
       const base = this._cleanBranchingProse(t, { ensureTerminalPunctuation: true });
-      return this._repairClueSpanBoundaries(base, cleanedDetails);
+      const repaired = this._repairClueSpanBoundaries(base, cleanedDetails);
+      return trimVerboseSceneProse(repaired, cleanedDetails, 125);
     };
     const cleanBeat = (vb, prose) => (
       vb && typeof vb === 'object'
@@ -348,7 +467,8 @@ class ValidationMethods {
 
     // Clean the shared opening prose (preserving paragraph structure) and visualBeat.
     const openingBase = this._cleanBranchingProse(branchingNarrative.opening?.text, { ensureTerminalPunctuation: true });
-    const openingDetails = cleanDetails(branchingNarrative.opening?.details, openingBase);
+    const openingDetails = cleanDetails(branchingNarrative.opening?.details, openingBase, []);
+    const openingMeta = toClueMeta(openingDetails);
     const openingText = cleanSegment(branchingNarrative.opening?.text, openingDetails);
     const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat, openingText);
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
@@ -362,16 +482,19 @@ class ValidationMethods {
 
     const firstChoice = branchingNarrative.firstChoice || {};
     const firstOptions = Array.isArray(firstChoice.options) ? firstChoice.options : [];
+    const firstMetaByKey = new Map();
     const normalizedFirstOptions = firstOptions.map((opt, idx) => {
+      const key = normalizeFirstKey(opt?.key, idx);
       const respBase = typeof opt?.response === 'string'
         ? this._cleanBranchingProse(opt.response, { ensureTerminalPunctuation: true })
         : '';
-      const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase) : undefined;
+      const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase, openingMeta) : undefined;
+      firstMetaByKey.set(key, [...openingMeta, ...toClueMeta(optDetails)]);
       const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
       const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
       return {
         ...opt,
-        key: normalizeFirstKey(opt?.key, idx),
+        key,
         ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
         ...(optDetails !== undefined ? { details: optDetails } : {}),
         ...(optBeat ? { visualBeat: optBeat } : {}),
@@ -381,12 +504,13 @@ class ValidationMethods {
     const secondChoices = Array.isArray(branchingNarrative.secondChoices) ? branchingNarrative.secondChoices : [];
     const normalizedSecondChoices = secondChoices.map((sc, scIdx) => {
       const afterChoice = normalizeFirstKey(sc?.afterChoice, scIdx);
+      const parentMeta = firstMetaByKey.get(afterChoice) || openingMeta;
       const options = Array.isArray(sc?.options) ? sc.options : [];
       const normalizedOptions = options.map((opt, optIdx) => {
         const respBase = typeof opt?.response === 'string'
           ? this._cleanBranchingProse(opt.response, { ensureTerminalPunctuation: true })
           : '';
-        const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase) : undefined;
+        const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase, parentMeta) : undefined;
         const cleanedResp = typeof opt?.response === 'string' ? cleanSegment(opt.response, optDetails) : undefined;
         const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
         return {
@@ -811,10 +935,11 @@ class ValidationMethods {
   /**
    * CONNECT GUARANTEE: natural, poetic Raymond-Chandler noir truths between two real
    * scene fragments with proper leading articles ("The November 28th future date..."),
-   * lowercase-integrated mid-sentence clue phrasing, zero clunky boilerplate,
-   * zero templated "X is what wakes Y", zero meta titles, zero em dashes.
+   * lowercase-integrated mid-sentence clue phrasing, grounded in the chapter's actual venue,
+   * zero clunky boilerplate ("altered municipal record beneath Marden"), zero templated
+   * "X is what wakes Y", zero meta titles, zero em dashes.
    */
-  _deriveBondRelation(fa, fb) {
+  _deriveBondRelation(fa, fb, options = {}) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
     const byKindObj = (k) => (fa.kind === k ? fa : fb);
     const seedStr = `${fa.label}::${fb.label}`;
@@ -830,6 +955,8 @@ class ValidationMethods {
       const out = omitArt ? text : `the ${text}`;
       return atStart ? out.charAt(0).toUpperCase() + out.slice(1) : out;
     };
+    const venueRaw = String(options?.venue || '').trim();
+    const venuePhrase = venueRaw || 'the wet stone corridor';
 
     let revelation;
     let falseReadings;
@@ -892,13 +1019,13 @@ class ValidationMethods {
       }
       default: {
         revelation = pick([
-          `${withArt(fa, true)} and ${withArt(fb)} carry the same unfiled signature beneath the street.`,
-          `Put ${withArt(fa)} beside ${withArt(fb)} and the night's timeline stops adding up by ordinary ink.`,
-          `Both ${withArt(fa)} and ${withArt(fb)} were planted along the same hidden route through Marden.`,
+          `At ${venuePhrase}, ${withArt(fa)} and ${withArt(fb)} were laid down by the exact same hand before the rain stopped.`,
+          `Put ${withArt(fa)} beside ${withArt(fb)} at ${venuePhrase} and the evening's timeline stops adding up by ordinary ink.`,
+          `Both ${withArt(fa)} and ${withArt(fb)} point back to the same quiet midnight shift around ${venuePhrase}.`,
         ]);
         falseReadings = [
-          `${withArt(fa, true)} and ${withArt(fb)} are unrelated scraps from the same rainy evening.`,
-          `One explains the other through ordinary Marden paperwork.`,
+          `${withArt(fa, true)} and ${withArt(fb)} are unrelated scraps left around ${venuePhrase}.`,
+          `One explains the other through ordinary harbor wear at ${venuePhrase}.`,
         ];
       }
     }
@@ -921,7 +1048,27 @@ class ValidationMethods {
     const lc = (v) => String(v || '').trim().toLowerCase();
     const normSentence = (v) => String(v || '').trim().toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const BOILERPLATE_RE = /^(?:field cable|vault index|catalog slip|dossier match)$/i;
+    const GENERIC_TRUTH_RE = /\baltered municipal record beneath marden\b|\bpoint to the same altered municipal record\b/i;
     const chapterTitle = options?.title || '';
+
+    // Infer the chapter's actual venue from opening visualBeat caption or opening prose
+    const rawOpeningCaption = String(options?.branchingNarrative?.opening?.visualBeat?.caption || '').trim();
+    const captionVenue = rawOpeningCaption.replace(/^\d{1,2}:\d{2}\s*(?:AM|PM)\s*,\s*/i, '').trim();
+    const venueHint = (() => {
+      if (/\bfulton(?:\s+exchange)?\b/i.test(captionVenue)) return 'Fulton Exchange';
+      if (/\btully(?:'s|\u2019s)?\s+cellar\b/i.test(captionVenue)) return "Tully's cellar";
+      if (/\btully(?:'s|\u2019s)?\b/i.test(captionVenue)) return "Tully's Bar";
+      if (/\bcivic\s+archive|records\s+annex\b/i.test(captionVenue)) return 'the Civic Archive';
+      if (/\bcallow\s+street\b/i.test(captionVenue)) return 'Callow Street';
+      if (/\boffice\b/i.test(captionVenue)) return "Ray's third-floor office";
+      const openingProbe = String(options?.branchingNarrative?.opening?.text || '').slice(0, 260);
+      if (/\bfulton\s+exchange\b/i.test(openingProbe)) return 'Fulton Exchange';
+      if (/\bcallow\s+street\b/i.test(openingProbe)) return 'Callow Street';
+      if (/\btully(?:'s|\u2019s)?\b/i.test(openingProbe)) return "Tully's Bar";
+      if (/\bcivic\s+archive\b/i.test(openingProbe)) return 'the Civic Archive';
+      return '';
+    })();
+
     const deductionReactions = new Set(
       (Array.isArray(options?.deduction?.options) ? options.deduction.options : [])
         .map((o) => normSentence(o?.reaction))
@@ -932,8 +1079,9 @@ class ValidationMethods {
       const normCleaned = normSentence(cleaned);
       const duplicatesDeduction = Boolean(normCleaned && deductionReactions.has(normCleaned));
       const grounded = this._relationMatchesEndpoints(cleaned, fa, fb);
-      if (duplicatesDeduction || !grounded) {
-        return this._deriveBondRelation(fa, fb).revelation;
+      const isGenericBoilerplate = GENERIC_TRUTH_RE.test(cleaned);
+      if (duplicatesDeduction || !grounded || isGenericBoilerplate) {
+        return this._deriveBondRelation(fa, fb, { venue: venueHint }).revelation;
       }
       return cleaned;
     };
@@ -1207,19 +1355,79 @@ class ValidationMethods {
    * OPTIONAL DETECTIVE DEDUCTION BEAT: normalize 1-tap inference prompt & 3 options
    * grounded in this scene's clues so CaseFileScreen can render it seamlessly.
    */
-  _normalizeDeduction(raw) {
+  _normalizeDeduction(raw, context = null) {
     if (!raw || typeof raw !== 'object') return null;
-    const prompt = String(raw.prompt || '').replace(/\s*\u2014\s*/g, ', ').trim();
+
+    // Entity-Introduction Guard: if realized prose / recap / Under-Map never introduced
+    // Margot Perrin or Sal Petrosian, rewrite them into grounded anonymous figures.
+    let realizedCorpus = '';
+    if (context && typeof context === 'object') {
+      const chunks = [];
+      if (typeof context.previously === 'string') chunks.push(context.previously);
+      if (typeof context.narrative === 'string') chunks.push(context.narrative);
+      const bn = context.branchingNarrative;
+      if (bn && typeof bn === 'object') {
+        if (typeof bn.opening?.text === 'string') chunks.push(bn.opening.text);
+        (Array.isArray(bn.firstChoice?.options) ? bn.firstChoice.options : []).forEach((o) => {
+          if (typeof o?.response === 'string') chunks.push(o.response);
+        });
+        (Array.isArray(bn.secondChoices) ? bn.secondChoices : []).forEach((sc) => {
+          (Array.isArray(sc?.options) ? sc.options : []).forEach((o) => {
+            if (typeof o?.response === 'string') chunks.push(o.response);
+          });
+        });
+      }
+      const um = context.requestUnderMap;
+      if (um && typeof um === 'object') {
+        (Array.isArray(um.fragments) ? um.fragments : []).forEach((f) => {
+          if (f?.label) chunks.push(String(f.label));
+        });
+        (Array.isArray(um.nodes) ? um.nodes : []).forEach((n) => {
+          if (n?.revelation) chunks.push(String(n.revelation));
+        });
+      }
+      realizedCorpus = chunks.join('\n');
+    }
+
+    const hasMargot = !context || /\b(?:margot|perrin)\b/i.test(realizedCorpus);
+    const hasSal = !context || /\b(?:sal\s+petrosian|petrosian)\b/i.test(realizedCorpus);
+
+    const scrubUnintroducedEntities = (str) => {
+      let out = String(str || '').replace(/\s*\u2014\s*/g, ', ').trim();
+      if (!out) return out;
+      if (!hasMargot) {
+        out = out
+          .replace(/\bMargot\s+Perrin(?:'s|\u2019s)\b/gi, "an unnamed clerk's")
+          .replace(/\bMargot\s+Perrin\b/gi, "an unnamed clerk at Marden's records office")
+          .replace(/\bPerrin(?:'s|\u2019s)\b/gi, "an unnamed clerk's")
+          .replace(/\b(?:Margot|Perrin)\b/gi, 'the unnamed clerk');
+      }
+      if (!hasSal) {
+        out = out
+          .replace(/\bSal\s+Petrosian(?:'s|\u2019s)\b/gi, "a quiet harbor intermediary's")
+          .replace(/\bSal\s+Petrosian\b/gi, 'a quiet intermediary along the harbor')
+          .replace(/\bPetrosian(?:'s|\u2019s)\b/gi, "a quiet harbor intermediary's")
+          .replace(/\bPetrosian\b/gi, 'the quiet harbor intermediary');
+      }
+      // Clean any doubled articles produced by entity replacement
+      return out
+        .replace(/\b(?:the|a|an)\s+(an\s+unnamed\s+clerk|a\s+quiet\s+intermediary)/gi, '$1')
+        .replace(/\b(?:a|an)\s+(the\s+unnamed\s+clerk|the\s+quiet\s+harbor\s+intermediary)/gi, '$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    };
+
+    const prompt = scrubUnintroducedEntities(raw.prompt || raw.question || '');
     const rawOptions = Array.isArray(raw.options) ? raw.options : [];
     if (!prompt || rawOptions.length < 2) return null;
     const options = rawOptions
       .slice(0, 3)
       .map((opt, idx) => {
         if (!opt || typeof opt !== 'object') return null;
-        const label = String(opt.label || '').replace(/\s*\u2014\s*/g, ', ').trim();
+        const label = scrubUnintroducedEntities(opt.label || '');
         if (!label) return null;
         const id = String(opt.id || ['a', 'b', 'c'][idx] || `opt_${idx}`).trim();
-        const reaction = String(opt.reaction || '').replace(/\s*\u2014\s*/g, ', ').trim();
+        const reaction = scrubUnintroducedEntities(opt.reaction || '');
         return {
           id,
           label,

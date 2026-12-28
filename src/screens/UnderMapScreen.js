@@ -35,6 +35,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import UnderMapBoard from '../components/UnderMapBoard';
 import FieldNoteCard from '../components/FieldNoteCard';
+import { setAchievementToastBottomOffset } from '../components/AchievementToast';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
@@ -582,18 +583,19 @@ function removeSavedBoard(key) {
 
 function deriveRevealedTruths(puz) {
   if (!puz || !Array.isArray(puz.pairs) || !puz.lockedPaths) return [];
+  const pairMap = new Map(puz.pairs.map((p) => [p.pairId, p]));
   const list = [];
-  puz.pairs.forEach((pair) => {
-    if (puz.lockedPaths[pair.pairId]) {
-      list.unshift({
-        pairId: pair.pairId,
-        color: pair.color,
-        labelA: pair.aLabel,
-        labelB: pair.bLabel,
-        revelation: pair.revelation,
-        scope: pair.scope,
-      });
-    }
+  Object.keys(puz.lockedPaths).forEach((pairId) => {
+    const pair = pairMap.get(pairId);
+    if (!pair) return;
+    list.unshift({
+      pairId: pair.pairId,
+      color: pair.color,
+      labelA: pair.aLabel,
+      labelB: pair.bLabel,
+      revelation: pair.revelation,
+      scope: pair.scope,
+    });
   });
   return list;
 }
@@ -896,11 +898,15 @@ export default function UnderMapScreen({ navigation, route }) {
     if (surgeTimerRef.current) clearTimeout(surgeTimerRef.current);
   }, []);
 
-  // Reset residual window scroll on web mount so Under-Map sits flush in viewport
+  // Reset residual window scroll on web mount & dock AchievementToast safely below grid
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo(0, 0);
     }
+    setAchievementToastBottomOffset?.(118);
+    return () => {
+      setAchievementToastBottomOffset?.(18);
+    };
   }, []);
 
   // Mark Under-Map visit on mount & hydrate mastery counters + cross-screen case perks
@@ -1164,13 +1170,13 @@ export default function UnderMapScreen({ navigation, route }) {
         const rescuedPair = next.pairs.find((p) => p.pairId === ev.pairId);
         const glyph = rescuedPair?.glyph || '';
         flashFeedNotice({
-          kicker: '✦ LANDMARK RESCUED',
+          kicker: glyph ? `✦ LANDMARK RESCUED · PAIR ${glyph} BACK IN PLAY` : '✦ LANDMARK RESCUED',
           body: glyph
             ? `Pair ${glyph} is open again! Link it before Crimson returns.`
             : formatRivalMessage(ev.message || 'Pair is open again!'),
           color: '#34D399',
           icon: 'fire',
-        }, 3800);
+        }, 4200);
       } else if (ev.type === 'rival_claimed') {
         triggerMedium();
         audio?.playFailure?.();
@@ -1798,14 +1804,14 @@ export default function UnderMapScreen({ navigation, route }) {
     || remainingStoryRelations === 0
   );
 
-  // Size board cleanly within 100% viewport height with room for 44px controls, wrapping perk chips & footer
+  // Size board cleanly within 100% viewport height with room for compact 2-row header & footer
   const boardSize = Math.max(
     220,
     Math.min(
       Math.floor(width - 44),
-      Math.floor(height - 372),
-      Math.floor(height * 0.41),
-      352,
+      Math.floor(height - 344),
+      Math.floor(height * 0.43),
+      356,
     ),
   );
 
@@ -1830,7 +1836,7 @@ export default function UnderMapScreen({ navigation, route }) {
   );
   const noUnlinkedPairsLeft = lockedCount + rivalCount >= totalPairs && rivalCount > 0 && puzzle.status === 'playing';
 
-  // Honest Rival live status badge text & tone (accurately shows multi-breach tilesPerLock!)
+  // Honest Rival live status badge text & tone (accurately shows multi-breach tilesPerLock even when IN RANGE!)
   const rivalBadge = useMemo(() => {
     if (puzzle.status === 'mastery') {
       if (isGoldMastery) {
@@ -1890,23 +1896,37 @@ export default function UnderMapScreen({ navigation, route }) {
       };
     }
     const dist = puzzle.telegraph?.distanceToAnchor;
-    if (activeEntries.length >= 2) {
-      const tilesPerLock = Number(puzzle.telegraph?.tilesPerLock || activeEntries.length * (puzzle.surgeSteps || 2));
-      const anyInRange = dist != null && dist <= puzzle.surgeSteps;
+    const perBreachSurge = Number(puzzle.surgeSteps || 2);
+    const activeBreachCount = Number(puzzle.telegraph?.activeBreachCount ?? activeEntries.length);
+    const tilesPerLock = Number(
+      puzzle.telegraph?.tilesPerLock
+      || (Math.max(1, activeBreachCount) * perBreachSurge),
+    );
+    const anyInRange = dist != null && dist <= perBreachSurge;
+    if (activeBreachCount >= 2 || tilesPerLock > perBreachSurge) {
+      if (anyInRange) {
+        return {
+          label: `${tilesPerLock}/LOCK · IN RANGE`,
+          icon: 'alert-outline',
+          color: '#FF5A79',
+          bg: 'rgba(255,77,109,0.18)',
+          border: 'rgba(255,77,109,0.55)',
+        };
+      }
       return {
-        label: `${tilesPerLock}/LOCK · ${activeEntries.length} BREACHES`,
-        icon: anyInRange ? 'alert-outline' : 'flare',
-        color: anyInRange ? '#FF5A79' : '#FF7A93',
-        bg: anyInRange ? 'rgba(255,77,109,0.18)' : 'rgba(255,77,109,0.12)',
-        border: anyInRange ? 'rgba(255,77,109,0.55)' : 'rgba(255,77,109,0.34)',
+        label: `${tilesPerLock}/LOCK · ${Math.max(2, activeBreachCount)} BREACHES`,
+        icon: 'flare',
+        color: '#FF7A93',
+        bg: 'rgba(255,77,109,0.12)',
+        border: 'rgba(255,77,109,0.34)',
       };
     }
-    if (dist != null && dist <= puzzle.surgeSteps) {
-      return { label: `${puzzle.surgeSteps}/LOCK · IN RANGE`, icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
+    if (anyInRange) {
+      return { label: `${tilesPerLock}/LOCK · IN RANGE`, icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
     }
-    const away = dist != null ? dist : puzzle.surgeSteps;
+    const away = dist != null ? dist : perBreachSurge;
     return {
-      label: `${puzzle.surgeSteps}/LOCK · ${away} AWAY`,
+      label: `${tilesPerLock}/LOCK · ${away} AWAY`,
       icon: 'flare',
       color: '#FF7A93',
       bg: 'rgba(255,77,109,0.12)',
@@ -1962,7 +1982,7 @@ export default function UnderMapScreen({ navigation, route }) {
         used: false,
       });
     }
-    if (puzzle.bonusRelayFromClues) {
+    if (puzzle.bonusRelayFromClues && !puzzle.fullDossierBonusLabel) {
       chips.push({
         id: 'clue_relay',
         testID: 'bonus-clue-relay-chip',
@@ -2147,7 +2167,9 @@ export default function UnderMapScreen({ navigation, route }) {
                   numberOfLines={1}
                 >
                   {goldStillLive
-                    ? `★ GOLD · ${toolsUsedCount} USED`
+                    ? (toolsUsedCount <= parTools
+                      ? `★ GOLD · PAR ${toolsUsedCount}/${parTools}`
+                      : `★ GOLD · ${toolsUsedCount} USED`)
                     : `GOLD LOST · ${toolsUsedCount} USED`}
                 </Text>
               </View>
@@ -2325,9 +2347,9 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         </View>
 
-        {/* Non-Expiring Inline Board Reset Confirmation Bar (>= 44px buttons) */}
+        {/* Zero-Shift Floating Overlay Board Reset Confirmation Bar (>= 44px buttons, 0px grid jump!) */}
         {retryConfirmVisible ? (
-          <View testID="retry-confirm-bar" style={styles.retryConfirmBar}>
+          <View testID="retry-confirm-bar" style={[styles.retryConfirmBar, styles.headerConfirmOverlay]}>
             <Text style={styles.retryConfirmText}>Reset this board?</Text>
             <View style={styles.retryConfirmActions}>
               <Pressable
@@ -2353,9 +2375,9 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {/* Calm Inline Confirmation Before First UNDO Forfeits ★ Gold (>= 44px buttons) */}
+        {/* Zero-Shift Floating Overlay Before First UNDO Forfeits ★ Gold (>= 44px buttons, 0px grid jump!) */}
         {undoConfirmVisible ? (
-          <View testID="undo-gold-confirm" style={styles.retryConfirmBar}>
+          <View testID="undo-gold-confirm" style={[styles.retryConfirmBar, styles.headerConfirmOverlay]}>
             <Text style={styles.undoConfirmText}>
               Undo reverts your last move but ends ★ Gold (Retry keeps Gold).
             </Text>
@@ -2647,7 +2669,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
         <View style={styles.bottomActions}>
           {skipConfirmVisible && puzzle.status === 'playing' ? (
-            <View testID="skip-confirm-bar" style={styles.retryConfirmBar}>
+            <View testID="skip-confirm-bar" style={[styles.retryConfirmBar, styles.skipConfirmOverlay]}>
               <Text style={styles.undoConfirmText}>
                 Skip remaining pairs? Unlinked pairs won't surface truths or Gold Mastery.
               </Text>
@@ -2831,8 +2853,8 @@ export default function UnderMapScreen({ navigation, route }) {
                   <Text style={styles.legendItemTitle}>Crimson Breach</Text>
                   <Text style={styles.legendItemDesc}>
                     {useCrimsonDriftName
-                      ? 'Crimson Drift (an unseen rival) spreads from here.'
-                      : 'Crimson Drift (The Other Reader) spreads from here.'}
+                      ? 'Crimson Drift (an unseen rival) spreads from here. If all remaining pairs are claimed, use PURGE to rescue a pair or tap RETRY.'
+                      : 'Crimson Drift (The Other Reader) spreads from here. If all remaining pairs are claimed, use PURGE to rescue a pair or tap RETRY.'}
                   </Text>
                 </View>
               </View>
@@ -2845,6 +2867,18 @@ export default function UnderMapScreen({ navigation, route }) {
                   <Text style={styles.legendItemTitle}>Numbered 1→2 Threat Arrows</Text>
                   <Text style={styles.legendItemDesc}>
                     Exact 2 tiles crimson claims after every locked line. Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.
+                  </Text>
+                </View>
+              </View>
+
+              <View testID="legend-stunned-preview-row" style={styles.legendRow}>
+                <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.68)', borderStyle: 'dashed', backgroundColor: 'rgba(103,232,249,0.12)' }]}>
+                  <Text style={[styles.legendStepGlyph, { color: COLORS.underCyan }]}>(1)</Text>
+                </View>
+                <View style={styles.legendRowText}>
+                  <Text style={styles.legendItemTitle}>Stunned / Frozen Dashed (1) Preview</Text>
+                  <Text style={styles.legendItemDesc}>
+                    Shows the exact 1→2 path a stunned or frozen breach will target as soon as it wakes.
                   </Text>
                 </View>
               </View>
@@ -3392,13 +3426,14 @@ const styles = StyleSheet.create({
     color: COLORS.amberLight,
   },
   header: {
+    position: 'relative',
+    zIndex: 25,
     paddingHorizontal: 14,
-    paddingTop: 8,
-    paddingBottom: 8,
+    paddingTop: 6,
+    paddingBottom: 6,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(167,139,250,0.16)',
-    overflow: 'hidden',
-    gap: 6,
+    borderBottomColor: 'rgba(212,168,87,0.28)',
+    gap: 4,
   },
   headTopRow: {
     flexDirection: 'row',
@@ -3410,8 +3445,8 @@ const styles = StyleSheet.create({
     overflow: 'visible',
     flexShrink: 1,
     fontFamily: FONTS.secondaryBold,
-    fontSize: 18.5,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 21,
     color: '#F3EEFF',
     textShadowColor: COLORS.underGlow,
     textShadowRadius: 16,
@@ -3421,7 +3456,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   modeLeftGroup: {
     flexDirection: 'row',
@@ -3564,23 +3599,23 @@ const styles = StyleSheet.create({
   diffToggleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 48,
-    borderRadius: 10,
+    minHeight: 40,
+    borderRadius: 9,
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.32)',
+    borderColor: 'rgba(212,168,87,0.34)',
     backgroundColor: 'rgba(12,14,26,0.9)',
     padding: 2,
-    gap: 3,
+    gap: 2,
   },
   diffPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
+    minHeight: 40,
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
   },
   diffPillBtnActive: {
     backgroundColor: 'rgba(103,232,249,0.2)',
@@ -3672,13 +3707,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    marginTop: 2,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(212,168,87,0.55)',
-    backgroundColor: 'rgba(34,24,14,0.94)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(241,197,114,0.68)',
+    backgroundColor: 'rgba(22,16,12,0.97)',
+    shadowColor: '#000',
+    shadowOpacity: 0.6,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 16,
+  },
+  headerConfirmOverlay: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 4,
+    zIndex: 40,
+  },
+  skipConfirmOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 36,
+    zIndex: 40,
   },
   retryConfirmText: {
     fontFamily: FONTS.monoBold,
@@ -3959,6 +4012,8 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   bottomActions: {
+    position: 'relative',
+    zIndex: 25,
     gap: 4,
     alignItems: 'center',
   },
@@ -4101,13 +4156,13 @@ const styles = StyleSheet.create({
     maxWidth: 384,
     maxHeight: '90%',
     borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(212,168,87,0.38)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(212,168,87,0.52)',
     backgroundColor: '#131122',
     padding: 18,
     gap: 10,
     shadowColor: '#000',
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.65,
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 10 },
     elevation: 18,
@@ -4117,13 +4172,13 @@ const styles = StyleSheet.create({
     maxWidth: 388,
     maxHeight: '94%',
     borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(212,168,87,0.38)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(212,168,87,0.52)',
     backgroundColor: '#131122',
     padding: 13,
     gap: 7,
     shadowColor: '#000',
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.65,
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 10 },
     elevation: 18,
@@ -4385,11 +4440,11 @@ const styles = StyleSheet.create({
   summaryTruthRow: {
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.24)',
-    backgroundColor: 'rgba(20,18,36,0.72)',
-    padding: 11,
-    marginBottom: 8,
-    gap: 5,
+    borderColor: 'rgba(212,168,87,0.28)',
+    backgroundColor: 'rgba(20,18,36,0.78)',
+    padding: 12,
+    marginBottom: 12,
+    gap: 6,
   },
   summaryTruthRowScarred: {
     borderColor: 'rgba(255,77,109,0.38)',
