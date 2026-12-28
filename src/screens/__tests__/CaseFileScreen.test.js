@@ -294,7 +294,7 @@ describe('CaseFileScreen', () => {
     const texts = getAllText(incompleteInStory.tree);
     // Story mode sees !isCaseSolved -> shows CONNECT CTA, NOT Continue Investigation
     expect(texts).toContain('The Under-Map Stirs');
-    expect(texts).toContain('DESCEND INTO THE UNDER-MAP');
+    expect(texts).toContain('OPEN THE UNDER-MAP');
     expect(texts).not.toContain('CONTINUE INVESTIGATION');
     act(() => incompleteInStory.tree.unmount());
 
@@ -315,7 +315,7 @@ describe('CaseFileScreen', () => {
     });
     const solvedTexts = getAllText(solvedInStory.tree);
     expect(solvedTexts).toContain('CONTINUE INVESTIGATION');
-    expect(solvedTexts).not.toContain('DESCEND INTO THE UNDER-MAP');
+    expect(solvedTexts).not.toContain('OPEN THE UNDER-MAP');
     act(() => solvedInStory.tree.unmount());
   });
 
@@ -331,7 +331,7 @@ describe('CaseFileScreen', () => {
       }),
     });
     expect(getAllText(connectLocked.tree)).not.toContain('The Under-Map Stirs');
-    expect(getAllText(connectLocked.tree)).not.toContain('DESCEND INTO THE UNDER-MAP');
+    expect(getAllText(connectLocked.tree)).not.toContain('OPEN THE UNDER-MAP');
     act(() => connectLocked.tree.unmount());
 
     // 2. Subchapter A (CONNECT beat) with isComplete: true -> unlocks CTA
@@ -524,7 +524,7 @@ describe('CaseFileScreen', () => {
     expect(mockCreateAudioPlayer).not.toHaveBeenCalled();
   });
 
-  test('shows single jargon-free Screen 3 whisper before Clue 1, then renders per-case tools with ZERO phantom PURGE 1, >=40px pills, plain-English pre-map tooltips, smart overflow, and Daily bonus parity', () => {
+  test('renders ultra-minimal warm top bar with glowing clue-progress dots and ZERO wireframe tool bars, perk strips, ? buttons, or scene pills', () => {
     const { tree } = mountCaseFile({
       activeCase: makeCase({
         storyMeta: {
@@ -541,180 +541,35 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3 (001A Scene 1 before micro-map): dramatic clean 1-line S03 ribbon (holds back 4 empty boxes at 0 clues!)
-    expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 's03-investigation-strip' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree).join(' ')).toContain('INVESTIGATE THE SCENE · TAP UNDERLINED CLUES (0/4)');
-    expect(tree.root.findAllByProps({ testID: 's03-inline-clue-dots' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
-    expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('SCENE 1/3 · MAP AFTER 3');
-
-    // Header ? Help button opens Tactical Legend modal during prose and dismisses cleanly
-    const helpBtn = tree.root.findByProps({ testID: 'casefile-help-btn' });
-    expect(helpBtn.props.accessibilityRole).toBe('button');
-    act(() => helpBtn.props.onPress());
-    expect(tree.root.findByProps({ testID: 'casefile-help-modal' })).toBeTruthy();
-    act(() => findButton(tree, 'Got It').props.onPress());
-    expect(tree.root.findAllByProps({ testID: 'casefile-help-modal' })).toHaveLength(0);
-
-    const reader = tree.root.findByProps({ testID: 'branching-reader' });
-    expect(reader.props.hideInitialCueStrip).toBe(true);
-
-    // Pin Clue #1 (person -> FREEZE) while still in S03 Investigation Strip, then solve 3x3 SealMicroMap ->
-    // seamlessly swaps into the 4 charged 48px grid tools with FREEZE 1/1 ONLY (ZERO phantom PURGE 1!)
-    act(() => {
-      reader.props.onExamineFragment({
-        label: 'Benny',
-        kind: 'person',
-        phrase: 'Benny',
-      });
-      reader.props.onSealMicroMapComplete();
-    });
+    // Ultra-minimal header shows quiet CASE 001 + Desk link; ZERO wireframe tool bars, perk strips, ? button, or scene pills!
+    const texts = getAllText(tree);
+    expect(texts).toContain('Desk');
+    expect(texts).toContain('CASE 001');
+    expect(tree.root.findAllByProps({ testID: 'undermap-ready-strip' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 's03-investigation-strip' })).toHaveLength(0);
-    const freezePill = tree.root.findByProps({ testID: 'tool-pill-freeze' });
-    const purgePill = tree.root.findByProps({ testID: 'tool-pill-purge' });
-    expect(freezePill.props.accessibilityLabel).toBe('FREEZE tool charged (1/1)');
-    expect(purgePill.props.accessibilityLabel).toBe('PURGE tool uncharged (0/1)');
-    // 3-line pills surface readable labels (BRIDGE/CLEAR/FREEZE/PURGE) AND micro clue categories (SYMBOL/PLACE/PERSON/PHENOM.)
-    expect(getAllText(tree)).toContain('BRIDGE');
-    expect(getAllText(tree)).toContain('CLEAR');
-    expect(getAllText(tree)).toContain('FREEZE');
-    expect(getAllText(tree)).toContain('PURGE');
-    expect(tree.root.findByProps({ testID: 'tool-pill-cat-bridge' }).props.children).toBe('SYMBOL');
-    expect(tree.root.findByProps({ testID: 'tool-pill-cat-clear' }).props.children).toBe('PLACE');
-    expect(tree.root.findByProps({ testID: 'tool-pill-cat-freeze' }).props.children).toBe('PERSON');
-    expect(tree.root.findByProps({ testID: 'tool-pill-cat-purge' }).props.children).toBe('PHENOM.');
+    expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'story-banked-perks-strip' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'scene-progress-pill' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'casefile-help-btn' })).toHaveLength(0);
 
-    // Sticky tool bar pills meet mobile-safe >= 44px touch height
-    const pillStyle = StyleSheet.flatten(
-      typeof freezePill.props.style === 'function'
-        ? freezePill.props.style({ pressed: false })
-        : freezePill.props.style,
-    );
-    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(44);
-
-    // Tapping FREEZE pill explicitly states (1-lock cooldown)
-    const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
-    act(() => {
-      freezePill.props.onPress();
-    });
-    expect(tree.root.findByProps({ testID: 'undermap-tool-tooltip' }).props.children).toContain('(1-lock cooldown)');
-
-    // Tapping PURGE pill renders floating absolute popover with 44x44 close button, unified copy, and typographic → arrows
-    act(() => {
-      purgePill.props.onPress();
-    });
-    const popoverNode = tree.root.findByProps({ testID: 'undermap-tool-popover' });
-    expect(StyleSheet.flatten(popoverNode.props.style).position).toBe('absolute');
-    const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
-    expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a claimed landmark.');
-    expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
-    expect(getAllText(tree).join(' ')).toContain('Symbol → Bridge');
-    const closePreviewBtn = findButton(tree, 'Close tool preview');
-    const closePreviewStyle = StyleSheet.flatten(
-      typeof closePreviewBtn.props.style === 'function'
-        ? closePreviewBtn.props.style({ pressed: false })
-        : closePreviewBtn.props.style,
-    );
-    expect(closePreviewStyle.width).toBeGreaterThanOrEqual(44);
-    expect(closePreviewStyle.height).toBeGreaterThanOrEqual(44);
-
-    // Floating popover auto-dismisses cleanly on scroll (> 20px), and deep scroll (> 120px) compacts header into 34px strip
-    tooltipNowSpy.mockReturnValue(2300);
-    const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
-    act(() => {
-      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 35 } } });
-    });
-    expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
-    act(() => {
-      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 180 } } });
-    });
-    expect(tree.root.findByProps({ testID: 'compact-tool-strip' })).toBeTruthy();
-    // Scrolling back near top expands header cleanly
-    act(() => {
-      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 10 } } });
-    });
-    expect(tree.root.findAllByProps({ testID: 'compact-tool-strip' })).toHaveLength(0);
-    tooltipNowSpy.mockRestore();
-
-    // Smart overflow via getFragmentToolGrant: 2nd person clue overflows cleanly into BRIDGE
-    const overflowFb = reader.props.resolveClueToolFeedback({
-      isFragment: true,
-      isRevealed: false,
-      kind: 'person',
-      evidenceCard: 'Margot Perrin',
-      phrase: 'Margot Perrin',
-    });
-    expect(overflowFb).toEqual({
-      overflowTool: 'bridge',
-      toolMaxed: false,
-      allClueToolsFull: false,
-      bonusRelayFromClues: false,
-      isFirstBonusRelayClue: false,
-      isFullDossierBonus: false,
-      isFinalSceneOpen: false,
-      remainingForDossier: 0,
-      fullDossierBonusTool: null,
-      capForTool: 1,
-    });
-
-    // Pinning Scene 1 clues reveals concise Scene 1 teaser
+    // Clue progress updates subtle glowing amber dots cleanly without any boxed ◆ 1/4 pill
+    const reader = tree.root.findByProps({ testID: 'branching-reader' });
     act(() => {
       reader.props.onAnomalyProgress({
         found: 2,
-        total: 2,
+        total: 4,
         openingFound: 2,
         openingTotal: 2,
         firstChoiceMade: false,
       });
     });
-    expect(
-      getAllText(tree).some((t) => t.includes('✦ Tools ready for The Under\u2011Map · tap to preview')),
-    ).toBe(true);
-
-    // Selecting Choice 1 ('methodical') AND Choice 2 ('relay_surge') + Full Dossier keeps ALL perks visible (never drops RELAY SURGE +2!)
-    act(() => {
-      reader.props.onFirstChoice('1A', 'methodical');
-      reader.props.onSecondChoice({ path: '1A-2A', secondPrep: 'relay_surge' });
-      reader.props.onComplete({ firstChoice: '1A', secondChoice: '2A' });
-      reader.props.onAnomalyProgress({
-        found: 5,
-        total: 5,
-        openingFound: 2,
-        openingTotal: 2,
-        firstChoiceMade: true,
-      });
-    });
-    expect(tree.root.findByProps({ testID: 'story-banked-perks-strip' })).toBeTruthy();
-    const perksText = getAllText(tree).join(' ');
-    expect(perksText).toContain('+1 SIGNAL RELAY');
-    expect(perksText).toContain('RELAY SURGE +2');
-    expect(perksText).toContain('FULL DOSSIER · +1 RELAY ✓');
+    const dots = tree.root.findByProps({ testID: 'clue-progress-dots' });
+    expect(dots).toBeTruthy();
+    expect(dots.props.accessibilityLabel).toBe('2 of 4 clues noted');
+    expect(tree.root.findByProps({ testID: 'clue-dot-0' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'clue-dot-3' })).toBeTruthy();
 
     act(() => tree.unmount());
-
-    // Daily Drift banked bonus (+1) reflects 1:1 in preview pills right on CaseFileScreen (1/2 cap + +1D badge)
-    const withBonus = mountCaseFile({
-      storyCampaign: makeStoryCampaign({
-        underMap: {
-          fragments: [
-            { id: 'f1', label: 'Seal', kind: 'symbol', caseNumber: '001A' },
-            { id: 'f2', label: 'Exchange', kind: 'place', caseNumber: '001A' },
-          ],
-          nodes: [],
-          theories: [],
-          foil: { presence: 0 },
-          pendingProbeBonus: 1,
-        },
-      }),
-    });
-    expect(
-      withBonus.tree.root.findByProps({ testID: 'tool-pill-purge' }).props.accessibilityLabel,
-    ).toContain('PURGE tool charged (1/2)');
-    expect(getAllText(withBonus.tree)).toContain('PURGE +1D');
-    act(() => withBonus.tree.unmount());
   });
 
   test('persists Choice 1 immediately mid-chapter across unmount/remount (Desk navigation) without dropping branch', () => {
@@ -782,17 +637,14 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Under-Map tool strip is hidden cleanly on Part C Theory Board chapters
+    // Tool strip & recap accordion chrome are eliminated cleanly on Part C Theory Board chapters
     expect(tree.root.findAllByProps({ testID: 'undermap-ready-strip' })).toHaveLength(0);
-
-    // Consolidated Case Recap starts collapsed so opening art & prose sit immediately above the fold
-    const toggle = tree.root.findByProps({ testID: 'case-recap-collapsible' });
-    expect(tree.root.findAllByProps({ testID: 'case-recap-expanded-body' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'case-recap-collapsible' })).toHaveLength(0);
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     expect(reader.props.hideHistoryStrip).toBe(true);
     expect(reader.props.mappedEchoTruths[0].nodeRef).toBe(freshPartBTruth);
 
-    // Tapping a clue on Part C shows THEORY EVIDENCE PINNED (NOT +1 PURGE TOOL!)
+    // Tapping a clue on Part C opens warm vellum THEORY CLUE NOTED card (NOT +1 PURGE TOOL!)
     act(() => {
       reader.props.onObservationChange({
         phrase: 'black envelope',
@@ -802,7 +654,7 @@ describe('CaseFileScreen', () => {
         isFragment: true,
       });
     });
-    expect(getAllText(tree)).toContain('THEORY EVIDENCE PINNED');
+    expect(getAllText(tree)).toContain('THEORY CLUE NOTED');
     expect(getAllText(tree)).not.toContain('PHENOMENON · +1 PURGE TOOL');
 
     // Completing Choice 2 on Part C does NOT render Under-Map Detective Deduction card
@@ -810,13 +662,6 @@ describe('CaseFileScreen', () => {
       reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2A', path: '1A-2A', evidence: [] });
     });
     expect(tree.root.findAllByProps({ testID: 'deduce-the-lead-card' })).toHaveLength(0);
-
-    // Tapping expands and displays newest Part B mapped truth instead of stale Part A echo
-    act(() => {
-      toggle.props.onPress();
-    });
-    expect(tree.root.findByProps({ testID: 'case-recap-expanded-body' })).toBeTruthy();
-    expect(getAllText(tree).join(' ')).toContain(freshPartBTruth);
     act(() => tree.unmount());
   });
 
@@ -968,115 +813,36 @@ describe('CaseFileScreen', () => {
     act(() => tree.unmount());
   });
 
-  test('docks flush bottom ObservationToast with primary, PURGE FULL · +1 CLEAR, ALL 4 TOOLS READY, Title Case titles, and Detective Note badges', () => {
+  test('docks warm vellum ObservationToast with CLUE NOTED, Title Case titles, DETECTIVE NOTE, and scroll/outside-tap dismiss', () => {
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
     const { tree } = mountCaseFile();
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
 
-    const kindExpectations = [
-      ['symbol', 'SYMBOL · +1 BRIDGE TOOL'],
-      ['place', 'PLACE · +1 CLEAR TOOL'],
-      ['person', 'PERSON · +1 FREEZE TOOL'],
-      ['phenomenon', 'PHENOMENON · +1 PURGE TOOL'],
-    ];
-
-    for (const [kind, expectedBadge] of kindExpectations) {
-      act(() => {
-        reader.props.onObservationChange({
-          phrase: `phrase-${kind}`,
-          evidenceCard: `Clue ${kind}`,
-          note: `Detail for ${kind}.`,
-          kind,
-          isFragment: true,
-          toolMaxed: false,
-        });
-      });
-      expect(getAllText(tree)).toContain(expectedBadge);
-    }
-
-    // Overflow pill displays crystal-clear PHENOMENON · PURGE FULL → +1 CLEAR and normalizes all-lowercase titles
+    // Clue tap renders warm vellum marginalia card (#EFE4CE) with CLUE NOTED and ZERO tool-mechanic clutter
     act(() => {
       reader.props.onObservationChange({
         phrase: 'overflow-phrase',
         evidenceCard: 'dead gray smear',
-        note: 'Overflows into an uncharged tool.',
+        note: 'Camera refused to hold the silver ink.',
         kind: 'phenomenon',
         isFragment: true,
         overflowTool: 'clear',
       });
     });
-    expect(getAllText(tree)).toContain('PHENOMENON · PURGE FULL → +1 CLEAR');
-    expect(getAllText(tree)).toContain('Dead Gray Smear');
+    const texts = getAllText(tree);
+    expect(texts).toContain('CLUE NOTED');
+    expect(texts).toContain('Dead Gray Smear');
+    expect(texts).toContain('Camera refused to hold the silver ink.');
+    expect(texts.join(' ')).not.toContain('+1 PURGE TOOL');
 
-    // Close button enforces >= 44px touch height
-    const closeBtn = findButton(tree, 'Close clue note');
-    const closeStyle = StyleSheet.flatten(
-      typeof closeBtn.props.style === 'function'
-        ? closeBtn.props.style({ pressed: false })
-        : closeBtn.props.style,
-    );
-    expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
-
-    // Full Dossier final clue displays ✦ FULL DOSSIER · +1 BONUS RELAY; earlier maxed clue displays live countdown
-    act(() => {
-      reader.props.onObservationChange({
-        phrase: 'fifth-clue-phrase',
-        evidenceCard: 'Fifth Clue',
-        note: 'Unlocks Full Dossier Signal Relay.',
-        kind: 'place',
-        isFragment: true,
-        toolMaxed: true,
-        allClueToolsFull: true,
-        isFullDossierBonus: true,
-        capForTool: 1,
-      });
-    });
-    expect(getAllText(tree)).toContain('✦ FULL DOSSIER · +1 BONUS RELAY');
-
-    // Pre-Scene-3 maxed clue shows truthful ALL 4 TOOLS ARMED framing (never premature countdown!)
-    act(() => {
-      reader.props.onObservationChange({
-        phrase: 'scene2-clue-phrase',
-        evidenceCard: 'Scene Two Clue',
-        note: 'All four base tools armed.',
-        kind: 'symbol',
-        isFragment: true,
-        toolMaxed: true,
-        allClueToolsFull: true,
-        isFullDossierBonus: false,
-        isFinalSceneOpen: false,
-        remainingForDossier: 1,
-        capForTool: 1,
-      });
-    });
-    expect(getAllText(tree)).toContain('ALL 4 ARMED · FULL DOSSIER');
-    expect(tree.root.findByProps({ testID: 'obs-scroll-hint' }).props.children).toBe('Scroll to read on');
-
-    // Final-scene maxed clue displays exact countdown
-    act(() => {
-      reader.props.onObservationChange({
-        phrase: 'sixth-clue-phrase',
-        evidenceCard: 'Sixth Clue',
-        note: 'All four tools charged.',
-        kind: 'symbol',
-        isFragment: true,
-        toolMaxed: true,
-        allClueToolsFull: true,
-        isFullDossierBonus: false,
-        isFinalSceneOpen: true,
-        remainingForDossier: 2,
-        capForTool: 1,
-      });
-    });
-    expect(getAllText(tree)).toContain('CLUE PINNED · 2 MORE FOR +1 BONUS RELAY');
-
-    // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
+    // Warm vellum paper card styling & flush bottom edges
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
     const cardStyle = StyleSheet.flatten(toastCard.props.style);
-    expect(cardStyle.borderBottomLeftRadius).toBe(0);
-    expect(cardStyle.borderBottomRightRadius).toBe(0);
+    expect(cardStyle.backgroundColor).toBe('#EFE4CE');
+    expect(cardStyle.borderTopLeftRadius).toBe(18);
+    expect(cardStyle.borderTopRightRadius).toBe(18);
 
-    // Top 20px dark scroll-fade mask mounts below sticky header/tool strip
+    // Top 20px dark scroll-fade mask mounts below minimal header
     const topFade = tree.root.findByProps({ testID: 'casefile-top-scroll-fade' });
     expect(StyleSheet.flatten(topFade.props.style).height).toBe(20);
 
@@ -1105,7 +871,7 @@ describe('CaseFileScreen', () => {
         isFragment: false,
       });
     });
-    expect(getAllText(tree)).toContain('DETECTIVE NOTE · OPTIONAL');
+    expect(getAllText(tree)).toContain('DETECTIVE NOTE');
 
     nowSpy.mockReturnValue(2200);
     act(() => {
@@ -1183,11 +949,8 @@ describe('CaseFileScreen', () => {
         },
       }),
     });
-    const recapCard = withPrior.tree.root.findByProps({ testID: 'noir-recap-card' });
-    const recapStyle = StyleSheet.flatten(recapCard.props.style);
-    expect(recapStyle.backgroundColor).toBe('#131622');
-    expect(recapStyle.borderLeftColor).toBe('#C9A25B');
-    expect(getAllText(withPrior.tree).join(' ')).toContain('Ray found cold wax');
+    // Recap accordion chrome is removed for pure graphic-novel pacing
+    expect(withPrior.tree.root.findAllByProps({ testID: 'noir-recap-card' })).toHaveLength(0);
 
     // Branch A keeps its own Civic Archive note on "compass mark" (Branch B cellar note NEVER leaks onto Branch A!)
     const reader = withPrior.tree.root.findByProps({ testID: 'branching-reader' });
@@ -1200,12 +963,20 @@ describe('CaseFileScreen', () => {
     act(() => withPrior.tree.unmount());
   });
 
-  test('renders branch-aware 1-tap DETECTIVE DEDUCTION (deductionSealed on 1C never mentions November 28th), awards +1 specialty tool, and persists deductionBonusTool', () => {
-    const deductionOpened = {
-      prompt: 'Three clues sit on Ray blotter including November 28th.',
+  test('renders 3-branch aware RAY DEDUCTION (1A Photographed / 1B Opened / 1C Sealed) without tool-picker clutter and persists deductionSolved', () => {
+    const deductionPhotographed = {
+      prompt: 'Silver ink refused his phone camera beside November 28th.',
       bonusTool: 'bridge',
       options: [
-        { id: 'right', label: 'Cold wax and November 28th timestamp', correct: true, reaction: 'Sharp call.' },
+        { id: 'photo_right', label: 'Camera-shy ink and November 28th stamp', correct: true, reaction: 'Sharp call.' },
+        { id: 'photo_wrong', label: 'Forger copied old affidavits', correct: false, reaction: 'Close.' },
+      ],
+    };
+    const deductionOpened = {
+      prompt: 'Double-exposed print and November 28th date sit across Ray blotter.',
+      bonusTool: 'bridge',
+      options: [
+        { id: 'right', label: 'Cold wax and November 28th date', correct: true, reaction: 'Sharp call.' },
         { id: 'wrong', label: 'Forger copied old affidavits', correct: false, reaction: 'Close.' },
       ],
     };
@@ -1218,7 +989,7 @@ describe('CaseFileScreen', () => {
       ],
     };
 
-    // 1C sealed branch selects deductionSealed and NEVER mentions November 28th!
+    // 1C sealed branch selects deductionSealed (ZERO November 28th, ZERO camera, ZERO mechanic tag!)
     const sealed = mountCaseFile({
       activeCase: makeCase({
         caseNumber: '001A',
@@ -1229,6 +1000,7 @@ describe('CaseFileScreen', () => {
           branchingNarrative: SAMPLE_BRANCHING,
           fragments: [],
           relations: [],
+          deductionPhotographed,
           deductionOpened,
           deductionSealed,
         },
@@ -1243,12 +1015,13 @@ describe('CaseFileScreen', () => {
       sealedReader.props.onComplete({ firstChoice: '1C', secondChoice: '1C-2C', path: '1C-2C', evidence: [] });
     });
     const sealedText = getAllText(sealed.tree).join(' ');
+    expect(sealedText).toContain("RAY'S DEDUCTION");
     expect(sealedText).toContain('frost-pressed border');
-    expect(sealedText).toContain('+1 BONUS TOOL FOR A SHARP READ');
     expect(sealedText).not.toContain('November 28th');
+    expect(sealedText).not.toContain('camera');
     act(() => sealed.tree.unmount());
 
-    // 1A opened branch selects deductionOpened, awards +1 BRIDGE, and persists deductionBonusTool
+    // 1B opened branch selects deductionOpened (ZERO camera leak!), persists deductionSolved, and omits CHOOSE YOUR EDGE clutter
     const { tree } = mountCaseFile({
       activeCase: makeCase({
         caseNumber: '001A',
@@ -1259,6 +1032,7 @@ describe('CaseFileScreen', () => {
           branchingNarrative: SAMPLE_BRANCHING,
           fragments: [],
           relations: [],
+          deductionPhotographed,
           deductionOpened,
           deductionSealed,
         },
@@ -1268,49 +1042,25 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Not visible before Choice 2 completes
     expect(tree.root.findAllByProps({ testID: 'deduce-the-lead-card' })).toHaveLength(0);
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
     act(() => {
-      reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2A', path: '1A-2A', evidence: [] });
+      reader.props.onFirstChoice('1B', 'bold');
+      reader.props.onComplete({ firstChoice: '1B', secondChoice: '1B-2A', path: '1B-2A', evidence: [] });
     });
 
     expect(tree.root.findByProps({ testID: 'deduce-the-lead-card' })).toBeTruthy();
+    expect(getAllText(tree).join(' ')).not.toContain('camera');
 
     act(() => {
       tree.root.findByProps({ testID: 'deduce-option-right' }).props.onPress();
     });
-    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 BRIDGE EARNED');
-    expect(tree.root.findByProps({ testID: 'tool-pill-bridge' }).props.accessibilityLabel).toBe('BRIDGE tool charged (1/2)');
+    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION');
+    expect(tree.root.findAllByProps({ testID: 'deduction-choose-edge' })).toHaveLength(0);
     expect(globalThis.__DEAD_LETTERS_CASE_PERKS__['001A']).toMatchObject({
       deductionSolved: true,
       deductionBonusTool: 'bridge',
-    });
-
-    // Interactive CHOOSE YOUR EDGE specialist picker renders ALL 4 tools (+1 BRIDGE / +1 CLEAR / +1 FREEZE / +1 PURGE, >=44px)
-    expect(tree.root.findByProps({ testID: 'deduction-choose-edge' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'deduction-edge-bridge' })).toBeTruthy();
-    const clearEdgeBtn = tree.root.findByProps({ testID: 'deduction-edge-clear' });
-    const freezeEdgeBtn = tree.root.findByProps({ testID: 'deduction-edge-freeze' });
-    expect(tree.root.findByProps({ testID: 'deduction-edge-purge' })).toBeTruthy();
-    const freezeEdgeStyle = StyleSheet.flatten(
-      typeof freezeEdgeBtn.props.style === 'function'
-        ? freezeEdgeBtn.props.style({ pressed: false })
-        : freezeEdgeBtn.props.style,
-    );
-    expect(freezeEdgeStyle.minHeight).toBeGreaterThanOrEqual(44);
-    act(() => {
-      freezeEdgeBtn.props.onPress();
-    });
-    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 FREEZE EARNED');
-    act(() => {
-      clearEdgeBtn.props.onPress();
-    });
-    expect(getAllText(tree).join(' ')).toContain('SHARP DEDUCTION · +1 CLEAR EARNED');
-    expect(globalThis.__DEAD_LETTERS_CASE_PERKS__['001A']).toMatchObject({
-      deductionSolved: true,
-      deductionBonusTool: 'clear',
     });
 
     act(() => tree.unmount());

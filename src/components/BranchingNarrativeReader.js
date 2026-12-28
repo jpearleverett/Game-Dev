@@ -763,13 +763,9 @@ const DecisionBlock = React.memo(function DecisionBlock({
   selectedKey,
   onSelect,
   normalizeOptionKey,
-  scenePinnedCount = 0,
-  uncollectedAboveCount = 0,
-  onJumpToUncollectedClue,
   decisionStage = 'first',
   caseNumber = '001A',
   reducedMotion = false,
-  currentTools = null,
 }) {
   const letters = ['A', 'B', 'C'];
   const [lockingKey, setLockingKey] = useState(null);
@@ -787,58 +783,25 @@ const DecisionBlock = React.memo(function DecisionBlock({
     return options.find((o) => normalizeOptionKey(o) === selectedKey) || null;
   }, [selectedKey, options, normalizeOptionKey]);
 
-  const computeEffectiveChoiceTag = useCallback((badge) => {
-    const mappedTool = CHOICE_TOOL_KEY_MAP[String(badge?.key || '').toLowerCase()];
-    if (!mappedTool || !currentTools) {
-      return { tag: badge.tag, appliedKey: badge.key };
-    }
-    const resolver = underMapGrid?.resolveChoiceToolReward;
-    if (typeof resolver === 'function') {
-      const res = resolver(currentTools, mappedTool, 3);
-      if (res && res.overflowed && res.previewLabel) {
-        const prefix = String(badge.tag || '').split('·')[0].trim();
-        const label = res.previewLabel.replace(/->/g, '→');
-        return {
-          tag: prefix ? `${prefix} · ${label}` : label,
-          appliedKey: res.bonusRelay ? 'methodical' : (res.appliedTool || badge.key),
-        };
-      }
-    } else if ((currentTools[mappedTool] || 0) >= 3) {
-      const order = ['bridge', 'clear', 'freeze', 'purge'];
-      const alt = order.find((t) => (currentTools[t] || 0) < 3);
-      const prefix = String(badge.tag || '').split('·')[0].trim();
-      const label = alt ? `3/3 FULL → +1 ${alt.toUpperCase()}` : '3/3 FULL → +1 RELAY';
-      return {
-        tag: prefix ? `${prefix} · ${label}` : label,
-        appliedKey: alt || 'methodical',
-      };
-    }
-    return { tag: badge.tag, appliedKey: badge.key };
-  }, [currentTools]);
-
   if (chosen) {
     const idx = Math.max(0, options.indexOf(chosen));
-    const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
-    const badge = resolveChoiceBadge(chosen, idx, decisionStage, caseNumber);
     return (
       <BeatFadeIn key={`chosen-${selectedKey}`} reducedMotion={reducedMotion}>
         <View style={styles.chosenWrap}>
-          <View style={[styles.chosenPill, { borderColor: `${accent}55` }]}>
-            <View style={[styles.chosenBadge, { backgroundColor: accent }]}>
+          <View style={styles.chosenPill}>
+            <View style={styles.chosenBadge}>
               <Text style={styles.chosenBadgeText}>{letters[idx] || '•'}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.chosenKicker}>YOU CHOSE · {badge.tag}</Text>
+              <Text style={styles.chosenKicker}>YOU CHOSE</Text>
               <Text style={styles.chosenLabel}>{chosen.label || chosen.title}</Text>
             </View>
-            <MaterialCommunityIcons name="check-circle" size={18} color={accent} />
+            <MaterialCommunityIcons name="check-circle" size={18} color="#E3B462" />
           </View>
         </View>
       </BeatFadeIn>
     );
   }
-
-  const showInsights = scenePinnedCount >= 2;
 
   return (
     <View style={styles.decisionWrap}>
@@ -847,28 +810,10 @@ const DecisionBlock = React.memo(function DecisionBlock({
         <Text style={styles.decisionKicker}>{kicker}</Text>
         <View style={styles.decisionRule} />
       </View>
-      {uncollectedAboveCount > 0 ? (
-        <Pressable
-          onPress={() => {
-            hapticLight();
-            onJumpToUncollectedClue?.(decisionStage);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Jump up to ${uncollectedAboveCount} uncollected clue${uncollectedAboveCount === 1 ? '' : 's'} above`}
-          style={({ pressed }) => [styles.uncollectedHintPill, pressed && { opacity: 0.72 }]}
-          testID="uncollected-clues-hint"
-        >
-          <Text style={styles.uncollectedHintText}>
-            ◆ {uncollectedAboveCount} uncollected clue{uncollectedAboveCount === 1 ? '' : 's'} above ↑
-          </Text>
-        </Pressable>
-      ) : null}
       {prompt ? <Text style={styles.decisionPrompt}>{prompt}</Text> : null}
       <View style={styles.decisionList}>
         {(options || []).map((option, idx) => {
-          const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
           const badge = resolveChoiceBadge(option, idx, decisionStage, caseNumber);
-          const effective = computeEffectiveChoiceTag(badge);
           const labelText = option.label || option.title || `Option ${letters[idx] || idx + 1}`;
           const optKey = option.key || String(idx);
           const isLocking = lockingKey === optKey;
@@ -880,43 +825,34 @@ const DecisionBlock = React.memo(function DecisionBlock({
                 if (lockingKey) return;
                 hapticMedium();
                 if (reducedMotion) {
-                  onSelect(option, idx, effective.appliedKey);
+                  onSelect(option, idx, badge.key);
                   return;
                 }
                 setLockingKey(optKey);
                 lockTimerRef.current = setTimeout(() => {
                   lockTimerRef.current = null;
                   setLockingKey(null);
-                  onSelect(option, idx, effective.appliedKey);
+                  onSelect(option, idx, badge.key);
                 }, 260);
               }}
               style={({ pressed }) => [
                 styles.choiceCard,
-                { borderLeftColor: accent },
                 pressed && styles.choiceCardPressed,
                 isLocking && styles.choiceCardLocking,
               ]}
               accessibilityRole="button"
               accessibilityLabel={`Choice ${letters[idx] || idx + 1}: ${labelText}`}
             >
-              <View style={[styles.choiceLetterBadge, { borderColor: `${accent}66`, backgroundColor: `${accent}18` }]}>
-                <Text style={[styles.choiceLetterText, { color: accent }]}>{letters[idx] || idx + 1}</Text>
+              <View style={styles.choiceLetterBadge}>
+                <Text style={styles.choiceLetterText}>{letters[idx] || idx + 1}</Text>
               </View>
               <View style={styles.choiceTextCol}>
-                <Text style={[styles.choiceApproachTag, { color: isLocking ? COLORS.amberLight : accent }]}>
-                  {effective.tag}
-                </Text>
                 <Text style={styles.choiceCardText}>{labelText}</Text>
-                {showInsights ? (
-                  <Text style={styles.choiceInsightText} testID={`choice-insight-${idx}`}>
-                    {badge.insight}
-                  </Text>
-                ) : null}
               </View>
               <MaterialCommunityIcons
                 name={isLocking ? 'check-circle-outline' : 'chevron-right'}
                 size={20}
-                color={isLocking ? COLORS.amberLight : COLORS.textMuted}
+                color={isLocking ? '#E3B462' : '#A89B87'}
               />
             </Pressable>
           );
@@ -975,44 +911,14 @@ export const ObservationToast = React.memo(function ObservationToast({
   const isUnderMapClue = Boolean(detail.isFragment);
   const isTheoryClue = Boolean(detail.isTheoryPart && isUnderMapClue);
   const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
-  const baseToolMeta = isUnderMapClue
-    ? (KIND_TOOL_BADGE[kindKey] || KIND_TOOL_BADGE.phenomenon)
-    : null;
-  const overflowMeta = isUnderMapClue && !isTheoryClue && detail.overflowTool
-    ? (TOOL_ID_BADGE[String(detail.overflowTool).toLowerCase()] || null)
-    : null;
-  const displayMeta = overflowMeta || baseToolMeta;
-  const accent = isTheoryClue
-    ? COLORS.amberLight
-    : isUnderMapClue
-      ? displayMeta.color
-      : '#CBD5E1';
-  const dossierMeta = isUnderMapClue && !isTheoryClue && detail.fullDossierBonusTool
-    ? (TOOL_ID_BADGE[String(detail.fullDossierBonusTool).toLowerCase()] || null)
-    : null;
-  const remainingForDossier = Number.isFinite(Number(detail.remainingForDossier)) && Number(detail.remainingForDossier) > 0
-    ? Number(detail.remainingForDossier)
-    : 0;
-  const showFinalCountdown = Boolean(detail.isFinalSceneOpen !== false && remainingForDossier > 0);
-  const toolPillLabel = !isUnderMapClue
-    ? 'DETECTIVE NOTE · OPTIONAL'
+  const kickerLabel = !isUnderMapClue
+    ? 'DETECTIVE NOTE'
     : isTheoryClue
-      ? 'THEORY EVIDENCE PINNED'
-      : detail.isFullDossierBonus
-        ? '✦ FULL DOSSIER · +1 BONUS RELAY'
-        : dossierMeta
-          ? `✦ FULL DOSSIER · +1 ${dossierMeta.tool}`
-          : overflowMeta
-            ? `${kindKey.toUpperCase()} · ${baseToolMeta.tool} FULL → +1 ${overflowMeta.tool}`
-            : (detail.allClueToolsFull || detail.toolMaxed)
-              ? (showFinalCountdown
-                ? `CLUE PINNED · ${remainingForDossier} MORE FOR +1 BONUS RELAY`
-                : 'ALL 4 ARMED · FULL DOSSIER')
-              : baseToolMeta.badgeText;
+      ? 'THEORY CLUE NOTED'
+      : 'CLUE NOTED';
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
-  // Slim non-blocking whisper card for BOTH clues and optional detective notes
-  // (compact padding, 44x44 close icon, uncut lore, auto-dismissing on scroll or next tap)
+  // Tactile warm vellum marginalia card — zero game-mechanic jargon or tool badge clutter!
   return (
     <Animated.View
       pointerEvents="box-none"
@@ -1030,73 +936,44 @@ export const ObservationToast = React.memo(function ObservationToast({
         testID="clue-observation-toast"
         accessibilityRole="alert"
         style={[
-          styles.obsCard,
-          styles.obsWhisperCard,
-          { paddingBottom: Math.max(bottomOffset, 10) },
-          isUnderMapClue
-            ? { borderColor: `${accent}55` }
-            : styles.obsCardNote,
+          styles.obsVellumCard,
+          { paddingBottom: Math.max(bottomOffset, 14) },
         ]}
       >
-        {isUnderMapClue ? (
-          <View style={[styles.obsTopRule, { backgroundColor: accent }]} />
-        ) : null}
+        <View style={styles.obsVellumTopRule} />
 
         <View style={styles.obsWhisperTopRow}>
-          <View
-            style={[
-              styles.obsToolPill,
-              isUnderMapClue
-                ? { backgroundColor: `${accent}1C`, borderColor: `${accent}55` }
-                : styles.obsNotePill,
-            ]}
-          >
-            <MaterialCommunityIcons
-              name={isUnderMapClue ? (dossierMeta || displayMeta).icon : 'note-text-outline'}
-              size={13}
-              color={accent}
+          <View style={styles.obsVellumKickerRow}>
+            <View
+              style={[
+                styles.obsWaxPinDot,
+                !isUnderMapClue && styles.obsWaxPinDotMuted,
+              ]}
             />
-            <Text style={[styles.obsKicker, { color: accent }]} numberOfLines={1}>
-              {toolPillLabel}
+            <Text style={styles.obsVellumKicker} numberOfLines={1}>
+              {kickerLabel}
             </Text>
           </View>
 
           <Pressable
             onPress={onDismiss}
-            style={({ pressed }) => [styles.obsWhisperCloseBtn, pressed && { opacity: 0.72 }]}
+            style={({ pressed }) => [styles.obsVellumCloseBtn, pressed && { opacity: 0.65 }]}
             accessibilityRole="button"
             accessibilityLabel="Close clue note"
           >
-            <MaterialCommunityIcons name="close" size={18} color={COLORS.offWhite} />
+            <MaterialCommunityIcons name="close" size={18} color="#2E1E12" />
           </Pressable>
         </View>
 
         {displayTitle ? (
-          <View style={styles.obsHeadingRow}>
-            <Text style={styles.obsTitle} numberOfLines={1}>{displayTitle}</Text>
-            {isUnderMapClue && detail.phrase ? (
-              <Text style={[styles.obsPhrase, { color: accent }]} numberOfLines={1}>
-                “{detail.phrase}”
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-
-        {detail.isFirstPinnedClue && isUnderMapClue && !isTheoryClue && displayMeta?.toolId && FIRST_PIN_EFFECT_SUBTITLE[displayMeta.toolId] ? (
-          <Text testID="obs-first-pin-effect" style={[styles.obsFirstPinEffect, { color: accent }]}>
-            {FIRST_PIN_EFFECT_SUBTITLE[displayMeta.toolId]}
-          </Text>
+          <Text style={styles.obsVellumTitle} numberOfLines={2}>{displayTitle}</Text>
         ) : null}
 
         {detail.note ? (
-          <Text style={styles.obsWhisperNote}>
+          <Text style={styles.obsVellumNote}>
             {detail.note}
           </Text>
         ) : null}
-
-        <Text testID="obs-scroll-hint" style={styles.obsScrollHint}>
-          Scroll to read on
-        </Text>
       </View>
     </Animated.View>
   );
@@ -2046,34 +1923,11 @@ export default function BranchingNarrativeReader({
         isInking={false}
         reducedMotion={reducedMotion}
         fullBleed
-        showInspectHint
+        showInspectHint={false}
         aspectRatio={4 / 3}
         onPress={() => openPanelLightbox(openingPanel, `${chapterIssueTag} · SCENE I`, openingSmartArt)}
         accessibilityLabel={`Inspect ${chapterIssueTag} opening illustration`}
       />
-
-      {/* Fixed-height 26px discovery counter slot reserved from t=0 -> ZERO 27px prose shift on Clue #1! */}
-      {anomalyProgress.total > 0 ? (
-        <View style={styles.cueStrip} testID="reader-clue-cue-strip">
-          <Text
-            style={[
-              styles.cueText,
-              anomalyProgress.found >= anomalyProgress.total && styles.cueTextDone,
-              !showCueStrip && styles.cueTextSubtle,
-            ]}
-          >
-            {anomalyProgress.found === 0
-              ? (hideInitialCueStrip
-                ? `◆ 0 of ${anomalyProgress.total} clues pinned`
-                : isTheoryPart
-                  ? '◆ Tap colored phrases to pin theory evidence.'
-                  : '◆ Tap colored clues to arm tools')
-              : anomalyProgress.found >= anomalyProgress.total
-                ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
-                : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
-          </Text>
-        </View>
-      ) : null}
 
       <View
         onLayout={(e) => {
@@ -2092,19 +1946,10 @@ export default function BranchingNarrativeReader({
           colorBlindMode={colorBlindMode}
           highContrast={highContrast}
           onParagraphLayout={handleOpeningParaLayout}
-          afterParagraphIndex={0}
-          afterParagraphElement={
-            showScene1MicroMap ? (
-              <SealMicroMap
-                reducedMotion={reducedMotion}
-                onComplete={onSealMicroMapComplete}
-              />
-            ) : null
-          }
         />
       </View>
 
-      {/* CHOICE 1: District Edge (or Theory Approach on Part C) */}
+      {/* CHOICE 1 */}
       {branchingNarrative.firstChoice?.options?.length ? (
         <View
           onLayout={(e) => {
@@ -2122,13 +1967,9 @@ export default function BranchingNarrativeReader({
             selectedKey={firstChoiceMade}
             onSelect={handleFirstChoice}
             normalizeOptionKey={normalizeFirstKey}
-            scenePinnedCount={anomalyProgress.openingFound}
-            uncollectedAboveCount={Math.max(0, (anomalyProgress.openingTotal || 0) - (anomalyProgress.openingFound || 0))}
-            onJumpToUncollectedClue={handleJumpToUncollected}
             decisionStage="first"
             caseNumber={caseNumber}
             reducedMotion={reducedMotion}
-            currentTools={currentTools}
           />
         </View>
       ) : null}
@@ -2166,7 +2007,7 @@ export default function BranchingNarrativeReader({
               isInking={false}
               reducedMotion={reducedMotion}
               fullBleed
-              showInspectHint
+              showInspectHint={false}
               aspectRatio={4 / 3}
               onPress={() => openPanelLightbox(middlePanel, `${chapterIssueTag} · SCENE II`, middleSmartArt)}
               accessibilityLabel={`Inspect ${chapterIssueTag} scene two illustration`}
@@ -2179,23 +2020,12 @@ export default function BranchingNarrativeReader({
               colorBlindMode={colorBlindMode}
               highContrast={highContrast}
               onParagraphLayout={handleMiddleParaLayout}
-              afterParagraphIndex={0}
-              afterParagraphElement={
-                fieldInterceptPuzzle ? (
-                  <SealMicroMap
-                    interceptPuzzle={fieldInterceptPuzzle}
-                    initialSolved={fieldInterceptSolved}
-                    reducedMotion={reducedMotion}
-                    onComplete={onFieldInterceptComplete}
-                  />
-                ) : null
-              }
             />
           </BeatFadeIn>
         </View>
       ) : null}
 
-      {/* CHOICE 2: Tactical Prep (or Theory Approach on Part C) */}
+      {/* CHOICE 2 */}
       {currentMiddleSegment && currentSecondChoice?.options?.length ? (
         <View
           onLayout={(e) => {
@@ -2213,13 +2043,9 @@ export default function BranchingNarrativeReader({
             selectedKey={secondChoiceMade}
             onSelect={handleSecondChoice}
             normalizeOptionKey={normalizeSecondKey}
-            scenePinnedCount={anomalyProgress.found}
-            uncollectedAboveCount={Math.max(0, (anomalyProgress.total || 0) - (anomalyProgress.found || 0))}
-            onJumpToUncollectedClue={handleJumpToUncollected}
             decisionStage="second"
             caseNumber={caseNumber}
             reducedMotion={reducedMotion}
-            currentTools={currentTools}
           />
         </View>
       ) : null}
@@ -2258,7 +2084,7 @@ export default function BranchingNarrativeReader({
                 isInking={false}
                 reducedMotion={reducedMotion}
                 fullBleed
-                showInspectHint
+                showInspectHint={false}
                 aspectRatio={4 / 3}
                 onPress={() => openPanelLightbox(endingPanel, `${chapterIssueTag} · SCENE III`, endingSmartArt)}
                 accessibilityLabel={`Inspect ${chapterIssueTag} closing illustration`}
@@ -2272,24 +2098,6 @@ export default function BranchingNarrativeReader({
                 highContrast={highContrast}
                 onParagraphLayout={handleEndingParaLayout}
               />
-              {anomalyProgress.total > anomalyProgress.found ? (
-                <View style={styles.scene3UncollectedWrap}>
-                  <Pressable
-                    onPress={() => {
-                      hapticLight();
-                      handleJumpToUncollected('ending');
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Jump up to ${anomalyProgress.total - anomalyProgress.found} uncollected clue${anomalyProgress.total - anomalyProgress.found === 1 ? '' : 's'} above`}
-                    style={({ pressed }) => [styles.uncollectedHintPill, pressed && { opacity: 0.72 }]}
-                    testID="uncollected-clues-hint-scene3"
-                  >
-                    <Text style={styles.uncollectedHintText}>
-                      ◆ {anomalyProgress.total - anomalyProgress.found} uncollected clue{anomalyProgress.total - anomalyProgress.found === 1 ? '' : 's'} above ↑
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
             </BeatFadeIn>
           </View>
         ) : (
@@ -2441,27 +2249,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   proseWrap: {
-    paddingHorizontal: 22,
-    paddingTop: 14,
-    paddingBottom: 18,
-    gap: 13,
+    paddingHorizontal: 24,
+    paddingTop: 18,
+    paddingBottom: 22,
+    gap: 15,
   },
   proseParagraph: {
     fontFamily: FONTS.primary,
-    fontSize: 17,
-    lineHeight: 36,
-    color: '#EFE6D8',
+    fontSize: 17.5,
+    lineHeight: 33,
+    color: '#F6ECDB',
   },
   proseParagraphHighContrast: {
     color: '#FFFFFF',
-    fontSize: 18,
-    lineHeight: 38,
+    fontSize: 18.5,
+    lineHeight: 36,
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 22,
-    lineHeight: 34,
-    color: COLORS.amberLight,
+    fontSize: 23,
+    lineHeight: 33,
+    color: '#E3B462',
   },
   inlinePhrase: {
     fontWeight: '600',
@@ -2483,153 +2291,133 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   decisionWrap: {
-    paddingHorizontal: 20,
-    paddingTop: 4,
-    paddingBottom: 22,
+    paddingHorizontal: 24,
+    paddingTop: 6,
+    paddingBottom: 24,
   },
   decisionRuleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   decisionRule: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(245, 230, 205, 0.14)',
+    backgroundColor: 'rgba(227, 180, 98, 0.22)',
   },
   decisionKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
+    fontSize: 10,
     letterSpacing: 2.4,
-    color: COLORS.amberLight,
-  },
-  uncollectedHintPill: {
-    alignSelf: 'center',
-    minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: 'rgba(212, 168, 87, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.34)',
-    marginBottom: 10,
-  },
-  uncollectedHintText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 0.45,
-    color: COLORS.amberLight,
+    color: '#E3B462',
   },
   decisionPrompt: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 20.5,
-    lineHeight: 26,
-    color: COLORS.offWhite,
+    fontSize: 21,
+    lineHeight: 27,
+    color: '#F6ECDB',
     textAlign: 'center',
-    marginBottom: 14,
+    marginBottom: 16,
   },
   decisionList: {
-    gap: 9,
+    gap: 11,
   },
   choiceCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 56,
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: '#181411',
+    gap: 14,
+    minHeight: 60,
+    paddingVertical: 15,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: '#1E1914',
     borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.12)',
-    borderLeftWidth: 4,
+    borderColor: 'rgba(241, 197, 114, 0.16)',
+    borderTopColor: 'rgba(245, 230, 205, 0.22)',
+    borderLeftWidth: 3.5,
+    borderLeftColor: '#E3B462',
+    shadowColor: '#000000',
+    shadowOpacity: 0.42,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
   },
   choiceCardPressed: {
-    backgroundColor: '#221C17',
-    transform: [{ scale: 0.99 }],
+    backgroundColor: '#272019',
+    transform: [{ translateY: 1 }],
   },
   choiceCardLocking: {
-    backgroundColor: 'rgba(241, 197, 114, 0.22)',
-    borderColor: COLORS.amberLight,
-    borderLeftColor: COLORS.amberLight,
-    transform: [{ scale: 0.985 }],
+    backgroundColor: 'rgba(227, 180, 98, 0.20)',
+    borderColor: '#E3B462',
+    borderLeftColor: '#E3B462',
+    transform: [{ scale: 0.99 }],
   },
   choiceLetterBadge: {
     width: 30,
     height: 30,
-    borderRadius: 8,
+    borderRadius: 15,
+    backgroundColor: '#14100C',
     borderWidth: 1,
+    borderColor: 'rgba(227, 180, 98, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   choiceLetterText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 13,
+    fontSize: 12.5,
+    color: '#E3B462',
   },
   choiceTextCol: {
     flex: 1,
     gap: 2,
   },
-  choiceApproachTag: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 1.5,
-    opacity: 0.9,
-  },
   choiceCardText: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 15,
-    lineHeight: 21,
-    color: COLORS.offWhite,
-  },
-  choiceInsightText: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 0.25,
-    color: COLORS.amberLight,
-    marginTop: 3,
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 16,
+    lineHeight: 22,
+    color: '#F6ECDB',
   },
   chosenWrap: {
-    paddingHorizontal: 20,
-    paddingBottom: 14,
+    paddingHorizontal: 24,
+    paddingBottom: 16,
   },
   chosenPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: '#191410',
     borderWidth: 1,
+    borderColor: 'rgba(227, 180, 98, 0.26)',
+    borderTopColor: 'rgba(245, 230, 205, 0.16)',
   },
   chosenBadge: {
     width: 26,
     height: 26,
-    borderRadius: 7,
+    borderRadius: 13,
+    backgroundColor: '#E3B462',
     alignItems: 'center',
     justifyContent: 'center',
   },
   chosenBadgeText: {
     fontFamily: FONTS.monoBold,
     fontSize: 12,
-    color: '#120D0A',
+    color: '#140F0A',
   },
   chosenKicker: {
-    fontFamily: FONTS.mono,
+    fontFamily: FONTS.monoBold,
     fontSize: 9.5,
     letterSpacing: 1.8,
-    color: COLORS.textMuted,
+    color: '#E3B462',
   },
   chosenLabel: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 14,
-    color: COLORS.offWhite,
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 14.5,
+    color: '#F6ECDB',
     marginTop: 1,
   },
   loadingCard: {
@@ -2683,6 +2471,74 @@ const styles = StyleSheet.create({
   },
   obsDockFixed: {
     position: 'fixed',
+  },
+  obsVellumCard: {
+    width: '100%',
+    maxWidth: 540,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 18,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    backgroundColor: '#EFE4CE',
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: 'rgba(155, 118, 62, 0.48)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.65,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: -8 },
+    elevation: 22,
+    gap: 6,
+    overflow: 'hidden',
+  },
+  obsVellumTopRule: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: '#A62B2B',
+  },
+  obsVellumKickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  obsWaxPinDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#A62B2B',
+  },
+  obsWaxPinDotMuted: {
+    backgroundColor: '#8A6A3B',
+  },
+  obsVellumKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.8,
+    color: '#7A2323',
+  },
+  obsVellumCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(46, 30, 18, 0.08)',
+  },
+  obsVellumTitle: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 17.5,
+    lineHeight: 23,
+    color: '#1F140C',
+  },
+  obsVellumNote: {
+    fontFamily: FONTS.primary,
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#3D2B1F',
   },
   obsCard: {
     width: '100%',

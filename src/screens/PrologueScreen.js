@@ -8,6 +8,8 @@ import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING } from '../constants/layout';
+import { useAudioOptional } from '../context/AudioContext';
+import { triggerLight } from '../utils/haptics';
 
 const LINES = [
   "You've read this before.",
@@ -18,10 +20,17 @@ const LINES = [
 
 export default function PrologueScreen({ onBegin, reducedMotion = false }) {
   const insets = useSafeAreaInsets();
+  const audio = useAudioOptional?.();
   const [revealedAll, setRevealedAll] = useState(Boolean(reducedMotion));
   const fadeAnims = useRef(LINES.map(() => new Animated.Value(reducedMotion ? 1 : 0))).current;
   const ctaAnim = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const animRef = useRef(null);
+
+  const handleBeginPress = useCallback(() => {
+    audio?.playPageFlip?.();
+    triggerLight();
+    onBegin?.();
+  }, [audio, onBegin]);
 
   const revealAll = useCallback(() => {
     animRef.current?.stop?.();
@@ -126,27 +135,24 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
       {/* Direct action straight into Issue 01 */}
       <Animated.View style={[styles.footer, { paddingBottom: bottomPad, opacity: ctaAnim }]}>
         <Pressable
-          onPress={onBegin}
+          onPress={handleBeginPress}
           accessibilityRole="button"
           accessibilityLabel="Begin Investigation"
           style={({ pressed }) => [styles.brassCtaWrap, pressed && styles.brassCtaPressed]}
         >
           {({ pressed }) => (
             <LinearGradient
-              colors={pressed ? ['#C49849', '#A87D32'] : ['#E3B96A', '#D4A857', '#BA8D3C']}
+              colors={pressed ? ['#C99743', '#A37228'] : ['#E3B462', '#D29E47', '#B88433']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.brassCtaGrad}
             >
               <View style={styles.brassCtaGloss} pointerEvents="none" />
               <Text style={styles.brassCtaText} numberOfLines={1}>BEGIN INVESTIGATION</Text>
-              <MaterialCommunityIcons name="arrow-right" size={19} color="#12101A" />
+              <MaterialCommunityIcons name="arrow-right" size={19} color="#140F0A" />
             </LinearGradient>
           )}
         </Pressable>
-        <Text testID="prologue-genre-whisper" style={styles.genreWhisper}>
-          PIN CLUES IN PROSE · WALL OFF RIVAL INK ON THE GRID
-        </Text>
       </Animated.View>
     </View>
   );
@@ -155,7 +161,7 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0C0A09',
+    backgroundColor: '#100D0A',
   },
   topTapArea: {
     flex: 1,
@@ -178,7 +184,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 11,
     letterSpacing: 3.2,
-    color: COLORS.underCyan,
+    color: '#E3B462',
     textShadowColor: 'rgba(0, 0, 0, 0.85)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
@@ -196,7 +202,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.mono,
     fontSize: 10.5,
     letterSpacing: 2,
-    color: COLORS.amberLight,
+    color: '#D2C8B9',
     marginBottom: 6,
     opacity: 0.9,
   },
@@ -204,10 +210,10 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.secondary,
     fontSize: 21,
     lineHeight: 30,
-    color: COLORS.offWhite,
+    color: '#F6ECDB',
   },
   lineAccent: {
-    color: COLORS.amberLight,
+    color: '#E3B462',
     fontFamily: FONTS.secondaryBold,
   },
   footer: {
@@ -221,12 +227,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#D4A857',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 232, 184, 0.45)',
-    shadowColor: 'rgba(212, 168, 87, 0.4)',
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
+    borderColor: 'rgba(255, 236, 194, 0.45)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.55,
+    shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    elevation: 8,
   },
   brassCtaPressed: {
     transform: [{ translateY: 1 }],
@@ -246,21 +252,13 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 10,
-    backgroundColor: 'rgba(255, 245, 224, 0.22)',
+    height: 11,
+    backgroundColor: 'rgba(255, 245, 224, 0.24)',
   },
   brassCtaText: {
     fontFamily: FONTS.primaryBold,
     fontSize: 15,
-    letterSpacing: 1.1,
-    color: '#12101A',
-  },
-  genreWhisper: {
-    fontFamily: FONTS.mono,
-    fontSize: 9.5,
-    letterSpacing: 1.1,
-    color: 'rgba(241, 197, 114, 0.72)',
-    textAlign: 'center',
-    marginTop: 10,
+    letterSpacing: 1.2,
+    color: '#140F0A',
   },
 });

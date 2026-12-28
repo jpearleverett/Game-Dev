@@ -658,26 +658,12 @@ export default function CaseFileScreen({
   }, [activeCaseKeyForScroll, storyCampaign?.startedAt]);
 
   useEffect(() => {
-    if (typeof AchievementToastModule?.setAchievementToastPlacement === 'function') {
-      AchievementToastModule.setAchievementToastPlacement({
-        topOffset: 12,
-        leftInset: 86,
-        rightInset: 124,
-        horizontalInset: 104,
-      });
-    } else if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
-      AchievementToastModule.setAchievementToastTopOffset(12);
+    if (typeof AchievementToastModule?.setAchievementToastSuppressed === 'function') {
+      AchievementToastModule.setAchievementToastSuppressed(true);
     }
     return () => {
-      if (typeof AchievementToastModule?.setAchievementToastPlacement === 'function') {
-        AchievementToastModule.setAchievementToastPlacement({
-          topOffset: 58,
-          leftInset: null,
-          rightInset: null,
-          horizontalInset: 16,
-        });
-      } else if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
-        AchievementToastModule.setAchievementToastTopOffset(58);
+      if (typeof AchievementToastModule?.setAchievementToastSuppressed === 'function') {
+        AchievementToastModule.setAchievementToastSuppressed(false);
       }
     };
   }, []);
@@ -1915,10 +1901,12 @@ export default function CaseFileScreen({
       || branchingProgress?.secondChoice
       || existingBranchingChoice?.secondChoice
       || null;
-    const isSealedBranch = String(rf || '').trim().toUpperCase() === '1C';
-    const branchAuthored = isSealedBranch
+    const normRf = String(rf || '').trim().toUpperCase();
+    const branchAuthored = normRf === '1C'
       ? (storyMeta?.deductionSealed || activeCase?.deductionSealed || null)
-      : (storyMeta?.deductionOpened || activeCase?.deductionOpened || null);
+      : normRf === '1A'
+        ? (storyMeta?.deductionPhotographed || activeCase?.deductionPhotographed || storyMeta?.deductionOpened || activeCase?.deductionOpened || null)
+        : (storyMeta?.deductionOpened || activeCase?.deductionOpened || null);
     const authored = branchAuthored || storyMeta?.deduction || activeCase?.deduction || null;
     if (authored && authored.prompt && Array.isArray(authored.options) && authored.options.length >= 2) {
       return {
@@ -1939,9 +1927,11 @@ export default function CaseFileScreen({
   }, [
     isStoryMode,
     hasBranchingNarrative,
+    storyMeta?.deductionPhotographed,
     storyMeta?.deductionOpened,
     storyMeta?.deductionSealed,
     storyMeta?.deduction,
+    activeCase?.deductionPhotographed,
     activeCase?.deductionOpened,
     activeCase?.deductionSealed,
     activeCase?.deduction,
@@ -2842,9 +2832,16 @@ export default function CaseFileScreen({
 
   const dailyBoostedToolId = dailyBonus > 0 ? (toolDetails.dailyBonusGrantedTool || 'purge') : null;
 
+  const cleanCaseLabel = useMemo(() => {
+    const chNum = String(chapter || 1).padStart(3, '0');
+    return isStoryMode ? `CASE ${chNum}` : (caseDisplayCode || 'CASE FILE');
+  }, [chapter, isStoryMode, caseDisplayCode]);
+  const clueDotTotal = Math.min(Math.max(anomalyProgress.total || 0, 0), 6);
+  const clueDotFilled = Math.min(anomalyProgress.found || 0, clueDotTotal);
+
   return (
     <View style={styles.root}>
-      {/* Dynamically measured sticky reading header + dock -> exact scroll clearance (headerHeight + 14) */}
+      {/* Ultra-minimal 46px warm walnut reading header — ZERO wireframe boxes or tool chrome! */}
       <View
         onLayout={(e) => {
           const h = e?.nativeEvent?.layout?.height;
@@ -2852,335 +2849,40 @@ export default function CaseFileScreen({
             headerHeightRef.current = h;
           }
         }}
+        style={[styles.topBar, { paddingTop: topInset + 6 }]}
       >
-        <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
-          <Pressable
-            onPress={onBack}
-            style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.7 }]}
-            accessibilityRole="button"
-            accessibilityLabel={isStoryMode ? "Desk" : "Back"}
-          >
-            <MaterialCommunityIcons name="chevron-left" size={20} color={COLORS.offWhite} />
-            <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
-          </Pressable>
+        <Pressable
+          onPress={onBack}
+          style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.65 }]}
+          accessibilityRole="button"
+          accessibilityLabel={isStoryMode ? "Desk" : "Back"}
+        >
+          <MaterialCommunityIcons name="chevron-left" size={19} color="#D2C8B9" />
+          <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
+        </Pressable>
 
-          <Text style={styles.topIssueLabel} numberOfLines={1}>{caseDisplayCode}</Text>
+        <Text style={styles.topIssueLabel} numberOfLines={1}>{cleanCaseLabel}</Text>
 
-          <View style={styles.topRightGroup}>
-            {anomalyProgress.total > 0 ? (
-              <View
-                style={[
-                  styles.clueCounterPill,
-                  anomalyProgress.found >= anomalyProgress.total && styles.clueCounterPillDone,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.clueCounterText,
-                    anomalyProgress.found >= anomalyProgress.total && styles.clueCounterTextDone,
-                  ]}
-                >
-                  ◆ {anomalyProgress.found}/{anomalyProgress.total}
-                </Text>
-              </View>
-            ) : null}
-            {isStoryMode && hasBranchingNarrative && !isCaseSolved ? (
-              <Pressable
-                testID="casefile-help-btn"
-                onPress={() => {
-                  triggerSelection();
-                  setActiveObservation(null);
-                  setActiveToolTipId(null);
-                  setCaseHelpOpen(true);
-                }}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                style={({ pressed }) => [styles.caseHelpBtn, pressed && { opacity: 0.72 }]}
-                accessibilityRole="button"
-                accessibilityLabel="Tactical Legend"
-              >
-                <Text style={styles.caseHelpBtnText}>?</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Solid-scrim sticky dock beneath header: clean 36px S03 Investigation Ribbon -> 4-Tool Dock (compacting to 34px on deep scroll) */}
-        {showUnderMapStrip ? (
+        {clueDotTotal > 0 ? (
           <View
-            style={[
-              styles.underMapStrip,
-              showToolPills && isCompactHeader && !activeToolTipId && styles.underMapStripCompact,
-            ]}
-            testID="undermap-ready-strip"
+            style={styles.clueDotsRow}
+            testID="clue-progress-dots"
+            accessibilityLabel={`${anomalyProgress.found} of ${anomalyProgress.total} clues noted`}
           >
-            {showS03InvestigationStrip ? (
-              <View style={styles.s03RibbonRow} testID="s03-investigation-strip">
-                <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
-                  {anomalyProgress.found === 0
-                    ? `INVESTIGATE THE SCENE · TAP UNDERLINED CLUES (0/${Math.max(anomalyProgress.total || 0, 4)})`
-                    : `INVESTIGATE · ${anomalyProgress.found}/${Math.max(anomalyProgress.total || 0, 4)} CLUES PINNED`}
-                </Text>
-                {anomalyProgress.found > 0 ? (
-                  <View style={styles.s03InlineDotsRow} testID="s03-inline-clue-dots">
-                    {[
-                      { key: 'symbol', toolId: 'bridge', color: TOOL_META.bridge.color },
-                      { key: 'place', toolId: 'clear', color: TOOL_META.clear.color },
-                      { key: 'person', toolId: 'freeze', color: TOOL_META.freeze.color },
-                      { key: 'phenomenon', toolId: 'purge', color: TOOL_META.purge.color },
-                    ].map((slot) => {
-                      const lit = (previewLoadout[slot.toolId] || 0) > 0;
-                      return (
-                        <View
-                          key={slot.key}
-                          testID={`s03-clue-dot-${slot.key}`}
-                          style={[
-                            styles.s03ClueDot,
-                            {
-                              backgroundColor: slot.color,
-                              opacity: lit ? 1 : 0.25,
-                              borderWidth: lit ? 1 : 0,
-                              borderColor: '#FFFFFF',
-                            },
-                          ]}
-                        />
-                      );
-                    })}
-                  </View>
-                ) : null}
-              </View>
-            ) : showToolPills && isCompactHeader && !activeToolTipId ? (
-              <View style={styles.compactToolRow} testID="compact-tool-strip">
-                {TOOL_IDS.map((toolId) => {
-                  const meta = TOOL_META[toolId];
-                  const count = previewLoadout[toolId] || 0;
-                  const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
-                  const active = count > 0;
-                  return (
-                    <Pressable
-                      key={toolId}
-                      testID={`tool-pill-${toolId}`}
-                      onPress={() => handleToggleToolTip(toolId)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}`}
-                      style={({ pressed }) => [
-                        styles.compactToolChip,
-                        { borderColor: active ? `${meta.color}77` : `${meta.color}28` },
-                        active && { backgroundColor: `${meta.color}1C` },
-                        !active && { opacity: 0.72 },
-                        pressed && { opacity: 0.78 },
-                      ]}
-                    >
-                      <MaterialCommunityIcons name={meta.icon} size={12} color={meta.color} />
-                      <Text style={[styles.compactToolLabel, active && { color: meta.color }]} numberOfLines={1}>
-                        {meta.label.slice(0, 3)} {count}/{cap}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : showToolPills ? (
-              <View style={styles.underMapStripRow}>
-                <View style={styles.underMapToolRow}>
-                  {TOOL_IDS.map((toolId) => {
-                    const meta = TOOL_META[toolId];
-                    const count = previewLoadout[toolId] || 0;
-                    const cap = toolDetails.toolCaps?.[toolId] || STORY_TOOL_CLUE_CAP;
-                    const active = count > 0;
-                    const selected = activeToolTipId === toolId;
-                    const hasDailyBoost = dailyBoostedToolId === toolId;
-                    const pulseScale = pillPulseAnimsRef.current[toolId];
-                    return (
-                      <Animated.View
-                        key={toolId}
-                        style={[
-                          styles.underMapToolAnimWrap,
-                          pulseScale && { transform: [{ scale: pulseScale }] },
-                        ]}
-                      >
-                        <Pressable
-                          testID={`tool-pill-${toolId}`}
-                          onPress={() => handleToggleToolTip(toolId)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${meta.label} tool ${active ? `charged (${count}/${cap})` : `uncharged (0/${cap})`}${hasDailyBoost ? ' including +1 Daily Drift bonus' : ''}`}
-                          accessibilityState={{ selected }}
-                          style={({ pressed }) => [
-                            styles.underMapToolChip,
-                            { borderColor: active ? `${meta.color}77` : `${meta.color}30` },
-                            !active && { opacity: 0.78 },
-                            active && {
-                              backgroundColor: `${meta.color}1E`,
-                            },
-                            selected && {
-                              opacity: 1,
-                              borderColor: meta.color,
-                              backgroundColor: `${meta.color}2E`,
-                            },
-                            pressed && { opacity: 0.78 },
-                          ]}
-                        >
-                          <View style={styles.underMapToolTopRow}>
-                            <View
-                              style={[
-                                styles.underMapToolDot,
-                                { backgroundColor: meta.color, opacity: active ? 1 : 0.7 },
-                              ]}
-                            />
-                            <MaterialCommunityIcons
-                              name={meta.icon}
-                              size={13}
-                              color={meta.color}
-                              style={!active && styles.underMapToolIconDim}
-                            />
-                            <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
-                              <Text
-                                style={[
-                                  styles.underMapToolCount,
-                                  active ? { color: meta.color } : styles.underMapToolCountDim,
-                                ]}
-                              >
-                                {count}
-                              </Text>
-                              <Text style={styles.underMapToolCap}>/{cap}</Text>
-                            </Text>
-                          </View>
-                          <Text
-                            style={[
-                              styles.underMapToolLabel,
-                              active && { color: meta.color },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {hasDailyBoost ? `${meta.label} +1D` : meta.label}
-                          </Text>
-                          <Text
-                            testID={`tool-pill-cat-${toolId}`}
-                            style={styles.underMapToolCat}
-                            numberOfLines={1}
-                          >
-                            {TOOL_CATEGORY_SHORT[toolId]}
-                          </Text>
-                        </Pressable>
-                      </Animated.View>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
-
-            {/* Status caption / banked-perks slot beneath expanded 48px tool pills (hidden when compacted to 34px) */}
-            {showToolPills && (!isCompactHeader || activeToolTipId) ? (
-              <View style={styles.underMapStatusRowFixed}>
-                {(isFullDossierFound || toolDetails.fullDossierBonusLabel || bankedNonToolPerks.length > 0) ? (
-                  <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
-                    {(isFullDossierFound || toolDetails.fullDossierBonusLabel) ? (
-                      <View style={styles.storyBankedPerkPillGold}>
-                        <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-bonus-hint" numberOfLines={1}>
-                          FULL DOSSIER · +1 RELAY ✓
-                        </Text>
-                      </View>
-                    ) : null}
-                    {bankedNonToolPerks.map((perk) => (
-                      <View key={perk} style={styles.storyBankedPerkPill}>
-                        <Text style={styles.storyBankedPerkText} numberOfLines={1}>✦ {perk}</Text>
-                      </View>
-                    ))}
-                    {dailyBonus > 0 ? (
-                      <View style={styles.storyBankedPerkPillGold}>
-                        <Text style={styles.storyBankedPerkTextGold} testID="casefile-daily-bonus-hint" numberOfLines={1}>
-                          {`✦ ${toolDetails.dailyBonusLabel || 'DAILY +1 PURGE'}`}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {!(isFullDossierFound || toolDetails.fullDossierBonusLabel) && chargedToolsCount >= 4 ? (
-                      remainingCluesInChapter > 0 ? (
-                        <View style={styles.storyBankedPerkPillGold}>
-                          <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
-                            {`${remainingCluesInChapter} MORE → +1 RELAY`}
-                          </Text>
-                        </View>
-                      ) : !canDescend ? (
-                        <View style={styles.storyBankedPerkPill}>
-                          <Text style={styles.storyBankedPerkText} testID="scene-clues-pinned-hint" numberOfLines={1}>
-                            ✓ SCENE CLUES PINNED · MORE AHEAD
-                          </Text>
-                        </View>
-                      ) : null
-                    ) : null}
-                  </View>
-                ) : chargedToolsCount >= 4 ? (
-                  remainingCluesInChapter > 0 ? (
-                    <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
-                      {`✦ ${remainingCluesInChapter} MORE → +1 RELAY`}
-                    </Text>
-                  ) : !canDescend ? (
-                    <Text style={styles.underMapTeaserText} testID="scene-clues-pinned-hint" numberOfLines={1}>
-                      ✓ SCENE CLUES PINNED · MORE AHEAD
-                    </Text>
-                  ) : (
-                    <Text style={styles.underMapDailyStatusText} testID="full-dossier-bonus-hint" numberOfLines={1}>
-                      ✦ FULL DOSSIER · +1 RELAY ✓
-                    </Text>
-                  )
-                ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (
-                  <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
-                    Tap underlined clues to charge your 4 grid tools
-                  </Text>
-                ) : showFirstPinContext ? (
-                  <Text style={styles.underMapFirstPinText} testID="undermap-first-pin-context" numberOfLines={1}>
-                    Tap any tool pill to preview
-                  </Text>
-                ) : showToolTeaser ? (
-                  <Text style={styles.underMapTeaserText} numberOfLines={1}>
-                    {chargedToolsCount > 0
-                      ? '✦ Tools ready for The Under\u2011Map · tap to preview'
-                      : 'Tap any tool pill to preview'}
-                  </Text>
-                ) : dailyBonus > 0 ? (
-                  <Text style={styles.underMapDailyStatusText} testID="casefile-daily-bonus-hint" numberOfLines={1}>
-                    {`✦ ${toolDetails.dailyBonusLabel || 'DAILY DRIFT · +1 PURGE'} BANKED`}
-                  </Text>
-                ) : (
-                  <Text style={styles.underMapIdleStatusText} numberOfLines={1}>
-                    Tap any tool pill to preview
-                  </Text>
-                )}
-              </View>
-            ) : null}
-
-          {/* Floating tool preview popover overlay — NEVER shifts ScrollView height! */}
-          {activeTooltipCopy ? (
-            <View style={styles.underMapTooltipPopover} testID="undermap-tool-popover">
-              <View style={styles.underMapTooltipPopoverRow}>
-                <Text
-                  testID="undermap-tool-tooltip"
-                  style={styles.underMapTooltipText}
-                >
-                  {activeTooltipCopy}
-                </Text>
-                <Pressable
-                  onPress={() => setActiveToolTipId(null)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close tool preview"
-                  style={({ pressed }) => [styles.underMapTooltipCloseBtn, pressed && { opacity: 0.7 }]}
-                >
-                  <MaterialCommunityIcons name="close" size={18} color={COLORS.offWhite} />
-                </Pressable>
-              </View>
-              {!hasEnteredUnderMap && !sealMicroMapSolved ? (
-                <Text
-                  testID="undermap-tool-plain-explainer"
-                  style={styles.underMapTooltipPlainExplainer}
-                >
-                  {'On The Under\u2011Map grid ahead, Crimson Drift spreads 2 streets each time you lock a clue pair.'}
-                </Text>
-              ) : null}
-              <Text style={styles.underMapTooltipMapKey}>
-                {TOOL_CATEGORY_MAP_KEY}
-              </Text>
-            </View>
-          ) : null}
+            {Array.from({ length: clueDotTotal }).map((_, idx) => {
+              const lit = idx < clueDotFilled;
+              return (
+                <View
+                  key={idx}
+                  testID={`clue-dot-${idx}`}
+                  style={[styles.clueDot, lit ? styles.clueDotLit : styles.clueDotDim]}
+                />
+              );
+            })}
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.topRightSpacer} />
+        )}
       </View>
 
       <Animated.View
@@ -3192,11 +2894,10 @@ export default function CaseFileScreen({
           },
         ]}
       >
-        {/* 20px dark top scroll-fade mask directly below sticky header/tool strip */}
         <LinearGradient
           testID="casefile-top-scroll-fade"
           pointerEvents="none"
-          colors={['rgba(13, 11, 10, 0.94)', 'rgba(13, 11, 10, 0)']}
+          colors={['rgba(16, 13, 10, 0.92)', 'rgba(16, 13, 10, 0)']}
           style={styles.topScrollFade}
         />
 
@@ -3217,101 +2918,12 @@ export default function CaseFileScreen({
           accessible={false}
           style={styles.scrollTapCatcher}
         >
-        {/* Compact dark-editorial title masthead */}
+        {/* Clean warm graphic-novel title masthead */}
         <View style={styles.masthead}>
-          <View style={styles.mastheadMetaRow}>
-            <Text style={styles.mastheadKicker}>{caseDisplayCode}</Text>
-            {isStoryMode && hasBranchingNarrative && !isCaseSolved ? (
-              <View style={styles.sceneProgressPill} testID="scene-progress-pill">
-                <Text style={styles.sceneProgressText} numberOfLines={1}>
-                  {`SCENE ${canDescend ? 3 : (branchingProgress?.firstChoice || existingBranchingChoice?.firstChoice || hydratedFirstChoiceDraft ? 2 : 1)}/3 · ${isPartCTheory ? 'THEORY AFTER 3' : 'MAP AFTER 3'}`}
-                </Text>
-              </View>
-            ) : null}
-          </View>
+          <Text style={styles.mastheadKicker}>{caseDisplayCode}</Text>
           <Text style={styles.mastheadTitle}>{activeCase?.title || 'Untitled Case File'}</Text>
           <View style={styles.mastheadRule} />
         </View>
-
-        {/* Consolidated single-row collapsible Case Recap on Part B/C with guaranteed unclipped right chevron */}
-        {useConsolidatedRecap ? (
-          <View style={[styles.paddedBlock, { marginBottom: 12 }]}>
-            <Pressable
-              testID="case-recap-collapsible"
-              onPress={() => setRecapStripOpen((v) => !v)}
-              style={({ pressed }) => [styles.recapCollapsibleToggle, pressed && { opacity: 0.85 }]}
-              accessibilityRole="button"
-              accessibilityLabel={recapStripOpen ? 'Collapse case recap' : 'Expand case recap'}
-            >
-              <View style={styles.recapToggleLeft}>
-                <MaterialCommunityIcons
-                  name="book-open-variant"
-                  size={15}
-                  color="#C9A25B"
-                />
-                <Text style={styles.recapCollapsibleText} numberOfLines={1}>
-                  {consolidatedRecapLabel}
-                </Text>
-              </View>
-              <MaterialCommunityIcons
-                name={recapStripOpen ? 'chevron-up' : 'chevron-down'}
-                size={18}
-                color="#C9A25B"
-              />
-            </Pressable>
-
-            {recapStripOpen ? (
-              <View style={styles.recapCollapsibleBody} testID="case-recap-expanded-body">
-                {summaryContent ? (
-                  <View style={styles.noirRecapCard} testID="noir-recap-card">
-                    <Text style={styles.noirRecapKicker}>{summaryContent.kicker || 'PREVIOUSLY IN MARDEN'}</Text>
-                    {(summaryContent.lines || []).map((line, idx) => (
-                      <Text key={idx} style={styles.noirRecapText}>{line}</Text>
-                    ))}
-                  </View>
-                ) : null}
-
-                {recapTruthList.length > 0 ? (
-                  <View style={styles.echoCard}>
-                    <Text style={styles.echoKicker}>↳ MAPPED TRUTHS</Text>
-                    {recapTruthList.map((truth, i) => (
-                      <Text key={i} style={styles.echoFrom}>“{truth}”</Text>
-                    ))}
-                  </View>
-                ) : null}
-
-                {caseHistory.length > 0 ? (
-                  <View style={styles.recapHistoryList}>
-                    {caseHistory.map((entry) => (
-                      <View key={entry.caseNumber} style={styles.recapHistoryItem}>
-                        <Text style={styles.recapHistoryStamp}>
-                          CASE {entry.caseNumber}{entry.title ? ` · ${entry.title}` : ''}
-                        </Text>
-                        <Text style={styles.recapHistoryExcerpt} numberOfLines={4}>
-                          {entry.text}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <>
-            {/* Dark obsidian-charcoal prior-part recap dossier card (never spoils unread scenes!) */}
-            {summaryContent ? (
-              <View style={styles.paddedBlock}>
-                <View style={styles.noirRecapCard} testID="noir-recap-card">
-                  <Text style={styles.noirRecapKicker}>{summaryContent.kicker || 'PREVIOUSLY IN MARDEN'}</Text>
-                  {(summaryContent.lines || []).map((line, idx) => (
-                    <Text key={idx} style={styles.noirRecapText}>{line}</Text>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-          </>
-        )}
 
         {/* Advisory prompt for legacy C subchapters */}
         {showDecisionPrompt && (
@@ -3495,8 +3107,8 @@ export default function CaseFileScreen({
           {isStoryMode && hasBranchingNarrative && !isCaseSolved && !isPartCTheory && (narrativeComplete || branchingChoiceComplete) && activeDeduction ? (
             <View style={styles.deduceCard} testID="deduce-the-lead-card">
               <View style={styles.deduceHeaderRow}>
-                <MaterialCommunityIcons name="magnify" size={15} color={COLORS.amberLight} />
-                <Text style={styles.deduceKicker}>DETECTIVE DEDUCTION · +1 BONUS TOOL FOR A SHARP READ</Text>
+                <View style={styles.deduceWaxDot} />
+                <Text style={styles.deduceKicker}>RAY'S DEDUCTION</Text>
               </View>
               <Text style={styles.deducePrompt}>{activeDeduction.prompt}</Text>
               <View style={styles.deduceOptionList}>
@@ -3538,9 +3150,6 @@ export default function CaseFileScreen({
               {selectedDeductionId ? (() => {
                 const chosen = activeDeduction.options.find((o) => o.id === selectedDeductionId);
                 if (!chosen) return null;
-                const grantedToolId = toolDetails.deductionBonusGrantedTool || activeDeduction.bonusTool || 'bridge';
-                const bonusMeta = TOOL_META[grantedToolId] || TOOL_META.bridge;
-                const edgeChoices = ['bridge', 'clear', 'freeze', 'purge'];
                 return (
                   <View
                     testID="deduce-result-banner"
@@ -3555,65 +3164,10 @@ export default function CaseFileScreen({
                         chosen.correct ? styles.deduceResultKickerRight : styles.deduceResultKickerWrong,
                       ]}
                     >
-                      {chosen.correct
-                        ? `✦ SHARP DEDUCTION · +1 ${bonusMeta.label} EARNED`
-                        : 'RAY CHECKS HIS NOTES'}
+                      {chosen.correct ? '✦ SHARP DEDUCTION' : 'RAY CHECKS HIS NOTES'}
                     </Text>
                     {chosen.reaction ? (
                       <Text style={styles.deduceResultText}>{chosen.reaction}</Text>
-                    ) : null}
-                    {chosen.correct ? (
-                      <View style={styles.deduceEdgeSection} testID="deduction-choose-edge">
-                        <Text style={styles.deduceEdgeKicker}>CHOOSE YOUR EDGE</Text>
-                        <View style={styles.deduceEdgeRow}>
-                          {edgeChoices.map((edgeToolId) => {
-                            const meta = TOOL_META[edgeToolId];
-                            const selected = grantedToolId === edgeToolId;
-                            return (
-                              <Pressable
-                                key={edgeToolId}
-                                testID={`deduction-edge-${edgeToolId}`}
-                                onPress={() => {
-                                  triggerSelection();
-                                  if (caseNumber) {
-                                    const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, {
-                                      deductionSolved: true,
-                                      deductionBonusTool: edgeToolId,
-                                    });
-                                    if (next) setCasePerks(next);
-                                  }
-                                }}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Choose +1 ${meta.label} specialist edge`}
-                                accessibilityState={{ selected }}
-                                style={({ pressed }) => [
-                                  styles.deduceEdgePill,
-                                  selected && {
-                                    borderColor: meta.color,
-                                    backgroundColor: `${meta.color}28`,
-                                  },
-                                  pressed && { opacity: 0.78 },
-                                ]}
-                              >
-                                <MaterialCommunityIcons
-                                  name={meta.icon}
-                                  size={14}
-                                  color={selected ? meta.color : COLORS.textSecondary}
-                                />
-                                <Text
-                                  style={[
-                                    styles.deduceEdgePillText,
-                                    selected && { color: meta.color },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  +1 {meta.label}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      </View>
                     ) : null}
                   </View>
                 );
@@ -3625,16 +3179,52 @@ export default function CaseFileScreen({
             <View style={styles.storyPromptCard}>
               <Text style={styles.storyPromptLabel}>{storyPromptConfig.title}</Text>
               <Text style={styles.storyPromptBody}>{storyPromptConfig.body}</Text>
-              {storyPromptConfig.hint && (
-                <Text style={styles.storyPromptHint}>{storyPromptConfig.hint}</Text>
-              )}
-              <PrimaryButton
-                label={storyPromptConfig.actionLabel}
-                icon={storyPromptConfig.actionIcon}
+              <Pressable
                 onPress={storyPromptConfig.onPress}
                 disabled={!storyPromptConfig.onPress}
-                fullWidth
-              />
+                accessibilityRole="button"
+                accessibilityLabel={storyPromptConfig.actionLabel}
+                style={({ pressed }) => [
+                  styles.brassPrimaryCtaWrap,
+                  !storyPromptConfig.onPress && styles.brassPrimaryCtaDisabled,
+                  pressed && styles.brassPrimaryCtaPressed,
+                ]}
+              >
+                {({ pressed }) => (
+                  <LinearGradient
+                    colors={
+                      !storyPromptConfig.onPress
+                        ? ['#2A231C', '#211B15']
+                        : pressed
+                          ? ['#C99743', '#A37228']
+                          : ['#E3B462', '#D29E47', '#B88433']
+                    }
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.brassPrimaryCtaGrad}
+                  >
+                    {storyPromptConfig.onPress ? (
+                      <View style={styles.brassPrimaryCtaGloss} pointerEvents="none" />
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.brassPrimaryCtaText,
+                        !storyPromptConfig.onPress && styles.brassPrimaryCtaTextDisabled,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {String(storyPromptConfig.actionLabel || 'OPEN THE UNDER-MAP')
+                        .replace(/descend into the under[-\u2011]map/i, 'OPEN THE UNDER-MAP')
+                        .toUpperCase()}
+                    </Text>
+                    <MaterialCommunityIcons
+                      name="arrow-right"
+                      size={19}
+                      color={storyPromptConfig.onPress ? '#140F0A' : '#8C8173'}
+                    />
+                  </LinearGradient>
+                )}
+              </Pressable>
             </View>
           )}
 
@@ -3711,7 +3301,7 @@ export default function CaseFileScreen({
       </ScrollView>
       </Animated.View>
 
-      {/* Non-blocking clue observation toast docked above bottom safe area */}
+      {/* Tactile warm vellum marginalia card docked above bottom safe area */}
       {ObservationToast ? (
         <ObservationToast
           detail={activeObservation}
@@ -3723,65 +3313,6 @@ export default function CaseFileScreen({
 
       {/* One-time teaching card: The Other Reader, at the first subverted verdict. */}
       <FieldNoteCard note={fieldNote} visible={!!fieldNote} onDismiss={() => setFieldNote(null)} reducedMotion={reducedMotion} />
-
-      {/* Quick-reference Tactical Legend modal opened from header ? button during prose */}
-      {caseHelpOpen ? (
-        <View style={[StyleSheet.absoluteFill, styles.caseHelpOverlay]} testID="casefile-help-modal">
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setCaseHelpOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss Tactical Legend"
-          />
-          <View style={styles.caseHelpCard}>
-            <View style={styles.caseHelpHeaderRow}>
-              <Text style={styles.caseHelpKicker}>TACTICAL LEGEND · FIELD BRIEF</Text>
-              <Pressable
-                onPress={() => setCaseHelpOpen(false)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                style={({ pressed }) => [styles.caseHelpCloseBtn, pressed && { opacity: 0.72 }]}
-                accessibilityRole="button"
-                accessibilityLabel="Close Tactical Legend"
-              >
-                <MaterialCommunityIcons name="close" size={18} color={COLORS.offWhite} />
-              </Pressable>
-            </View>
-            <Text style={styles.caseHelpBody}>
-              Tap underlined clues in prose to arm your 4 grid tools before descending into The Under{'\u2011'}Map.
-            </Text>
-            <View style={styles.caseHelpToolList}>
-              {[
-                { id: 'bridge', cat: 'SYMBOL', desc: 'Crosses one locked line over another.' },
-                { id: 'clear', cat: 'PLACE', desc: 'Shatters a stone barricade tile.' },
-                { id: 'freeze', cat: 'PERSON', desc: 'Halts Crimson Drift 1 lock (1-lock cooldown).' },
-                { id: 'purge', cat: 'PHENOMENON', desc: 'Rescues a claimed landmark or wipes ink.' },
-              ].map((row) => {
-                const meta = TOOL_META[row.id];
-                return (
-                  <View key={row.id} style={styles.caseHelpToolRow}>
-                    <MaterialCommunityIcons name={meta.icon} size={15} color={meta.color} />
-                    <Text style={styles.caseHelpToolText}>
-                      <Text style={{ color: meta.color, fontFamily: FONTS.monoBold }}>{meta.label}</Text>
-                      {` (${row.cat}): ${row.desc}`}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-            <Text style={styles.caseHelpFooter}>
-              ★ Gold: 0 Claims · 0 Undos  ·  ✦ Par: ≤ Par Tools  ·  9+ tile paths on 6×6/7×7 add +1 Drift surge.
-            </Text>
-            <Pressable
-              onPress={() => setCaseHelpOpen(false)}
-              style={({ pressed }) => [styles.caseHelpDoneBtn, pressed && { opacity: 0.8 }]}
-              accessibilityRole="button"
-              accessibilityLabel="Got It"
-            >
-              <Text style={styles.caseHelpDoneText}>Got It</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -3789,7 +3320,7 @@ export default function CaseFileScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#0D0B0A',
+    backgroundColor: '#100D0A',
   },
   scrollContainer: {
     flex: 1,
@@ -3885,31 +3416,43 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   deduceCard: {
-    marginTop: 28,
-    backgroundColor: '#15131C',
-    borderRadius: 14,
+    marginTop: 26,
+    backgroundColor: '#1E1914',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.42)',
-    padding: 16,
-    gap: 11,
+    borderColor: 'rgba(241, 197, 114, 0.22)',
+    borderTopColor: 'rgba(245, 230, 205, 0.28)',
+    padding: 18,
+    gap: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
   },
   deduceHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+  },
+  deduceWaxDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#A62B2B',
   },
   deduceKicker: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.4,
-    color: COLORS.amberLight,
+    fontSize: 10.5,
+    letterSpacing: 1.8,
+    color: '#E3B462',
     flexShrink: 1,
   },
   deducePrompt: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 16.5,
-    lineHeight: 22,
-    color: COLORS.offWhite,
+    fontSize: 17,
+    lineHeight: 23,
+    color: '#F6ECDB',
   },
   deduceOptionList: {
     gap: 8,
@@ -4167,15 +3710,40 @@ const styles = StyleSheet.create({
     color: '#E6DCC8',
   },
   topBar: {
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingBottom: 10,
-    backgroundColor: 'rgba(13, 11, 10, 0.96)',
+    backgroundColor: '#120E0B',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(245, 230, 205, 0.09)',
+    borderBottomColor: 'rgba(241, 197, 114, 0.14)',
     zIndex: 10,
+  },
+  clueDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+    minWidth: 64,
+  },
+  clueDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  clueDotLit: {
+    backgroundColor: '#E3B462',
+    shadowColor: '#E3B462',
+    shadowOpacity: 0.8,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  clueDotDim: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'rgba(210, 200, 185, 0.35)',
   },
   underMapStrip: {
     position: 'relative',
@@ -4619,23 +4187,78 @@ const styles = StyleSheet.create({
   storyPromptCard: {
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.34)',
-    backgroundColor: '#151220',
+    borderColor: 'rgba(241, 197, 114, 0.24)',
+    borderTopColor: 'rgba(245, 230, 205, 0.30)',
+    backgroundColor: '#1E1914',
     padding: 20,
-    gap: 10,
+    gap: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.48,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 7,
   },
   storyPromptLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
+    fontSize: 10.5,
     letterSpacing: 2.2,
-    color: COLORS.underCyan,
+    color: '#E3B462',
     textTransform: 'uppercase',
   },
   storyPromptBody: {
     fontFamily: FONTS.primary,
-    fontSize: 15,
+    fontSize: 15.5,
     lineHeight: 23,
-    color: COLORS.offWhite,
+    color: '#F6ECDB',
+  },
+  brassPrimaryCtaWrap: {
+    marginTop: 4,
+    width: '100%',
+    minHeight: 52,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 236, 194, 0.45)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.55,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
+  brassPrimaryCtaDisabled: {
+    borderColor: 'rgba(157, 150, 141, 0.2)',
+    shadowOpacity: 0.15,
+    elevation: 1,
+  },
+  brassPrimaryCtaPressed: {
+    transform: [{ translateY: 1 }],
+    opacity: 0.95,
+  },
+  brassPrimaryCtaGrad: {
+    minHeight: 52,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  brassPrimaryCtaGloss: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 11,
+    backgroundColor: 'rgba(255, 245, 224, 0.24)',
+  },
+  brassPrimaryCtaText: {
+    fontFamily: FONTS.primaryBold,
+    fontSize: 15,
+    letterSpacing: 1.2,
+    color: '#140F0A',
+  },
+  brassPrimaryCtaTextDisabled: {
+    color: '#8C8173',
   },
   storyPromptHint: {
     fontFamily: FONTS.mono,

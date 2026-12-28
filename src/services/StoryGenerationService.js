@@ -1015,9 +1015,17 @@ const enhancedServiceMethods = {
     }
 
     const prevTs = extractLastTimestamp(options?.previousChapters || this.generatedStory?.chapters || []);
+    const priorTitles = [
+      ...(Array.isArray(options?.previousChapters) ? options.previousChapters.map((c) => c?.title) : []),
+      ...Object.values(this.generatedStory?.chapters || {}).map((c) => c?.title),
+    ].filter((t) => typeof t === 'string' && t.trim() && t.trim() !== 'Untitled');
+
     const entry = sanitizeGeneratedEntry(rawEntry, {
       underMap: options?.underMap || this.currentUnderMap || null,
     });
+    if (entry?.title && typeof this._dedupeNearDuplicateTitle === 'function') {
+      entry.title = this._dedupeNearDuplicateTitle(entry.title, priorTitles, entry.caseNumber);
+    }
     if (entry?.branchingNarrative && typeof this._enforceMonotonicTimestamps === 'function') {
       entry.branchingNarrative = this._enforceMonotonicTimestamps(entry.branchingNarrative, prevTs);
     }
@@ -1059,7 +1067,7 @@ const enhancedServiceMethods = {
 
   /**
    * Reinforce branch-character boundaries, Branch 1C unbroken-seal continuity,
-   * Previous scene timestamp, and spatial/directional composition cues inside <continuity_anchors>.
+   * FORBIDDEN_TITLES, Previous scene timestamp, and spatial/directional composition cues inside <continuity_anchors>.
    */
   _buildContinuityAnchorSection(context, chapter) {
     const base = promptAssemblyMethods._buildContinuityAnchorSection.call(this, context, chapter);
@@ -1068,7 +1076,19 @@ const enhancedServiceMethods = {
     const extraAnchors = [];
     if (unintroduced.length > 0) {
       extraAnchors.push(
-        `- Branch cast boundary: Ray has NOT yet met or heard of ${unintroduced.join(', ')} on this realized path; never reference them in prose or choice buttons unless this scene introduces them on-screen first.`,
+        `- Branch cast boundary: Ray has NOT yet met or heard of ${unintroduced.join(', ')} on this realized path; never reference them in prose, Under-Map pairs, or choice buttons unless this scene introduces them on-screen first.`,
+      );
+    }
+
+    // Forbidden prior subchapter titles (prevent near-duplicates like "Beneath the Boards" vs "Below the Boards")
+    const priorTitles = Array.from(new Set(
+      (Array.isArray(context?.previousChapters) ? context.previousChapters : [])
+        .map((c) => String(c?.title || '').trim())
+        .filter((t) => t && t !== 'Untitled'),
+    ));
+    if (priorTitles.length > 0) {
+      extraAnchors.push(
+        `- FORBIDDEN_TITLES (do NOT reuse or paraphrase >= 50% content words): ${priorTitles.join(' | ')}`,
       );
     }
 

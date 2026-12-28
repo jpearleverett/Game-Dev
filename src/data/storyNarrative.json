@@ -693,7 +693,7 @@
           ]
         },
         "deduction": {
-          "prompt": "Four physical contradictions lie on Ray's blotter: wax set hard and cold, silver ink refusing his camera, a November 28th stamp fourteen days ahead, and his own backward-leaning R's. What binds all four?",
+          "prompt": "Four physical contradictions lie on Ray's blotter: wax set hard and cold, silver ink refusing his phone camera, a November 28th stamp fourteen days ahead, and his own backward-leaning R's. What binds all four?",
           "bonusTool": "bridge",
           "options": [
             {
@@ -717,26 +717,26 @@
           ]
         },
         "deductionOpened": {
-          "prompt": "Four physical contradictions lie on Ray's blotter: wax set hard and cold, silver ink refusing his camera, a November 28th stamp fourteen days ahead, and his own backward-leaning R's. What binds all four?",
+          "prompt": "Four physical contradictions lie across Ray's blotter: cold red wax that cracked like river ice, his own backward-leaning R's in past tense, a November 28th date fourteen days ahead, and a double-exposed photo of Marden. What binds all four?",
           "bonusTool": "bridge",
           "options": [
             {
               "id": "municipal_forger",
-              "label": "An archived 1953 survey plate copied Ray's clerk script, yet cold wax and camera-shy ink only bleed out when Fulton Exchange's seam opens early",
+              "label": "An archived 1953 survey plate copied Ray's clerk script onto cream bond, while a double-exposed harbor print bled through from Fulton Exchange's seam",
               "correct": false,
               "reaction": "Close on the seam, yet a 1953 clerk plate would hold Ray's younger hand, not the tired backward-leaning R's he writes tonight."
             },
             {
               "id": "future_ray_loop",
-              "label": "The cold wax, camera-shy silver ink, backward-leaning R's, and November 28th stamp crossed backward across Fulton Exchange's seam from Ray's own desk fourteen days ahead",
+              "label": "The cold wax, backward-leaning R's, double-exposed second Marden, and November 28th date crossed backward across Fulton Exchange's seam from Ray's own desk fourteen days ahead",
               "correct": true,
-              "reaction": "Sharp synthesis. Only a dispatch sent back across the seam from fourteen days ahead explains his current slant, cold wax, camera-shy ink, and future stamp together."
+              "reaction": "Sharp synthesis. Only a warning sent back across the seam from fourteen days ahead explains his exact slant, cold wax, double-exposed print, and November 28th date together."
             },
             {
               "id": "rival_agency_test",
-              "label": "Another reader mapping Marden's under-streets mirrored Ray's backward-leaning R's in camera-shy silver ink and set cold wax to lure him past Fulton Exchange",
+              "label": "Another reader moving along Marden's under-streets mirrored Ray's backward-leaning R's and slipped a double-exposed print inside cold wax to bait him past Fulton Exchange",
               "correct": false,
-              "reaction": "Sharp suspicion, yet a rival baiting Ray with cold wax and mirrored strokes could not force his own phone camera to stamp November 28th fourteen days ahead."
+              "reaction": "Sharp suspicion, yet a rival staging a hoax would not know Ray's exact private habits or date the letter fourteen days ahead of his own knock."
             }
           ]
         },
@@ -761,6 +761,30 @@
               "label": "Mineral dust from the sealed 1953 survey vault chilled the wax, frosted the border, and copied Ray's old clerk slant onto black desk stock",
               "correct": false,
               "reaction": "Plausible archive lead, yet Benny carried this scentless stock in from outside the hall, and vault dust never shifts away from lamplight."
+            }
+          ]
+        },
+        "deductionPhotographed": {
+          "prompt": "Four physical contradictions lie on Ray's blotter: wax set hard and cold, silver ink refusing his phone camera, a November 28th stamp fourteen days ahead, and his own backward-leaning R's. What binds all four?",
+          "bonusTool": "bridge",
+          "options": [
+            {
+              "id": "municipal_forger",
+              "label": "An archived 1953 survey plate copied Ray's clerk script, yet cold wax and camera-shy ink only bleed out when Fulton Exchange's seam opens early",
+              "correct": false,
+              "reaction": "Close on the seam, yet a 1953 clerk plate would hold Ray's younger hand, not the tired backward-leaning R's he writes tonight."
+            },
+            {
+              "id": "future_ray_loop",
+              "label": "The cold wax, camera-shy silver ink, backward-leaning R's, and November 28th stamp crossed backward across Fulton Exchange's seam from Ray's own desk fourteen days ahead",
+              "correct": true,
+              "reaction": "Sharp synthesis. Only a dispatch sent back across the seam from fourteen days ahead explains his current slant, cold wax, camera-shy ink, and future stamp together."
+            },
+            {
+              "id": "rival_agency_test",
+              "label": "Another reader mapping Marden's under-streets mirrored Ray's backward-leaning R's in camera-shy silver ink and set cold wax to lure him past Fulton Exchange",
+              "correct": false,
+              "reaction": "Sharp suspicion, yet a rival baiting Ray with cold wax and mirrored strokes could not force his own phone camera to stamp November 28th fourteen days ahead."
             }
           ]
         }

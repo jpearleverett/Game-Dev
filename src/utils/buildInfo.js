@@ -7,7 +7,7 @@
  */
 import { Platform } from 'react-native';
 
-export const DEFAULT_BUILD_TAG = 'B19';
+export const DEFAULT_BUILD_TAG = 'W20-B20';
 
 function safeLoadExpoConstants() {
   try {

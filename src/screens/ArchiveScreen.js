@@ -22,9 +22,170 @@ import {
 import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 
 const FIRST_KEYS = ['1A', '1B', '1C'];
+const FIRST_BRANCH_MODIFIERS = {
+  '1A': '+1 RELAY',
+  '1B': '+1 CLEAR',
+  '1C': 'DELAY 1L',
+};
 const SECOND_SUFFIXES = ['2A', '2B', '2C'];
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 const CASE_MASTERY_STORAGE_KEY = 'dead_letters_case_mastery_v1';
+
+const ArchiveCaseCard = React.memo(function ArchiveCaseCard({ item, onSelectCase }) {
+  return (
+    <View style={[styles.caseCard, !item.unlocked && styles.caseCardLocked]}>
+      <View style={styles.cardCornerOverlay} pointerEvents="none">
+        <View style={[styles.cardCornerTick, styles.cardCornerTR]} />
+        <View style={[styles.cardCornerTick, styles.cardCornerBR]} />
+      </View>
+      <View style={styles.caseHeader}>
+        <Text style={styles.caseNumber}>#{item.caseNumber}</Text>
+        <View style={styles.statusPillGroup}>
+          {item.solved && item.earnedGold ? (
+            <View style={styles.goldBadge} testID={`archive-gold-badge-${item.caseNumber}`}>
+              <Text style={styles.goldBadgeText}>★ GOLD</Text>
+            </View>
+          ) : null}
+          {item.solved && item.earnedPurist ? (
+            <View style={styles.puristBadge} testID={`archive-purist-badge-${item.caseNumber}`}>
+              <Text style={styles.puristBadgeText}>✦ PURIST</Text>
+            </View>
+          ) : null}
+          <View
+            style={[
+              styles.caseStatus,
+              item.solved && styles.caseStatusSolved,
+              item.failed && styles.caseStatusFailed,
+              !item.unlocked && styles.caseStatusLocked,
+            ]}
+          >
+            <Text style={styles.caseStatusText}>
+              {item.solved ? 'Closed' : item.failed ? 'Failed' : item.unlocked ? 'Open' : 'Locked'}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <Text style={styles.caseTitle}>{item.title}</Text>
+      {item.themeLine ? (
+        <Text style={styles.caseThemes}>{item.themeLine}</Text>
+      ) : null}
+      {item.unlocked ? (
+        <View style={styles.coverageBadge} testID={`archive-coverage-${item.caseNumber}`}>
+          <MaterialCommunityIcons name="source-branch" size={13} color={COLORS.amberLight} />
+          <Text style={styles.coverageText}>{item.coverageLabel}</Text>
+        </View>
+      ) : null}
+      {item.unlocked && item.hasAlternateBranch ? (
+        <Pressable
+          style={styles.replayBranchCtaProminent}
+          onPress={() => onSelectCase?.(item.id, { replayFromStart: true })}
+          accessibilityRole="button"
+          accessibilityLabel={`Replay alternate branch for ${item.title}`}
+          testID={`archive-replay-${item.caseNumber}`}
+        >
+          <MaterialCommunityIcons name="replay" size={16} color="#17120C" />
+          <Text style={styles.replayBranchCtaProminentText}>REPLAY ALTERNATE BRANCH</Text>
+        </Pressable>
+      ) : null}
+      {item.unlocked ? (
+        <View style={styles.branchTreeBox} testID={`archive-branch-tree-${item.caseNumber}`}>
+          <View style={styles.branchRow}>
+            <Text style={styles.branchTierLabel}>CHOICE 1</Text>
+            <View style={styles.branchPillGroup}>
+              {FIRST_KEYS.map((k) => {
+                const taken = item.takenFirstSet.has(k);
+                if (!taken) {
+                  return (
+                    <Pressable
+                      key={k}
+                      style={[styles.branchPill, styles.branchPillOpenInteractive]}
+                      onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
+                      testID={`archive-open-branch-${item.caseNumber}-${k}`}
+                    >
+                      <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
+                    </Pressable>
+                  );
+                }
+                return (
+                  <View
+                    key={k}
+                    style={[styles.branchPill, styles.branchPillTaken]}
+                  >
+                    <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
+                      {`✓ ${k}`}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+          <View style={styles.branchRow}>
+            <Text style={styles.branchTierLabel}>CHOICE 2</Text>
+            <View style={styles.branchPillGroup}>
+              {SECOND_SUFFIXES.map((k) => {
+                const taken = item.takenSecondSuffixSet.has(k);
+                if (!taken) {
+                  return (
+                    <Pressable
+                      key={k}
+                      style={[styles.branchPill, styles.branchPillOpenInteractive]}
+                      onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
+                      testID={`archive-open-branch-${item.caseNumber}-${k}`}
+                    >
+                      <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
+                    </Pressable>
+                  );
+                }
+                return (
+                  <View
+                    key={k}
+                    style={[styles.branchPill, styles.branchPillTaken]}
+                  >
+                    <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
+                      {`✓ ${k}`}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+          <View style={styles.branchPreviewTagRow} testID={`archive-branch-preview-tags-${item.caseNumber}`}>
+            <View style={styles.branchPreviewTag}>
+              <Text style={styles.branchPreviewTagText}>ALT WITNESSES</Text>
+            </View>
+            <View style={styles.branchPreviewTag}>
+              <Text style={styles.branchPreviewTagText}>DIFF STARTING PERKS</Text>
+            </View>
+            <View style={styles.branchPreviewTag}>
+              <Text style={styles.branchPreviewTagText}>MAIN SAVE SAFE</Text>
+            </View>
+          </View>
+          <Text style={styles.branchDiffHint} testID={`archive-branch-hint-${item.caseNumber}`}>
+            {`${Math.max(0, 6 - (item.takenFirstSet.size + item.takenSecondSuffixSet.size))} open branch choices unlock alternate scenes, witnesses, and starting perks`}
+          </Text>
+        </View>
+      ) : null}
+      {item.unlocked ? (
+        <View style={styles.actionRow}>
+          <SecondaryButton
+            label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
+            icon={item.solved
+              ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} />
+              : item.failed
+                ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
+                : <MaterialCommunityIcons name="magnify" size={18} color={COLORS.textSecondary} />
+            }
+            onPress={() => onSelectCase?.(item.id)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+});
 
 function extractCampaignCaseMastery(record, campaignStartedAt) {
   if (!record || typeof record !== 'object' || !record.byCase || typeof record.byCase !== 'object') return {};
@@ -253,82 +414,82 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
     return counts;
   }, [underMap, persistedTruths]);
 
-  const enrichedCases = useMemo(
-    () =>
-      cases
-        .map((caseData) => {
-          const unlockedIds = progress?.unlockedCaseIds || [];
-          const solvedIds = progress?.solvedCaseIds || [];
-          const failedIds = progress?.failedCaseIds || [];
-          const unlocked = unlockedIds.includes(caseData.id)
-            || completedCaseNumbers.includes(caseData.caseNumber)
-            || caseData.caseNumber === activeCaseNumber;
-          const solved = solvedIds.includes(caseData.id)
-            || completedCaseNumbers.includes(caseData.caseNumber);
-          const failed = failedIds.includes(caseData.id);
+  const enrichedCases = useMemo(() => {
+    const unlockedIds = progress?.unlockedCaseIds || [];
+    const solvedIds = progress?.solvedCaseIds || [];
+    const failedIds = progress?.failedCaseIds || [];
+    const out = [];
+    for (let i = 0; i < cases.length; i += 1) {
+      const caseData = cases[i];
+      const unlocked = unlockedIds.includes(caseData.id)
+        || completedCaseNumbers.includes(caseData.caseNumber)
+        || caseData.caseNumber === activeCaseNumber;
+      const solved = solvedIds.includes(caseData.id)
+        || completedCaseNumbers.includes(caseData.caseNumber);
+      if (!unlocked && !solved && caseData.caseNumber !== '001A') continue;
 
-          // Resolve generated title from cache / campaign state before falling back to static title
-          const pathKey = resolveStoryPathKey(caseData.caseNumber, storyCampaign);
-          const prevPath = getPreviousBranchingPath(caseData.caseNumber, branchingChoices);
-          const cachedEntry = getStoryEntry(caseData.caseNumber, pathKey, prevPath);
-          const campaignGeneratedTitle =
-            validGeneratedTitle(storyCampaign?.generatedSubchapters?.[caseData.caseNumber]?.title)
-            || validGeneratedTitle(storyCampaign?.generatedTitles?.[caseData.caseNumber]);
-          const resolvedTitle =
-            validGeneratedTitle(cachedEntry?.title)
-            || validGeneratedTitle(hydratedTitles[caseData.caseNumber])
-            || campaignGeneratedTitle
-            || caseData.title;
+      const failed = failedIds.includes(caseData.id);
+      const pathKey = resolveStoryPathKey(caseData.caseNumber, storyCampaign);
+      const prevPath = getPreviousBranchingPath(caseData.caseNumber, branchingChoices);
+      const cachedEntry = getStoryEntry(caseData.caseNumber, pathKey, prevPath);
+      const campaignGeneratedTitle =
+        validGeneratedTitle(storyCampaign?.generatedSubchapters?.[caseData.caseNumber]?.title)
+        || validGeneratedTitle(storyCampaign?.generatedTitles?.[caseData.caseNumber]);
+      const resolvedTitle =
+        validGeneratedTitle(cachedEntry?.title)
+        || validGeneratedTitle(hydratedTitles[caseData.caseNumber])
+        || campaignGeneratedTitle
+        || caseData.title;
 
-          const caseBranches = branchingChoices.filter(
-            (bc) => bc?.caseNumber === caseData.caseNumber,
-          );
-          const completedBranch = caseBranches.find((bc) => bc?.isComplete !== false) || caseBranches[0] || null;
-          const takenFirstSet = new Set(
-            caseBranches.map((bc) => String(bc?.firstChoice || '').trim().toUpperCase()).filter(Boolean),
-          );
-          const takenSecondSuffixSet = new Set(
-            caseBranches
-              .map((bc) => {
-                const raw = String(bc?.secondChoice || '').trim().toUpperCase();
-                const match = raw.match(/(2[ABC])$/);
-                return match ? match[1] : '';
-              })
-              .filter(Boolean),
-          );
+      const caseBranches = branchingChoices.filter(
+        (bc) => bc?.caseNumber === caseData.caseNumber,
+      );
+      const completedBranch = caseBranches.find((bc) => bc?.isComplete !== false) || caseBranches[0] || null;
+      const takenFirstSet = new Set(
+        caseBranches.map((bc) => String(bc?.firstChoice || '').trim().toUpperCase()).filter(Boolean),
+      );
+      const takenSecondSuffixSet = new Set(
+        caseBranches
+          .map((bc) => {
+            const raw = String(bc?.secondChoice || '').trim().toUpperCase();
+            const match = raw.match(/(2[ABC])$/);
+            return match ? match[1] : '';
+          })
+          .filter(Boolean),
+      );
 
-          const normCn = String(caseData.caseNumber || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
-          const persistedMastery = caseMasteryByCase[normCn] || caseMasteryByCase[caseData.caseNumber] || null;
-          const descentRecord = underMap?.descents?.[caseData.caseNumber] || underMap?.descents?.[normCn] || null;
-          const earnedGold = Boolean(persistedMastery?.gold || descentRecord?.goldMastery === true);
-          const earnedPurist = Boolean(persistedMastery?.purist || descentRecord?.puristBonus === true);
+      const normCn = String(caseData.caseNumber || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+      const persistedMastery = caseMasteryByCase[normCn] || caseMasteryByCase[caseData.caseNumber] || null;
+      const descentRecord = underMap?.descents?.[caseData.caseNumber] || underMap?.descents?.[normCn] || null;
+      const earnedGold = Boolean(persistedMastery?.gold || descentRecord?.goldMastery === true);
+      const earnedPurist = Boolean(persistedMastery?.purist || descentRecord?.puristBonus === true);
 
-          const truthsMapped = truthsByCase[caseData.caseNumber] || 0;
-          const branchLabel = completedBranch?.secondChoice
-            ? `Branch ${completedBranch.secondChoice} explored`
-            : solved
-              ? 'Branch explored'
-              : 'Branch open';
-          const coverageLabel = `${truthsMapped} ${truthsMapped === 1 ? 'truth' : 'truths'} mapped · ${branchLabel}`;
-          return {
-            ...caseData,
-            title: resolvedTitle,
-            themeLine: formatArchiveThemeLine(caseData),
-            pathKey,
-            prevPath,
-            unlocked,
-            solved,
-            failed,
-            earnedGold,
-            earnedPurist,
-            coverageLabel,
-            takenFirstSet,
-            takenSecondSuffixSet,
-            hasAlternateBranch: takenFirstSet.size > 0 || solved || failed,
-          };
-        })
-        .filter((c) => c.unlocked || c.solved || c.caseNumber === '001A'),
-    [
+      const truthsMapped = truthsByCase[caseData.caseNumber] || 0;
+      const branchLabel = completedBranch?.secondChoice
+        ? `Branch ${completedBranch.secondChoice} explored`
+        : solved
+          ? 'Branch explored'
+          : 'Branch open';
+      const coverageLabel = `${truthsMapped} ${truthsMapped === 1 ? 'truth' : 'truths'} mapped · ${branchLabel}`;
+      out.push({
+        ...caseData,
+        title: resolvedTitle,
+        themeLine: formatArchiveThemeLine(caseData),
+        pathKey,
+        prevPath,
+        unlocked,
+        solved,
+        failed,
+        earnedGold,
+        earnedPurist,
+        coverageLabel,
+        takenFirstSet,
+        takenSecondSuffixSet,
+        hasAlternateBranch: takenFirstSet.size > 0 || solved || failed,
+      });
+    }
+    return out;
+  }, [
       cases,
       progress,
       storyCampaign,
@@ -460,159 +621,12 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
         />
 
         <View style={styles.caseStack}>
-          {enrichedCases.map((item, idx) => (
-            <Reveal key={item.id} index={Math.min(idx, 8)} reducedMotion={reducedMotion} distance={12} style={[styles.caseCard, !item.unlocked && styles.caseCardLocked]}>
-              <View style={styles.cardCornerOverlay} pointerEvents="none">
-                <View style={[styles.cardCornerTick, styles.cardCornerTR]} />
-                <View style={[styles.cardCornerTick, styles.cardCornerBR]} />
-              </View>
-              <View style={styles.caseHeader}>
-                <Text style={styles.caseNumber}>#{item.caseNumber}</Text>
-                <View style={styles.statusPillGroup}>
-                  {item.solved && item.earnedGold ? (
-                    <View style={styles.goldBadge} testID={`archive-gold-badge-${item.caseNumber}`}>
-                      <Text style={styles.goldBadgeText}>★ GOLD</Text>
-                    </View>
-                  ) : null}
-                  {item.solved && item.earnedPurist ? (
-                    <View style={styles.puristBadge} testID={`archive-purist-badge-${item.caseNumber}`}>
-                      <Text style={styles.puristBadgeText}>✦ PURIST</Text>
-                    </View>
-                  ) : null}
-                  <View style={[
-                    styles.caseStatus,
-                    item.solved && styles.caseStatusSolved,
-                    item.failed && styles.caseStatusFailed,
-                    !item.unlocked && styles.caseStatusLocked,
-                  ]}
-                  >
-                    <Text style={styles.caseStatusText}>
-                      {item.solved ? 'Closed' : item.failed ? 'Failed' : item.unlocked ? 'Open' : 'Locked'}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-              <Text style={styles.caseTitle}>{item.title}</Text>
-              {item.themeLine ? (
-                <Text style={styles.caseThemes}>{item.themeLine}</Text>
-              ) : null}
-              {item.unlocked ? (
-                <View style={styles.coverageBadge} testID={`archive-coverage-${item.caseNumber}`}>
-                  <MaterialCommunityIcons name="source-branch" size={13} color={COLORS.amberLight} />
-                  <Text style={styles.coverageText}>{item.coverageLabel}</Text>
-                </View>
-              ) : null}
-              {item.unlocked && item.hasAlternateBranch ? (
-                <Pressable
-                  style={styles.replayBranchCtaProminent}
-                  onPress={() => onSelectCase?.(item.id, { replayFromStart: true })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Replay alternate branch for ${item.title}`}
-                  testID={`archive-replay-${item.caseNumber}`}
-                >
-                  <MaterialCommunityIcons name="replay" size={16} color="#17120C" />
-                  <Text style={styles.replayBranchCtaProminentText}>REPLAY ALTERNATE BRANCH</Text>
-                </Pressable>
-              ) : null}
-              {item.unlocked ? (
-                <View style={styles.branchTreeBox} testID={`archive-branch-tree-${item.caseNumber}`}>
-                  <View style={styles.branchRow}>
-                    <Text style={styles.branchTierLabel}>CHOICE 1</Text>
-                    <View style={styles.branchPillGroup}>
-                      {FIRST_KEYS.map((k) => {
-                        const taken = item.takenFirstSet.has(k);
-                        if (!taken) {
-                          return (
-                            <Pressable
-                              key={k}
-                              style={[styles.branchPill, styles.branchPillOpenInteractive]}
-                              onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
-                              testID={`archive-open-branch-${item.caseNumber}-${k}`}
-                            >
-                              <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
-                            </Pressable>
-                          );
-                        }
-                        return (
-                          <View
-                            key={k}
-                            style={[styles.branchPill, styles.branchPillTaken]}
-                          >
-                            <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
-                              {`✓ ${k}`}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  </View>
-                  <View style={styles.branchRow}>
-                    <Text style={styles.branchTierLabel}>CHOICE 2</Text>
-                    <View style={styles.branchPillGroup}>
-                      {SECOND_SUFFIXES.map((k) => {
-                        const taken = item.takenSecondSuffixSet.has(k);
-                        if (!taken) {
-                          return (
-                            <Pressable
-                              key={k}
-                              style={[styles.branchPill, styles.branchPillOpenInteractive]}
-                              onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
-                              testID={`archive-open-branch-${item.caseNumber}-${k}`}
-                            >
-                              <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
-                            </Pressable>
-                          );
-                        }
-                        return (
-                          <View
-                            key={k}
-                            style={[styles.branchPill, styles.branchPillTaken]}
-                          >
-                            <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
-                              {`✓ ${k}`}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  </View>
-                  <View style={styles.branchPreviewTagRow} testID={`archive-branch-preview-tags-${item.caseNumber}`}>
-                    <View style={styles.branchPreviewTag}>
-                      <Text style={styles.branchPreviewTagText}>ALT WITNESSES</Text>
-                    </View>
-                    <View style={styles.branchPreviewTag}>
-                      <Text style={styles.branchPreviewTagText}>DIFF STARTING PERKS</Text>
-                    </View>
-                    <View style={styles.branchPreviewTag}>
-                      <Text style={styles.branchPreviewTagText}>MAIN SAVE SAFE</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.branchDiffHint} testID={`archive-branch-hint-${item.caseNumber}`}>
-                    {`${Math.max(0, 6 - (item.takenFirstSet.size + item.takenSecondSuffixSet.size))} open branch choices unlock alternate scenes, witnesses, and starting perks`}
-                  </Text>
-                </View>
-              ) : null}
-              {item.unlocked ? (
-                <View style={styles.actionRow}>
-                  <SecondaryButton
-                    label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
-                    icon={item.solved
-                      ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} />
-                      : item.failed
-                        ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
-                        : <MaterialCommunityIcons name="magnify" size={18} color={COLORS.textSecondary} />
-                    }
-                    onPress={() => onSelectCase?.(item.id)}
-                  />
-                </View>
-              ) : (
-                <Text style={styles.lockedCopy}>Unlocks as the investigation progresses.</Text>
-              )}
-            </Reveal>
+          {enrichedCases.map((item) => (
+            <ArchiveCaseCard
+              key={item.id}
+              item={item}
+              onSelectCase={onSelectCase}
+            />
           ))}
         </View>
 

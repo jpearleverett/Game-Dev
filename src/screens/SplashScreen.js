@@ -7,9 +7,12 @@ import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { getNativeBuildBadge } from '../utils/buildInfo';
+import { useAudioOptional } from '../context/AudioContext';
+import { triggerMedium } from '../utils/haptics';
 
 export default function SplashScreen({ onContinue, bootReady, reducedMotion = false }) {
   const insets = useSafeAreaInsets();
+  const audio = useAudioOptional?.();
   const enter = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const pulse = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const nativeBuildBadge = getNativeBuildBadge();
@@ -47,6 +50,8 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
 
   const handlePress = () => {
     if (!bootReady) return;
+    audio?.playSelect?.();
+    triggerMedium();
     onContinue?.();
   };
 
@@ -105,10 +110,10 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
             { opacity: titleOpacity, transform: [{ translateY: titleRise }] },
           ]}
         >
-          <Text style={styles.issueKicker}>ISSUE NO. 01 · A MARDEN MYSTERY</Text>
+          <Text style={styles.issueKicker}>ISSUE NO. 01 · MARDEN</Text>
           <Text style={styles.title}>DEAD LETTERS</Text>
           <Text testID="splash-genre-subtitle" style={styles.genreSubtitle}>
-            NOIR MYSTERY · TACTICAL LEY‑LINE PUZZLE
+            A MARDEN DETECTIVE MYSTERY
           </Text>
         </Animated.View>
 
@@ -120,12 +125,20 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
             { opacity: promptOpacity, transform: [{ scale: promptScale }, { translateY: promptRise }] },
           ]}
         >
-          <Text
-            style={[styles.promptText, !bootReady && styles.promptTextDisabled]}
-            accessibilityRole="text"
+          <LinearGradient
+            colors={bootReady ? ['#E3B462', '#D29E47', '#B88433'] : ['#2B241D', '#221C16']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.promptGrad}
           >
-            {bootReady ? 'Tap to Enter the Case' : 'Opening the case…'}
-          </Text>
+            {bootReady ? <View style={styles.promptGloss} pointerEvents="none" /> : null}
+            <Text
+              style={[styles.promptText, !bootReady && styles.promptTextDisabled]}
+              accessibilityRole="text"
+            >
+              {bootReady ? 'Tap to Enter the Case' : 'Opening the case…'}
+            </Text>
+          </LinearGradient>
         </Animated.View>
       </View>
       {nativeBuildBadge ? (
@@ -144,7 +157,7 @@ export default function SplashScreen({ onContinue, bootReady, reducedMotion = fa
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#100D0A',
   },
   image: {
     ...StyleSheet.absoluteFill,
@@ -164,7 +177,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 11,
     letterSpacing: 3,
-    color: COLORS.underCyan,
+    color: '#D2C8B9',
     textShadowColor: 'rgba(0, 0, 0, 0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
@@ -172,9 +185,9 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 40,
-    letterSpacing: 4,
-    color: COLORS.offWhite,
+    fontSize: 42,
+    letterSpacing: 3.6,
+    color: '#F6ECDB',
     textAlign: 'center',
     textShadowColor: 'rgba(0, 0, 0, 0.95)',
     textShadowOffset: { width: 0, height: 3 },
@@ -182,10 +195,10 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   genreSubtitle: {
-    fontFamily: FONTS.monoBold,
+    fontFamily: FONTS.mono,
     fontSize: 10.5,
-    letterSpacing: 2.1,
-    color: '#F1C572',
+    letterSpacing: 2.2,
+    color: '#E3B462',
     textAlign: 'center',
     marginTop: 2,
     textShadowColor: 'rgba(0, 0, 0, 0.95)',
@@ -194,38 +207,46 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   promptContainer: {
-    paddingHorizontal: 28,
-    paddingVertical: 16,
-    borderRadius: 18,
-    backgroundColor: 'rgba(11, 13, 19, 0.84)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(241, 197, 114, 0.82)',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 236, 194, 0.45)',
     shadowColor: '#000000',
-    shadowOpacity: 0.82,
+    shadowOpacity: 0.72,
     shadowOffset: { width: 0, height: 10 },
-    shadowRadius: 24,
+    shadowRadius: 22,
     elevation: 14,
   },
   promptContainerDisabled: {
-    borderColor: 'rgba(157, 150, 141, 0.35)',
-    shadowOpacity: 0.2,
+    borderColor: 'rgba(157, 150, 141, 0.25)',
+    shadowOpacity: 0.25,
     elevation: 2,
   },
+  promptGrad: {
+    paddingHorizontal: 30,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promptGloss: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 11,
+    backgroundColor: 'rgba(255, 245, 224, 0.24)',
+  },
   promptText: {
-    fontFamily: FONTS.monoBold,
+    fontFamily: FONTS.primaryBold,
     fontSize: FONT_SIZES.lg,
-    letterSpacing: 2.2,
-    color: '#F9DF9F',
+    letterSpacing: 1.6,
+    color: '#140F0A',
     textTransform: 'uppercase',
     textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.95)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
     overflow: 'visible',
   },
   promptTextDisabled: {
-    color: COLORS.textMuted,
-    textShadowColor: 'transparent',
+    color: '#9D968D',
   },
   buildBadge: {
     position: 'absolute',

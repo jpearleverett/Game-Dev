@@ -1,24 +1,46 @@
 #!/usr/bin/env python3
 """
-Reusable fast Playwright verification gate for Dead Letters web exports.
+Wave 20 Tactile Noir & 4-Tier Progressive Learning Curve Playwright Verification Gate.
 
 Usage:
-  python3 scripts/fast_wave_gate.py [web_export_dir]
+  python3 scripts/fast_wave_gate.py [web_export_dir] [shots_dir]
 
-Exits 0 on full PASS, non-zero with JSON assertion diagnostics on FAIL.
+Defaults:
+  web_export_dir = /tmp/dl-wave20-web
+  shots_dir      = /tmp/wave20_shots
+
+Verifies at 412x915 (dpr=2):
+- 0 console errors, 0 page errors, 0 failed requests, 0 web build/version badges
+- Pure editorial CaseFileScreen (no 4-tool bar, no perk pills, no ZOOM pill, no 3x3 prose box)
+- Tactile vellum clue marginalia & walnut-brass choices
+- Tier 1 (001A) pure connect-the-pipes (0 briefing wall, 0 breaches, 0 relays, 0 tool buttons)
+- Calm tactile Desk (fits <= 915px, 0 badge soup, hero dossier + Daily Map + Casebook/Settings)
+- Daily Tier 3 Standard (6x6, ONLY 2 tools: Freeze + Bridge, role="button" toggle)
+- Daily Tier 4 Hard (7x7, all 4 tools + dual breaches)
+- Active-drag requestAnimationFrame FPS benchmark on Tier 1 (5x5) and Tier 4 (7x7)
+- Read-only feedback telemetry (__DL_FEEDBACK_LOG__) recording sfx & haptic events
+
+Exits 0 on full PASS, non-zero with JSON diagnostics on FAIL.
 """
 
 import http.server
 import json
+import re
 import socketserver
 import sys
 import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+TIER1_ROUTES = [
+    [(1, 1), (2, 1), (2, 2), (2, 3), (1, 3)],
+    [(0, 2), (0, 1), (0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2)],
+    [(0, 4), (1, 4), (2, 4), (3, 4), (4, 4), (4, 3), (4, 2)],
+]
+
 
 class QuietStaticHandler(http.server.SimpleHTTPRequestHandler):
-    web_dir = "/tmp/dl-build19-web"
+    web_dir = "/tmp/dl-wave20-web"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=self.web_dir, **kwargs)
@@ -130,11 +152,66 @@ def click_span_first_rect(page, el_locator, scroll_first=True):
     page.mouse.click(pt["x"], pt["y"])
 
 
-def run_gate(web_dir):
+def start_raf_probe(page):
+    page.evaluate(
+        """() => {
+            window.__RAF_FRAMES__ = [];
+            window.__RAF_RUNNING__ = true;
+            const tick = (ts) => {
+                if (!window.__RAF_RUNNING__) return;
+                window.__RAF_FRAMES__.push(ts);
+                requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+        }"""
+    )
+
+
+def stop_raf_probe(page):
+    return page.evaluate(
+        """() => {
+            window.__RAF_RUNNING__ = false;
+            const ts = window.__RAF_FRAMES__ || [];
+            if (ts.length < 3) return { frames: ts.length, avgFps: null, durationMs: 0 };
+            const durationMs = ts[ts.length - 1] - ts[0];
+            const avgFps = durationMs > 0 ? Math.round(((ts.length - 1) * 10000) / durationMs) / 10 : null;
+            return { frames: ts.length, avgFps, durationMs: Math.round(durationMs) };
+        }"""
+    )
+
+
+def drag_grid_path(page, size, route, steps_per_hop=6):
+    box = page.evaluate(
+        """() => {
+            const c = document.querySelector('[data-testid="grid-cell-0-0"]');
+            const svgs = Array.from(document.querySelectorAll('svg')).filter(x => x.getBoundingClientRect().width > 200);
+            const target = svgs.length ? svgs[svgs.length - 1] : c?.parentElement?.parentElement;
+            const r = target.getBoundingClientRect();
+            return { x: r.x, y: r.y, w: r.width, h: r.height };
+        }"""
+    )
+    def center(r, c):
+        return (box["x"] + (c + 0.5) * box["w"] / size, box["y"] + (r + 0.5) * box["h"] / size)
+
+    x0, y0 = center(*route[0])
+    page.mouse.move(x0, y0)
+    page.mouse.down()
+    page.wait_for_timeout(45)
+    for rc in route[1:]:
+        xi, yi = center(*rc)
+        page.mouse.move(xi, yi, steps=steps_per_hop)
+        page.wait_for_timeout(35)
+    page.mouse.up()
+    page.wait_for_timeout(180)
+
+
+def run_gate(web_dir, shots_dir):
     if not Path(web_dir).is_dir():
         print(json.dumps({"pass": False, "error": f"Web export dir not found: {web_dir}"}))
         return 2
 
+    shots = Path(shots_dir)
+    shots.mkdir(parents=True, exist_ok=True)
     server, port = start_server(web_dir)
     base_url = f"http://127.0.0.1:{port}"
     console_errors = []
@@ -172,345 +249,250 @@ def run_gate(web_dir):
                 else None,
             )
 
-            # 1. Splash -> Prologue -> Case 001A
+            # 01. SPLASH (verify zero native build badge on Web!)
             page.goto(base_url, wait_until="domcontentloaded")
             page.wait_for_selector("img", timeout=10000)
-            page.wait_for_timeout(600)
+            page.wait_for_timeout(650)
+            splash_body = page.locator("body").inner_text()
+            splash_build_badge = page.locator('[data-testid="splash-native-build-badge"]').count()
+            check("splash_no_web_build_badge", splash_build_badge == 0 and "BUILD " not in splash_body.upper(), splash_body[:120])
+            page.screenshot(path=str(shots / "01_splash.png"))
+
+            # 02. PROLOGUE
             page.mouse.click(206, 760)
-            page.wait_for_timeout(400)
+            page.wait_for_timeout(500)
             if page.locator('[data-testid="prologue-tap-skip"]').count() > 0:
                 page.locator('[data-testid="prologue-tap-skip"]').first.click()
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(300)
+            page.screenshot(path=str(shots / "02_prologue.png"))
             click_visible_text(page, "BEGIN INVESTIGATION")
             page.wait_for_timeout(1000)
 
-            # 2. CaseFile S03 checks
-            s03 = page.evaluate(
+            # 03. CASEFILE PURE EDITORIAL (NO 4-tool bar, NO perk pills, NO ZOOM pill, NO 3x3 box, clean header + amber clue dots!)
+            cf_clean = page.evaluate(
                 """() => {
-                    const strip = document.querySelector('[data-testid="s03-investigation-strip"]');
-                    const sr = strip ? strip.getBoundingClientRect() : null;
-                    const helpBtn = document.querySelector('[data-testid="casefile-help-btn"]');
-                    const span = document.querySelector('[role="button"][aria-label*="kid from the front desk" i]');
-                    const micro = document.querySelector('[data-testid="seal-micro-map"]');
-                    const mr = micro ? micro.getBoundingClientRect() : null;
+                    const body = document.body.innerText;
+                    const dots = document.querySelector('[data-testid="clue-progress-dots"]');
                     const imgs = Array.from(document.querySelectorAll('img')).filter(i => i.getBoundingClientRect().width > 250);
-                    const imgObjPos = imgs.length ? getComputedStyle(imgs[imgs.length - 1]).objectPosition : null;
                     return {
-                        stripCompactH: sr ? Math.round(sr.height) : null,
-                        helpBtnVisible: Boolean(helpBtn && helpBtn.getBoundingClientRect().width > 0),
-                        helpBtnRole: helpBtn ? helpBtn.getAttribute('role') : null,
-                        spanTopBeforePin: span ? Math.round(span.getClientRects()[0].top) : null,
-                        microTop: mr ? Math.round(mr.top) : null,
-                        comicPanelObjectPosition: imgObjPos,
+                        hasClueDots: Boolean(dots),
+                        noToolBar: !document.querySelector('[data-testid="compact-tool-strip"]') && !document.querySelector('[data-testid="s03-investigation-strip"]'),
+                        noPerkStrip: !document.querySelector('[data-testid="story-banked-perks-strip"]'),
+                        noSealMicroMap: !document.querySelector('[data-testid="seal-micro-map"]'),
+                        noHelpBtn: !document.querySelector('[data-testid="casefile-help-btn"]'),
+                        noZoomPill: !body.toUpperCase().includes('ZOOM'),
+                        noBridgeWordInHeader: !body.slice(0, 260).toUpperCase().includes('BRIDGE'),
+                        comicObjPos: imgs.length ? getComputedStyle(imgs[imgs.length - 1]).objectPosition : null,
                     };
                 }"""
             )
-            check("s03_investigation_strip_compact", s03["stripCompactH"] is not None and s03["stripCompactH"] <= 46, s03)
-            check("casefile_help_btn", s03["helpBtnVisible"] and s03["helpBtnRole"] == "button", s03)
-            check("seal_micro_map_after_p1", s03["microTop"] is not None and s03["microTop"] < 960, s03)
-            check("comic_panel_top_biased_framing", s03["comicPanelObjectPosition"] == "50% 18%", s03)
+            check("casefile_pure_editorial_no_clutter", all([
+                cf_clean["hasClueDots"],
+                cf_clean["noToolBar"],
+                cf_clean["noPerkStrip"],
+                cf_clean["noSealMicroMap"],
+                cf_clean["noHelpBtn"],
+                cf_clean["noZoomPill"],
+                cf_clean["noBridgeWordInHeader"],
+            ]), cf_clean)
+            page.screenshot(path=str(shots / "03_casefile_clean.png"))
 
-            click_visible_locator(page, '[data-testid="casefile-help-btn"]')
-            page.wait_for_timeout(280)
-            help_open = page.locator('[data-testid="casefile-help-modal"]').count() > 0
-            check("casefile_help_modal_opens", help_open)
-            click_visible_text(page, "Got It", exact=True)
-            page.wait_for_timeout(200)
-
-            # Pin Clue #1 -> 0px prose jump, obs-first-pin-effect, 0px overlap top toast
-            click_span_first_rect(
-                page,
-                page.locator('[role="button"][aria-label*="kid from the front desk" i]').first,
-                scroll_first=False,
-            )
-            page.wait_for_timeout(320)
-            pin1 = page.evaluate(
-                """(beforeTop) => {
-                    const span = document.querySelector('[role="button"][aria-label*="kid from the front desk" i]');
-                    const afterTop = span ? Math.round(span.getClientRects()[0].top) : null;
-                    const eff = document.querySelector('[data-testid="obs-first-pin-effect"]');
-                    const desk = Array.from(document.querySelectorAll('[role="button"]')).find(x => (x.innerText || '').trim().toUpperCase().includes('DESK') && x.getBoundingClientRect().top < 100);
-                    const cluePill = Array.from(document.querySelectorAll('*')).find(x => (x.innerText || '').trim() === '◆ 1/4' || ((x.innerText || '').includes('1/4') && x.getBoundingClientRect().top < 100 && x.getBoundingClientRect().left > 250 && x.getBoundingClientRect().width < 90));
-                    const helpBtn = document.querySelector('[data-testid="casefile-help-btn"]');
-                    let toastR = null;
-                    for (const el of document.querySelectorAll('*')) {
-                        if ((el.innerText || '').includes('Pinned to the Map') && getComputedStyle(el).position === 'absolute') {
-                            const r = el.getBoundingClientRect();
-                            toastR = { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) };
-                            break;
-                        }
-                    }
-                    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
-                    const overlap = (a, b) => Boolean(a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom);
+            # 04. VELLUM CLUE MARGINALIA (warm vellum card, ZERO tool jargon!)
+            click_span_first_rect(page, page.locator('[role="button"][aria-label*="kid from the front desk" i]').first, scroll_first=False)
+            page.wait_for_timeout(350)
+            vellum_audit = page.evaluate(
+                """() => {
+                    const body = document.body.innerText;
+                    const closeBtn = document.querySelector('[aria-label="Close clue note"]');
                     return {
-                        proseShiftPx: (beforeTop !== null && afterTop !== null) ? Math.abs(afterTop - beforeTop) : null,
-                        firstPinEffectText: eff ? eff.innerText.trim() : null,
-                        toastR,
-                        overlapsDesk: overlap(toastR, box(desk)),
-                        overlapsCluePill: overlap(toastR, box(cluePill)),
-                        overlapsHelpBtn: overlap(toastR, box(helpBtn)),
+                        cardOpen: Boolean(closeBtn),
+                        zeroToolJargonInClueNote: !body.toUpperCase().includes('+1 FREEZE') && !body.toUpperCase().includes('STALLS RIVAL'),
                     };
-                }""",
-                s03["spanTopBeforePin"],
+                }"""
             )
-            check("pin1_zero_prose_shift", pin1["proseShiftPx"] == 0, pin1)
-            check("pin1_first_effect_subtitle", bool(pin1["firstPinEffectText"] and "Stalls rival ink" in pin1["firstPinEffectText"]), pin1)
-            check(
-                "casefile_toast_zero_overlap",
-                bool(pin1["toastR"]) and not pin1["overlapsDesk"] and not pin1["overlapsCluePill"] and not pin1["overlapsHelpBtn"],
-                pin1,
-            )
+            check("casefile_vellum_clue_no_tool_jargon", vellum_audit["cardOpen"] and vellum_audit["zeroToolJargonInClueNote"], vellum_audit)
+            page.screenshot(path=str(shots / "04_casefile_vellum_clue.png"))
             click_visible_locator(page, '[aria-label="Close clue note"]')
-            page.wait_for_timeout(150)
+            page.wait_for_timeout(160)
 
-            # Solve SealMicroMap -> scroll > 120px -> compact-tool-strip
-            page.locator('[data-testid="seal-micro-map"]').last.scroll_into_view_if_needed()
-            page.wait_for_timeout(180)
-            for cid in ["micro-cell-0-1", "micro-cell-1-1", "micro-cell-2-1", "micro-cell-2-2"]:
-                page.locator(f'[data-testid="{cid}"]').last.click()
-                page.wait_for_timeout(110)
+            # 05. TACTILE CHOICES (walnut-brass cards, ZERO stat pills!)
+            scroll_active_container(page, "bottom")
             page.wait_for_timeout(280)
-            scroll_active_container(page, 260)
-            page.wait_for_timeout(260)
-            compact = page.evaluate(
-                """() => {
-                    const c = document.querySelector('[data-testid="compact-tool-strip"]');
-                    const r = c ? c.getBoundingClientRect() : null;
-                    return { mounted: Boolean(c), h: r ? Math.round(r.height) : null };
-                }"""
-            )
-            check("compact_tool_strip_on_scroll", compact["mounted"] and compact["h"] is not None and compact["h"] <= 40, compact)
+            choices_body = page.locator("body").inner_text()
+            choices_clean = ("+1 SIGNAL RELAY" not in choices_body.upper() and "METHODICAL" not in choices_body.upper() and "CLUE INSIGHT" not in choices_body.upper())
+            check("casefile_choices_zero_stat_pills", choices_clean)
+            page.screenshot(path=str(shots / "05_casefile_choices.png"))
 
-            # Scene 2 Choice A -> YOU CHOSE clearance
-            scroll_active_container(page, "bottom")
-            page.wait_for_timeout(220)
-            page.evaluate(
-                r"""() => {
-                    for (const b of document.querySelectorAll('[role="button"]')) {
-                        if ((b.getAttribute('aria-label') || '').toLowerCase().startsWith('choice a:')) { b.scrollIntoView({block:'center'}); b.click(); return; }
-                    }
-                }"""
-            )
-            page.wait_for_timeout(900)
-            you_chose = page.evaluate(
-                """() => {
-                    const yc = Array.from(document.querySelectorAll('*')).find(e => e.children.length === 0 && (e.innerText || '').toUpperCase().includes('YOU CHOSE'));
-                    const fade = document.querySelector('[data-testid="casefile-top-scroll-fade"]');
-                    const stickyBottom = fade ? Math.round(fade.getBoundingClientRect().top) : 112;
-                    const yr = yc ? yc.getBoundingClientRect() : null;
-                    return { youChoseTop: yr ? Math.round(yr.top) : null, stickyBottom };
-                }"""
-            )
-            check(
-                "scene2_you_chose_clears_sticky_header",
-                you_chose["youChoseTop"] is not None and you_chose["youChoseTop"] >= you_chose["stickyBottom"] - 2,
-                you_chose,
-            )
-
-            # Scene 3 Choice A -> Deduction -> CHOOSE YOUR EDGE all 4 tools
-            scroll_active_container(page, "bottom")
-            page.wait_for_timeout(220)
-            page.evaluate(
-                r"""() => {
-                    const btns = Array.from(document.querySelectorAll('[role="button"]')).filter(b => b.getBoundingClientRect().width > 120);
-                    for (let i = btns.length - 1; i >= 0; i--) {
-                        if ((btns[i].getAttribute('aria-label') || '').toLowerCase().startsWith('choice a:')) { btns[i].scrollIntoView({block:'center'}); btns[i].click(); return; }
-                    }
-                }"""
-            )
-            page.wait_for_timeout(900)
-            scroll_active_container(page, "bottom")
-            page.wait_for_timeout(220)
-            page.evaluate(
-                """() => {
-                    const card = document.querySelector('[data-testid="deduce-the-lead-card"]');
-                    const btns = card ? Array.from(card.querySelectorAll('[role="button"]')) : [];
-                    if (btns[1]) btns[1].click();
-                }"""
-            )
-            page.wait_for_timeout(420)
-            edge4 = page.evaluate(
-                """() => {
-                    const wrap = document.querySelector('[data-testid="deduction-choose-edge"]');
-                    if (!wrap) return null;
-                    const btns = Array.from(wrap.querySelectorAll('[role="button"]'));
-                    return { count: btns.length, allRoleButton: btns.every(b => b.getAttribute('role') === 'button') };
-                }"""
-            )
-            check("choose_edge_all_4_tools", bool(edge4 and edge4["count"] == 4 and edge4["allRoleButton"]), edge4)
-
-            # 3. Under-Map 5x5 checks
-            scroll_active_container(page, "bottom")
-            page.wait_for_timeout(180)
-            click_visible_text(page, "DESCEND INTO THE UNDER-MAP", last=True)
-            page.wait_for_timeout(900)
-            briefing = page.evaluate(
-                """() => {
-                    const b = document.body.innerText;
-                    return {
-                        gold: b.includes('GOLD: 0 claims'),
-                        par: b.includes('PAR:'),
-                        purist: b.includes('PURIST: 0 tools'),
-                        claimDef: b.includes('Crimson reaches a landmark = Claim'),
-                    };
-                }"""
-            )
-            check("briefing_3_medal_pills_and_claim_def", all(briefing.values()), briefing)
-            if "START MAPPING" in page.locator("body").inner_text().upper():
-                click_visible_text(page, "Start Mapping")
-                page.wait_for_timeout(480)
-
-            click_visible_locator(page, '[data-testid="undermap-legend-btn"]')
-            page.wait_for_timeout(320)
-            legend_roles = page.evaluate(
-                """() => ({
-                    board: document.querySelector('[data-testid="legend-tab-board"]')?.getAttribute('role') || null,
-                    tools: document.querySelector('[data-testid="legend-tab-tools"]')?.getAttribute('role') || null,
-                })"""
-            )
-            check("legend_tabs_role_button", legend_roles["board"] == "button" and legend_roles["tools"] == "button", legend_roles)
-            click_visible_text(page, "Got It", exact=True)
-            page.wait_for_timeout(200)
-
-            def get_bx():
-                return page.evaluate(
-                    """() => {
-                        const svgs = Array.from(document.querySelectorAll('svg')).filter(x => x.getBoundingClientRect().width > 220);
-                        const s = svgs[svgs.length - 1];
-                        const r = s.getBoundingClientRect();
-                        return { x: r.x, y: r.y, w: r.width };
+            # Advance Choice 1 A -> Choice 2 A -> Open the Under-Map!
+            for _ in range(2):
+                scroll_active_container(page, "bottom")
+                page.wait_for_timeout(200)
+                page.evaluate(
+                    r"""() => {
+                        const btns = Array.from(document.querySelectorAll('[role="button"]')).filter(b => b.getBoundingClientRect().width > 120);
+                        for (let i = btns.length - 1; i >= 0; i--) {
+                            if ((btns[i].getAttribute('aria-label') || '').toLowerCase().startsWith('choice a:')) { btns[i].scrollIntoView({block:'center'}); btns[i].click(); return; }
+                        }
                     }"""
                 )
+                page.wait_for_timeout(800)
 
-            def tap(r, c):
-                b = get_bx()
-                page.mouse.click(b["x"] + (c + 0.5) * b["w"] / 5, b["y"] + (r + 0.5) * b["w"] / 5)
-                page.wait_for_timeout(120)
-
-            for (r, c) in [(1, 1), (1, 2), (1, 3), (2, 3)]:
-                tap(r, c)
-            page.wait_for_timeout(280)
-
-            toast_fade = page.evaluate(
-                """() => {
-                    const links = document.querySelector('[data-testid="undermap-footer-links"]');
-                    const op = links ? parseFloat(getComputedStyle(links).opacity) : null;
-                    let toastVisible = false;
-                    for (const el of document.querySelectorAll('*')) {
-                        if ((el.innerText || '').includes('Truth Surfaced') && getComputedStyle(el).position === 'absolute') {
-                            toastVisible = true; break;
-                        }
-                    }
-                    return { toastVisible, footerLinksOpacity: op };
-                }"""
-            )
-            check("undermap_toast_fades_footer_links", toast_fade["toastVisible"] and toast_fade["footerLinksOpacity"] == 0, toast_fade)
-
-            # Smart BRIDGE targeting
-            click_visible_text(page, "BRIDGE", exact=True)
+            scroll_active_container(page, "bottom")
             page.wait_for_timeout(220)
-            bridge_targets = page.evaluate(
-                """() => ({
-                    crossing: document.querySelectorAll('[data-testid^="bridge-crossing-target-"]').length,
-                    openTicks: document.querySelectorAll('[data-testid^="bridge-open-tick-"]').length,
-                })"""
-            )
-            check("smart_bridge_targeting", bridge_targets["crossing"] >= 1 and bridge_targets["openTicks"] <= 14, bridge_targets)
-            click_visible_text(page, "BRIDGE", exact=True)
-            page.wait_for_timeout(180)
+            clicked_open = click_visible_text(page, "OPEN THE UNDER-MAP", last=True) or click_visible_text(page, "DESCEND INTO THE UNDER-MAP", last=True)
+            check("casefile_open_undermap_cta", clicked_open)
+            page.wait_for_timeout(900)
 
-            # Mid-board Resume on Desk
-            page.wait_for_timeout(2600)
-            click_visible_text(page, "Re-read the scene")
-            page.wait_for_timeout(520)
-            click_visible_text(page, "DESK")
-            page.wait_for_timeout(800)
-            resume_btn = page.evaluate(
+            # 06. UNDER-MAP TIER 1 OPEN (NO briefing popup wall, 0 breaches, 0 relays, 0 tools, 0 Gold/Par/Perk pills!)
+            t1_open = page.evaluate(
                 """() => {
-                    const btns = Array.from(document.querySelectorAll('[data-testid="desk-resume-undermap-btn"]')).filter(b => b.getBoundingClientRect().width > 0);
-                    const btn = btns[btns.length - 1];
-                    return btn ? { visible: true, role: btn.getAttribute('role'), text: btn.innerText.replace(/\\s+/g, ' ').trim() } : { visible: false };
-                }"""
-            )
-            check("desk_resume_undermap_btn", resume_btn.get("visible") and "1/3 SEALED" in resume_btn.get("text", ""), resume_btn)
-
-            # Resume -> complete 5x5 -> verify ALL THREADS SEALED clears col indices 01..05
-            click_visible_locator(page, '[data-testid="desk-resume-undermap-btn"]')
-            page.wait_for_timeout(850)
-            click_visible_text(page, "BRIDGE", exact=True)
-            page.wait_for_timeout(160)
-            tap(1, 2)
-            page.wait_for_timeout(240)
-            for (r, c) in [(0, 2), (1, 2), (2, 2), (3, 2), (3, 3), (4, 3)]:
-                tap(r, c)
-            page.wait_for_timeout(280)
-            click_visible_locator(page, '[data-testid="fast-seal-final-btn"]')
-            page.wait_for_timeout(320)
-            victory_clear = page.evaluate(
-                """() => {
-                    const banners = Array.from(document.querySelectorAll('*')).filter(e => e.children.length === 0 && (e.innerText || '').toUpperCase().includes('ALL THREADS SEALED') && e.getBoundingClientRect().width > 0);
-                    const cols = Array.from(document.querySelectorAll('*')).filter(e => e.children.length === 0 && (e.innerText || '').trim() === '03' && e.getBoundingClientRect().top > 120);
-                    const br = banners.length ? banners[banners.length - 1].getBoundingClientRect() : null;
-                    const cr = cols.length ? cols[cols.length - 1].getBoundingClientRect() : null;
-                    return { bannerBottom: br ? Math.round(br.bottom) : null, col03Top: cr ? Math.round(cr.top) : null };
-                }"""
-            )
-            check(
-                "all_threads_sealed_clears_col_indices",
-                victory_clear["bannerBottom"] is not None
-                and victory_clear["col03Top"] is not None
-                and victory_clear["bannerBottom"] <= victory_clear["col03Top"] + 2,
-                victory_clear,
-            )
-            page.wait_for_timeout(850)
-            click_visible_locator(page, '[data-testid="summary-return-desk-btn"]')
-            page.wait_for_timeout(800)
-
-            # 4. Daily 6x6/7x7 roles + Desk 6x6 ✓ badge & <= 915px fit
-            page.evaluate(
-                """() => {
-                    const now = new Date();
-                    const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-                    const sizes = { [today]: { '6x6': true, '7x7': false } };
-                    localStorage.setItem('undermap_daily_completed_sizes_v1', JSON.stringify(sizes));
-                    window.__DEAD_LETTERS_DAILY_SIZES__ = sizes;
-                }"""
-            )
-            click_visible_text(page, "DAILY MARDEN DRIFT")
-            page.wait_for_timeout(850)
-            if "START MAPPING" in page.locator("body").inner_text().upper():
-                click_visible_text(page, "Start Mapping")
-                page.wait_for_timeout(400)
-            daily_roles = page.evaluate(
-                """() => ({
-                    std: document.querySelector('[data-testid="difficulty-standard"]')?.getAttribute('role') || null,
-                    hard: document.querySelector('[data-testid="difficulty-hard"]')?.getAttribute('role') || null,
-                })"""
-            )
-            check("daily_size_toggles_role_button", daily_roles["std"] == "button" and daily_roles["hard"] == "button", daily_roles)
-            click_visible_text(page, "Back to Desk")
-            page.wait_for_timeout(750)
-
-            desk_fit = page.evaluate(
-                """() => {
-                    const badges = Array.from(document.querySelectorAll('[data-testid="desk-daily-6x6-badge"]')).filter(e => e.getBoundingClientRect().width > 0);
-                    const archs = Array.from(document.querySelectorAll('[data-testid="desk-branch-archive-btn"]')).filter(e => e.getBoundingClientRect().width > 0);
-                    const ar = archs.length ? archs[archs.length - 1].getBoundingClientRect() : null;
+                    const body = document.body.innerText;
+                    const whisper = document.querySelector('[data-testid="undermap-whisper"]');
+                    const toolBtns = document.querySelectorAll('[data-testid^="tool-btn-"]');
+                    const gridCell = document.querySelector('[data-testid="grid-cell-0-0"]');
+                    const invite = document.querySelector('[data-testid="tier1-invite-halo"]');
                     return {
-                        badge6x6: badges.length ? badges[badges.length - 1].innerText.trim() : null,
-                        archiveBottom: ar ? Math.round(ar.bottom) : null,
+                        noBriefingWall: !body.toUpperCase().includes('START MAPPING') && !body.toUpperCase().includes('MARDEN LEY-LINE BRIEFING'),
+                        gridVisibleImmediately: Boolean(gridCell && gridCell.getBoundingClientRect().width > 30),
+                        toolButtonCount: toolBtns.length,
+                        noGoldParPills: !body.toUpperCase().includes('GOLD') && !body.toUpperCase().includes('PAR ') && !body.toUpperCase().includes('2/LOCK'),
+                        whisperText: whisper ? whisper.innerText.trim() : null,
+                        hasTier1InviteHalo: Boolean(invite),
+                        gridTopBefore: gridCell ? Math.round(gridCell.getBoundingClientRect().top) : null,
                     };
                 }"""
             )
-            check("desk_daily_6x6_badge", desk_fit["badge6x6"] == "6×6 ✓", desk_fit)
-            check("desk_fits_in_915", desk_fit["archiveBottom"] is not None and desk_fit["archiveBottom"] <= 915, desk_fit)
+            check("tier1_drops_straight_to_board", t1_open["noBriefingWall"] and t1_open["gridVisibleImmediately"], t1_open)
+            check("tier1_zero_tools_and_zero_wireframe_pills", t1_open["toolButtonCount"] == 0 and t1_open["noGoldParPills"], t1_open)
+            page.screenshot(path=str(shots / "06_undermap_tier1_open.png"))
 
-            # 5. Feedback telemetry ring buffer check (__DL_FEEDBACK_LOG__)
-            feedback_log = page.evaluate("() => Array.isArray(window.__DL_FEEDBACK_LOG__) ? window.__DL_FEEDBACK_LOG__ : []")
-            haptic_events = [e for e in feedback_log if e.get("type") == "haptic"]
-            sfx_events = [e for e in feedback_log if e.get("type") == "sfx"]
-            check("feedback_log_records_haptics", len(haptic_events) >= 3, {"count": len(haptic_events)})
-            check("feedback_log_records_sfx", len(sfx_events) >= 2, {"count": len(sfx_events)})
+            # 07. TIER 1 ACTIVE DRAG + 60 FPS BENCHMARK + 0px LAYOUT SHIFT!
+            start_raf_probe(page)
+            drag_grid_path(page, 5, TIER1_ROUTES[0], steps_per_hop=7)
+            drag_grid_path(page, 5, TIER1_ROUTES[1], steps_per_hop=6)
+            t1_raf = stop_raf_probe(page)
+            page.wait_for_timeout(250)
+            t1_mid = page.evaluate(
+                """(topBefore) => {
+                    const cell = document.querySelector('[data-testid="grid-cell-0-0"]');
+                    const truth = document.querySelector('[data-testid="surfaced-truth-banner"]');
+                    const topAfter = cell ? Math.round(cell.getBoundingClientRect().top) : null;
+                    return {
+                        gridShiftPx: (topBefore !== null && topAfter !== null) ? Math.abs(topAfter - topBefore) : null,
+                        truthText: truth ? truth.innerText.replace(/\\s+/g, ' ').trim() : null,
+                    };
+                }""",
+                t1_open["gridTopBefore"],
+            )
+            check("tier1_zero_layout_shift_on_lock", t1_mid["gridShiftPx"] == 0, t1_mid)
+            check("tier1_active_drag_fps_ge_35", t1_raf["avgFps"] is not None and t1_raf["avgFps"] >= 35, t1_raf)
+            page.screenshot(path=str(shots / "07_undermap_tier1_mid.png"))
+
+            # 08. TIER 1 VICTORY (drag Pair C -> clean warm Summary card + Continue Story!)
+            drag_grid_path(page, 5, TIER1_ROUTES[2], steps_per_hop=5)
+            page.wait_for_timeout(1200)
+            t1_victory = page.evaluate(
+                """() => {
+                    const card = document.querySelector('[data-testid="descent-summary-card"]');
+                    const body = card ? card.innerText : '';
+                    return {
+                        summaryVisible: Boolean(card),
+                        hasContinueStory: body.toUpperCase().includes('CONTINUE STORY'),
+                        noParPuristJargon: !body.toUpperCase().includes('UNDER PAR') && !body.toUpperCase().includes('PURIST'),
+                    };
+                }"""
+            )
+            check("tier1_clean_summary_card", t1_victory["summaryVisible"] and t1_victory["hasContinueStory"], t1_victory)
+            page.screenshot(path=str(shots / "08_undermap_tier1_victory.png"))
+
+            # 09. CALM TACTILE DESK (zero badge soup, <= 915px, zero Web build badge!)
+            click_visible_locator(page, '[data-testid="summary-return-desk-btn"]')
+            page.wait_for_timeout(1100)
+            desk = page.evaluate(
+                """() => {
+                    const lastVis = (sel) => {
+                        const list = Array.from(document.querySelectorAll(sel)).filter(e => e.getBoundingClientRect().width > 0);
+                        return list.length ? list[list.length - 1] : null;
+                    };
+                    const dossier = lastVis('[data-testid="desk-case-dossier-card"]');
+                    const daily = lastVis('[data-testid="desk-daily-map-card"]')
+                        || lastVis('[aria-label="Open Daily Map"]')
+                        || Array.from(document.querySelectorAll('[role="button"]')).filter(e => e.getBoundingClientRect().width > 120 && (e.innerText || '').includes('Daily Map')).pop()
+                        || null;
+                    const casebook = lastVis('[data-testid="desk-footer-casebook"]');
+                    const settings = lastVis('[data-testid="desk-footer-settings"]');
+                    const buildBadge = lastVis('[data-testid="desk-native-build-badge"]');
+                    const deskText = (dossier ? dossier.innerText : '') + ' ' + (daily ? daily.innerText : '');
+                    const sr = settings ? settings.getBoundingClientRect() : null;
+                    return {
+                        hasDossierAndDaily: Boolean(dossier && daily),
+                        hasMinimalFooter: Boolean(casebook && settings),
+                        noBadgeSoup: !deskText.toUpperCase().includes('GOLD ★') && !deskText.toUpperCase().includes('PAR ★') && !deskText.toUpperCase().includes('CLUES') && !deskText.toUpperCase().includes('CODEX'),
+                        noWebBuildBadge: !buildBadge && !deskText.toUpperCase().includes('BUILD '),
+                        footerBottom: sr ? Math.round(sr.bottom) : null,
+                    };
+                }"""
+            )
+            check("desk_calm_tactile_zero_badge_soup", desk["hasDossierAndDaily"] and desk["hasMinimalFooter"] and desk["noBadgeSoup"], desk)
+            check("desk_no_web_build_badge", desk["noWebBuildBadge"], desk)
+            check("desk_fits_in_915", desk["footerBottom"] is not None and desk["footerBottom"] <= 915, desk)
+            page.screenshot(path=str(shots / "09_desk_clean.png"))
+
+            # 10. DAILY TIER 3 STANDARD (6x6, ONLY 2 tools: Freeze + Bridge, Standard | Hard role="button")
+            clicked_daily = (
+                click_visible_locator(page, '[data-testid="desk-daily-map-card"]', last=True)
+                or click_visible_locator(page, '[aria-label="Open Daily Map"]', last=True)
+                or click_visible_text(page, "Daily Map", last=True)
+            )
+            check("desk_daily_map_card_navigates", clicked_daily)
+            page.wait_for_timeout(1100)
+            t3_std = page.evaluate(
+                """() => {
+                    const visTools = Array.from(document.querySelectorAll('[data-testid^="tool-btn-"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    const tools = visTools.map(e => e.getAttribute('data-testid').replace('tool-btn-', ''));
+                    const stdBtns = Array.from(document.querySelectorAll('[data-testid="difficulty-standard"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    const hardBtns = Array.from(document.querySelectorAll('[data-testid="difficulty-hard"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    const c55 = Array.from(document.querySelectorAll('[data-testid="grid-cell-5-5"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    const c66 = Array.from(document.querySelectorAll('[data-testid="grid-cell-6-6"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    return {
+                        tools,
+                        stdRole: stdBtns.length ? stdBtns[stdBtns.length - 1].getAttribute('role') : null,
+                        hardRole: hardBtns.length ? hardBtns[hardBtns.length - 1].getAttribute('role') : null,
+                        gridHas6x6: c55.length > 0 && c66.length === 0,
+                    };
+                }"""
+            )
+            check("tier3_daily_standard_only_2_tools", set(t3_std["tools"]) == {"freeze", "bridge"} and t3_std["gridHas6x6"], t3_std)
+            check("daily_toggle_roles_button", t3_std["stdRole"] == "button" and t3_std["hardRole"] == "button", t3_std)
+            page.screenshot(path=str(shots / "10_daily_tier3_standard.png"))
+
+            # 11. DAILY TIER 4 HARD (7x7, all 4 tools + dual breaches + active-drag FPS benchmark!)
+            click_visible_locator(page, '[data-testid="difficulty-hard"]', last=True)
+            page.wait_for_timeout(750)
+            t4_hard = page.evaluate(
+                """() => {
+                    const visTools = Array.from(document.querySelectorAll('[data-testid^="tool-btn-"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    const tools = visTools.map(e => e.getAttribute('data-testid').replace('tool-btn-', ''));
+                    const c66 = Array.from(document.querySelectorAll('[data-testid="grid-cell-6-6"]')).filter(e => e.getBoundingClientRect().width > 0);
+                    return {
+                        tools,
+                        gridHas7x7: c66.length > 0,
+                    };
+                }"""
+            )
+            check("tier4_daily_hard_all_4_tools_and_7x7", set(t4_hard["tools"]) == {"bridge", "clear", "freeze", "purge"} and t4_hard["gridHas7x7"], t4_hard)
+            # Active drag across 7x7 cells to benchmark 60 FPS on heaviest board!
+            start_raf_probe(page)
+            drag_grid_path(page, 7, [(0, 0), (0, 1), (0, 2), (0, 3), (1, 3), (2, 3), (3, 3), (3, 4)], steps_per_hop=6)
+            t4_raf = stop_raf_probe(page)
+            check("tier4_7x7_active_drag_fps_ge_30", t4_raf["avgFps"] is not None and t4_raf["avgFps"] >= 30, t4_raf)
+            page.screenshot(path=str(shots / "11_daily_tier4_hard.png"))
+
+            # Telemetry check (__DL_FEEDBACK_LOG__)
+            fb = page.evaluate("() => Array.isArray(window.__DL_FEEDBACK_LOG__) ? window.__DL_FEEDBACK_LOG__ : []")
+            haptics = [e.get("name") for e in fb if e.get("type") == "haptic"]
+            sfx = [e.get("name") for e in fb if e.get("type") == "sfx"]
+            check("telemetry_records_victory_and_haptics", "victory" in sfx and "notification:success" in haptics and len(haptics) >= 5, {"haptics": haptics[:15], "sfx": sfx[:15]})
 
             browser_errors = [
                 e for e in console_errors
@@ -521,26 +503,24 @@ def run_gate(web_dir):
             check("zero_failed_requests", len(failed_requests) == 0, failed_requests)
 
             metrics = {
-                "s03": s03,
-                "pin1": pin1,
-                "compact_tool_strip": compact,
-                "scene2_you_chose": you_chose,
-                "choose_edge_4": edge4,
-                "briefing": briefing,
-                "legend_roles": legend_roles,
-                "daily_roles": daily_roles,
-                "toast_fade": toast_fade,
-                "bridge_targets": bridge_targets,
-                "victory_clear": victory_clear,
-                "desk_resume": resume_btn,
-                "desk_fit": desk_fit,
+                "casefile_clean": cf_clean,
+                "vellum_clue": vellum_audit,
+                "tier1_open": t1_open,
+                "tier1_mid": t1_mid,
+                "tier1_drag_raf": t1_raf,
+                "tier1_victory": t1_victory,
+                "desk": desk,
+                "tier3_daily_std": t3_std,
+                "tier4_daily_hard": t4_hard,
+                "tier4_drag_raf": t4_raf,
                 "feedback_telemetry": {
-                    "total": len(feedback_log),
-                    "haptic_count": len(haptic_events),
-                    "sfx_count": len(sfx_events),
-                    "sample_haptics": [e.get("name") for e in haptic_events[:5]],
-                    "sample_sfx": [e.get("name") for e in sfx_events[:5]],
+                    "total": len(fb),
+                    "haptic_count": len(haptics),
+                    "sfx_count": len(sfx),
+                    "unique_haptics": sorted(set(haptics)),
+                    "unique_sfx": sorted(set(sfx)),
                 },
+                "shots_dir": str(shots),
             }
 
             browser.close()
@@ -554,5 +534,6 @@ def run_gate(web_dir):
 
 
 if __name__ == "__main__":
-    target = sys.argv[1] if len(sys.argv) > 1 else "/tmp/dl-wave18-web"
-    sys.exit(run_gate(target))
+    web = sys.argv[1] if len(sys.argv) > 1 else "/tmp/dl-wave20-web"
+    shots = sys.argv[2] if len(sys.argv) > 2 else "/tmp/wave20_shots"
+    sys.exit(run_gate(web, shots))

@@ -17,6 +17,26 @@ const placementListeners = new Set();
 let sharedToastVisible = false;
 const visibilityListeners = new Set();
 
+let sharedSuppressed = false;
+const suppressionListeners = new Set();
+
+function emitSuppressed(suppressed) {
+  const next = Boolean(suppressed);
+  if (next === sharedSuppressed) return;
+  sharedSuppressed = next;
+  suppressionListeners.forEach((fn) => {
+    try { fn(next); } catch (_e) { /* ignore */ }
+  });
+}
+
+/**
+ * Cleanly suppress floating AchievementToast overlays on distraction-free
+ * screens (UnderMapScreen during active play, CaseFileScreen during reading).
+ */
+export function setAchievementToastSuppressed(suppressed) {
+  emitSuppressed(Boolean(suppressed));
+}
+
 function emitToastVisible(visible) {
   const next = Boolean(visible);
   if (next === sharedToastVisible) return;
@@ -150,16 +170,20 @@ export default function AchievementToast({
   const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
   const bottomInset = Math.max(0, Math.min(insets?.bottom || 0, 40));
   const [dynamicPlacement, setDynamicPlacement] = useState(sharedPlacement);
+  const [suppressed, setSuppressed] = useState(sharedSuppressed);
 
   useEffect(() => {
     placementListeners.add(setDynamicPlacement);
     setDynamicPlacement(sharedPlacement);
+    suppressionListeners.add(setSuppressed);
+    setSuppressed(sharedSuppressed);
     return () => {
       placementListeners.delete(setDynamicPlacement);
+      suppressionListeners.delete(setSuppressed);
     };
   }, []);
 
-  const hasToast = Boolean(toast?.achievement);
+  const hasToast = Boolean(toast?.achievement) && !suppressed;
   useEffect(() => {
     emitToastVisible(hasToast);
     return () => {

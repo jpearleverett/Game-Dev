@@ -93,14 +93,22 @@ jest.mock('../../utils/haptics', () => ({
   selectionHaptic: jest.fn(),
 }));
 
-jest.mock('../../context/AudioContext', () => ({
-  useAudioOptional: () => ({
+jest.mock('../../context/AudioContext', () => {
+  const mockAudio = {
     playSelect: jest.fn(),
     playPageFlip: jest.fn(),
     playStamp: jest.fn(),
     playSuccess: jest.fn(),
-  }),
-}));
+    playReveal: jest.fn(),
+    playVictory: jest.fn(),
+    playFailure: jest.fn(),
+    playSubmit: jest.fn(),
+  };
+  return {
+    useAudio: () => mockAudio,
+    useAudioOptional: () => mockAudio,
+  };
+});
 
 const mockAddCaseClues = jest.fn();
 let mockGameState = {
@@ -1401,7 +1409,7 @@ describe('Meta Screens', () => {
       expect(joined).toContain('Sealed in Part C:');
       act(() => codexTree.unmount());
 
-      // Desk CODEX counter matches CodexScreen 1:1 (02 CODEX === 2 truths mapped)
+      // Desk renders clean Casebook footer link with zero badge soup
       let deskTree;
       act(() => {
         deskTree = renderer.create(
@@ -1417,24 +1425,12 @@ describe('Meta Screens', () => {
           />,
         );
       });
-      const codexBtn = deskTree.root.findByProps({
-        accessibilityRole: 'button',
-        accessibilityLabel: '2 truths surfaced. Open Codex',
-      });
-      expect(codexBtn).toBeTruthy();
+      expect(deskTree.root.findByProps({ testID: 'desk-footer-casebook' })).toBeTruthy();
+      expect(deskTree.root.findByProps({ testID: 'desk-daily-map-card' })).toBeTruthy();
       act(() => deskTree.unmount());
     });
 
-    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle + rotating modifier, banked tool badge, GOLD/PURIST/7x7 HARD pills, and BRANCH ARCHIVE shortcut', async () => {
-      const AsyncStorage = require('@react-native-async-storage/async-storage');
-      const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
-        if (key === 'undermap_hard_mastery_count_v1') return '2';
-        if (key === 'undermap_pure_mastery_count_v1') return '3';
-        if (key === 'undermap_flawless_mastery_count_v1') return '1';
-        if (key === 'undermap_daily_completed_dates_v1') return JSON.stringify(['2026-12-27']);
-        return null;
-      });
-
+    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, and renders the calm 4-element Tactile Noir Desk without wireframe badge soup', async () => {
       updateGeneratedCache('001C', 'ROOT', {
         caseNumber: '001C',
         title: 'The Ledger at Fulton',
@@ -1485,14 +1481,12 @@ describe('Meta Screens', () => {
       });
 
       const texts = getAllText(tree);
-      const joined = texts.join(' ');
-      expect(texts).toContain('CASE 001 · C');
-      expect(texts).toContain('OPEN');
-      expect(texts).not.toContain('CLOSED');
+      expect(texts).toContain('CASE 001');
+      expect(texts).toContain('PART C · OPEN');
       expect(texts).toContain('The Ledger at Fulton');
       expect(texts).not.toContain('The Paper Trail Breaks');
-      expect(texts).toContain('Open case file');
-      expect(texts).not.toContain('Review the case file');
+      expect(texts).toContain('Continue Case');
+      expect(texts).toContain('MARDEN · 5:49 PM');
       // Word-boundary truncation: single ellipsis, never 4 dots ("....") or mid-word cut
       const recapLine = texts.find((t) => t.startsWith('Mapped:'));
       expect(recapLine).toBeTruthy();
@@ -1500,27 +1494,14 @@ describe('Meta Screens', () => {
       expect(recapLine).not.toContain('....');
       expect(recapLine).not.toContain('...');
       expect(recapLine).not.toContain('….”');
-      expect(joined).not.toContain('Tap glowing clues as you read. Your choices shape where the night goes.');
-      expect(texts).toContain('PART A · MAP');
-      expect(texts).toContain('PART B · MAP');
-      expect(texts).toContain('PART C · THEORY');
-      expect(texts).toContain('6×6 & 7×7 · +1 bonus tool');
-      expect(tree.root.findByProps({ testID: 'desk-daily-modifier-badge' })).toBeTruthy();
-      expect(tree.root.findByProps({ testID: 'desk-branch-archive-btn' })).toBeTruthy();
-      expect(texts).toContain('BRANCH ARCHIVE');
-      // On Part C (Theory, no Under-Map), banked bonus moves cleanly onto Daily Marden Drift card
-      expect(tree.root.findAllByProps({ testID: 'desk-case-banked-bonus-pill' })).toHaveLength(0);
-      expect(texts).toContain('+1 PURGE BANKED · READY FOR NEXT UNDER-MAP');
-      expect(tree.root.findByProps({ testID: 'desk-daily-streak-badge' })).toBeTruthy();
-      expect(texts).toContain('1 DAY STREAK');
-      expect(texts).toContain('MARDEN · 5:49 PM');
-      expect(texts).toContain('GOLD ★1');
-      expect(texts).toContain('PURIST ★3');
-      expect(texts).toContain('7×7 · 2');
-      expect(tree.root.findByProps({ testID: 'desk-daily-mutator-teaser' })).toBeTruthy();
-      expect(texts).toContain('New mutator rotates daily at midnight');
+      // Clean Tactile Noir Desk: Daily Map card + Casebook/Settings footer, zero wireframe badge soup
+      expect(texts).toContain('Daily Map');
+      expect(texts).toContain('Daily grid · Standard & Hard');
+      expect(texts).toContain('Casebook');
+      expect(texts).toContain('Settings');
+      expect(texts).not.toContain('BRANCH ARCHIVE');
+      expect(tree.root.findAllByProps({ testID: 'desk-mastery-pills' })).toHaveLength(0);
 
-      getItemSpy.mockRestore();
       act(() => tree.unmount());
     });
 
@@ -1612,7 +1593,9 @@ describe('Meta Screens', () => {
       });
 
       const joined = getAllText(tree).join(' ');
-      expect(joined).toContain('7/7 truths mapped · Issue 01');
+      expect(joined).toContain('CASE 001');
+      expect(joined).toContain('PART C · OPEN');
+      expect(joined).toContain('Daily Map');
       expect(joined).not.toContain('7/8');
 
       act(() => tree.unmount());
@@ -1814,21 +1797,18 @@ describe('Meta Screens', () => {
       });
 
       const texts = getAllText(tree);
-      // Consumed today -> banked Daily Drift badges cleared cleanly
+      // Clean Tactile Noir Desk: zero Daily Drift banked badge soup, crisp PART C · OPEN header
       expect(texts).not.toContain('+1 PURGE READY');
       expect(texts).not.toContain('✦ +1 PURGE BANKED FROM DAILY DRIFT');
-      // Only 2 actual tapped clues counted despite 8 backfilled underMap fragments
-      expect(tree.root.findByProps({ accessibilityLabel: '2 clues collected. Open Codex' })).toBeTruthy();
-      expect(texts).toContain('02');
-      // Crisp PART C progress tile instead of vague CHAPTERS
-      expect(texts).toContain('01C');
-      expect(texts).toContain('PART C');
+      expect(texts).toContain('CASE 001');
+      expect(texts).toContain('PART C · OPEN');
+      expect(texts).toContain('Daily Map');
 
       getItemSpy.mockRestore();
       act(() => tree.unmount());
     });
 
-    test('DeskScreen, CodexScreen, and ArchiveScreen unify 1:1 on 7 mapped truths (incl. Part B Pair D, deduped on retry) and 4 pinned clues', async () => {
+    test('DeskScreen stays uncluttered while CodexScreen and ArchiveScreen unify 1:1 on 7 mapped truths (incl. Part B Pair D, deduped on retry) and 4 pinned clues', async () => {
       const AsyncStorage = require('@react-native-async-storage/async-storage');
       const startedAt = '2026-12-27T02:00:00Z';
       const storyTruthEntries = [
@@ -1903,9 +1883,9 @@ describe('Meta Screens', () => {
         await Promise.resolve();
       });
       const deskJoined = getAllText(deskTree).join(' ');
-      expect(deskJoined).toContain('7/7 truths mapped · Issue 01');
-      expect(deskTree.root.findByProps({ accessibilityLabel: '7 truths surfaced. Open Codex' })).toBeTruthy();
-      expect(deskTree.root.findByProps({ accessibilityLabel: '4 clues collected. Open Codex' })).toBeTruthy();
+      expect(deskJoined).toContain('The Threshold');
+      expect(deskJoined).toContain('Daily Map');
+      expect(deskJoined).toContain('Casebook');
       act(() => deskTree.unmount());
 
       let codexTree;
@@ -2025,16 +2005,10 @@ describe('Meta Screens', () => {
         await Promise.resolve();
       });
       const deskTexts = getAllText(deskTree);
-      expect(deskTree.root.findByProps({ testID: 'desk-case-brass-frame' })).toBeTruthy();
-      const settingsBtn = deskTree.root.findByProps({ accessibilityLabel: 'Settings' });
+      expect(deskTree.root.findByProps({ testID: 'desk-case-dossier-card' })).toBeTruthy();
+      const settingsBtn = deskTree.root.findByProps({ testID: 'desk-footer-settings' });
       const settingsStyle = StyleSheet.flatten(settingsBtn.props.style);
-      expect(settingsStyle.width).toBeGreaterThanOrEqual(44);
-      expect(settingsStyle.height).toBeGreaterThanOrEqual(44);
-      expect(deskTexts).toContain('GOLD ★1');
-      expect(deskTexts).not.toContain('GOLD ★2');
-      // Cumulative 6 (001A) + 4 (001B) = 10 CLUES
-      expect(deskTree.root.findByProps({ accessibilityLabel: '10 clues collected. Open Codex' })).toBeTruthy();
-      expect(deskTexts).toContain('10');
+      expect(settingsStyle.minHeight).toBeGreaterThanOrEqual(44);
       // Leading article restored on Desk teaser ("The November 28th future date...")
       expect(deskTexts.join(' ')).toContain('The November 28th future date trails Benny');
       act(() => deskTree.unmount());
@@ -2144,23 +2118,167 @@ describe('Meta Screens', () => {
           await Promise.resolve();
         });
         const texts = getAllText(tree);
-        expect(tree.root.findByProps({ testID: 'desk-par-mastery-pill' })).toBeTruthy();
-        expect(texts).toContain('PAR ★2');
-        expect(texts).toContain('CASE 001 · C');
-        expect(texts).toContain('Open case file');
-        expect(texts).not.toContain('Open the Under-Map');
-        // Wave 18: 1-tap RESUME UNDER-MAP CTA + separate 6x6 ✓ / 7x7 ✓ Daily badges
+        expect(texts).toContain('CASE 001');
+        expect(texts).toContain('PART C · OPEN');
+        // Wave 20: Active story board merges cleanly into ONE brushed-brass "Resume the Map" primary CTA (zero badge soup!)
         const resumeBtn = tree.root.findByProps({ testID: 'desk-resume-undermap-btn' });
         expect(resumeBtn.props.accessibilityRole).toBe('button');
-        expect(texts).toContain('RESUME UNDER-MAP · 2/4 SEALED');
-        expect(tree.root.findByProps({ testID: 'desk-daily-6x6-badge' })).toBeTruthy();
-        expect(tree.root.findByProps({ testID: 'desk-daily-7x7-badge' })).toBeTruthy();
+        expect(texts).toContain('Resume the Map');
+        expect(texts).not.toContain('Open Case');
+        expect(tree.root.findByProps({ testID: 'desk-daily-map-card' })).toBeTruthy();
+        expect(tree.root.findAllByProps({ testID: 'desk-mastery-pills' })).toHaveLength(0);
         act(() => tree.unmount());
       } finally {
         delete globalThis.__DEAD_LETTERS_ACTIVE_SUMMARY__;
         delete globalThis.__DEAD_LETTERS_DAILY_SIZES__;
         jest.clearAllTimers();
         jest.useRealTimers();
+      }
+    });
+
+    test('Wave 19/20: TheoryScreen matches lock-to-key surfaced truths + shows ◆ X/Y SUPPORTED pill, SealedScreen counts issue-wide CLUES & TRUTHS, SettingsScreen exposes PROSE TEXT SIZE, and ArchiveScreen renders clean branch chips', async () => {
+      const TheoryScreen = require('../TheoryScreen').default;
+      const SealedScreen = require('../SealedScreen').default;
+      const ArchiveScreen = require('../ArchiveScreen').default;
+
+      try {
+        globalThis.__DEAD_LETTERS_STORY_TRUTHS__ = {
+          startedAt: '2026-12-28T09:00:00Z',
+          entries: [
+            { caseNumber: '001A', pairId: 'p1', revelation: 'The way a lock is addressed to a key.' },
+            { caseNumber: '001A', pairId: 'p2', revelation: 'The silver ink refused the camera lens.' },
+            { caseNumber: '001A', pairId: 'p3', revelation: 'November 28th sits fourteen days ahead.' },
+            { caseNumber: '001B', pairId: 'p4', revelation: 'Sheet Nineteen was sliced cleanly out.' },
+            { caseNumber: '001B', pairId: 'p5', revelation: 'The mortar stays dry under rain.' },
+            { caseNumber: '001B', pairId: 'p6', revelation: 'Thirteen risers lead under Fulton.' },
+            { caseNumber: '001B', pairId: 'p7', revelation: 'The brass stamp wheel keeps twin ink.' },
+          ],
+        };
+        globalThis.__DEAD_LETTERS_PINNED_CLUES__ = {
+          startedAt: '2026-12-28T09:00:00Z',
+          labels: ['Wax Seal', 'Silver Ink', 'Future Stamp', 'Sheet Nineteen', 'Dry Mortar', 'Brass Wheel'],
+        };
+
+        mockGameState = {
+          ...mockGameState,
+          progress: {
+            startedAt: '2026-12-28T09:00:00Z',
+            settings: { reducedMotion: true, proseTextSize: 'standard' },
+            storyCampaign: {
+              chapter: 1,
+              subchapter: 3,
+              activeCaseNumber: '001C',
+              completedCaseNumbers: ['001A', '001B'],
+              branchingChoices: [{ caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2A' }],
+              underMap: {
+                fragments: [{ id: 'f1', label: 'Wax Seal', kind: 'symbol' }],
+                nodes: [
+                  { id: 'n1', caseNumber: '001A', pairId: 'p1', revelation: 'The way a lock is addressed to a key.' },
+                ],
+                theories: [{ chapter: 1, interpretation: 'Marden is answering in twin ledgers' }],
+              },
+            },
+          },
+        };
+
+        // 1. TheoryScreen: lock-to-key matches as ◆ supported & collapsed card displays ◆ 1/2 SUPPORTED
+        let theoryTree;
+        await act(async () => {
+          theoryTree = renderer.create(
+            <TheoryScreen
+              navigation={{ navigate: jest.fn(), replace: jest.fn(), reset: jest.fn() }}
+              route={{
+                params: {
+                  caseNumber: '001C',
+                  decisionOptions: [
+                    {
+                      key: 'opt_a',
+                      title: 'The lock-and-key address',
+                      focus: 'Every dead letter targets a real hinge.',
+                      evidence: ['The letter was addressed like a lock to a key', 'An unmapped harbor tunnel'],
+                    },
+                  ],
+                },
+              }}
+            />,
+          );
+          await Promise.resolve();
+        });
+        const supportPill = theoryTree.root.findByProps({ testID: 'theory-support-pill-opt_a' });
+        expect(supportPill).toBeTruthy();
+        expect(getAllText(theoryTree)).toContain('◆ 1/2 SUPPORTED');
+        act(() => theoryTree.unmount());
+
+        // 2. SealedScreen: displays CLUES (6) & issue-wide TRUTHS (7) + embossed brass bezel
+        let sealedTree;
+        await act(async () => {
+          sealedTree = renderer.create(
+            <SealedScreen
+              navigation={{ replace: jest.fn(), reset: jest.fn() }}
+              route={{ params: { chapter: 1, nextCaseNumber: '002A', beliefTitle: 'Marden keeps twin books' } }}
+            />,
+          );
+          await Promise.resolve();
+        });
+        const sealedTexts = getAllText(sealedTree);
+        expect(sealedTree.root.findByProps({ testID: 'sealed-brass-bezel' })).toBeTruthy();
+        expect(sealedTexts).toContain('CLUES');
+        expect(sealedTexts).not.toContain('FRAGMENTS');
+        expect(sealedTexts).toContain('6');
+        expect(sealedTexts).toContain('7');
+        expect(sealedTexts).toContain('TRUTHS');
+        act(() => sealedTree.unmount());
+
+        // 3. SettingsScreen: PROSE TEXT SIZE 3-step selector persists cleanly
+        const onUpdateSettings = jest.fn();
+        let settingsTree;
+        act(() => {
+          settingsTree = renderer.create(
+            <SettingsScreen
+              settings={{ sfxVolume: 0.7, musicVolume: 0.5, proseTextSize: 'standard' }}
+              premiumUnlocked={false}
+              onUpdateSettings={onUpdateSettings}
+              onBack={jest.fn()}
+            />,
+          );
+        });
+        const largeBtn = settingsTree.root.findByProps({ testID: 'settings-prose-size-large' });
+        expect(largeBtn.props.accessibilityRole).toBe('button');
+        act(() => largeBtn.props.onPress());
+        expect(onUpdateSettings).toHaveBeenCalledWith({ proseTextSize: 'large' });
+        act(() => settingsTree.unmount());
+
+        // 4. ArchiveScreen: 60 FPS memoized card renders clean branch pills without clutter
+        let archiveTree;
+        await act(async () => {
+          archiveTree = renderer.create(
+            <ArchiveScreen
+              cases={SEASON_ONE_CASES.slice(0, 3)}
+              progress={{
+                unlockedCaseIds: [1],
+                solvedCaseIds: [1],
+                settings: { reducedMotion: true },
+                storyCampaign: {
+                  chapter: 1,
+                  activeCaseNumber: '001B',
+                  completedCaseNumbers: ['001A'],
+                  branchingChoices: [{ caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2A' }],
+                },
+              }}
+              onSelectCase={jest.fn()}
+              onBack={jest.fn()}
+            />,
+          );
+          await Promise.resolve();
+        });
+        const archiveTexts = getAllText(archiveTree);
+        expect(archiveTexts).toContain('✓ 1A');
+        expect(archiveTexts).toContain('↻ 1B · OPEN');
+        expect(archiveTexts).toContain('↻ 1C · OPEN');
+        act(() => archiveTree.unmount());
+      } finally {
+        delete globalThis.__DEAD_LETTERS_STORY_TRUTHS__;
+        delete globalThis.__DEAD_LETTERS_PINNED_CLUES__;
       }
     });
   });

@@ -468,12 +468,17 @@ export default function SealMicroMap({
   const lineColor = solved ? '#F1C572' : '#67E8F9';
   const glowColor = solved ? 'rgba(241, 197, 114, 0.36)' : 'rgba(103, 232, 249, 0.32)';
   const rewardLabel = interceptPuzzle?.rewardLabel || '+1 SIGNAL RELAY';
+  const isInsightReward = interceptPuzzle?.rewardType === 'insight';
   const kickerText = isIntercept
-    ? (solved ? 'FIELD INTERCEPT · +1 RELAY EARNED' : (interceptPuzzle.title || 'FIELD INTERCEPT · 3×3'))
+    ? (solved
+      ? (isInsightReward ? 'FINAL SEAM · +1 INSIGHT EARNED' : 'FIELD INTERCEPT · +1 RELAY EARNED')
+      : (interceptPuzzle.title || (isInsightReward ? 'FINAL SEAM INTERCEPT · 3×3' : 'FIELD INTERCEPT · 3×3')))
     : (solved ? 'SEAL LOCKED' : 'TRACE THE UNDER\u2011MAP · 3×3');
   const instructionText = isIntercept
     ? (solved
-      ? `✦ FIELD INTERCEPT · +1 RELAY EARNED (${rewardLabel} banked for this board)`
+      ? (isInsightReward
+        ? `✦ FINAL SEAM INTERCEPTED · ${rewardLabel} EARNED`
+        : `✦ FIELD INTERCEPT · +1 RELAY EARNED (${rewardLabel} banked for this board)`)
       : (interceptPuzzle.subtitle || `Drag or tap ${anchorGlyph} → ${anchorGlyph} across 1 to wall off Crimson Drift and bank ${rewardLabel}.`))
     : (solved
       ? (blockedCreep ? '✦ CRIMSON DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
@@ -528,9 +533,11 @@ export default function SealMicroMap({
         ) : null}
       </View>
 
-      <Text style={[styles.instruction, solved && styles.instructionSolved]}>
-        {instructionText}
-      </Text>
+      <View style={styles.instructionSlot}>
+        <Text style={[styles.instruction, solved && styles.instructionSolved]}>
+          {instructionText}
+        </Text>
+      </View>
 
       <View
         ref={boardRef}
@@ -740,14 +747,17 @@ export default function SealMicroMap({
         </View>
       </View>
 
-      {hint && !solved ? (
-        <Text
-          testID={crimsonSlipped ? 'micro-slip-warning' : 'micro-hint-text'}
-          style={[styles.hintText, crimsonSlipped && { color: '#FCA5A5', fontWeight: '700' }]}
-        >
-          {hint}
-        </Text>
-      ) : null}
+      <View style={styles.hintSlot}>
+        {hint && !solved ? (
+          <Text
+            testID={crimsonSlipped ? 'micro-slip-warning' : 'micro-hint-text'}
+            style={[styles.hintText, crimsonSlipped && { color: '#FCA5A5', fontWeight: '700' }]}
+            numberOfLines={2}
+          >
+            {hint}
+          </Text>
+        ) : null}
+      </View>
     </Animated.View>
   );
 }
@@ -774,20 +784,25 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     width: '100%',
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
   kickerWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   kicker: {
+    flexShrink: 1,
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
-    letterSpacing: 1.6,
+    letterSpacing: 1.4,
     color: COLORS.underCyan,
     overflow: 'visible',
   },
@@ -795,6 +810,8 @@ const styles = StyleSheet.create({
     color: COLORS.amberLight,
   },
   skipBtn: {
+    flexShrink: 0,
+    marginLeft: 8,
     minHeight: 44,
     minWidth: 44,
     paddingHorizontal: 8,
@@ -807,6 +824,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     color: COLORS.textMuted,
   },
+  instructionSlot: {
+    width: '100%',
+    minHeight: 54,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   instruction: {
     width: '100%',
     fontFamily: FONTS.primary,
@@ -818,6 +841,12 @@ const styles = StyleSheet.create({
   instructionSolved: {
     fontFamily: FONTS.primarySemiBold,
     color: COLORS.amberLight,
+  },
+  hintSlot: {
+    width: '100%',
+    minHeight: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   board: {
     width: BOARD_PX,

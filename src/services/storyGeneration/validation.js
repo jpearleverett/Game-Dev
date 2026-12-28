@@ -475,7 +475,14 @@ class ValidationMethods {
     const openingBase = this._cleanBranchingProse(branchingNarrative.opening?.text, { ensureTerminalPunctuation: true });
     const openingDetails = cleanDetails(branchingNarrative.opening?.details, openingBase, []);
     const openingMeta = toClueMeta(openingDetails);
-    const openingText = cleanSegment(branchingNarrative.opening?.text, openingDetails);
+    const firstChoiceLabels = Array.isArray(branchingNarrative.firstChoice?.options)
+      ? branchingNarrative.firstChoice.options.map((o) => ({ phrase: o?.label || '' }))
+      : [];
+    const openingText = this._trimRunawaySegment(
+      cleanSegment(branchingNarrative.opening?.text, openingDetails),
+      [...(Array.isArray(openingDetails) ? openingDetails : []), ...firstChoiceLabels],
+      150,
+    );
     const openingBeat = cleanBeat(branchingNarrative.opening?.visualBeat, openingText);
     const opening = branchingNarrative.opening && typeof branchingNarrative.opening === 'object'
       ? {
@@ -513,15 +520,17 @@ class ValidationMethods {
         : '';
       const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase, openingMeta) : undefined;
       firstMetaByKey.set(key, [...openingMeta, ...toClueMeta(optDetails)]);
-      const cleanedResp = typeof rawResp === 'string' ? cleanSegment(rawResp, optDetails) : undefined;
+      const cleanedResp = typeof rawResp === 'string'
+        ? this._trimRunawaySegment(cleanSegment(rawResp, optDetails), optDetails, 115)
+        : undefined;
       const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
-      return {
+      return this._sanitizeChoiceInsight({
         ...opt,
         key,
         ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
         ...(optDetails !== undefined ? { details: optDetails } : {}),
         ...(optBeat ? { visualBeat: optBeat } : {}),
-      };
+      });
     });
 
     const secondChoices = Array.isArray(branchingNarrative.secondChoices) ? branchingNarrative.secondChoices : [];
@@ -537,15 +546,17 @@ class ValidationMethods {
           ? this._cleanBranchingProse(rawResp, { ensureTerminalPunctuation: true })
           : '';
         const optDetails = Array.isArray(opt?.details) ? cleanDetails(opt.details, respBase, parentMeta) : undefined;
-        const cleanedResp = typeof rawResp === 'string' ? cleanSegment(rawResp, optDetails) : undefined;
+        const cleanedResp = typeof rawResp === 'string'
+          ? this._trimRunawaySegment(cleanSegment(rawResp, optDetails), optDetails, 115)
+          : undefined;
         const optBeat = cleanBeat(opt?.visualBeat, cleanedResp);
-        return {
+        return this._sanitizeChoiceInsight({
           ...opt,
           key: normalizeSecondKey(afterChoice, opt?.key, optIdx),
           ...(cleanedResp !== undefined ? { response: cleanedResp } : {}),
           ...(optDetails !== undefined ? { details: optDetails } : {}),
           ...(optBeat ? { visualBeat: optBeat } : {}),
-        };
+        });
       });
       return {
         ...sc,
@@ -1218,8 +1229,26 @@ class ValidationMethods {
     };
 
     const heldList = Array.isArray(options?.heldFragments) ? options.heldFragments : [];
-    const sceneFragByNorm = new Map(frags.map((f) => [lc(f.label), f]));
-    const heldFragByNorm = new Map(heldList.filter((f) => f?.label).map((f) => [lc(f.label), f]));
+    const unintroducedNames = (Array.isArray(options?.unintroducedNames) ? options.unintroducedNames : [])
+      .map((n) => String(n || '').trim().toLowerCase())
+      .filter((n) => n.length >= 3);
+    const mentionsUnintroduced = (label) => {
+      if (!unintroducedNames.length) return false;
+      const low = lc(label);
+      return unintroducedNames.some((name) => {
+        const first = name.split(/\s+/)[0];
+        return new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(low);
+      });
+    };
+    const filteredFrags = unintroducedNames.length
+      ? frags.filter((f) => !mentionsUnintroduced(f.label))
+      : frags;
+    const activeFrags = filteredFrags.length >= 2 ? filteredFrags : frags;
+    const filteredHeld = unintroducedNames.length
+      ? heldList.filter((f) => f?.label && !mentionsUnintroduced(f.label))
+      : heldList;
+    const sceneFragByNorm = new Map(activeFrags.map((f) => [lc(f.label), f]));
+    const heldFragByNorm = new Map(filteredHeld.filter((f) => f?.label).map((f) => [lc(f.label), f]));
     const sceneLabels = new Set(sceneFragByNorm.keys());
     const heldLabels = new Set(heldFragByNorm.keys());
     const validLabels = new Set([...sceneLabels, ...heldLabels]);
@@ -1243,7 +1272,7 @@ class ValidationMethods {
     const pairKey = (a, b) => [lc(a), lc(b)].sort().join('::');
 
     const pickUnusedPartner = (anchorFrag, usedSet) => {
-      const candidates = frags.filter(
+      const candidates = activeFrags.filter(
         (f) => !usedSet.has(lc(f.label))
           && lc(f.label) !== lc(anchorFrag.label)
           && !this._areLabelsNearDuplicate(anchorFrag.label, f.label),
@@ -1326,14 +1355,14 @@ class ValidationMethods {
 
     // Strictly unique endpoint pairing whenever >= 4 distinct fragments exist;
     // keep the 2-pair CONNECT floor for tiny 3-fragment fixtures.
-    const maxDisjointPairs = Math.floor(frags.length / 2);
+    const maxDisjointPairs = Math.floor(activeFrags.length / 2);
     const targetDisjointCount = Math.min(minCount, maxDisjointPairs);
 
     const pairs = [];
-    for (let i = 0; i < frags.length; i += 1) {
-      for (let j = i + 1; j < frags.length; j += 1) {
-        if (!this._areLabelsNearDuplicate(frags[i].label, frags[j].label)) {
-          pairs.push([frags[i], frags[j]]);
+    for (let i = 0; i < activeFrags.length; i += 1) {
+      for (let j = i + 1; j < activeFrags.length; j += 1) {
+        if (!this._areLabelsNearDuplicate(activeFrags[i].label, activeFrags[j].label)) {
+          pairs.push([activeFrags[i], activeFrags[j]]);
         }
       }
     }
@@ -2372,6 +2401,146 @@ class ValidationMethods {
         ? { firstChoice: { ...branchingNarrative.firstChoice, options: firstOptions } }
         : {}),
       ...(Array.isArray(secondChoices) ? { secondChoices } : {}),
+    };
+  }
+
+  /**
+   * Deterministic runaway-length prose trimmer keeping generated Part B/C segments brisk
+   * (<= 6,400px total across 3 scenes) while NEVER trimming a sentence that holds any
+   * tappable `details[].phrase` string.
+   */
+  _trimRunawaySegment(text, details = [], maxWords = 88) {
+    if (typeof text !== 'string' || !text.trim()) return text;
+    const words = text.trim().split(/\s+/);
+    if (words.length <= maxWords) return text;
+
+    const phrases = (Array.isArray(details) ? details : [])
+      .map((d) => String(d?.phrase || '').trim().toLowerCase())
+      .filter((p) => p.length >= 2);
+    const hasRequiredPhrase = (chunk) => {
+      const str = String(chunk || '');
+      if (/"[^"]{3,}"/.test(str)) return true;
+      const low = str.toLowerCase();
+      return phrases.some((p) => {
+        if (low.includes(p)) return true;
+        // Also protect sentences holding 2+ significant words of a choice label
+        const wordsP = p.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+        if (wordsP.length >= 2) {
+          let hits = 0;
+          wordsP.forEach((w) => { if (low.includes(w)) hits += 1; });
+          if (hits >= 2) return true;
+        }
+        return false;
+      });
+    };
+
+    // Trim excess non-clue middle sentences while preserving Paragraph 1 and the final beat sentence
+    const trimParagraphPreservingEnds = (para, budgetWords) => {
+      const sentences = para.match(/[^.!?]+[.!?]+(?:"|”)?/g) || [para];
+      if (sentences.length <= 2) return para;
+      const kept = [...sentences];
+      for (let i = kept.length - 2; i >= 1; i -= 1) {
+        if (kept.join(' ').split(/\s+/).length <= budgetWords) break;
+        if (!hasRequiredPhrase(kept[i])) {
+          kept.splice(i, 1);
+        }
+      }
+      return kept.join(' ').trim();
+    };
+
+    const paragraphs = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    if (paragraphs.length > 2) {
+      const kept = [...paragraphs];
+      for (let i = kept.length - 2; i >= 1; i -= 1) {
+        if (kept.join('\n\n').split(/\s+/).length <= maxWords) break;
+        if (!hasRequiredPhrase(kept[i])) {
+          kept.splice(i, 1);
+        }
+      }
+      if (kept.join('\n\n').split(/\s+/).length > maxWords) {
+        const lastIdx = kept.length - 1;
+        const otherWords = kept.slice(0, lastIdx).join('\n\n').split(/\s+/).length;
+        kept[lastIdx] = trimParagraphPreservingEnds(kept[lastIdx], Math.max(20, maxWords - otherWords));
+      }
+      return kept.join('\n\n');
+    }
+
+    const lastIdx = paragraphs.length - 1;
+    const otherWords = lastIdx > 0 ? paragraphs.slice(0, lastIdx).join('\n\n').split(/\s+/).length : 0;
+    paragraphs[lastIdx] = trimParagraphPreservingEnds(paragraphs[lastIdx], Math.max(20, maxWords - otherWords));
+    return paragraphs.join('\n\n');
+  }
+
+  /**
+   * Reject/rewrite near-duplicate generated chapter titles sharing >= 50% content words
+   * with any prior subchapter title (e.g., "Below the Boards" after "Beneath the Boards").
+   */
+  _dedupeNearDuplicateTitle(title, forbiddenTitles = [], caseNumber = '') {
+    const clean = String(title || '').trim();
+    if (!clean) return clean;
+    const STOP = new Set(['the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'by', 'for', 'from', 'and', 'or', 'under', 'beneath', 'below', 'above', 'over', 'into', 'past']);
+    const tokens = (s) => new Set(
+      String(s || '')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3 && !STOP.has(w)),
+    );
+    const cur = tokens(clean);
+    if (cur.size === 0) return clean;
+
+    const forbidden = (Array.isArray(forbiddenTitles) ? forbiddenTitles : []).filter(Boolean);
+    const collides = (candidate) => {
+      const ct = tokens(candidate);
+      if (!ct.size) return false;
+      return forbidden.some((prev) => {
+        if (String(prev).trim().toLowerCase() === String(candidate).trim().toLowerCase()) return true;
+        const pt = tokens(prev);
+        if (!pt.size) return false;
+        let overlap = 0;
+        ct.forEach((w) => { if (pt.has(w)) overlap += 1; });
+        return overlap / Math.min(ct.size, pt.size) >= 0.5;
+      });
+    };
+
+    if (!collides(clean)) return clean;
+
+    const FALLBACK_TITLES = [
+      'The Unfiled Margin',
+      'Salt on the Ledger',
+      'The Quiet Countermark',
+      'Ink Before Midnight',
+      'The Second Postmark',
+      'The Dry Masonry',
+      'A Name Off the Roll',
+      'The Missing Plat',
+    ];
+    let hash = 0;
+    const seed = `${clean}::${caseNumber}`;
+    for (let i = 0; i < seed.length; i += 1) hash = ((hash * 31) + seed.charCodeAt(i)) >>> 0;
+    for (let offset = 0; offset < FALLBACK_TITLES.length; offset += 1) {
+      const candidate = FALLBACK_TITLES[(hash + offset) % FALLBACK_TITLES.length];
+      if (!collides(candidate)) return candidate;
+    }
+    return clean;
+  }
+
+  /**
+   * Replace generic recycled Part C choice insight subtitles ("CLUE INSIGHT") with
+   * a concrete action-tied insight derived from the option's label/approach.
+   */
+  _sanitizeChoiceInsight(opt) {
+    if (!opt || typeof opt !== 'object') return opt;
+    const rawFocus = String(opt.focus || opt.insight || '').trim();
+    const isGeneric = !rawFocus || /^(?:clue\s+insight|investigate\s+further|follow\s+the\s+lead)$/i.test(rawFocus);
+    if (!isGeneric) return opt;
+    const label = String(opt.label || '').trim().replace(/[.?!]+$/, '');
+    if (!label) return opt;
+    const clipped = label.length > 56 ? `${label.slice(0, 53).trim()}...` : label;
+    const nextInsight = `Press this angle: ${clipped.charAt(0).toLowerCase()}${clipped.slice(1)}.`;
+    return {
+      ...opt,
+      ...(opt.focus !== undefined ? { focus: nextInsight } : {}),
+      ...(opt.insight !== undefined ? { insight: nextInsight } : {}),
     };
   }
 

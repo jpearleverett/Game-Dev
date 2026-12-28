@@ -290,10 +290,23 @@ function lowercaseNonProperWords(text) {
 
 const LEADING_DETERMINER_OR_NUMERAL_RE = /^(?:the|a|an|another|this|that|these|those|his|her|its|their|my|our|some|no|every|each|any|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|thirteenth|nineteenth)\b/i;
 
+/**
+ * Scrub accidental duplicate adjacent root words & possessive echoes
+ * (e.g. "visitor's visit" -> "visit", "seal's seal" -> "seal", "door's door" -> "door",
+ * "letter's letter" -> "letter", "cold cold" -> "cold").
+ */
+export function dedupeAdjacentRootWords(text) {
+  let out = String(text || '').trim();
+  if (!out) return '';
+  out = out.replace(/\b([a-z]{3,})(?:or|er)?['’]s\s+(\1(?:s|ed|ing|or|er)?)\b/gi, '$2');
+  out = out.replace(/\b([a-z]{3,})(?:s|ed|ing)?\s+\1(?:s|ed|ing)?\b/gi, '$1');
+  return out.replace(/\s{2,}/g, ' ').trim();
+}
+
 export function toNaturalClauseLabel(label) {
-  const s = String(label || '').trim();
+  const s = dedupeAdjacentRootWords(String(label || '').trim());
   if (!s) return 'the clue';
-  const normalized = lowercaseNonProperWords(s);
+  const normalized = dedupeAdjacentRootWords(lowercaseNonProperWords(s));
   if (LEADING_DETERMINER_OR_NUMERAL_RE.test(normalized)) {
     return normalized;
   }
@@ -332,12 +345,14 @@ export function formatStoryPairRevelation(aLabel, bLabel, seed = '', usedTruths 
   const nb = toNaturalClauseLabel(bLabel);
   const startIdx = hashSeed(`${seed}|story_synth|${aLabel}|${bLabel}`) % STORY_SYNTHESIS_TRUTH_TEMPLATES.length;
   for (let step = 0; step < STORY_SYNTHESIS_TRUTH_TEMPLATES.length; step += 1) {
-    const cand = STORY_SYNTHESIS_TRUTH_TEMPLATES[(startIdx + step) % STORY_SYNTHESIS_TRUTH_TEMPLATES.length](na, nb);
+    const cand = dedupeAdjacentRootWords(
+      STORY_SYNTHESIS_TRUTH_TEMPLATES[(startIdx + step) % STORY_SYNTHESIS_TRUTH_TEMPLATES.length](na, nb),
+    );
     if (!usedTruths || !usedTruths.has(cand)) {
       return cand;
     }
   }
-  return STORY_SYNTHESIS_TRUTH_TEMPLATES[startIdx](na, nb);
+  return dedupeAdjacentRootWords(STORY_SYNTHESIS_TRUTH_TEMPLATES[startIdx](na, nb));
 }
 
 export const DRIFT_REVELATION_TEMPLATES = [
@@ -812,127 +827,202 @@ function shuffled(arr, rng) {
   return copy;
 }
 
-/** Board spec scaling cleanly across Acts 1-4 (incl. 001A -> 001B escalation) and Desk Daily/Practice modes. */
+const TIER_CONFIGS = {
+  1: {
+    tier: 1,
+    activeTools: [],
+    activeMechanics: {
+      redInk: false,
+      freeze: false,
+      bridge: false,
+      clear: false,
+      purge: false,
+      relays: false,
+      dualBreach: false,
+    },
+    spreadPerLock: 0,
+    guideHint: 'Drag from one matching symbol to its twin without crossing paths.',
+  },
+  2: {
+    tier: 2,
+    activeTools: ['freeze'],
+    activeMechanics: {
+      redInk: true,
+      freeze: true,
+      bridge: false,
+      clear: false,
+      purge: false,
+      relays: false,
+      dualBreach: false,
+    },
+    spreadPerLock: 1,
+    guideHint: 'Red ink spreads 1 tile after each pipe. Block its path, or tap Freeze.',
+  },
+  3: {
+    tier: 3,
+    activeTools: ['freeze', 'bridge'],
+    activeMechanics: {
+      redInk: true,
+      freeze: true,
+      bridge: true,
+      clear: false,
+      purge: false,
+      relays: false,
+      dualBreach: false,
+    },
+    spreadPerLock: 2,
+    guideHint: 'Tap Bridge on a straight pipe to cross another line right over it.',
+  },
+  4: {
+    tier: 4,
+    activeTools: ['bridge', 'clear', 'freeze', 'purge'],
+    activeMechanics: {
+      redInk: true,
+      freeze: true,
+      bridge: true,
+      clear: true,
+      purge: true,
+      relays: true,
+      dualBreach: true,
+    },
+    spreadPerLock: 2,
+    guideHint: 'Dual breaches spread fast. Combine Bridge, Freeze, Clear, and Purge.',
+  },
+};
+
+/**
+ * Deterministic 4-tier progressive learning curve resolver:
+ *  - Tier 1 (`001A` / `case_001_a` Story Board 1): Pure connect-the-pipes (5x5, 3 pairs, 2 stone walls, 0 breaches, 0 relays, 0 tools).
+ *  - Tier 2 (`001B` / `001C` Story Board 2): Slow 1-tile Red Ink + Freeze (6x6, 4 pairs, 1 breach @ 1/lock, 0 relays, activeTools: ['freeze']).
+ *  - Tier 3 (`002+` Story Boards AND Daily/Practice Standard): Adds Bridge overpass (6x6, 4 pairs, 1 breach @ 2/lock, 0 relays, activeTools: ['freeze', 'bridge']).
+ *  - Tier 4 (Daily/Practice Hard): Full 4-tool 7x7 dual-breach sandbox (7x7, 5 pairs, 2 breaches @ 2/lock, relays enabled, all 4 tools).
+ */
+export function resolveUnderMapTier({
+  chapterId = '',
+  caseNumber = '',
+  chapter = 1,
+  subchapter = null,
+  mode = 'story',
+  asPuzzle = false,
+  difficulty = 'standard',
+} = {}) {
+  const diff = difficulty === 'hard' ? 'hard' : 'standard';
+  const isStandalone = Boolean(asPuzzle || mode === 'daily' || mode === 'practice');
+
+  let tier = 1;
+  if (diff === 'hard') {
+    tier = 4;
+  } else if (isStandalone) {
+    tier = 3;
+  } else {
+    const rawId = String(chapterId || '').trim().toLowerCase();
+    const rawCase = String(caseNumber || '').trim();
+    const normalizedKey = normalizeCaseKey(rawCase || rawId.replace(/^case_/, ''));
+    const chNum = (() => {
+      const m = normalizedKey.match(/^(\d+)/);
+      if (m) return Math.max(1, parseInt(m[1], 10));
+      return Number.isFinite(Number(chapter)) ? Math.max(1, Number(chapter)) : 1;
+    })();
+    const subNum = Number.isFinite(Number(subchapter)) && subchapter !== null && subchapter !== ''
+      ? Number(subchapter)
+      : (normalizedKey.endsWith('C') || rawId.endsWith('_c') ? 3 : normalizedKey.endsWith('B') || rawId.endsWith('_b') ? 2 : 1);
+
+    if (chNum >= 2) {
+      tier = 3;
+    } else if (subNum >= 2) {
+      tier = 2;
+    } else {
+      tier = 1;
+    }
+  }
+
+  const cfg = TIER_CONFIGS[tier];
+  return {
+    tier: cfg.tier,
+    activeTools: [...cfg.activeTools],
+    activeMechanics: { ...cfg.activeMechanics },
+    spreadPerLock: cfg.spreadPerLock,
+    guideHint: cfg.guideHint,
+  };
+}
+
+/** Board spec scaling cleanly across Wave 20's 4-tier progressive learning ramp & Daily/Practice modes. */
 export function getBoardSpec({
   chapter = 1,
+  chapterId = '',
   caseNumber = '',
   subchapter = null,
   mode = 'story',
+  asPuzzle = false,
   availableRelations = 3,
   difficulty = 'standard',
 } = {}) {
-  const ch = Number.isFinite(Number(chapter)) ? Math.max(1, Number(chapter)) : 1;
   const diff = difficulty === 'hard' ? 'hard' : 'standard';
-  const cn = normalizeCaseKey(caseNumber);
-  const parsedSub = Number.isFinite(Number(subchapter)) && subchapter !== null && subchapter !== ''
-    ? Number(subchapter)
-    : (cn.endsWith('C') ? 3 : cn.endsWith('B') ? 2 : 1);
+  const tierInfo = resolveUnderMapTier({
+    chapterId,
+    caseNumber,
+    chapter,
+    subchapter,
+    mode,
+    asPuzzle,
+    difficulty: diff,
+  });
 
-  if (mode === 'daily') {
-    if (diff === 'hard') {
-      return {
-        size: 7,
-        targetPairs: 5,
-        breachCount: 2,
-        relayCount: 2,
-        barricadeCount: 5,
-        surgeSteps: 2,
-        difficulty: 'hard',
-        actLabel: 'DAILY DRIFT · 7×7 HARD',
-      };
-    }
+  if (tierInfo.tier === 4) {
+    return {
+      size: 7,
+      targetPairs: 5,
+      breachCount: 2,
+      relayCount: 2,
+      barricadeCount: 3,
+      surgeSteps: 2,
+      difficulty: 'hard',
+      progressionTier: 4,
+      actLabel: mode === 'practice' ? 'PRACTICE · 7×7 HARD' : 'DAILY MAP · HARD',
+    };
+  }
+
+  if (tierInfo.tier === 3) {
     return {
       size: 6,
       targetPairs: 4,
       breachCount: 1,
-      relayCount: 1,
-      barricadeCount: 4,
-      surgeSteps: 2,
-      difficulty: 'standard',
-      actLabel: 'DAILY DRIFT · 6×6',
-    };
-  }
-  if (mode === 'practice') {
-    if (diff === 'hard') {
-      return {
-        size: 7,
-        targetPairs: 5,
-        breachCount: 2,
-        relayCount: 2,
-        barricadeCount: 5,
-        surgeSteps: 2,
-        difficulty: 'hard',
-        actLabel: 'PRACTICE · 7×7 HARD',
-      };
-    }
-    return {
-      size: 6,
-      targetPairs: 4,
-      breachCount: 1,
-      relayCount: 1,
-      barricadeCount: 4,
-      surgeSteps: 2,
-      difficulty: 'standard',
-      actLabel: 'PRACTICE GRID',
-    };
-  }
-  if (ch <= 1) {
-    if (cn.endsWith('B') || parsedSub >= 2) {
-      return {
-        size: 6,
-        targetPairs: 4,
-        breachCount: 2,
-        relayCount: 1,
-        barricadeCount: 4,
-        surgeSteps: 2,
-        difficulty: diff,
-        actLabel: 'ISSUE 01·B · 6×6 · DUAL BREACH',
-      };
-    }
-    return {
-      size: 5,
-      targetPairs: 3,
-      breachCount: 1,
-      relayCount: 1,
+      relayCount: 0,
       barricadeCount: 2,
       surgeSteps: 2,
-      difficulty: diff,
-      actLabel: 'ISSUE 01·A · 5×5',
+      difficulty: 'standard',
+      progressionTier: 3,
+      actLabel: mode === 'daily'
+        ? 'DAILY MAP · STANDARD'
+        : (mode === 'practice' ? 'PRACTICE · 6×6' : `CASE ${String(chapter).padStart(3, '0')} · 6×6`),
     };
   }
-  if (ch <= 4) {
+
+  if (tierInfo.tier === 2) {
     return {
       size: 6,
-      targetPairs: diff === 'hard' ? 4 : Math.max(3, Math.min(4, availableRelations || 3)),
+      targetPairs: 4,
       breachCount: 1,
-      relayCount: 1,
-      barricadeCount: 4,
-      surgeSteps: 2,
-      difficulty: diff,
-      actLabel: 'ACT II · 6×6',
+      relayCount: 0,
+      barricadeCount: 2,
+      surgeSteps: 1,
+      difficulty: 'standard',
+      progressionTier: 2,
+      actLabel: 'CASE 001 · B',
     };
   }
-  if (ch <= 8) {
-    return {
-      size: 6,
-      targetPairs: diff === 'hard' ? 4 : Math.max(3, Math.min(4, availableRelations || 4)),
-      breachCount: 2,
-      relayCount: 1,
-      barricadeCount: 4,
-      surgeSteps: 2,
-      difficulty: diff,
-      actLabel: 'ACT III · 6×6',
-    };
-  }
+
+  // Tier 1: Pure connect-the-pipes (5x5, 3 pairs, 2 carved stone walls, 0 breaches, 0 relays, 0 tools!)
   return {
-    size: 7,
-    targetPairs: diff === 'hard' ? 5 : Math.max(4, Math.min(5, availableRelations || 4)),
-    breachCount: 2,
-    relayCount: 2,
-    barricadeCount: 5,
-    surgeSteps: 2,
-    difficulty: diff,
-    actLabel: 'FINALE · 7×7',
+    size: 5,
+    targetPairs: 3,
+    breachCount: 0,
+    relayCount: 0,
+    barricadeCount: 2,
+    surgeSteps: 0,
+    difficulty: 'standard',
+    progressionTier: 1,
+    actLabel: 'CASE 001 · A',
   };
 }
 
@@ -1691,12 +1781,22 @@ export function selectBoardPairs(map, {
   difficulty = 'standard',
   seedSalt = 0,
   size = null,
+  pinnedLabels = null,
+  realizedLabels = null,
 } = {}) {
   const m = normalizeUnderMap(map);
   const fragById = new Map(m.fragments.map((f) => [f.id, f]));
   const connByKey = new Map(m.connections.map((c) => [relationKey(c.a, c.b), c]));
   const targetCaseKey = normalizeCaseKey(caseNumber);
   const normLabel = (s) => String(s || '').trim().toLowerCase();
+  const realizedSet = normalizePinnedLabelsSet(realizedLabels ?? pinnedLabels);
+  const isFragmentRealized = (f) => {
+    if (!f) return false;
+    if (!realizedSet || realizedSet.size === 0) return true;
+    const lk = normLabel(f.label);
+    const ik = normLabel(f.id);
+    return (lk && realizedSet.has(lk)) || (ik && realizedSet.has(ik));
+  };
 
   const picked = [];
   const usedLabels = new Set();
@@ -1748,6 +1848,14 @@ export function selectBoardPairs(map, {
       });
     }
   } else {
+    // When explicit realized/pinned branch clues exist for this chapter, strictly exclude
+    // unvisited sibling-branch clues (e.g., Tully contacts when player skipped Tully on 1A!)
+    const hasExplicitRealized = Boolean(realizedSet && realizedSet.size >= 2);
+    const realizedCurrentCaseCount = hasExplicitRealized && targetCaseKey
+      ? m.fragments.filter((f) => f && fragmentMatchesCase(f, targetCaseKey) && isFragmentRealized(f)).length
+      : 0;
+    const enforceStrictRealized = Boolean(hasExplicitRealized && realizedCurrentCaseCount >= 2);
+
     // Story mode: realized unique-endpoint authored relations first (current case prioritized)
     const storyCandidates = [];
     for (let relIdx = 0; relIdx < m.relations.length; relIdx += 1) {
@@ -1771,12 +1879,18 @@ export function selectBoardPairs(map, {
               || (fragmentMatchesCase(fa, targetCaseKey) && fragmentMatchesCase(fb, targetCaseKey))
             ),
           );
+          const bothRealized = isFragmentRealized(fa) && isFragmentRealized(fb);
+          // Never pull unvisited sibling-branch clues into current chapter when realized clues exist!
+          if (enforceStrictRealized && relCaseMatch && !bothRealized) {
+            continue;
+          }
           storyCandidates.push({
             pairId: `rel_${rel.id || k}`,
             relationId: rel.id || k,
             isStoryRelation: true,
             wasFoilClaimed: Boolean(existing?.foilClaimed),
             _isCurrentCase: relCaseMatch,
+            _bothRealized: bothRealized,
             _order: relIdx,
             aId: fa.id,
             bId: fb.id,
@@ -1786,7 +1900,7 @@ export function selectBoardPairs(map, {
             bDetail: fb.detail || '',
             aKind: fa.kind,
             bKind: fb.kind,
-            revelation: rel.revelation,
+            revelation: dedupeAdjacentRootWords(rel.revelation || ''),
             scope: rel.scope === 'arc' ? 'arc' : 'chapter',
           });
         }
@@ -1795,6 +1909,7 @@ export function selectBoardPairs(map, {
 
     storyCandidates.sort((x, y) => (
       (Number(y._isCurrentCase) - Number(x._isCurrentCase))
+      || (Number(y._bothRealized) - Number(x._bothRealized))
       || (Number(y.wasFoilClaimed) - Number(x.wasFoilClaimed))
       || (x._order - y._order)
     ));
@@ -1816,7 +1931,7 @@ export function selectBoardPairs(map, {
         if (areLabelsNearDuplicate(cand.aLabel, cand.bLabel)) continue;
         usedLabels.add(la);
         usedLabels.add(lb);
-        const { _isCurrentCase, _order, ...clean } = cand;
+        const { _isCurrentCase, _bothRealized, _order, ...clean } = cand;
         picked.push(clean);
       }
     };
@@ -1825,13 +1940,14 @@ export function selectBoardPairs(map, {
     takeFromCandidates(primaryRelations);
 
     // Tier 1b (Part B / Part C / Story): pair ANY 2 unpaired, non-near-duplicate CURRENT-CHAPTER
-    // fragments using scene-grounded noir revelations BEFORE touching older leftovers or fallbacks!
+    // realized fragments using scene-grounded noir revelations BEFORE touching fallbacks!
     if (picked.length < targetPairs && targetCaseKey) {
       const usedTruths = new Set(picked.map((p) => p.revelation));
       const unpairedCaseFrags = [];
       const seenFragLabels = new Set(usedLabels);
       for (const f of m.fragments) {
         if (!f || !fragmentMatchesCase(f, targetCaseKey)) continue;
+        if (enforceStrictRealized && !isFragmentRealized(f)) continue;
         const fl = normLabel(f.label);
         if (!fl || seenFragLabels.has(fl)) continue;
         seenFragLabels.add(fl);
@@ -2418,6 +2534,7 @@ export function computeRivalTelegraph(state) {
 
   const breachCells = [];
   const wallSet = new Set();
+  let hasCrimsonCell = false;
 
   for (let r = 0; r < size; r += 1) {
     for (let c = 0; c < size; c += 1) {
@@ -2425,6 +2542,8 @@ export function computeRivalTelegraph(state) {
       const k = cellKey(r, c);
       if (t === CELL.BREACH) {
         breachCells.push({ r, c });
+      } else if (t === CELL.CRIMSON) {
+        hasCrimsonCell = true;
       } else if (t === CELL.BLOCKED) {
         wallSet.add(k);
       }
@@ -2449,7 +2568,12 @@ export function computeRivalTelegraph(state) {
 
   const totalBreachCount = breachCells.length;
   const activePairs = pairs.filter((p) => !lockedPaths[p.pairId] && !claimedByRival[p.pairId]);
-  if (activePairs.length === 0 || (state.status && state.status !== 'playing')) {
+  if (
+    activePairs.length === 0
+    || (state.status && state.status !== 'playing')
+    || (!hasCrimsonCell && totalBreachCount === 0)
+    || surgeSteps <= 0
+  ) {
     return {
       frozen: false,
       contained: false,
@@ -3155,34 +3279,39 @@ function normalizeStoryEdge(storyEdge) {
  *  - `deductionBonusTool`: `'bridge' | 'clear' | 'freeze' | 'purge' | null` (Deduce the Lead reward)
  */
 /**
- * Signature handcrafted 5x5 tactical puzzle for Case 001A (`seedSalt === 0`):
- *  - Interior Crimson Breach at (3,1) with 3 open exits (UP, RIGHT, DOWN)
- *  - Only Pair A is within 2 steps on Turn 0 (`2/LOCK · IN RANGE` at A.a=(1,1)); all 6 landmarks at dist >= 2
- *  - 0-Tool Purist Mastery EXISTS via exact A -> B -> C lock order with a non-obvious 10-tile winding Pair B
- *    wrap around Pair A (sloppy B/C first or A -> C immediately loses a landmark!)
- *  - Spending 1 BRIDGE on Pair A's glowing (1,2) Relay tile slices Pair B's 10-tile detour down to a crisp
- *    6-tile vertical overpass and triggers `RIVAL CONTAINED` immediately on Lock #2 for ★ GOLD + UNDER PAR (1/1)!
+ * Signature handcrafted Tier 1 5x5 pure connect-the-pipes puzzle for Case 001A (`seedSalt === 0`):
+ *  - ZERO breaches, ZERO Signal Relays, ZERO tools — pure, tactile Flow-Free pipe satisfaction!
+ *  - 2 carved stone walls: (1,2) directly between Pair A's gold sockets, and (3,3) shaping Pair C's lower hook.
+ *  - Pair A (5 tiles): U-bends cleanly beneath Wall (1,2): (1,1) -> (2,1) -> (2,2) -> (2,3) -> (1,3)
+ *  - Pair B (8 tiles): wraps cleanly around A's west flank: (0,2) -> (0,1) -> (0,0) -> (1,0) -> (2,0) -> (3,0) -> (3,1) -> (3,2)
+ *  - Pair C (7 tiles): sweeps down east flank & hooks under Wall (3,3): (0,4) -> (1,4) -> (2,4) -> (3,4) -> (4,4) -> (4,3) -> (4,2)
+ *  - 22/25 tiles engaged (88% fill), 100% planar disjoint solvable with rewarding spatial routing!
  */
 const CASE_001A_SIGNATURE_5X5 = {
   routes: [
-    [{ r: 1, c: 1 }, { r: 1, c: 2 }, { r: 1, c: 3 }, { r: 2, c: 3 }],
+    [{ r: 1, c: 1 }, { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 1, c: 3 }],
     [
-      { r: 0, c: 2 }, { r: 0, c: 1 }, { r: 0, c: 0 }, { r: 1, c: 0 }, { r: 2, c: 0 },
-      { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 4, c: 3 },
+      { r: 0, c: 2 }, { r: 0, c: 1 }, { r: 0, c: 0 }, { r: 1, c: 0 },
+      { r: 2, c: 0 }, { r: 3, c: 0 }, { r: 3, c: 1 }, { r: 3, c: 2 },
     ],
-    [{ r: 0, c: 4 }, { r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 }, { r: 4, c: 4 }],
+    [
+      { r: 0, c: 4 }, { r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 },
+      { r: 4, c: 4 }, { r: 4, c: 3 }, { r: 4, c: 2 },
+    ],
   ],
-  breach: { r: 3, c: 1 },
-  relayOrder: [{ r: 1, c: 2 }, { r: 1, c: 0 }, { r: 2, c: 4 }],
-  barricades: [{ r: 3, c: 0 }, { r: 4, c: 0 }],
+  breach: null,
+  relayOrder: [],
+  barricades: [{ r: 1, c: 2 }, { r: 3, c: 3 }],
 };
 
 export function buildUnderMapPuzzle({
   map,
   chapter = 1,
+  chapterId = '',
   caseNumber = '001A',
   subchapter = null,
   mode = 'story', // 'story' | 'daily' | 'practice'
+  asPuzzle = false,
   difficulty = 'standard', // 'standard' | 'hard'
   seedSalt = 0,
   dailyBonus = 0,
@@ -3191,6 +3320,7 @@ export function buildUnderMapPuzzle({
   storyPrep = null,
   deductionBonusTool = null,
   pinnedLabels = null,
+  realizedLabels = null,
   allCluesFound = false,
   dossierLockedReady = true,
 } = {}) {
@@ -3200,6 +3330,17 @@ export function buildUnderMapPuzzle({
     const conn = m.connections.find((c) => relationKey(c.a, c.b) === k);
     return !conn || conn.foilClaimed || conn.unresolvedReading;
   }).length;
+
+  const tierInfo = resolveUnderMapTier({
+    chapterId,
+    caseNumber,
+    chapter,
+    subchapter,
+    mode,
+    asPuzzle,
+    difficulty,
+  });
+  const progressionTier = tierInfo.tier;
 
   const normalizedStoryEdge = normalizeStoryEdge(storyEdge);
   const storyEdgeLabel = normalizedStoryEdge ? STORY_EDGE_LABELS[normalizedStoryEdge] : null;
@@ -3223,16 +3364,18 @@ export function buildUnderMapPuzzle({
   const deductionBonusLabel = effectiveDeductionTool
     ? `DEDUCTION · +1 ${TOOL_META[effectiveDeductionTool].label}`
     : null;
-  const bonusRelays = mode === 'story' ? (toolDetails.bonusRelays || 0) : 0;
+  const bonusRelays = progressionTier >= 4 && mode === 'story' ? (toolDetails.bonusRelays || 0) : 0;
   const bonusRelayFromClues = bonusRelays > 0;
   const fullDossierBonusTool = null;
-  const fullDossierBonusLabel = mode === 'story' ? (toolDetails.fullDossierBonusLabel || null) : null;
+  const fullDossierBonusLabel = progressionTier >= 4 && mode === 'story' ? (toolDetails.fullDossierBonusLabel || null) : null;
 
   const spec = getBoardSpec({
     chapter,
+    chapterId,
     caseNumber,
     subchapter,
     mode,
+    asPuzzle,
     availableRelations: unmappedCount,
     difficulty,
   });
@@ -3246,22 +3389,35 @@ export function buildUnderMapPuzzle({
   const dailyModifier = dailyMod ? dailyMod.id : null;
   const dailyModifierLabel = dailyMod ? dailyMod.label : null;
 
-  const effectiveBreachCount = Math.max(spec.breachCount, dailyMod?.minBreaches || 0);
-  const effectiveBarricadeCount = Math.max(
-    0,
-    spec.barricadeCount
-      + (dailyMod?.extraBarricades || 0)
-      - (normalizedStoryEdge === 'barricade_breach' ? 2 : 0),
-  );
-  const effectiveRelayCount = Math.min(
-    3,
-    Math.max(
-      spec.relayCount
-        + (normalizedStoryEdge === 'methodical' || normalizedStoryEdge === 'scouted' ? 1 : 0)
-        + bonusRelays,
-      dailyMod?.minRelays || 0,
-    ),
-  );
+  // Strictly honor the 4-tier progressive learning curve:
+  //  - Tier 1: 0 breaches, 0 relays, 2 stone walls
+  //  - Tier 2: 1 slow breach (1/lock), 0 relays, 2 stone walls
+  //  - Tier 3: 1 breach (2/lock, safe dist >= 2), 0 relays, 2 stone walls
+  //  - Tier 4: 2 separated breaches (2/lock), relays enabled, 3+ stone walls
+  const effectiveBreachCount = progressionTier === 1
+    ? 0
+    : progressionTier <= 3
+      ? 1
+      : Math.max(spec.breachCount, dailyMod?.minBreaches || 0);
+  const effectiveBarricadeCount = progressionTier <= 3
+    ? spec.barricadeCount
+    : Math.max(
+        0,
+        spec.barricadeCount
+          + (dailyMod?.extraBarricades || 0)
+          - (normalizedStoryEdge === 'barricade_breach' ? 2 : 0),
+      );
+  const effectiveRelayCount = progressionTier < 4
+    ? 0
+    : Math.min(
+        3,
+        Math.max(
+          spec.relayCount
+            + (normalizedStoryEdge === 'methodical' || normalizedStoryEdge === 'scouted' ? 1 : 0)
+            + bonusRelays,
+          dailyMod?.minRelays || 0,
+        ),
+      );
 
   const selectedPairs = (Array.isArray(pinnedPairs) && pinnedPairs.length > 0)
     ? pinnedPairs.map((p, idx) => {
@@ -3279,7 +3435,7 @@ export function buildUnderMapPuzzle({
           bDetail: p.bDetail || '',
           aKind: p.aKind,
           bKind: p.bKind,
-          revelation: p.revelation || '',
+          revelation: dedupeAdjacentRootWords(p.revelation || ''),
           scope: p.scope || 'chapter',
           color: p.color || palette.color,
           glow: p.glow || palette.glow,
@@ -3298,18 +3454,19 @@ export function buildUnderMapPuzzle({
         difficulty: spec.difficulty,
         seedSalt,
         size: spec.size,
+        pinnedLabels,
+        realizedLabels,
       });
 
   const useSignature001A = (
-    mode === 'story'
+    progressionTier === 1
     && spec.size === 5
-    && normalizeCaseKey(caseNumber) === '001A'
     && seedSalt === 0
     && selectedPairs.length === 3
-    && effectiveBreachCount === 1
+    && effectiveBreachCount === 0
   );
 
-  const preferCrossing = spec.size >= 6 || dailyModifier === 'crossing_night';
+  const preferCrossing = progressionTier >= 3 && (spec.size >= 6 || dailyModifier === 'crossing_night');
   const crossingWeight = dailyModifier === 'crossing_night' ? 2 : 1;
   const isInteriorCell = (pt) => (
     pt.r >= 1 && pt.r <= spec.size - 2 && pt.c >= 1 && pt.c <= spec.size - 2
@@ -3317,7 +3474,7 @@ export function buildUnderMapPuzzle({
   const isCornerCell = (pt) => (
     (pt.r === 0 || pt.r === spec.size - 1) && (pt.c === 0 || pt.c === spec.size - 1)
   );
-  const isDelayedEdge = (
+  const isDelayedEdge = progressionTier >= 2 && (
     normalizedStoryEdge === 'observant'
     || normalizedStoryEdge === 'stalled'
     || String(storyPrep || '').trim().toLowerCase() === 'breach_delayed'
@@ -3330,8 +3487,8 @@ export function buildUnderMapPuzzle({
           spec.size,
           selectedPairs.length,
           attemptRng,
-          effectiveBreachCount + 2,
-          effectiveBreachCount,
+          Math.max(3, effectiveBreachCount + effectiveBarricadeCount),
+          Math.max(1, effectiveBreachCount),
           { preferCrossing, crossingWeight },
         );
     const crossingMetrics = evaluateBridgeCrossingMetrics(routes);
@@ -3377,17 +3534,20 @@ export function buildUnderMapPuzzle({
     }
 
     const breaches = [];
+    const relays = [];
     const usedSpecial = new Set();
     const breachKeySet = new Set();
     const barricadeWalls = new Set();
 
     if (useSignature001A) {
-      const sb = CASE_001A_SIGNATURE_5X5.breach;
-      cells[sb.r][sb.c] = CELL.BREACH;
-      breaches.push({ r: sb.r, c: sb.c });
-      const bk = cellKey(sb.r, sb.c);
-      usedSpecial.add(bk);
-      breachKeySet.add(bk);
+      if (CASE_001A_SIGNATURE_5X5.breach && effectiveBreachCount > 0) {
+        const sb = CASE_001A_SIGNATURE_5X5.breach;
+        cells[sb.r][sb.c] = CELL.BREACH;
+        breaches.push({ r: sb.r, c: sb.c });
+        const bk = cellKey(sb.r, sb.c);
+        usedSpecial.add(bk);
+        breachKeySet.add(bk);
+      }
 
       let placedRelays = 0;
       for (const rp of CASE_001A_SIGNATURE_5X5.relayOrder) {
@@ -3395,6 +3555,7 @@ export function buildUnderMapPuzzle({
         const rk = cellKey(rp.r, rp.c);
         if (usedSpecial.has(rk)) continue;
         cells[rp.r][rp.c] = CELL.RELAY;
+        relays.push({ r: rp.r, c: rp.c });
         usedSpecial.add(rk);
         placedRelays += 1;
       }
@@ -3415,8 +3576,10 @@ export function buildUnderMapPuzzle({
         anchorSet,
         cells,
         breaches,
+        relays,
         barricadeWalls,
         hasCrossingOpportunity,
+        crossingMaxSavings: crossingMetrics.maxSavings || 0,
         wellSeparated: true,
         turn1AllContained: false,
       };
@@ -3617,6 +3780,7 @@ export function buildUnderMapPuzzle({
       anchorSet,
       cells,
       breaches,
+      relays: relayCoords.map((pt) => ({ r: pt.r, c: pt.c })),
       barricadeWalls,
       hasCrossingOpportunity,
       crossingMaxSavings: crossingMetrics.maxSavings || 0,
@@ -3626,10 +3790,10 @@ export function buildUnderMapPuzzle({
   };
 
   // On 6x6 and 7x7 boards, retry deterministic sub-seeds so every generated board enforces:
-  //  - dual-breach quadrant/half separation
+  //  - dual-breach quadrant/half separation (Tier 4)
   //  - zero Turn-1 single-pair full containment
   //  - on CROSSING NIGHT (`extraCrossings === true`), a genuine high-value interleaved BRIDGE shortcut (`maxSavings >= 4`)!
-  const requireStrongCrossing = Boolean(dailyMod?.extraCrossings || dailyModifier === 'crossing_night');
+  const requireStrongCrossing = Boolean(progressionTier >= 3 && (dailyMod?.extraCrossings || dailyModifier === 'crossing_night'));
   const maxLayoutAttempts = (!useSignature001A && spec.size >= 6)
     ? (requireStrongCrossing ? 14 : 10)
     : 1;
@@ -3659,27 +3823,46 @@ export function buildUnderMapPuzzle({
     anchorSet,
     cells,
     breaches,
+    relays = [],
     barricadeWalls,
     hasCrossingOpportunity,
   } = chosenLayout;
 
+  // Enforce clean 4-tier progressive tool kits:
+  //  - Tier 1 (`001A`): ZERO tools (`activeTools: []`)
+  //  - Tier 2 (`001B` / `001C`): Freeze ONLY (`freeze: 2`, others 0)
+  //  - Tier 3 (`002+` Story / Daily & Practice Standard): Freeze (1) + Bridge (2), Daily bonus respected if active
+  //  - Tier 4 (Daily / Practice Hard 7x7): Full 4-tool sandbox (`bridge, clear, freeze, purge`)
   const baseTools = toolDetails.tools;
-  const tools = dailyMod?.bonusTool
-    ? {
-        ...baseTools,
-        [dailyMod.bonusTool]: Math.min(STORY_TOOL_MAX_CAP, (baseTools[dailyMod.bonusTool] || 0) + 1),
-      }
-    : baseTools;
+  let tools;
+  if (progressionTier === 1) {
+    tools = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
+  } else if (progressionTier === 2) {
+    tools = { bridge: 0, clear: 0, freeze: 2, purge: 0 };
+  } else if (progressionTier === 3) {
+    const bonusFreeze = dailyMod?.bonusTool === 'freeze' ? 1 : 0;
+    const bonusBridge = dailyMod?.bonusTool === 'bridge' ? 1 : 0;
+    tools = {
+      bridge: Math.min(STORY_TOOL_MAX_CAP, 2 + bonusBridge),
+      clear: 0,
+      freeze: Math.min(STORY_TOOL_MAX_CAP, 1 + bonusFreeze),
+      purge: 0,
+    };
+  } else {
+    tools = dailyMod?.bonusTool
+      ? {
+          ...baseTools,
+          [dailyMod.bonusTool]: Math.min(STORY_TOOL_MAX_CAP, (baseTools[dailyMod.bonusTool] || 0) + 1),
+        }
+      : { ...baseTools };
+  }
   const priorDailyBonus = Math.max(0, Number(m.pendingProbeBonus) || 0);
 
-  // Balanced OBSERVANT / STALLED perk:
-  //  - 1-breach boards (5x5): freezes the breach for Lock #1 (`rivalFrozenTurns: 1`).
-  //  - Dual-breach boards (6x6 / 7x7): stuns ONLY the 1 breach closest to an unlinked landmark
-  //    (`stunnedBreaches: { [closestKey]: 1 }`, `rivalFrozenTurns: 0`) so Lock #1 stays tactical!
+  // Balanced OBSERVANT / STALLED perk (only applies when breaches exist, Tier 2+):
   let initialFrozenTurns = 0;
   const initialStunnedBreaches = {};
   let effectiveStoryEdgeLabel = storyEdgeLabel;
-  if (isDelayedEdge) {
+  if (isDelayedEdge && breaches.length > 0) {
     if (breaches.length >= 2) {
       let closestBreach = breaches[0];
       let bestDist = Infinity;
@@ -3702,20 +3885,30 @@ export function buildUnderMapPuzzle({
     }
   }
 
-  const effectiveSurgeSteps = (
-    mode === 'daily'
-    && spec.difficulty !== 'hard'
-    && Number.isFinite(dailyMod?.surgeStepsOverride)
-  )
-    ? dailyMod.surgeStepsOverride
-    : spec.surgeSteps;
+  const effectiveSurgeSteps = progressionTier === 1
+    ? 0
+    : progressionTier === 2
+      ? 1
+      : (
+          mode === 'daily'
+          && spec.difficulty !== 'hard'
+          && Number.isFinite(dailyMod?.surgeStepsOverride)
+        )
+          ? dailyMod.surgeStepsOverride
+          : spec.surgeSteps;
 
   const baseState = {
     seed,
     mode,
     difficulty: spec.difficulty,
     size: spec.size,
+    gridSize: spec.size,
     actLabel: spec.actLabel,
+    progressionTier,
+    activeTools: [...tierInfo.activeTools],
+    activeMechanics: { ...tierInfo.activeMechanics },
+    spreadPerLock: effectiveSurgeSteps,
+    guideHint: tierInfo.guideHint,
     surgeSteps: effectiveSurgeSteps,
     parMoves: pairs.length,
     parTools: getParToolsForBoard(spec.size),
@@ -3752,6 +3945,7 @@ export function buildUnderMapPuzzle({
     cells,
     pairs,
     breaches,
+    relays,
     bridges: {},           // { "r,c": true } — street cells supporting 2 perpendicular crossing conduits
     claimedRelays: {},     // { "r,c": pairId }
     lockedPaths: {},       // { [pairId]: [{ r, c }, ...] }
@@ -3780,6 +3974,15 @@ export function buildUnderMapPuzzle({
     ...baseState,
     telegraph: computeRivalTelegraph(baseState),
   };
+}
+
+/** Convenience entry point for building Daily Map puzzles (`Tier 3` Standard / `Tier 4` Hard). */
+export function buildDailyUnderMapPuzzle(options = {}) {
+  return buildUnderMapPuzzle({
+    ...options,
+    mode: 'daily',
+    asPuzzle: true,
+  });
 }
 
 /** Return the pair (and endpoint 'a'|'b') located at (r, c), if any. */
@@ -4184,6 +4387,18 @@ export function advanceRivalSurge(state, {
         surgeCells: [],
         message: frozenMsg,
       },
+    });
+  }
+
+  // Tier 1 pure connect-the-pipes boards have ZERO rival breaches (spreadPerLock === 0):
+  // never emit a false 'rival_contained' message when locking a pipe!
+  const hasAnyCrimsonOrBreach = (Array.isArray(state.breaches) && state.breaches.length > 0)
+    || state.cells.some((row) => row.some((c) => c === CELL.BREACH || c === CELL.CRIMSON));
+  if (!hasAnyCrimsonOrBreach || (Number(state.surgeSteps) === 0 && Number(state.spreadPerLock) === 0)) {
+    return finalizeStatus({
+      ...state,
+      stunnedBreaches: nextStunned,
+      crimsonSurge: null,
     });
   }
 
@@ -5511,8 +5726,16 @@ export function serializePuzzleState(puzzle) {
     mode: puzzle.mode || 'story',
     difficulty: puzzle.difficulty === 'hard' ? 'hard' : 'standard',
     size: puzzle.size,
+    gridSize: puzzle.size,
     actLabel: String(puzzle.actLabel || ''),
-    surgeSteps: Number.isFinite(puzzle.surgeSteps) ? Math.max(1, Math.floor(puzzle.surgeSteps)) : 2,
+    progressionTier: Number.isInteger(puzzle.progressionTier) ? puzzle.progressionTier : null,
+    activeTools: Array.isArray(puzzle.activeTools) ? [...puzzle.activeTools] : null,
+    activeMechanics: puzzle.activeMechanics && typeof puzzle.activeMechanics === 'object'
+      ? { ...puzzle.activeMechanics }
+      : null,
+    spreadPerLock: Number.isFinite(puzzle.spreadPerLock) ? Math.max(0, Math.floor(puzzle.spreadPerLock)) : null,
+    guideHint: typeof puzzle.guideHint === 'string' ? puzzle.guideHint : null,
+    surgeSteps: Number.isFinite(puzzle.surgeSteps) ? Math.max(0, Math.floor(puzzle.surgeSteps)) : 2,
     parMoves: Number.isFinite(puzzle.parMoves) ? Math.max(1, Math.floor(puzzle.parMoves)) : puzzle.pairs.length,
     parTools: Number.isFinite(puzzle.parTools) ? Math.max(1, Math.floor(puzzle.parTools)) : getParToolsForBoard(puzzle.size),
     priorDailyBonus: Number.isFinite(puzzle.priorDailyBonus) ? Math.max(0, Math.floor(puzzle.priorDailyBonus)) : 0,
@@ -5547,6 +5770,7 @@ export function serializePuzzleState(puzzle) {
       };
     }),
     breaches: Array.isArray(puzzle.breaches) ? puzzle.breaches.map(cloneCoord) : [],
+    relays: Array.isArray(puzzle.relays) ? puzzle.relays.map(cloneCoord) : [],
     bridges: { ...(puzzle.bridges || {}) },
     claimedRelays: { ...(puzzle.claimedRelays || {}) },
     lockedPaths,
@@ -5763,13 +5987,49 @@ export function restorePuzzleState(saved) {
   const restoredDailyMod = normalizeDailyModifierId(raw.dailyModifier);
   const dailyModObj = restoredDailyMod ? DAILY_DRIFT_MODIFIERS.find((m) => m.id === restoredDailyMod) : null;
 
+  const restoredMode = raw.mode === 'daily' || raw.mode === 'practice' ? raw.mode : 'story';
+  const restoredDifficulty = raw.difficulty === 'hard' ? 'hard' : 'standard';
+  const restoredRelays = [];
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      if (cells[r][c] === CELL.RELAY) restoredRelays.push({ r, c });
+    }
+  }
+  const inferredTierNum = (
+    Number.isInteger(raw.progressionTier) && raw.progressionTier >= 1 && raw.progressionTier <= 4
+  )
+    ? raw.progressionTier
+    : (restoredDifficulty === 'hard'
+      ? 4
+      : (breaches.length === 0
+        ? 1
+        : (Number(raw.surgeSteps) === 1 ? 2 : 3)));
+  const fallbackTierCfg = TIER_CONFIGS[inferredTierNum] || TIER_CONFIGS[3];
+  const restoredSurgeSteps = Number.isFinite(raw.surgeSteps)
+    ? Math.max(0, Math.floor(raw.surgeSteps))
+    : fallbackTierCfg.spreadPerLock;
+
   const baseRestored = {
     seed: String(raw.seed || ''),
-    mode: raw.mode === 'daily' || raw.mode === 'practice' ? raw.mode : 'story',
-    difficulty: raw.difficulty === 'hard' ? 'hard' : 'standard',
+    mode: restoredMode,
+    difficulty: restoredDifficulty,
     size,
+    gridSize: size,
     actLabel: String(raw.actLabel || ''),
-    surgeSteps: Number.isFinite(raw.surgeSteps) ? Math.max(1, Math.floor(raw.surgeSteps)) : 2,
+    progressionTier: inferredTierNum,
+    activeTools: Array.isArray(raw.activeTools)
+      ? raw.activeTools.filter((t) => TOOL_IDS.includes(t))
+      : [...fallbackTierCfg.activeTools],
+    activeMechanics: raw.activeMechanics && typeof raw.activeMechanics === 'object'
+      ? { ...fallbackTierCfg.activeMechanics, ...raw.activeMechanics }
+      : { ...fallbackTierCfg.activeMechanics },
+    spreadPerLock: Number.isFinite(raw.spreadPerLock)
+      ? Math.max(0, Math.floor(raw.spreadPerLock))
+      : restoredSurgeSteps,
+    guideHint: typeof raw.guideHint === 'string' && raw.guideHint.trim()
+      ? raw.guideHint.trim()
+      : fallbackTierCfg.guideHint,
+    surgeSteps: restoredSurgeSteps,
     parMoves: Number.isFinite(raw.parMoves) ? Math.max(1, Math.floor(raw.parMoves)) : pairs.length,
     parTools: Number.isFinite(raw.parTools) ? Math.max(1, Math.floor(raw.parTools)) : getParToolsForBoard(size),
     priorDailyBonus: Number.isFinite(raw.priorDailyBonus) ? Math.max(0, Math.floor(raw.priorDailyBonus)) : 0,
@@ -5812,6 +6072,7 @@ export function restorePuzzleState(saved) {
     cells,
     pairs,
     breaches,
+    relays: restoredRelays,
     bridges,
     claimedRelays,
     lockedPaths,

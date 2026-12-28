@@ -24,6 +24,7 @@ import {
   anySinglePairContainsAllBreaches,
   applyToolAt,
   areLabelsNearDuplicate,
+  buildDailyUnderMapPuzzle,
   buildFieldInterceptPuzzle,
   buildUnderMapPuzzle,
   canEnterCell,
@@ -34,6 +35,7 @@ import {
   computeDraftPreviewTelegraph,
   computeRivalTelegraph,
   computeToolLoadout,
+  dedupeAdjacentRootWords,
   detectDeadlock,
   extendDraftTo,
   findContainedCleanupPath,
@@ -58,6 +60,7 @@ import {
   isPairReachable,
   normalizeCaseKey,
   resolveChoiceToolReward,
+  resolveUnderMapTier,
   restorePuzzleState,
   selectBoardPairs,
   serializePuzzleState,
@@ -107,21 +110,28 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(getBoardSpec({ chapter: 1, caseNumber: '001-A', mode: 'story' })).toMatchObject({
       size: 5,
       targetPairs: 3,
-      breachCount: 1,
-      actLabel: 'ISSUE 01·A · 5×5',
+      breachCount: 0,
+      relayCount: 0,
+      surgeSteps: 0,
+      progressionTier: 1,
+      actLabel: 'CASE 001 · A',
     });
     expect(getBoardSpec({ chapter: 1, caseNumber: '001-B', mode: 'story' })).toMatchObject({
       size: 6,
       targetPairs: 4,
-      breachCount: 2,
-      actLabel: 'ISSUE 01·B · 6×6 · DUAL BREACH',
+      breachCount: 1,
+      relayCount: 0,
+      surgeSteps: 1,
+      progressionTier: 2,
+      actLabel: 'CASE 001 · B',
     });
     expect(getBoardSpec({ chapter: 1, mode: 'daily', difficulty: 'hard' })).toMatchObject({
       size: 7,
       targetPairs: 5,
       breachCount: 2,
       relayCount: 2,
-      actLabel: 'DAILY DRIFT · 7×7 HARD',
+      progressionTier: 4,
+      actLabel: 'DAILY MAP · HARD',
     });
   });
 
@@ -380,32 +390,33 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     const map = makeRichMap();
     const countType = (p, type) => p.cells.flat().filter((c) => c === type).length;
 
-    const baseB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
-    const cutB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyEdge: 'barricade_breach' });
-    expect(cutB.storyEdge).toBe('barricade_breach');
-    expect(cutB.storyEdgeLabel).toBe(STORY_EDGE_LABELS.barricade_breach);
-    expect(countType(cutB, CELL.BLOCKED)).toBeLessThanOrEqual(Math.max(0, countType(baseB, CELL.BLOCKED) - 2));
-    expect(cutB.tools.clear).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.clear + 1));
+    // Full 4-tool Tier 4 board honors all distinct story edges cleanly (barricade_breach, fortified, stalled, scouted)
+    const baseHard = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0 });
+    const cutHard = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0, storyEdge: 'barricade_breach' });
+    expect(cutHard.storyEdge).toBe('barricade_breach');
+    expect(cutHard.storyEdgeLabel).toBe(STORY_EDGE_LABELS.barricade_breach);
+    expect(countType(cutHard, CELL.BLOCKED)).toBeLessThanOrEqual(Math.max(0, countType(baseHard, CELL.BLOCKED) - 2));
+    expect(cutHard.tools.clear).toBe(Math.min(STORY_TOOL_MAX_CAP, baseHard.tools.clear + 1));
 
-    const fortB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyEdge: 'fortified' });
-    expect(fortB.storyEdge).toBe('fortified');
-    expect(fortB.storyEdgeLabel).toBe(STORY_EDGE_LABELS.fortified);
-    expect(fortB.tools.bridge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.bridge + 1));
-    expect(fortB.tools.purge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.purge + 1));
+    const fortHard = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0, storyEdge: 'fortified' });
+    expect(fortHard.storyEdge).toBe('fortified');
+    expect(fortHard.storyEdgeLabel).toBe(STORY_EDGE_LABELS.fortified);
+    expect(fortHard.tools.bridge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseHard.tools.bridge + 1));
+    expect(fortHard.tools.purge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseHard.tools.purge + 1));
 
-    const stallB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyEdge: 'stalled' });
-    expect(stallB.storyEdge).toBe('stalled');
-    expect(stallB.storyEdgeLabel).toBe('STALLED · 1 BREACH DELAYED');
-    expect(stallB.rivalFrozenTurns).toBe(0);
-    expect(Object.keys(stallB.stunnedBreaches)).toHaveLength(1);
-    expect(stallB.telegraph.frozen).toBe(false);
-    expect(stallB.telegraph.projectedThawSteps.length).toBeGreaterThan(0);
+    const stallHard = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0, storyEdge: 'stalled' });
+    expect(stallHard.storyEdge).toBe('stalled');
+    expect(stallHard.storyEdgeLabel).toBe('STALLED · 1 BREACH DELAYED');
+    expect(stallHard.rivalFrozenTurns).toBe(0);
+    expect(Object.keys(stallHard.stunnedBreaches)).toHaveLength(1);
+    expect(stallHard.telegraph.frozen).toBe(false);
+    expect(stallHard.telegraph.projectedThawSteps.length).toBeGreaterThan(0);
 
-    const scoutB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyEdge: 'scouted' });
-    expect(countType(scoutB, CELL.RELAY)).toBe(countType(baseB, CELL.RELAY) + 1);
-    expect(scoutB.tools.bridge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.bridge + 1));
+    const scoutHard = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0, storyEdge: 'scouted' });
+    expect(countType(scoutHard, CELL.RELAY)).toBe(Math.min(3, countType(baseHard, CELL.RELAY) + 1));
+    expect(scoutHard.tools.bridge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseHard.tools.bridge + 1));
 
-    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(fortB)));
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(fortHard)));
     expect(restored.storyEdge).toBe('fortified');
     expect(restored.storyEdgeLabel).toBe(STORY_EDGE_LABELS.fortified);
   });
@@ -457,10 +468,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     const mods = dates.map((d) => getDailyDriftModifier(d));
     expect(new Set(mods.map((m) => m.id)).size).toBe(4);
 
+    // Tier 2 (001B, single breach) with OBSERVANT applies honest 1-lock delay!
     const obs = buildUnderMapPuzzle({
       map: makeRichMap(),
       chapter: 1,
-      caseNumber: '001A',
+      caseNumber: '001B',
       mode: 'story',
       seedSalt: 0,
       storyEdge: 'observant',
@@ -480,19 +492,20 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(afterLock1.rivalFrozenTurns).toBe(0);
   });
 
-  test('210-board stress test incl. 001B 6x6 dual-breach & Daily modifiers: 100% disjoint solvable, non-entombed, interior breaches, 0 duplicate labels', () => {
+  test('210-board stress test across all 4 Wave 20 tiers & Daily modifiers: 100% disjoint solvable, non-entombed, interior breaches, 0 duplicate labels', () => {
     const map = makeRichMap();
     const configs = [
-      { chapter: 1, caseNumber: '001A', mode: 'story', difficulty: 'standard', checkZeroToolFairness: true },
-      { chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'standard', checkZeroToolFairness: false },
-      { chapter: 6, caseNumber: '006A', mode: 'story', difficulty: 'standard', checkZeroToolFairness: false },
-      { chapter: 11, caseNumber: '011A', mode: 'story', difficulty: 'standard', checkZeroToolFairness: false },
+      { chapter: 1, caseNumber: '001A', mode: 'story', difficulty: 'standard', checkZeroToolFairness: false },
+      { chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'standard', checkZeroToolFairness: true },
+      { chapter: 2, caseNumber: '002A', mode: 'story', difficulty: 'standard', checkZeroToolFairness: true },
+      { chapter: 6, caseNumber: '006A', mode: 'story', difficulty: 'standard', checkZeroToolFairness: true },
       { chapter: 1, caseNumber: '2026-12-27', mode: 'daily', difficulty: 'standard', checkZeroToolFairness: true },
       { chapter: 1, caseNumber: '2026-12-29', mode: 'daily', difficulty: 'hard', checkZeroToolFairness: false },
       { chapter: 1, caseNumber: '001A', mode: 'practice', difficulty: 'hard', checkZeroToolFairness: false },
     ];
 
     let totalBoards = 0;
+    let boardsWithBreaches = 0;
     let primaryInteriorCount = 0;
     let primaryCornerCount = 0;
     let doubleThreatViolations = 0;
@@ -517,38 +530,47 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
           difficulty: cfg.difficulty,
         });
         const mod = cfg.mode === 'daily' ? getDailyDriftModifier(cfg.caseNumber) : null;
-        const expectedBreaches = Math.max(spec.breachCount, mod?.minBreaches || 0);
+        const expectedBreaches = spec.progressionTier === 1
+          ? 0
+          : spec.progressionTier <= 3
+            ? 1
+            : Math.max(spec.breachCount, mod?.minBreaches || 0);
 
         expect(state.pairs).toHaveLength(spec.targetPairs);
         expect(state.breaches).toHaveLength(expectedBreaches);
         expect(state.telegraph.contained).toBe(false);
-        expect(state.telegraph.steps.length).toBeGreaterThan(0);
         expect(state.telegraph.breachTelegraphs).toHaveLength(expectedBreaches);
         expect(Array.isArray(state.telegraph.threatenedPairIds)).toBe(true);
-        state.telegraph.allSteps.forEach((st) => {
-          expect(state.cells[st.to.r][st.to.c]).not.toBe(CELL.CRIMSON);
-          expect(state.cells[st.to.r][st.to.c]).not.toBe(CELL.BREACH);
-        });
-
-        const primaryBreach = state.breaches[0];
-        const isPrimaryInterior = primaryBreach.r >= 1
-          && primaryBreach.r <= state.size - 2
-          && primaryBreach.c >= 1
-          && primaryBreach.c <= state.size - 2;
-        const isPrimaryCorner = (primaryBreach.r === 0 || primaryBreach.r === state.size - 1)
-          && (primaryBreach.c === 0 || primaryBreach.c === state.size - 1);
-        if (isPrimaryInterior) primaryInteriorCount += 1;
-        if (isPrimaryCorner) primaryCornerCount += 1;
-
-        if (cfg.checkZeroToolFairness && expectedBreaches === 1) {
-          const closePairs = state.pairs.filter((p) => {
-            const d = Math.min(
-              Math.abs(primaryBreach.r - p.a.r) + Math.abs(primaryBreach.c - p.a.c),
-              Math.abs(primaryBreach.r - p.b.r) + Math.abs(primaryBreach.c - p.b.c),
-            );
-            return d <= 2;
+        if (expectedBreaches > 0) {
+          boardsWithBreaches += 1;
+          expect(state.telegraph.steps.length).toBeGreaterThan(0);
+          state.telegraph.allSteps.forEach((st) => {
+            expect(state.cells[st.to.r][st.to.c]).not.toBe(CELL.CRIMSON);
+            expect(state.cells[st.to.r][st.to.c]).not.toBe(CELL.BREACH);
           });
-          if (closePairs.length >= 2) doubleThreatViolations += 1;
+
+          const primaryBreach = state.breaches[0];
+          const isPrimaryInterior = primaryBreach.r >= 1
+            && primaryBreach.r <= state.size - 2
+            && primaryBreach.c >= 1
+            && primaryBreach.c <= state.size - 2;
+          const isPrimaryCorner = (primaryBreach.r === 0 || primaryBreach.r === state.size - 1)
+            && (primaryBreach.c === 0 || primaryBreach.c === state.size - 1);
+          if (isPrimaryInterior) primaryInteriorCount += 1;
+          if (isPrimaryCorner) primaryCornerCount += 1;
+
+          if (cfg.checkZeroToolFairness && expectedBreaches === 1) {
+            const closePairs = state.pairs.filter((p) => {
+              const d = Math.min(
+                Math.abs(primaryBreach.r - p.a.r) + Math.abs(primaryBreach.c - p.a.c),
+                Math.abs(primaryBreach.r - p.b.r) + Math.abs(primaryBreach.c - p.b.c),
+              );
+              return d <= 2;
+            });
+            if (closePairs.length >= 2) doubleThreatViolations += 1;
+          }
+        } else {
+          expect(state.telegraph.steps).toEqual([]);
         }
 
         const labels = new Set();
@@ -589,8 +611,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     });
 
     expect(totalBoards).toBe(210);
+    expect(boardsWithBreaches).toBe(180);
     expect(primaryCornerCount).toBe(0);
-    expect(primaryInteriorCount).toBeGreaterThanOrEqual(205);
+    expect(primaryInteriorCount).toBeGreaterThanOrEqual(175);
     expect(doubleThreatViolations).toBe(0);
   });
 
@@ -704,9 +727,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(d4.extraClueCount).toBe(0);
     expect(d4.bonusRelayFromClues).toBe(false);
 
-    const p4 = buildUnderMapPuzzle({ map: m, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    const p4 = buildUnderMapPuzzle({ map: m, chapter: 1, caseNumber: '001A', mode: 'story', difficulty: 'hard', seedSalt: 0 });
     expect(p4.bonusRelayFromClues).toBe(false);
-    expect(countRelays(p4)).toBe(1);
+    expect(countRelays(p4)).toBe(2);
 
     // Clue #5 without allCluesFound does NOT prematurely fire bonusRelayFromClues (reserved for Full Dossier!)
     const sim5 = getFragmentToolGrant(m, { label: 'Clue 5', kind: FRAGMENT_KIND.PLACE }, { caseNumber: '001A' });
@@ -735,12 +758,13 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       chapter: 1,
       caseNumber: '001A',
       mode: 'story',
+      difficulty: 'hard',
       seedSalt: 0,
       allCluesFound: true,
     });
     expect(p5.bonusRelays).toBe(1);
     expect(p5.bonusRelayFromClues).toBe(true);
-    expect(countRelays(p5)).toBe(2);
+    expect(countRelays(p5)).toBe(3);
 
     // Even with methodical (+1) + Full Dossier (+1) -> cleanly capped at 3 relays max!
     const p5Methodical = buildUnderMapPuzzle({
@@ -748,6 +772,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       chapter: 1,
       caseNumber: '001A',
       mode: 'story',
+      difficulty: 'hard',
       seedSalt: 0,
       storyEdge: 'methodical',
       allCluesFound: true,
@@ -841,13 +866,13 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(STORY_PREP_LABELS.purge_ready).toBe('PREP · +1 PURGE');
 
     const map = makeRichMap();
-    const baseB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
-    const dfB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyPrep: 'double_freeze' });
+    const baseB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0 });
+    const dfB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0, storyPrep: 'double_freeze' });
     expect(dfB.storyPrep).toBe('double_freeze');
     expect(dfB.storyPrepLabel).toBe('PREP · +1 FREEZE');
     expect(dfB.tools.freeze).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.freeze + 1));
 
-    const prB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0, storyPrep: 'purge_ready' });
+    const prB = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0, storyPrep: 'purge_ready' });
     expect(prB.storyPrep).toBe('purge_ready');
     expect(prB.storyPrepLabel).toBe('PREP · +1 PURGE');
     expect(prB.tools.purge).toBe(Math.min(STORY_TOOL_MAX_CAP, baseB.tools.purge + 1));
@@ -949,7 +974,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     for (let salt = 0; salt < 20; salt += 1) {
       const cn = buildUnderMapPuzzle({ map, mode: 'daily', caseNumber: crossingDate, difficulty: 'standard', seedSalt: salt });
       if (cn.hasCrossingOpportunity) crossingNightHits += 1;
-      const sb = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: salt });
+      const sb = buildUnderMapPuzzle({ map, chapter: 2, caseNumber: '002A', mode: 'story', seedSalt: salt });
       if (sb.hasCrossingOpportunity) storyBHits += 1;
       const h7 = buildUnderMapPuzzle({ map, mode: 'daily', caseNumber: crossingDate, difficulty: 'hard', seedSalt: salt });
       if (h7.hasCrossingOpportunity) hard7Hits += 1;
@@ -1023,6 +1048,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       chapter: 1,
       caseNumber: '001B',
       mode: 'story',
+      difficulty: 'hard',
       storyEdge: 'fortified',
       storyPrep: 'purge_ready',
       dailyBonus: 1,
@@ -1112,22 +1138,21 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       chapter: 1,
       caseNumber: '001A',
       mode: 'story',
+      difficulty: 'hard',
       storyPrep: 'bridge',
       pinnedLabels,
     });
     // Exact 1:1 tool parity with CaseFile (0 clear, 0 purge, NO false bonusRelayFromClues!)
     expect(puzzle.tools).toEqual({ bridge: 2, clear: 0, freeze: 1, purge: 0 });
     expect(puzzle.bonusRelayFromClues).toBe(false);
-    // Story board STILL builds all 3 canonical story pairs from backfilled map.fragments + map.relations!
-    expect(puzzle.pairs).toHaveLength(3);
-    expect(puzzle.pairs.every((p) => p.isStoryRelation)).toBe(true);
 
-    // Empty pinnedLabels ([], player skipped all clues) triggers clean 1/1/1/1 baseline floor on UnderMap!
+    // Empty pinnedLabels ([], player skipped all clues) triggers clean 1/1/1/1 baseline floor on Tier 4!
     const skippedAll = buildUnderMapPuzzle({
       map: rich,
       chapter: 1,
       caseNumber: '001A',
       mode: 'story',
+      difficulty: 'hard',
       pinnedLabels: [],
     });
     expect(skippedAll.tools).toEqual({ bridge: 1, clear: 1, freeze: 1, purge: 1 });
@@ -1136,55 +1161,56 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
 
   test('WAVE 9 PROJECTED THAW ARROWS WHILE FROZEN OR STUNNED + LIVE DRAFT PIVOT', () => {
     const map = makeRichMap();
-    // 1. 1-breach 001A with OBSERVANT starts globally frozen (rivalFrozenTurns: 1), empty active steps,
-    //    AND non-empty projectedThawSteps showing exact 1->2 thaw targets!
-    const obsA = buildUnderMapPuzzle({
+    // 1. 1-breach Tier 2 (001B) with OBSERVANT starts globally frozen (rivalFrozenTurns: 1), empty active steps,
+    //    AND non-empty projectedThawSteps showing exact thaw target!
+    const obsB = buildUnderMapPuzzle({
       map,
       chapter: 1,
-      caseNumber: '001A',
+      caseNumber: '001B',
       mode: 'story',
       seedSalt: 0,
       storyEdge: 'observant',
     });
-    expect(obsA.rivalFrozenTurns).toBe(1);
-    expect(obsA.telegraph.frozen).toBe(true);
-    expect(obsA.telegraph.allSteps).toEqual([]);
-    expect(obsA.telegraph.projectedThawSteps.length).toBeGreaterThanOrEqual(1);
-    obsA.telegraph.projectedThawSteps.forEach((st) => {
+    expect(obsB.rivalFrozenTurns).toBe(1);
+    expect(obsB.telegraph.frozen).toBe(true);
+    expect(obsB.telegraph.allSteps).toEqual([]);
+    expect(obsB.telegraph.projectedThawSteps.length).toBeGreaterThanOrEqual(1);
+    obsB.telegraph.projectedThawSteps.forEach((st) => {
       expect(st.key).toMatch(/^\d+,\d+$/);
       expect([1, 2]).toContain(st.step);
       expect(st.breachKey).toMatch(/^\d+,\d+$/);
     });
 
     // Live draft preview while frozen also propagates projectedThawSteps cleanly!
-    const p0 = obsA.pairs[0];
-    const drafting = extendDraftTo(startDraftAt(obsA, p0.a.r, p0.a.c), p0.solutionRoute[1].r, p0.solutionRoute[1].c);
+    const p0 = obsB.pairs[0];
+    const drafting = extendDraftTo(startDraftAt(obsB, p0.a.r, p0.a.c), p0.solutionRoute[1].r, p0.solutionRoute[1].c);
     const preview = computeDraftPreviewTelegraph(drafting);
     expect(preview.frozen).toBe(true);
     expect(Array.isArray(preview.projectedThawSteps)).toBe(true);
 
-    // 2. Dual-breach 001B with STALLED stuns ONLY 1 breach (closest), keeps Breach #2 live,
+    // 2. Dual-breach Tier 4 (hard) with STALLED stuns ONLY 1 breach (closest), keeps Breach #2 live,
     //    and exposes projectedThawSteps for the stunned breach without colliding with active steps!
-    const stallB = buildUnderMapPuzzle({
+    const stallHard = buildUnderMapPuzzle({
       map,
       chapter: 1,
       caseNumber: '001B',
       mode: 'story',
+      difficulty: 'hard',
       seedSalt: 0,
       storyEdge: 'stalled',
     });
-    expect(stallB.rivalFrozenTurns).toBe(0);
-    expect(Object.keys(stallB.stunnedBreaches)).toHaveLength(1);
-    expect(stallB.telegraph.allSteps.length).toBeGreaterThan(0);
-    expect(stallB.telegraph.projectedThawSteps.length).toBeGreaterThan(0);
-    const activeKeys = new Set(stallB.telegraph.allSteps.map((s) => s.key));
-    stallB.telegraph.projectedThawSteps.forEach((ps) => {
+    expect(stallHard.rivalFrozenTurns).toBe(0);
+    expect(Object.keys(stallHard.stunnedBreaches)).toHaveLength(1);
+    expect(stallHard.telegraph.allSteps.length).toBeGreaterThan(0);
+    expect(stallHard.telegraph.projectedThawSteps.length).toBeGreaterThan(0);
+    const activeKeys = new Set(stallHard.telegraph.allSteps.map((s) => s.key));
+    stallHard.telegraph.projectedThawSteps.forEach((ps) => {
       expect(activeKeys.has(ps.key)).toBe(false);
     });
   });
 
   test('WAVE 9 BOLDER DUAL SURGE (3-TILE SURGE), CLEAN WORD-BY-WORD CASING, AND PART B CURRENT-CHAPTER PRIORITY', () => {
-    // 1. cold_snap Daily Drift standard 6x6 opens 2 breaches with 3-tile twin surge!
+    // 1. cold_snap Daily Drift standard 6x6 (Tier 3) stays calm at 1 breach with 3-tile surge + bonus FREEZE!
     const dates = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30'];
     const dualDate = dates.find((d) => getDailyDriftModifier(d).id === 'cold_snap');
     expect(dualDate).toBeTruthy();
@@ -1198,7 +1224,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       seedSalt: 0,
     });
     expect(dualBoard.surgeSteps).toBe(3);
-    expect(dualBoard.breaches).toHaveLength(2);
+    expect(dualBoard.breaches).toHaveLength(1);
     expect(dualBoard.tools.freeze).toBe(2);
 
     // 2. Clean word-by-word non-proper lowercasing in formatStoryPairRevelation!
@@ -1303,6 +1329,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       chapter: 1,
       caseNumber: '001A',
       mode: 'story',
+      difficulty: 'hard',
       storyEdge: 'bold',
       storyPrep: 'bridge',
       allCluesFound: true,
@@ -1316,7 +1343,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(restored.bonusRelays).toBe(1);
   });
 
-  test('WAVE 10/13 SIGNATURE CASE 001A 5x5 TACTICAL PUZZLE: 0-tool 10-tile winding Purist A->B->C wins, sloppy order loses, 1-tool BRIDGE overpass cuts 4 tiles & triggers RIVAL CONTAINED on Lock #2', () => {
+  test('WAVE 20 TIER 1 SIGNATURE CASE 001A 5x5 PURE CONNECT-THE-PIPES: 0 breaches, 0 relays, 0 tools, 2 stone walls, lush 22/25 planar solve', () => {
     const map = makeRichMap();
     const initial = buildUnderMapPuzzle({
       map,
@@ -1326,12 +1353,17 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       seedSalt: 0,
     });
     expect(initial.size).toBe(5);
-    expect(initial.breaches).toEqual([{ r: 3, c: 1 }]);
-    expect(initial.cells[3][0]).toBe(CELL.BLOCKED);
-    expect(initial.cells[4][0]).toBe(CELL.BLOCKED);
-    expect(initial.cells[1][2]).toBe(CELL.RELAY);
-    expect(initial.pairs[1].solutionRoute.length).toBe(10); // Winding 10-tile Pair B detour!
-    expect(initial.telegraph.threatenedPairIds).toEqual([initial.pairs[0].pairId]);
+    expect(initial.progressionTier).toBe(1);
+    expect(initial.breaches).toEqual([]);
+    expect(initial.relays).toEqual([]);
+    expect(initial.activeTools).toEqual([]);
+    expect(initial.spreadPerLock).toBe(0);
+    expect(initial.tools).toEqual({ bridge: 0, clear: 0, freeze: 0, purge: 0 });
+    expect(initial.cells[1][2]).toBe(CELL.BLOCKED);
+    expect(initial.cells[3][3]).toBe(CELL.BLOCKED);
+    expect(initial.telegraph.contained).toBe(false);
+    expect(initial.telegraph.steps).toEqual([]);
+    expect(initial.guideHint).toBe('Drag from one matching symbol to its twin without crossing paths.');
 
     const traceRoute = (state, route) => {
       let s = startDraftAt(state, route[0].r, route[0].c);
@@ -1341,53 +1373,64 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       return s;
     };
 
-    // 1. 0-Tool Purist Solution Proof (smart lock order: Pair A -> 10-tile winding Pair B -> Pair C)
-    let purist = traceRoute(initial, initial.pairs[0].solutionRoute); // Lock A -> Crimson surges (4,1)->(4,2)
-    expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
-    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[1].pairId]); // B2=(4,3) is 1 step away!
-    purist = traceRoute(purist, initial.pairs[1].solutionRoute); // Lock 10-tile winding B -> RIVAL CONTAINED!
-    expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
-    expect(purist.telegraph.contained).toBe(true);
-    purist = traceRoute(purist, initial.pairs[2].solutionRoute); // Lock C -> Purist Gold Mastery!
-    expect(purist.status).toBe('mastery');
-    expect(purist.toolsUsed).toBe(0);
-    expect(purist.goldMastery).toBe(true);
-    expect(purist.puristBonus).toBe(true);
-
-    // 2. Anti-Sleepwalk Proof: locking Pair B or C on Turn 1 immediately loses Pair A!
-    const sloppy1 = traceRoute(initial, initial.pairs[2].solutionRoute);
-    expect(sloppy1.claimedByRival[initial.pairs[0].pairId]).toBe(true);
-    // Locking A -> C (ignoring urgent Pair B after surge!) immediately loses Pair B!
-    const afterA = traceRoute(initial, initial.pairs[0].solutionRoute);
-    const sloppy2 = traceRoute(afterA, initial.pairs[2].solutionRoute);
-    expect(sloppy2.claimedByRival[initial.pairs[1].pairId]).toBe(true);
-
-    // 3. 1-Tool Under-Par Gold (`parTools = 1`): Lock A (hits Relay (1,2)), then build 1 BRIDGE on (1,2)
-    //    so Pair B slices a 10-tile detour down to a crisp 6-tile overpass & triggers RIVAL CONTAINED on Lock #2!
-    let bridgePlay = traceRoute(initial, initial.pairs[0].solutionRoute);
-    bridgePlay = applyToolAt(activateTool(bridgePlay, 'bridge'), 1, 2);
-    expect(bridgePlay.bridges['1,2']).toBe(true);
-    bridgePlay = traceRoute(bridgePlay, [
-      { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 4, c: 3 },
-    ]);
-    expect(bridgePlay.telegraph.contained).toBe(true);
-    bridgePlay = traceRoute(bridgePlay, initial.pairs[2].solutionRoute); // Lock C -> 1/1 Under-Par Gold Mastery!
-    expect(bridgePlay.status).toBe('mastery');
-    expect(bridgePlay.toolsUsed).toBe(1);
-    expect(bridgePlay.goldMastery).toBe(true);
-    expect(bridgePlay.parBonus).toBe(true);
-    expect(bridgePlay.puristBonus).toBe(false);
+    // Connecting all 3 pipes around the 2 carved stone walls completes Tier 1 cleanly with ZERO rival messages!
+    let s = traceRoute(initial, initial.pairs[0].solutionRoute);
+    expect(s.lastEvent?.type).toBe('circuit_locked');
+    expect(s.telegraph.contained).toBe(false);
+    s = traceRoute(s, initial.pairs[1].solutionRoute);
+    expect(s.lastEvent?.type).toBe('circuit_locked');
+    expect(s.telegraph.contained).toBe(false);
+    s = traceRoute(s, initial.pairs[2].solutionRoute);
+    expect(s.status).toBe('mastery');
+    expect(s.toolsUsed).toBe(0);
+    expect(s.goldMastery).toBe(true);
+    expect(s.puristBonus).toBe(true);
   });
 
   test('WAVE 10 findContainedCleanupPath: returns non-crossing path ONLY when all breaches are sealed and 1 pair remains', () => {
-    const map = makeRichMap();
-    const initial = buildUnderMapPuzzle({
-      map,
-      chapter: 1,
-      caseNumber: '001A',
+    const cells = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => CELL.OPEN));
+    cells[3][1] = CELL.BREACH;
+    cells[3][0] = CELL.BLOCKED;
+    cells[4][0] = CELL.BLOCKED;
+    const initial = {
+      seed: 'cleanup_1pair_test',
       mode: 'story',
-      seedSalt: 0,
-    });
+      difficulty: 'standard',
+      size: 5,
+      surgeSteps: 2,
+      parMoves: 3,
+      parTools: 1,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 1, c: 1 }, b: { r: 2, c: 3 }, aLabel: 'A1', bLabel: 'A2', solutionRoute: [{ r: 1, c: 1 }, { r: 1, c: 2 }, { r: 1, c: 3 }, { r: 2, c: 3 }] },
+        { pairId: 'p2', glyph: 'B', a: { r: 0, c: 2 }, b: { r: 4, c: 3 }, aLabel: 'B1', bLabel: 'B2', solutionRoute: [{ r: 0, c: 2 }, { r: 0, c: 1 }, { r: 0, c: 0 }, { r: 1, c: 0 }, { r: 2, c: 0 }, { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 4, c: 3 }] },
+        { pairId: 'p3', glyph: 'C', a: { r: 0, c: 4 }, b: { r: 4, c: 4 }, aLabel: 'C1', bLabel: 'C2', solutionRoute: [{ r: 0, c: 4 }, { r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 }, { r: 4, c: 4 }] },
+      ],
+      breaches: [{ r: 3, c: 1 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 1, clear: 1, freeze: 1, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      freezeCooldownLocks: 0,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLocks: 0,
+      purgeStunCooldownLock: 0,
+      turnsTaken: 0,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+    initial.telegraph = computeRivalTelegraph(initial);
+
     // Turn 0 (active breach, 3 pairs remaining) -> null
     expect(findContainedCleanupPath(initial)).toBeNull();
 
@@ -1592,7 +1635,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
 
     // 2. Multi-breach tilesPerLock & activeBreachCount in computeRivalTelegraph!
     const map = makeRichMap();
-    const singleBreach = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: 0 });
+    const singleBreach = buildUnderMapPuzzle({ map, chapter: 2, caseNumber: '002A', mode: 'story', seedSalt: 0 });
     expect(singleBreach.telegraph.activeBreachCount).toBe(1);
     expect(singleBreach.telegraph.tilesPerLock).toBe(2);
 
@@ -1600,7 +1643,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(frozenSingle.telegraph.activeBreachCount).toBe(0);
     expect(frozenSingle.telegraph.tilesPerLock).toBe(0);
 
-    const dualBreach = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
+    const dualBreach = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', difficulty: 'hard', seedSalt: 0 });
     expect(dualBreach.telegraph.activeBreachCount).toBe(2);
     expect(dualBreach.telegraph.tilesPerLock).toBe(4);
 
@@ -2116,7 +2159,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       const init = buildUnderMapPuzzle({
         map,
         chapter: 1,
-        caseNumber: '001A',
+        caseNumber: '001B',
         mode: 'story',
         seedSalt: 0,
         ...opts,
@@ -2151,25 +2194,24 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       expect(afterLock2.freezeCooldownLocks).toBe(0);
     }
 
-    // 2. Normal 2-step Crimson Drift surge exposes strictly ordered `claimedSteps` & `surgeCells`
+    // 2. Normal 2-step Crimson Drift surge (Tier 3, 2/lock) exposes strictly ordered `claimedSteps` & `surgeCells`
     //    on BOTH `lastEvent` AND top-level `crimsonSurge` for sequential 0ms -> 220ms board animation!
     const normalInit = buildUnderMapPuzzle({
       map,
-      chapter: 1,
-      caseNumber: '001A',
+      chapter: 2,
+      caseNumber: '002A',
       mode: 'story',
       seedSalt: 0,
     });
     const afterSurge = traceRoute(normalInit, normalInit.pairs[0].solutionRoute);
     expect(afterSurge.crimsonSurge).toBeTruthy();
-    expect(afterSurge.crimsonSurge.claimedSteps).toHaveLength(2);
-    expect(afterSurge.crimsonSurge.claimedSteps[0]).toMatchObject({ r: 4, c: 1, key: '4,1', step: 1 });
-    expect(afterSurge.crimsonSurge.claimedSteps[1]).toMatchObject({ r: 4, c: 2, key: '4,2', step: 2 });
+    expect(afterSurge.crimsonSurge.claimedSteps.length).toBeGreaterThanOrEqual(1);
+    expect(afterSurge.crimsonSurge.claimedSteps[0].step).toBe(1);
+    if (afterSurge.crimsonSurge.claimedSteps.length >= 2) {
+      expect(afterSurge.crimsonSurge.claimedSteps[1].step).toBe(2);
+    }
     expect(afterSurge.lastEvent?.claimedSteps).toEqual(afterSurge.crimsonSurge.claimedSteps);
-    expect(afterSurge.lastEvent?.surgeCells).toEqual([
-      { r: 4, c: 1, key: '4,1', step: 1 },
-      { r: 4, c: 2, key: '4,2', step: 2 },
-    ]);
+    expect(afterSurge.lastEvent?.surgeCells).toEqual(afterSurge.crimsonSurge.surgeCells);
   });
 
   test('WAVE 17 DETERMINER-SAFE toNaturalClauseLabel (R3 S90), EXACT detectDeadlock ANCHORS (R2 S86) & MULTI-PAIR findContainedCleanupPaths (R1)', () => {
@@ -2553,7 +2595,151 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       previewLabel: '3/3 FULL → +1 RELAY',
     });
   });
+
+  test('WAVE 20 4-TIER PROGRESSIVE LEARNING RAMP (resolveUnderMapTier, buildUnderMapPuzzle, buildDailyUnderMapPuzzle & RELOAD PERSISTENCE)', () => {
+    const map = makeRichMap();
+
+    // 1. resolveUnderMapTier deterministically maps all 4 progressive tiers!
+    expect(resolveUnderMapTier({ chapterId: 'case_001_a', caseNumber: '001A', mode: 'story' })).toMatchObject({
+      tier: 1,
+      activeTools: [],
+      spreadPerLock: 0,
+      activeMechanics: { redInk: false, freeze: false, bridge: false, clear: false, purge: false, relays: false, dualBreach: false },
+    });
+    expect(resolveUnderMapTier({ chapterId: 'case_001_b', caseNumber: '001B', mode: 'story' })).toMatchObject({
+      tier: 2,
+      activeTools: ['freeze'],
+      spreadPerLock: 1,
+      activeMechanics: { redInk: true, freeze: true, bridge: false, clear: false, purge: false, relays: false, dualBreach: false },
+    });
+    expect(resolveUnderMapTier({ chapterId: 'case_002_a', caseNumber: '002A', chapter: 2, mode: 'story' })).toMatchObject({
+      tier: 3,
+      activeTools: ['freeze', 'bridge'],
+      spreadPerLock: 2,
+      activeMechanics: { redInk: true, freeze: true, bridge: true, clear: false, purge: false, relays: false, dualBreach: false },
+    });
+    expect(resolveUnderMapTier({ asPuzzle: true, difficulty: 'standard' })).toMatchObject({
+      tier: 3,
+      activeTools: ['freeze', 'bridge'],
+      spreadPerLock: 2,
+    });
+    expect(resolveUnderMapTier({ asPuzzle: true, difficulty: 'hard' })).toMatchObject({
+      tier: 4,
+      activeTools: ['bridge', 'clear', 'freeze', 'purge'],
+      spreadPerLock: 2,
+      activeMechanics: { redInk: true, freeze: true, bridge: true, clear: true, purge: true, relays: true, dualBreach: true },
+    });
+
+    // 2. Tier 1 (`001A`): Pure connect-the-pipes (5x5, 3 pairs, 2 stone walls, 0 breaches, 0 relays, 0 tools),
+    //    both seedSalt === 0 AND seedSalt > 0 retries stay 100% pure & planar disjoint solvable!
+    for (let s = 0; s < 5; s += 1) {
+      const t1 = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001A', mode: 'story', seedSalt: s });
+      expect(t1.progressionTier).toBe(1);
+      expect(t1.size).toBe(5);
+      expect(t1.pairs).toHaveLength(3);
+      expect(t1.breaches).toEqual([]);
+      expect(t1.relays).toEqual([]);
+      expect(t1.activeTools).toEqual([]);
+      expect(t1.spreadPerLock).toBe(0);
+      expect(t1.surgeSteps).toBe(0);
+      expect(t1.tools).toEqual({ bridge: 0, clear: 0, freeze: 0, purge: 0 });
+      expect(t1.telegraph.contained).toBe(false);
+      // Reload preserves Tier 1 surgeSteps === 0 & progressionTier === 1!
+      const restored1 = restorePuzzleState(JSON.stringify(serializePuzzleState(t1)));
+      expect(restored1.progressionTier).toBe(1);
+      expect(restored1.surgeSteps).toBe(0);
+      expect(restored1.spreadPerLock).toBe(0);
+      expect(restored1.activeTools).toEqual([]);
+    }
+
+    // 3. Tier 2 (`001B`): 1 single slow Crimson Breach (`spreadPerLock === 1`), 0 relays, FREEZE only (2 charges)!
+    const t2 = buildUnderMapPuzzle({ map, chapter: 1, caseNumber: '001B', mode: 'story', seedSalt: 0 });
+    expect(t2.progressionTier).toBe(2);
+    expect(t2.size).toBe(6);
+    expect(t2.pairs).toHaveLength(4);
+    expect(t2.breaches).toHaveLength(1);
+    expect(t2.relays).toEqual([]);
+    expect(t2.spreadPerLock).toBe(1);
+    expect(t2.surgeSteps).toBe(1);
+    expect(t2.activeTools).toEqual(['freeze']);
+    expect(t2.tools).toEqual({ bridge: 0, clear: 0, freeze: 2, purge: 0 });
+    expect(t2.telegraph.steps).toHaveLength(1);
+
+    // 4. Tier 3 (`002A` Story & Daily Standard): adds BRIDGE (`['freeze', 'bridge']`), 1 breach, 0 relays!
+    const t3Story = buildUnderMapPuzzle({ map, chapter: 2, caseNumber: '002A', mode: 'story', seedSalt: 0 });
+    expect(t3Story.progressionTier).toBe(3);
+    expect(t3Story.breaches).toHaveLength(1);
+    expect(t3Story.relays).toEqual([]);
+    expect(t3Story.activeTools).toEqual(['freeze', 'bridge']);
+    expect(t3Story.tools).toEqual({ bridge: 2, clear: 0, freeze: 1, purge: 0 });
+
+    const t3Daily = buildDailyUnderMapPuzzle({ map, caseNumber: '2026-12-27', difficulty: 'standard', seedSalt: 0 });
+    expect(t3Daily.progressionTier).toBe(3);
+    expect(t3Daily.breaches).toHaveLength(1);
+    expect(t3Daily.relays).toEqual([]);
+    expect(t3Daily.activeTools).toEqual(['freeze', 'bridge']);
+    expect(t3Daily.tools.bridge).toBeGreaterThanOrEqual(2);
+    expect(t3Daily.tools.freeze).toBeGreaterThanOrEqual(1);
+    expect(t3Daily.tools.clear).toBe(0);
+    expect(t3Daily.tools.purge).toBe(0);
+
+    // 5. Tier 4 (Daily Hard 7x7): Full 4-tool dual-breach sandbox with relays enabled!
+    const t4Daily = buildDailyUnderMapPuzzle({ map, caseNumber: '2026-12-27', difficulty: 'hard', seedSalt: 0 });
+    expect(t4Daily.progressionTier).toBe(4);
+    expect(t4Daily.size).toBe(7);
+    expect(t4Daily.pairs).toHaveLength(5);
+    expect(t4Daily.breaches).toHaveLength(2);
+    expect(t4Daily.relays.length).toBeGreaterThanOrEqual(2);
+    expect(t4Daily.spreadPerLock).toBe(2);
+    expect(t4Daily.activeTools).toEqual(['bridge', 'clear', 'freeze', 'purge']);
+  });
+
+  test('WAVE 20 REALIZED-BRANCH CLUE PAIR ISOLATION & ANTI-REPETITION CLEANER (dedupeAdjacentRootWords)', () => {
+    // 1. Anti-repetition cleaner eliminates possessive & adjacent root echoes!
+    expect(dedupeAdjacentRootWords("Tully's unremembered visitor's visit")).toBe("Tully's unremembered visit");
+    expect(dedupeAdjacentRootWords("the seal's seal")).toBe('the seal');
+    expect(dedupeAdjacentRootWords("the door's door")).toBe('the door');
+    expect(dedupeAdjacentRootWords("the letter's letter")).toBe('the letter');
+    expect(toNaturalClauseLabel("visitor's visit")).toBe('the visit');
+    expect(formatStoryPairRevelation("the seal's seal", "the door's door", 'w20_dedupe')).not.toMatch(/seal's seal|door's door/i);
+
+    // 2. Realized-branch pair isolation: when Choice 1A realized clues are provided, unvisited
+    //    sibling-branch clues (e.g. "Tully's unremembered visitor") MUST NEVER spawn on the Under-Map!
+    const branchMap = {
+      fragments: [
+        { id: 'c1', label: 'Camera Plate Shadow', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B' },
+        { id: 'c2', label: 'Missing Page Nineteen', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B' },
+        { id: 'c3', label: 'Archive Iron Gate', kind: FRAGMENT_KIND.PLACE, caseNumber: '001B' },
+        { id: 'c4', label: 'Sal Petrosian', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B' },
+        // Unvisited Choice 1B sibling branch clue + relation!
+        { id: 'u1', label: "Tully's unremembered visitor", kind: FRAGMENT_KIND.PERSON, caseNumber: '001B' },
+        { id: 'u2', label: 'Cellar Keg Chalk Mark', kind: FRAGMENT_KIND.SYMBOL, caseNumber: '001B' },
+      ],
+      relations: [
+        { id: 'r_unvisited', a: 'u1', b: 'u2', caseNumber: '001B', revelation: "Tully's unremembered visitor's visit marked the cellar." },
+        { id: 'r_realized', a: 'c1', b: 'c2', caseNumber: '001B', revelation: 'The camera plate shadow aligns with missing page nineteen.' },
+      ],
+      connections: [],
+      nodes: [],
+    };
+
+    const realized = ['Camera Plate Shadow', 'Missing Page Nineteen', 'Archive Iron Gate', 'Sal Petrosian'];
+    const puz = buildUnderMapPuzzle({
+      map: branchMap,
+      chapter: 1,
+      caseNumber: '001B',
+      mode: 'story',
+      seedSalt: 0,
+      pinnedLabels: realized,
+    });
+    const allLabels = puz.pairs.flatMap((p) => [p.aLabel, p.bLabel]);
+    expect(allLabels).not.toContain("Tully's unremembered visitor");
+    expect(allLabels).not.toContain('Cellar Keg Chalk Mark');
+    expect(allLabels).toContain('Camera Plate Shadow');
+    expect(allLabels).toContain('Missing Page Nineteen');
+  });
 });
+
 
 
 

@@ -163,11 +163,13 @@ describe('DeskScreen', () => {
     const { tree, handlers } = mountDesk();
     const texts = getAllText(tree);
 
-    expect(texts).toContain('CASE 001 · A');
+    expect(texts).toContain('CASE 001');
+    expect(texts).toContain('PART A · OPEN');
     expect(texts).toContain('The Letter He Never Wrote');
-    expect(texts).toContain('OPEN');
-    expect(texts).not.toContain('CLOSED');
-    expect(texts).toContain('Open case file');
+    expect(texts).toContain('Open Case');
+    expect(texts).toContain('Daily Map');
+    expect(texts).toContain('Casebook');
+    expect(texts).toContain('Settings');
     expect(handlers.onDrawDailyStir).toHaveBeenCalledTimes(1);
 
     act(() => tree.unmount());
@@ -184,10 +186,10 @@ describe('DeskScreen', () => {
     const { tree } = mountDesk({ progress });
     const texts = getAllText(tree);
 
-    expect(texts).toContain('OPEN');
-    expect(texts).not.toContain('CLOSED');
-    expect(texts).toContain('Open case file');
-    expect(texts).not.toContain('Review the case file');
+    expect(texts).toContain('PART A · OPEN');
+    expect(texts).not.toContain('PART A · CLOSED');
+    expect(texts).toContain('Open Case');
+    expect(texts).not.toContain('Review the case');
 
     act(() => tree.unmount());
   });
@@ -224,7 +226,7 @@ describe('DeskScreen', () => {
     const premTexts = getAllText(prem.tree);
     expect(premTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(false);
     expect(premTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(false);
-    expect(premTexts).toContain('Open case file');
+    expect(premTexts).toContain('Open Case');
     act(() => prem.tree.unmount());
 
     // Unlocked via storyCampaign.fullUnlock
@@ -240,55 +242,44 @@ describe('DeskScreen', () => {
     const campTexts = getAllText(camp.tree);
     expect(campTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(false);
     expect(campTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(false);
-    expect(campTexts).toContain('Open case file');
+    expect(campTexts).toContain('Open Case');
     act(() => camp.tree.unmount());
   });
 
-  test('tapping CLUES opens Codex (onOpenCodex), BRANCH ARCHIVE opens Archive, and CHAPTERS opens ChapterSelect / StoryCampaign', () => {
+  test('tapping Daily Map opens Under-Map, Casebook opens Archive/Codex, and Settings opens Settings', () => {
     const { tree, handlers } = mountDesk();
 
-    const cluesBtn = tree.root.findByProps({
-      accessibilityRole: 'button',
-      accessibilityLabel: '2 clues collected. Open Codex',
-    });
+    const dailyMapCard = tree.root.findByProps({ testID: 'desk-daily-map-card' });
     act(() => {
-      cluesBtn.props.onPress();
+      dailyMapCard.props.onPress();
     });
-    expect(handlers.onOpenCodex).toHaveBeenCalledTimes(1);
-    expect(handlers.onOpenCaseBoard).not.toHaveBeenCalled();
+    expect(handlers.onOpenCaseBoard).toHaveBeenCalledTimes(1);
 
-    const branchArchiveBtn = tree.root.findByProps({ testID: 'desk-branch-archive-btn' });
+    const casebookBtn = tree.root.findByProps({ testID: 'desk-footer-casebook' });
     act(() => {
-      branchArchiveBtn.props.onPress();
+      casebookBtn.props.onPress();
     });
     expect(handlers.onOpenArchive).toHaveBeenCalledTimes(1);
 
-    const chapterBtn = tree.root.findByProps({
-      accessibilityRole: 'button',
-      accessibilityLabel: 'Chapter 1. Open campaign progress',
-    });
+    const settingsBtn = tree.root.findByProps({ testID: 'desk-footer-settings' });
     act(() => {
-      chapterBtn.props.onPress();
+      settingsBtn.props.onPress();
     });
-    expect(handlers.onOpenChapterSelect).toHaveBeenCalledTimes(1);
-    expect(handlers.onOpenStoryCampaign).not.toHaveBeenCalled();
+    expect(handlers.onOpenSettings).toHaveBeenCalledTimes(1);
 
     act(() => tree.unmount());
 
-    // Fallback: when onOpenChapterSelect is absent, CHAPTERS opens StoryCampaign
-    const fallback = mountDesk({ onOpenChapterSelect: undefined });
-    const fallbackChapterBtn = fallback.tree.root.findByProps({
-      accessibilityRole: 'button',
-      accessibilityLabel: 'Chapter 1. Open campaign progress',
-    });
+    // Fallback: when onOpenArchive is absent, Casebook opens Codex
+    const fallback = mountDesk({ onOpenArchive: undefined });
+    const fallbackCasebookBtn = fallback.tree.root.findByProps({ testID: 'desk-footer-casebook' });
     act(() => {
-      fallbackChapterBtn.props.onPress();
+      fallbackCasebookBtn.props.onPress();
     });
-    expect(fallback.handlers.onOpenStoryCampaign).toHaveBeenCalledTimes(1);
+    expect(fallback.handlers.onOpenCodex).toHaveBeenCalledTimes(1);
     act(() => fallback.tree.unmount());
   });
 
-  test('post-game CLOSED state renders "Revisit the ending" and invokes onViewEnding', async () => {
+  test('post-game COMPLETE state renders "Revisit the ending" and invokes onViewEnding', async () => {
     const completedProgress = makeProgress({
       storyCampaign: {
         chapter: 12,
@@ -304,7 +295,7 @@ describe('DeskScreen', () => {
     });
     const texts = getAllText(tree);
 
-    expect(texts).toContain('CLOSED');
+    expect(texts).toContain('SEASON COMPLETE');
     expect(texts).toContain('Revisit the ending');
 
     const cta = findPressableWithText(tree, 'Revisit the ending');
@@ -325,7 +316,7 @@ describe('DeskScreen', () => {
       .mockResolvedValueOnce({ ok: true });
 
     const { tree } = mountDesk({ onStartCase });
-    const primaryBtn = findPressableWithText(tree, 'Open case file');
+    const primaryBtn = findPressableWithText(tree, 'Open Case');
     expect(primaryBtn).toBeTruthy();
 
     await act(async () => {
@@ -357,7 +348,7 @@ describe('DeskScreen', () => {
       Platform.OS = 'android';
       const nativeMount = mountDesk();
       const badge = nativeMount.tree.root.findByProps({ testID: 'desk-native-build-badge' });
-      expect(String(badge.props.children)).toMatch(/^BUILD B19/);
+      expect(String(badge.props.children)).toMatch(/^BUILD W20-B20/);
       act(() => nativeMount.tree.unmount());
 
       Platform.OS = 'web';

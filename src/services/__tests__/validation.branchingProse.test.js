@@ -814,5 +814,40 @@ describe('branching narrative prose cleaning', () => {
     expect(anchored.opening.visualBeat.caption).toContain('5:59 PM');
     expect(anchored.firstChoice.options[0].visualBeat.caption).toContain('6:13 PM');
     expect(anchored.secondChoices[0].options[0].visualBeat.caption).toContain('6:27 PM');
+
+    // Wave 19: Runaway-length trimmer preserves clue sentences while keeping word count <= 88
+    const longProse = [
+      'Ray stood beside the dry mortar seam in the cellar alcove while sodium light hit the cracked limestone.',
+      'He checked his coat pocket twice, listened to the harbor foghorn down the avenue, counted the rusted pipes along the ceiling, checked the wet chalk lines on the slate, watched condensation crawl down the pipe joint, and waited for footsteps above the joists.',
+      'Nothing moved overhead except the old radiator ticking in the front room while rainwater drummed against the iron cellar grate along Callow Street until the clock struck six and the alley fell completely silent again.',
+    ].join('\n\n');
+    const trimmed = validationMethods._trimRunawaySegment(longProse, [{ phrase: 'dry mortar seam' }], 55);
+    expect(trimmed).toContain('dry mortar seam');
+    expect(trimmed.split(/\s+/).length).toBeLessThanOrEqual(65);
+
+    // Wave 19: Near-duplicate title deduplicator ("Below the Boards" after "Beneath the Boards")
+    const dedupedTitle = validationMethods._dedupeNearDuplicateTitle('Below the Boards', ['Beneath the Boards'], '001C');
+    expect(dedupedTitle).not.toBe('Below the Boards');
+    expect(dedupedTitle).not.toMatch(/\bBoards\b/i);
+    expect(validationMethods._dedupeNearDuplicateTitle('The Harbor Fog', ['Beneath the Boards'], '001C')).toBe('The Harbor Fog');
+
+    // Wave 19: Generic Part C "CLUE INSIGHT" replaced with concrete action-tied insight
+    const insightOpt = validationMethods._sanitizeChoiceInsight({ label: 'Confront the night clerk', focus: 'CLUE INSIGHT' });
+    expect(insightOpt.focus).not.toBe('CLUE INSIGHT');
+    expect(insightOpt.focus.toLowerCase()).toContain('confront the night clerk');
+
+    // Wave 19: Unvisited branch contacts excluded from Under-Map pair pools
+    const isolatedRels = validationMethods._ensureConnectableRelations(
+      [
+        { label: "Tully's Unremembered Visitor", kind: 'person', phrase: 'visitor' },
+        { label: 'Cut Margin', kind: 'symbol', phrase: 'cut margin' },
+        { label: 'Civic Archive Vault', kind: 'place', phrase: 'vault' },
+        { label: 'Silver Ink Rubbing', kind: 'phenomenon', phrase: 'rubbing' },
+      ],
+      [],
+      2,
+      { unintroducedNames: ['Tully'] },
+    );
+    expect(isolatedRels.some((r) => /tully/i.test(`${r.aLabel} ${r.bLabel}`))).toBe(false);
   });
 });

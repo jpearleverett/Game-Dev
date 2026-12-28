@@ -215,6 +215,37 @@ export default function SettingsScreen({
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Accessibility</Text>
+            <View style={styles.proseSizeBlock} testID="settings-prose-size-group">
+              <Text style={styles.proseSizeLabel}>PROSE TEXT SIZE</Text>
+              <View style={styles.proseSizeRow}>
+                {[
+                  { key: 'compact', label: 'COMPACT' },
+                  { key: 'standard', label: 'STANDARD' },
+                  { key: 'large', label: 'LARGE' },
+                ].map((opt) => {
+                  const activeSize = settings?.proseTextSize || 'standard';
+                  const selected = activeSize === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => {
+                        onUpdateSettings?.({ proseTextSize: opt.key });
+                        audio?.playSelect?.();
+                      }}
+                      style={[styles.proseSizeBtn, selected && styles.proseSizeBtnActive]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Prose text size ${opt.label.toLowerCase()}`}
+                      testID={`settings-prose-size-${opt.key}`}
+                    >
+                      <Text style={[styles.proseSizeBtnText, selected && styles.proseSizeBtnTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
             <SettingToggle
               label="Reduced Motion"
               value={Boolean(settings.reducedMotion)}
@@ -732,5 +763,44 @@ const styles = StyleSheet.create({
   },
   llmStatusTextError: {
     color: '#ef5350',
+  },
+  proseSizeBlock: {
+    marginBottom: SPACING.sm,
+    paddingVertical: SPACING.xs,
+  },
+  proseSizeLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.3,
+    color: COLORS.textSecondary,
+    marginBottom: 8,
+  },
+  proseSizeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  proseSizeBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.16)',
+    backgroundColor: 'rgba(20, 17, 15, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  proseSizeBtnActive: {
+    borderColor: COLORS.amberLight,
+    backgroundColor: 'rgba(212, 168, 87, 0.2)',
+  },
+  proseSizeBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.1,
+    color: COLORS.textMuted,
+  },
+  proseSizeBtnTextActive: {
+    color: COLORS.amberLight,
   },
 });

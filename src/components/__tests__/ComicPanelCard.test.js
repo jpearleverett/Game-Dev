@@ -67,7 +67,9 @@ describe('ComicPanelCard', () => {
 
     const texts = textContents(tree);
     expect(texts).toContain('ISSUE 01 · CASE 01A · SCENE I');
-    expect(texts).toContain('TAP TO INSPECT');
+    expect(texts).not.toContain('TAP TO INSPECT');
+    expect(texts).not.toContain('⤢ ZOOM');
+    expect(tree.root.findByProps({ accessibilityRole: 'button' })).toBeTruthy();
     expect(texts).toContain('The rain ran upward across the brick.');
 
     // Caller style lands on the outermost Pressable host node, and pressing invokes onPress

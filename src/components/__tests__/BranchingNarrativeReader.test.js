@@ -321,84 +321,15 @@ describe('BranchingNarrativeReader', () => {
     expect(clueStyle.minHeight).toBeUndefined();
     expect(clueStyle.borderBottomWidth).toBeUndefined();
 
-    // Choice 1 renders deduplicated District Edge badges
+    // Choice cards are clean tactile graphic-novel cards with ZERO wireframe stat pills, ZERO embedded 3x3 micro-maps, and ZERO uncollected-clue banners!
     const preTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(preTexts).toContain('METHODICAL · +1 SIGNAL RELAY');
-    expect(preTexts).toContain('BOLD · +1 CLEAR');
-    expect(preTexts).toContain('OBSERVANT · BREACH DELAYED 1 LOCK');
+    expect(preTexts).toContain('Follow it down into the flooded lower vault');
+    expect(preTexts).not.toContain('METHODICAL · +1 SIGNAL RELAY');
+    expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'reader-clue-cue-strip' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'uncollected-clues-hint' })).toHaveLength(0);
 
-    // SealMicroMap is PERMANENTLY mounted from t=0 right after Paragraph 2 (ZERO scroll jump on Clue #2!)
-    expect(tree.root.findByProps({ testID: 'seal-micro-map' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'micro-crimson-spark' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
-
-    // Fixed-height cueStrip slot mounts at t=0 (minHeight >= 26 -> 0px prose jump on Clue #1!)
-    const cueStrip = tree.root.findByProps({ testID: 'reader-clue-cue-strip' });
-    expect(StyleSheet.flatten(cueStrip.props.style).minHeight).toBeGreaterThanOrEqual(26);
-
-    // Tappable uncollected clues hint surfaces above Choice 1 (>= 44px touch target) and scrolls back up on press
-    const uncollectedBtn = tree.root.findByProps({ testID: 'uncollected-clues-hint' });
-    expect(uncollectedBtn).toBeTruthy();
-    const uncollectedStyle = StyleSheet.flatten(
-      typeof uncollectedBtn.props.style === 'function'
-        ? uncollectedBtn.props.style({ pressed: false })
-        : uncollectedBtn.props.style,
-    );
-    expect(uncollectedStyle.minHeight).toBeGreaterThanOrEqual(44);
-    act(() => {
-      uncollectedBtn.props.onPress();
-    });
-    expect(onJumpToUncollectedClue).toHaveBeenCalledWith('first');
-
-    // Teaches Crimson Drift + 2 tiles each time you lock a pair (1->2) + Drag or tap controls
-    const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)
-      .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
-      .join(' ');
-    expect(microTexts).toContain('TRACE THE UNDER\u2011MAP · 3×3');
-    expect(microTexts).toContain('Crimson Drift spreads 2 tiles each time you lock a pair (1→2)');
-    expect(microTexts).toContain('Drag or tap A → A across 1');
-
-    // Starting tap-to-trace lights up active anchor halo & valid-neighbor step dot
-    const tapCell = (r, c) => {
-      act(() => {
-        tree.root.findByProps({ testID: `micro-cell-${r}-${c}` }).props.onPress();
-      });
-    };
-    tapCell(0, 1);
-    expect(tree.root.findByProps({ testID: 'micro-active-halo' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'micro-next-dot-1-1' })).toBeTruthy();
-
-    // Bypassing tile 1 via (0,1)->(1,1)->(1,2)->(2,2) lets Crimson Drift slip through!
-    tapCell(1, 1);
-    tapCell(1, 2);
-    tapCell(2, 2);
-    expect(onSealMicroMapComplete).not.toHaveBeenCalled();
-    expect(tree.root.findByProps({ testID: 'micro-slip-warning' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'micro-crimson-surged' })).toBeTruthy();
-
-    // Auto-resets cleanly after 900ms so player can route across tile 1 to block Crimson Drift
-    act(() => {
-      jest.advanceTimersByTime(950);
-    });
-
-    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
-    tapCell(0, 1);
-    tapCell(0, 2);
-    tapCell(1, 0);
-    tapCell(2, 0);
-    tapCell(1, 1);
-    tapCell(2, 1);
-    tapCell(2, 2);
-
-    const allTexts = tree.root.findAllByType(Text).map((n) => {
-      const c = n.props.children;
-      return Array.isArray(c) ? c.join('') : String(c ?? '');
-    });
-    expect(allTexts.some((t) => t.includes('CRIMSON DRIFT BLOCKED · SEAL LOCKED'))).toBe(true);
-    expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
-
-    // Tap Choice 1A -> Scene 2 unfolds with distinct Choice 2 prep badges
+    // Tap Choice 1A -> Scene 2 unfolds and passes underlying approach key ('methodical') cleanly
     const choice1A = tree.root.findAll(
       (n) =>
         typeof n.props?.onPress === 'function'
@@ -409,13 +340,13 @@ describe('BranchingNarrativeReader', () => {
     });
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'methodical');
     const midTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(midTexts).toContain('PREP · +1 BRIDGE');
-    expect(midTexts).toContain('PREP · +1 CLEAR');
-    expect(midTexts).toContain('PREP · +1 PURGE');
+    expect(midTexts).toContain('YOU CHOSE');
+    expect(midTexts).toContain('THE TURN');
+    expect(midTexts).not.toContain('PREP · +1 BRIDGE');
     unmountClean(tree);
   });
 
-  test('renders distinct Part B badges, pure Part C Theory approach badges (zero Under-Map buffs), and preserves trailing periods after proper nouns & numbers', () => {
+  test('passes distinct Part B/C approach keys silently without stat-pill clutter and preserves trailing periods after proper nouns & numbers', () => {
     const { parseTextWithDetails } = require('../BranchingNarrativeReader');
 
     // 1. Trailing periods right after a clue phrase MUST stay outside the highlight span, never dropped
@@ -437,14 +368,12 @@ describe('BranchingNarrativeReader', () => {
     expect(segs2[2].content.startsWith('. While')).toBe(true);
     expect(segs2[4].content.startsWith('. Three')).toBe(true);
 
-    // 3. Part B Choice 1 & Choice 2 display fresh tactical badges distinct from Part A
+    // 3. Part B Choice 1 & Choice 2 stay pure prose (zero embedded 3x3 micro-maps or stat tags!) while forwarding approach/prep keys
     const onFirstChoice = jest.fn();
     const onSecondChoice = jest.fn();
     const partBTree = mount({ caseNumber: '001B', onFirstChoice, onSecondChoice });
     const textsB = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(textsB).toContain('BREACH CUT · -2 BARRICADES · +1 CLEAR');
-    expect(textsB).toContain('FORTIFIED · +1 BRIDGE · +1 PURGE');
-    expect(textsB).toContain('STALLED · 1 BREACH DELAYED');
+    expect(textsB.join(' ')).not.toContain('BREACH CUT');
 
     const firstBtn = partBTree.root.findAll(
       (n) => typeof n.props?.onPress === 'function' && String(n.props?.accessibilityLabel || '').includes('Follow it down'),
@@ -453,22 +382,8 @@ describe('BranchingNarrativeReader', () => {
       firstBtn.props.onPress();
     });
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'barricade_breach');
-    // Case 001B Scene II mounts a chapter-bespoke Field Intercept (NEVER Case 001A's Cold Wax / Silver Ink!)
-    const interceptNode = partBTree.root.findByProps({ testID: 'field-intercept-map' });
-    expect(interceptNode).toBeTruthy();
+    expect(partBTree.root.findAllByProps({ testID: 'field-intercept-map' })).toHaveLength(0);
     expect(partBTree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
-    const interceptText = interceptNode.findAllByType(Text)
-      .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
-      .join(' ');
-    expect(interceptText).not.toContain('Cold Wax');
-    expect(interceptText).not.toContain('Silver Ink');
-    expect(interceptText).toMatch(/\+1 signal relay/i);
-
-    // Part B Choice 2 displays fresh Wave 7 prep badges (RELAY SURGE (+2), +1 FREEZE, +1 PURGE)
-    const textsB2 = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(textsB2).toContain('PREP · RELAY SURGE (+2)');
-    expect(textsB2).toContain('PREP · +1 FREEZE');
-    expect(textsB2).toContain('PREP · +1 PURGE');
 
     const secondBtn = partBTree.root.findAll(
       (n) => typeof n.props?.onPress === 'function' && String(n.props?.accessibilityLabel || '').includes('Keep going'),
@@ -479,18 +394,15 @@ describe('BranchingNarrativeReader', () => {
     expect(onSecondChoice).toHaveBeenCalledWith(expect.objectContaining({ secondPrep: 'relay_surge' }));
     unmountClean(partBTree);
 
-    // 4. Part C displays pure narrative/theory approach badges (ZERO unused Under-Map modifiers!)
+    // 4. Part C stays pure prose (ZERO Under-Map modifiers or wireframe tags!)
     const partCTree = mount({ caseNumber: '001C' });
     const textsC = partCTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(textsC).toContain('ANALYTICAL · SHARPENS THEORY');
-    expect(textsC).toContain('DIRECT · PRESSES THE WITNESS');
-    expect(textsC).toContain('OBSERVANT · TESTS THE EVIDENCE');
     expect(textsC.join(' ')).not.toContain('+1 SIGNAL RELAY');
     expect(textsC.join(' ')).not.toContain('+1 CLEAR');
     unmountClean(partCTree);
   });
 
-  test('hydrates Choice 1 alone from initialChoice without requiring secondChoice and surfaces CLUE INSIGHT once >=2 clues are pinned', () => {
+  test('hydrates Choice 1 alone from initialChoice without requiring secondChoice and omits stat-pill choice insights', () => {
     const base = narrative(para('ending', 30));
     base.opening.text = 'The Silver Staircase and Cold Brass Key waited in the hall.';
     base.opening.details = [
@@ -503,7 +415,7 @@ describe('BranchingNarrativeReader', () => {
       branchingNarrative: base,
       initialPinnedLabels: ['Silver Staircase', 'Cold Brass Key'],
     });
-    expect(withTwoClues.root.findByProps({ testID: 'choice-insight-0' })).toBeTruthy();
+    expect(withTwoClues.root.findAllByProps({ testID: 'choice-insight-0' })).toHaveLength(0);
     unmountClean(withTwoClues);
 
     // Hydrating Choice 1 alone unfolds Scene 2 (YOU CHOSE) without marking Choice 2 done

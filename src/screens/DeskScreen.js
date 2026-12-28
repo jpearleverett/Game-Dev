@@ -891,22 +891,29 @@ export default function DeskScreen({
       : !caseRead
         ? ((fragments > 0 || truths > 0) && returningRecap
           ? returningRecap
-          : 'Tap glowing clues as you read. Your choices shape where the night goes.')
+          : 'A sealed letter waits under the desk lamp. Follow where the ink leads.')
         : upperLetter === 'C'
           ? 'The signs are on the table. Commit the theory Marden must answer next.'
-          : 'You pulled clues from the scene. Link them on the Under-Map to uncover what hides beneath.';
+          : 'You pulled clues from the scene. Link matching symbols on the Under-Map.';
 
-  const primaryLabel = campaignDone
-    ? 'Revisit the ending'
-    : storyLocked
-      ? 'Pick up the trail'
-      : solved
-        ? 'Review the case file'
-        : !caseRead
-          ? 'Open case file'
-          : upperLetter === 'C'
-            ? 'Seal your theory'
-            : 'Open the Under-Map';
+  const activeStoryResume = Boolean(
+    masteryCounts.activeBoardSummary?.asPuzzle
+    && (!masteryCounts.activeBoardSummary.caseNumber || masteryCounts.activeBoardSummary.caseNumber === caseNumber),
+  );
+
+  const primaryLabel = activeStoryResume
+    ? 'Resume the Map'
+    : campaignDone
+      ? 'Revisit the ending'
+      : storyLocked
+        ? 'Pick up the trail'
+        : solved
+          ? 'Review the case'
+          : !caseRead
+            ? (completedCaseNumbers.length > 0 ? 'Continue Case' : 'Open Case')
+            : upperLetter === 'C'
+              ? 'Seal your theory'
+              : 'Open the Map';
 
   const tap = (cb) => () => { triggerSelection(); cb?.(); };
 
@@ -943,7 +950,6 @@ export default function DeskScreen({
   const onPrimary = campaignDone && onViewEnding
     ? onViewEnding
     : storyLocked && onPickUpTrail ? onPickUpTrail : onStartCase;
-  const onDailyStirPress = tap(() => { onOpenCaseBoard?.(); });
   const nativeBuildBadge = getNativeBuildBadge();
 
   const matchedActiveTitle = activeCase?.caseNumber === caseNumber ? validTitle(activeCase?.title) : null;
@@ -955,29 +961,8 @@ export default function DeskScreen({
     || validTitle(getCaseByNumber(caseNumber)?.title)
     || validTitle(activeCase?.title)
     || 'Untitled Case File';
-  const chapterAction = onOpenChapterSelect || onOpenStoryCampaign;
-  const hasDailyStir = Boolean(stirFragment && !stir?.resolved);
-  const isTheoryPart = upperLetter === 'C';
-  const bankedBonusCount = masteryCounts.dailyBonusConsumedToday
-    ? 0
-    : Math.max(
-      pendingProbeBonus(underMap),
-      masteryCounts.dailyCompletedToday ? 1 : 0,
-    );
-  const bankedToolBadge = bankedBonusCount <= 0
-    ? null
-    : isTheoryPart
-      ? (bankedBonusCount % 2 === 1
-        ? '+1 PURGE BANKED · READY FOR NEXT UNDER-MAP'
-        : '+1 BRIDGE BANKED · READY FOR NEXT UNDER-MAP')
-      : (bankedBonusCount % 2 === 1
-        ? '+1 PURGE READY'
-        : '+1 BRIDGE READY');
-  const effectiveDailyStreak = Math.max(
-    mappingStreak,
-    Number(underMap?.bestDailyStreak) || 0,
-    masteryCounts.dailyCompletedCount || 0,
-  );
+  const casebookAction = onOpenArchive || onOpenCodex || onOpenChapterSelect || onOpenStoryCampaign;
+
   // Sync header clock to active chapter's in-story timestamp (falls back to 2:14 AM only on fresh start)
   const deskClockTime = useMemo(() => {
     const fromEntry = extractClockTimeFromEntry(cachedStoryEntry)
@@ -991,17 +976,38 @@ export default function DeskScreen({
     return '4:47 PM';
   }, [cachedStoryEntry, activeCase, caseNumber, completedCaseNumbers.length, fragments, truths, caseRead, upperLetter]);
 
-  // Exclude non-grid Part C Theory relations from denominator when Parts A & B are mapped
-  const prevPartACase = formatCaseNumber(storyChapter, 1);
-  const prevPartBCase = formatCaseNumber(storyChapter, 2);
-  const effectiveRelationDenominator = isTheoryPart
-    && completedCaseNumbers.includes(prevPartACase)
-    && completedCaseNumbers.includes(prevPartBCase)
-    ? truths
-    : Math.max(truths, unlockedRelationCount);
+  const handlePrimaryPress = () => {
+    if (activeStoryResume) {
+      const active = masteryCounts.activeBoardSummary;
+      triggerSelection();
+      if (typeof navigation?.navigate === 'function' && active) {
+        navigation.navigate('UnderMap', {
+          asPuzzle: true,
+          mode: active.mode || 'story',
+          caseNumber: active.caseNumber || caseNumber,
+          difficulty: active.difficulty || 'standard',
+          resumeActive: true,
+        });
+      } else {
+        onOpenCaseBoard?.();
+      }
+      return;
+    }
+    triggerSelection();
+    runPrimary(onPrimary);
+  };
+
+  const onDailyStirPress = tap(() => {
+    const active = masteryCounts.activeBoardSummary;
+    if (active && !active.asPuzzle && typeof navigation?.navigate === 'function') {
+      navigation.navigate('UnderMap', { asPuzzle: false, mode: active.mode || 'daily', difficulty: active.difficulty || 'standard', resumeActive: true });
+      return;
+    }
+    onOpenCaseBoard?.();
+  });
 
   const topInset = Math.max(insets?.top || 0, 12);
-  const bottomInset = Math.max(insets?.bottom || 0, 14);
+  const bottomInset = Math.max(insets?.bottom || 0, 16);
 
   return (
     <View style={styles.root}>
@@ -1010,7 +1016,7 @@ export default function DeskScreen({
         contentContainerStyle={[styles.container, { paddingBottom: bottomInset + 20 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Clean full-bleed graphic-novel rain window — unobstructed artwork */}
+        {/* 1. Atmospheric Noir Desk Artwork Header */}
         <View style={styles.heroWindow}>
           <Image
             source={COMIC_SCREENS.desk_window}
@@ -1019,156 +1025,84 @@ export default function DeskScreen({
             pointerEvents="none"
           />
           <LinearGradient
-            colors={['rgba(10,8,8,0.72)', 'rgba(10,8,8,0.12)', 'rgba(10,8,8,0.28)', '#0D0B0A']}
-            locations={[0, 0.34, 0.72, 1]}
+            colors={['rgba(16,13,10,0.72)', 'rgba(16,13,10,0.16)', 'rgba(16,13,10,0.52)', '#100D0A']}
+            locations={[0, 0.34, 0.74, 1]}
             style={StyleSheet.absoluteFill}
             pointerEvents="none"
           />
 
-          {/* Top utility bar */}
           <View style={[styles.topBar, { paddingTop: topInset + 6 }]}>
-            <Text style={styles.locationTag} numberOfLines={1} testID="desk-clock-tag">
-              {`MARDEN · ${deskClockTime}`}
-            </Text>
-            <View style={styles.topActions}>
-              {onOpenMenu ? (
-                <Pressable
-                  onPress={tap(onOpenMenu)}
-                  style={styles.iconBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Field Manual"
-                >
-                  <MaterialCommunityIcons name="book-open-variant" size={19} color={COLORS.offWhite} />
-                </Pressable>
-              ) : null}
-              <Pressable
-                onPress={tap(onOpenSettings)}
-                style={styles.iconBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Settings"
-              >
-                <MaterialCommunityIcons name="cog-outline" size={19} color={COLORS.offWhite} />
-              </Pressable>
+            <View style={styles.locationTagScrim}>
+              <Text style={styles.locationTag} numberOfLines={1} testID="desk-clock-tag">
+                {`MARDEN · ${deskClockTime}`}
+              </Text>
             </View>
           </View>
 
-          {/* Editorial cover masthead nestled cleanly at the bottom edge of the art */}
           <View style={styles.masthead} pointerEvents="none">
-            <Text style={styles.mastheadKicker}>RAY COYLE · ISSUE {String(storyChapter).padStart(2, '0')}</Text>
-            <Text style={styles.mastheadTitle}>DEAD LETTERS</Text>
+            <Text style={styles.mastheadKicker}>
+              {`ISSUE ${String(storyChapter).padStart(2, '0')} · RAY COYLE`}
+            </Text>
+            <Text style={styles.mastheadTitle}>Dead Letters</Text>
           </View>
         </View>
 
-        <Stagger reducedMotion={reducedMotion} distance={14}>
-          {/* Current Issue Card: dark editorial with tactile brass hairline frame */}
+        <Stagger reducedMotion={reducedMotion} step={55} style={styles.bodyStack}>
+          {/* 2. Hero Active Case Dossier Card */}
           <View style={styles.sectionPad}>
-            <View style={styles.issueCard}>
-              <View style={styles.issueAccentBar} pointerEvents="none" />
-              <View style={styles.brassInnerFrame} pointerEvents="none" testID="desk-case-brass-frame">
-                <View style={[styles.brassCorner, styles.brassCornerTL]} />
-                <View style={[styles.brassCorner, styles.brassCornerTR]} />
-                <View style={[styles.brassCorner, styles.brassCornerBL]} />
-                <View style={[styles.brassCorner, styles.brassCornerBR]} />
-              </View>
-              <View style={styles.issueHeaderRow}>
-                <Text style={styles.issueCode}>CASE {chapterStr} · {letter}</Text>
-                <View style={[styles.statusPill, (solved || campaignDone) && styles.statusPillClosed]}>
-                  <Text style={[styles.statusPillText, (solved || campaignDone) && styles.statusPillTextClosed]}>
-                    {solved || campaignDone ? 'CLOSED' : 'OPEN'}
+            <View style={styles.dossierCard} testID="desk-case-dossier-card">
+              <View style={styles.dossierTopHighlight} pointerEvents="none" />
+              <View style={styles.dossierHeader}>
+                <View style={styles.waxStamp}>
+                  <Text style={styles.waxStampText}>
+                    {`CASE ${String(storyChapter).padStart(3, '0')}`}
                   </Text>
                 </View>
+                <Text style={styles.dossierPartLabel}>
+                  {campaignDone
+                    ? 'SEASON COMPLETE'
+                    : solved
+                      ? `PART ${upperLetter} · CLOSED`
+                      : storyLocked
+                        ? `PART ${upperLetter} · SEALED`
+                        : `PART ${upperLetter} · OPEN`}
+                </Text>
               </View>
 
-              <Text style={styles.issueTitle}>{dossierTitle}</Text>
-              <Text style={styles.issueTeaser}>{teaser}</Text>
-
-              {/* Crystal-clear 3-part Issue rhythm (Part A Map -> Part B Map -> Part C Theory) */}
-              <View style={styles.stageRow}>
-                {ISSUE_PARTS.map((part, idx) => {
-                  const isDone = idx < activePartIndex || (idx === activePartIndex && caseCompleted);
-                  const isActive = !campaignDone && idx === activePartIndex && !caseCompleted;
-                  return (
-                    <View key={part.key} style={styles.stageItem}>
-                      <View
-                        style={[
-                          styles.stageBar,
-                          isDone && styles.stageBarDone,
-                          isActive && styles.stageBarActive,
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.stageLabel,
-                          isDone && styles.stageLabelDone,
-                          isActive && styles.stageLabelActive,
-                        ]}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                      >
-                        {part.label}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-
-              {bankedBonusCount > 0 && !campaignDone && !isTheoryPart ? (
-                <View style={styles.caseBankedBonusPill} testID="desk-case-banked-bonus-pill">
-                  <Text style={styles.caseBankedBonusText}>
-                    {bankedBonusCount === 1
-                      ? '✦ +1 PURGE BANKED FROM DAILY DRIFT'
-                      : `✦ +1 PURGE & +1 BRIDGE BANKED FROM DAILY DRIFT`}
-                  </Text>
-                </View>
-              ) : null}
+              <Text style={styles.dossierTitle} numberOfLines={2}>
+                {dossierTitle}
+              </Text>
+              <Text style={styles.dossierHook} numberOfLines={2}>
+                {teaser}
+              </Text>
 
               <PressableScale
-                onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
+                onPress={handlePrimaryPress}
                 disabled={starting}
                 reducedMotion={reducedMotion}
-                style={[styles.primaryCta, starting && { opacity: 0.65 }]}
+                style={[styles.brassCtaWrap, starting && { opacity: 0.65 }]}
                 haptic={false}
                 accessibilityRole="button"
                 accessibilityLabel={starting ? 'Opening the file' : primaryLabel}
+                testID={activeStoryResume ? 'desk-resume-undermap-btn' : 'desk-primary-cta'}
               >
-                <Text style={styles.primaryCtaText}>
-                  {starting ? 'Opening the file…' : primaryLabel}
-                </Text>
-                <MaterialCommunityIcons
-                  name={starting ? 'dots-horizontal' : 'arrow-right'}
-                  size={18}
-                  color="#180D08"
-                />
-              </PressableScale>
-
-              {masteryCounts.activeBoardSummary ? (
-                <Pressable
-                  onPress={tap(() => {
-                    const active = masteryCounts.activeBoardSummary;
-                    if (typeof navigation?.navigate === 'function' && active) {
-                      navigation.navigate('UnderMap', {
-                        asPuzzle: Boolean(active.asPuzzle),
-                        mode: active.mode,
-                        caseNumber: active.caseNumber || caseNumber,
-                        difficulty: active.difficulty || 'standard',
-                        resumeActive: true,
-                      });
-                    } else {
-                      onOpenCaseBoard?.();
-                    }
-                  })}
-                  style={styles.resumeUnderMapCta}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Resume active Under-Map, ${masteryCounts.activeBoardSummary.lockedCount} of ${masteryCounts.activeBoardSummary.totalPairs} sealed`}
-                  testID="desk-resume-undermap-btn"
+                <LinearGradient
+                  colors={['#E9BE6E', '#D4A24E', '#B48030']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={styles.brassCta}
                 >
-                  <MaterialCommunityIcons name="vector-polyline" size={16} color={COLORS.underCyan} />
-                  <Text style={styles.resumeUnderMapCtaText}>
-                    {`RESUME UNDER-MAP · ${masteryCounts.activeBoardSummary.lockedCount}/${masteryCounts.activeBoardSummary.totalPairs} SEALED`}
+                  <View style={styles.brassCtaHighlight} pointerEvents="none" />
+                  <Text style={styles.brassCtaText}>
+                    {starting ? 'Opening the file…' : primaryLabel}
                   </Text>
-                  <MaterialCommunityIcons name="arrow-right" size={16} color={COLORS.underCyan} />
-                </Pressable>
-              ) : null}
+                  <MaterialCommunityIcons
+                    name={starting ? 'dots-horizontal' : 'arrow-right'}
+                    size={19}
+                    color="#140F0A"
+                  />
+                </LinearGradient>
+              </PressableScale>
 
               {startError ? (
                 <View style={styles.errorBox}>
@@ -1204,178 +1138,77 @@ export default function DeskScreen({
             </View>
           </View>
 
-          {/* Under-Map Card: absorbs daily stir cleanly when present */}
-          <View style={[styles.sectionPad, { marginTop: 10 }]}>
+          {/* 3. Tactile Daily Map Card */}
+          <View style={styles.sectionPad}>
             <PressableScale
-              onPress={hasDailyStir ? onDailyStirPress : tap(onOpenCaseBoard)}
+              onPress={onDailyStirPress}
               reducedMotion={reducedMotion}
-              style={[styles.underMapCard, hasDailyStir && styles.underMapCardStir]}
+              style={styles.dailyMapCard}
               haptic={false}
               accessibilityRole="button"
-              accessibilityLabel={hasDailyStir ? 'Open Daily Marden Drift Under-Map' : 'Open The Under-Map'}
+              accessibilityLabel="Open Daily Map"
+              testID="desk-daily-map-card"
             >
-              <View style={styles.constellationIcon}>
-                <Svg width={52} height={44}>
-                  <Line x1="10" y1="12" x2="36" y2="22" stroke={COLORS.underViolet} strokeWidth="1.5" opacity="0.85" />
-                  <Line x1="36" y1="22" x2="22" y2="36" stroke={COLORS.underCyan} strokeWidth="1.5" opacity="0.85" />
-                  <Circle cx="10" cy="12" r="3" fill={COLORS.kindSymbol} />
-                  <Circle cx="36" cy="22" r="3.4" fill={COLORS.kindPhenomenon} />
-                  <Circle cx="22" cy="36" r="3" fill={COLORS.kindPlace} />
-                  <Circle cx="44" cy="11" r="2.2" fill={COLORS.kindPerson} opacity="0.85" />
+              <View style={styles.dailyMapTopHighlight} pointerEvents="none" />
+              <View style={styles.pipeEmblem}>
+                <Svg width={48} height={44}>
+                  <Line x1="12" y1="31" x2="24" y2="31" stroke="rgba(227, 180, 98, 0.32)" strokeWidth="8" strokeLinecap="round" />
+                  <Line x1="24" y1="31" x2="24" y2="13" stroke="rgba(227, 180, 98, 0.32)" strokeWidth="8" strokeLinecap="round" />
+                  <Line x1="24" y1="13" x2="36" y2="13" stroke="rgba(227, 180, 98, 0.32)" strokeWidth="8" strokeLinecap="round" />
+                  <Line x1="12" y1="31" x2="24" y2="31" stroke="#E3B462" strokeWidth="3.5" strokeLinecap="round" />
+                  <Line x1="24" y1="31" x2="24" y2="13" stroke="#E3B462" strokeWidth="3.5" strokeLinecap="round" />
+                  <Line x1="24" y1="13" x2="36" y2="13" stroke="#E3B462" strokeWidth="3.5" strokeLinecap="round" />
+                  <Circle cx="12" cy="31" r="6" fill="#181410" stroke="#E3B462" strokeWidth="2" />
+                  <Circle cx="12" cy="31" r="2.6" fill="#F5C463" />
+                  <Circle cx="36" cy="13" r="6" fill="#181410" stroke="#E3B462" strokeWidth="2" />
+                  <Circle cx="36" cy="13" r="2.6" fill="#F5C463" />
                 </Svg>
               </View>
-              <View style={styles.underMapCopy}>
-                <View style={styles.underMapKickerRow}>
-                  <Text style={[styles.underMapKicker, hasDailyStir && { color: COLORS.underCyan }]} numberOfLines={1}>
-                    {hasDailyStir ? '◆ DAILY MARDEN DRIFT' : 'LEY-LINE GRID'}
-                  </Text>
-                  {effectiveDailyStreak >= 1 ? (
-                    <View style={styles.dailyStreakBadge} testID="desk-daily-streak-badge">
-                      <Text style={styles.dailyStreakBadgeText}>
-                        {`${effectiveDailyStreak} DAY STREAK`}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {bankedToolBadge ? (
-                    <View style={styles.bankedToolBadge} testID="desk-banked-tool-badge">
-                      <Text style={styles.bankedToolBadgeText}>{bankedToolBadge}</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.underMapTitle}>The Under-Map</Text>
-                <Text style={styles.underMapSub} numberOfLines={1}>
-                  {hasDailyStir
-                    ? '6×6 & 7×7 · +1 bonus tool'
-                    : effectiveRelationDenominator > 0
-                      ? `${truths}/${effectiveRelationDenominator} truths mapped · Issue ${String(storyChapter).padStart(2, '0')}`
-                      : truths > 0
-                        ? `${truths} ${truths === 1 ? 'truth' : 'truths'} mapped · Issue ${String(storyChapter).padStart(2, '0')}`
-                        : `${fragments} clues pinned · practice open`}
+              <View style={styles.dailyMapCopy}>
+                <Text style={styles.dailyMapTitle}>Daily Map</Text>
+                <Text style={styles.dailyMapSub} numberOfLines={1}>
+                  Daily grid · Standard & Hard
                 </Text>
-                {(hasDailyStir && dailyModifier?.label) || masteryCounts.dailySizes?.['6x6'] || masteryCounts.dailySizes?.['7x7'] ? (
-                  <View style={styles.dailyBadgesRow}>
-                    {hasDailyStir && dailyModifier?.label ? (
-                      <View style={styles.dailyModifierBadge} testID="desk-daily-modifier-badge">
-                        <Text style={styles.dailyModifierText} numberOfLines={1} ellipsizeMode="tail">
-                          {String(dailyModifier.label).split(' · ').slice(0, 2).join(' · ')}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {masteryCounts.dailySizes?.['6x6'] ? (
-                      <View style={styles.dailySizeDoneBadge} testID="desk-daily-6x6-badge">
-                        <Text style={styles.dailySizeDoneText}>6×6 ✓</Text>
-                      </View>
-                    ) : null}
-                    {masteryCounts.dailySizes?.['7x7'] ? (
-                      <View style={styles.dailySizeDoneBadge} testID="desk-daily-7x7-badge">
-                        <Text style={styles.dailySizeDoneText}>7×7 ✓</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
-                {(hasDailyStir || masteryCounts.dailyCompletedToday || effectiveDailyStreak >= 1) ? (
-                  <Text style={styles.dailyMutatorTeaser} testID="desk-daily-mutator-teaser" numberOfLines={1}>
-                    New mutator rotates daily at midnight
-                  </Text>
-                ) : null}
-                {(masteryCounts.hard > 0 || masteryCounts.pure > 0 || Math.max(masteryCounts.par, parFromStory) > 0 || Math.max(masteryCounts.flawless, flawlessFromStory) > 0) ? (
-                  <View style={styles.masteryPillRow} testID="desk-mastery-pills">
-                    {Math.max(masteryCounts.flawless, flawlessFromStory) > 0 ? (
-                      <View style={styles.masteryPill} testID="desk-gold-mastery-pill">
-                        <Text style={styles.masteryPillText}>GOLD ★{Math.max(masteryCounts.flawless, flawlessFromStory)}</Text>
-                      </View>
-                    ) : null}
-                    {Math.max(masteryCounts.par, parFromStory) > 0 ? (
-                      <View style={[styles.masteryPill, styles.parMasteryPill]} testID="desk-par-mastery-pill">
-                        <Text style={[styles.masteryPillText, styles.parMasteryPillText]}>
-                          {`PAR ★${Math.max(masteryCounts.par, parFromStory)}`}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {masteryCounts.pure > 0 ? (
-                      <View style={styles.masteryPill} testID="desk-purist-mastery-pill">
-                        <Text style={styles.masteryPillText}>PURIST ★{masteryCounts.pure}</Text>
-                      </View>
-                    ) : null}
-                    {masteryCounts.hard > 0 ? (
-                      <View style={[styles.masteryPill, styles.hardMasteryPill]} testID="desk-hard-mastery-pill">
-                        <MaterialCommunityIcons name="shield-check-outline" size={11} color={COLORS.underCyan} />
-                        <Text style={[styles.masteryPillText, styles.hardMasteryPillText]}>
-                          {`7×7 · ${masteryCounts.hard}`}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
               </View>
-              <MaterialCommunityIcons name="chevron-right" size={22} color={COLORS.underViolet} />
+              <MaterialCommunityIcons name="chevron-right" size={22} color="#D4A857" />
             </PressableScale>
           </View>
 
-          {/* Clean 3-tile quick dock: CLUES and CODEX both open the Dossier/Codex cleanly */}
-          <View style={[styles.dockRow, styles.sectionPad]}>
-            <Pressable
-              style={styles.dockTile}
-              onPress={tap(onOpenCodex || onOpenArchive)}
-              accessibilityRole="button"
-              accessibilityLabel={`${fragments} clues collected. Open Codex`}
-            >
-              <Text style={styles.dockNum}>{String(fragments).padStart(2, '0')}</Text>
-              <Text style={styles.dockLabel}>CLUES</Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.dockTile}
-              onPress={tap(onOpenCodex || onOpenStats)}
-              accessibilityRole="button"
-              accessibilityLabel={`${truths} truths surfaced. Open Codex`}
-            >
-              <Text style={[styles.dockNum, { color: COLORS.underCyan }]}>{String(truths).padStart(2, '0')}</Text>
-              <Text style={styles.dockLabel}>CODEX</Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.dockTile}
-              onPress={tap(chapterAction)}
-              accessibilityRole="button"
-              accessibilityLabel={`Chapter ${storyChapter}. Open campaign progress`}
-            >
-              <Text style={styles.dockNum}>{`${String(storyChapter).padStart(2, '0')}${upperLetter}`}</Text>
-              <Text style={styles.dockLabel}>{`PART ${upperLetter}`}</Text>
-            </Pressable>
-          </View>
-
-          {/* 1-tap Branch Archive shortcut so players discover alternate routes cleanly */}
-          {(onOpenArchive || chapterAction) ? (
-            <View style={[styles.sectionPad, { marginTop: 8 }]}>
+          {/* 4. Quiet Minimal Footer Links Row */}
+          <View style={styles.footerWrap}>
+            <View style={styles.footerRule} />
+            <View style={styles.footerRow}>
               <Pressable
-                style={styles.branchArchiveRow}
-                onPress={tap(onOpenArchive || chapterAction)}
+                onPress={tap(casebookAction)}
+                style={styles.footerLink}
                 accessibilityRole="button"
-                accessibilityLabel="Open Branch Archive to explore alternate routes"
-                testID="desk-branch-archive-btn"
+                accessibilityLabel="Open Casebook"
+                testID="desk-footer-casebook"
               >
-                <View style={styles.branchArchiveLeft}>
-                  <MaterialCommunityIcons name="source-branch" size={16} color={COLORS.amberLight} />
-                  <Text style={styles.branchArchiveLabel}>BRANCH ARCHIVE</Text>
-                  <Text style={styles.branchArchiveHint}>· Replay alternate routes</Text>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={18} color={COLORS.textMuted} />
+                <MaterialCommunityIcons name="book-open-page-variant-outline" size={16} color="#C8BEB0" />
+                <Text style={styles.footerLinkText}>Casebook</Text>
+              </Pressable>
+
+              <View style={styles.footerDot} />
+
+              <Pressable
+                onPress={tap(onOpenSettings)}
+                style={styles.footerLink}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                testID="desk-footer-settings"
+              >
+                <MaterialCommunityIcons name="cog-outline" size={16} color="#C8BEB0" />
+                <Text style={styles.footerLinkText}>Settings</Text>
               </Pressable>
             </View>
-          ) : null}
 
-          {mappingStreak > 0 && !hasDailyStir ? (
-            <Text style={styles.streakFootnote}>
-              ◆ {mappingStreak} day{mappingStreak === 1 ? '' : 's'} mapped
-            </Text>
-          ) : null}
-
-          {nativeBuildBadge ? (
-            <Text testID="desk-native-build-badge" style={styles.buildBadge}>
-              {nativeBuildBadge}
-            </Text>
-          ) : null}
+            {nativeBuildBadge ? (
+              <Text testID="desk-native-build-badge" style={styles.buildBadge}>
+                {nativeBuildBadge}
+              </Text>
+            ) : null}
+          </View>
         </Stagger>
       </ScrollView>
     </View>
@@ -1385,7 +1218,7 @@ export default function DeskScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#0D0B0A',
+    backgroundColor: '#100D0A',
   },
   scroll: {
     flex: 1,
@@ -1395,7 +1228,7 @@ const styles = StyleSheet.create({
   },
   heroWindow: {
     position: 'relative',
-    height: 192,
+    height: 236,
     width: '100%',
     justifyContent: 'space-between',
     overflow: 'hidden',
@@ -1407,520 +1240,289 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     zIndex: 5,
   },
+  locationTagScrim: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(16, 13, 10, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.2)',
+  },
   locationTag: {
     fontFamily: FONTS.mono,
     fontSize: 10.5,
-    letterSpacing: 2,
-    color: 'rgba(246, 236, 219, 0.85)',
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
+    letterSpacing: 1.9,
+    color: '#F1E5D0',
     overflow: 'visible',
-  },
-  topActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(14, 11, 10, 0.68)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   masthead: {
     paddingHorizontal: 22,
-    paddingBottom: 12,
-    gap: 3,
+    paddingBottom: 18,
+    zIndex: 4,
   },
   mastheadKicker: {
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 2.6,
-    color: COLORS.underCyan,
-    textShadowColor: 'rgba(0,0,0,0.9)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-    overflow: 'visible',
+    color: '#E3B462',
+    marginBottom: 4,
   },
   mastheadTitle: {
     fontFamily: FONTS.secondaryBold,
     fontSize: 34,
     lineHeight: 38,
-    letterSpacing: 3,
-    color: COLORS.offWhite,
-    textShadowColor: 'rgba(0,0,0,0.92)',
+    color: '#F6ECDB',
+    textShadowColor: 'rgba(0, 0, 0, 0.78)',
     textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 10,
+    textShadowRadius: 12,
     overflow: 'visible',
+  },
+  bodyStack: {
+    gap: 16,
+    paddingTop: 6,
   },
   sectionPad: {
     paddingHorizontal: 20,
   },
-  issueCard: {
+  dossierCard: {
     position: 'relative',
-    backgroundColor: '#171310',
-    borderRadius: 16,
+    backgroundColor: '#1E1914',
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.28)',
-    padding: 16,
-    paddingLeft: 19,
+    borderColor: 'rgba(241, 197, 114, 0.18)',
+    borderTopColor: 'rgba(241, 197, 114, 0.34)',
+    padding: 22,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
+    shadowColor: '#000000',
+    shadowOpacity: 0.52,
+    shadowRadius: 20,
     shadowOffset: { width: 0, height: 10 },
     elevation: 10,
   },
-  issueAccentBar: {
+  dossierTopHighlight: {
     position: 'absolute',
-    left: 0,
     top: 0,
-    bottom: 0,
-    width: 4,
-    backgroundColor: COLORS.amberLight,
+    left: 20,
+    right: 20,
+    height: 1.5,
+    backgroundColor: 'rgba(248, 224, 174, 0.28)',
   },
-  brassInnerFrame: {
-    position: 'absolute',
-    top: 5,
-    left: 8,
-    right: 5,
-    bottom: 5,
-    borderRadius: 11,
-    borderWidth: 0.75,
-    borderColor: 'rgba(212, 168, 87, 0.14)',
-  },
-  brassCorner: {
-    position: 'absolute',
-    width: 9,
-    height: 9,
-    borderColor: 'rgba(241, 197, 114, 0.52)',
-  },
-  brassCornerTL: { top: -1, left: -1, borderTopWidth: 1.5, borderLeftWidth: 1.5, borderTopLeftRadius: 5 },
-  brassCornerTR: { top: -1, right: -1, borderTopWidth: 1.5, borderRightWidth: 1.5, borderTopRightRadius: 5 },
-  brassCornerBL: { bottom: -1, left: -1, borderBottomWidth: 1.5, borderLeftWidth: 1.5, borderBottomLeftRadius: 5 },
-  brassCornerBR: { bottom: -1, right: -1, borderBottomWidth: 1.5, borderRightWidth: 1.5, borderBottomRightRadius: 5 },
-  issueHeaderRow: {
+  dossierHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 14,
   },
-  issueCode: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 2,
-    color: COLORS.amberLight,
-  },
-  statusPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(224, 113, 95, 0.16)',
+  waxStamp: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#A62B2B',
     borderWidth: 1,
-    borderColor: 'rgba(224, 113, 95, 0.45)',
+    borderColor: 'rgba(248, 210, 175, 0.34)',
+    shadowColor: '#5B1111',
+    shadowOpacity: 0.45,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
-  statusPillClosed: {
-    backgroundColor: 'rgba(123, 165, 141, 0.16)',
-    borderColor: 'rgba(123, 165, 141, 0.45)',
-  },
-  statusPillText: {
+  waxStampText: {
     fontFamily: FONTS.monoBold,
     fontSize: 10,
     letterSpacing: 1.6,
-    color: COLORS.coralBright,
+    color: '#F9ECE4',
   },
-  statusPillTextClosed: {
-    color: COLORS.successGreen,
+  dossierPartLabel: {
+    fontFamily: FONTS.mono,
+    fontSize: 10.5,
+    letterSpacing: 1.8,
+    color: '#B8AD9E',
   },
-  issueTitle: {
+  dossierTitle: {
     fontFamily: FONTS.secondaryBold,
     fontSize: 25,
-    lineHeight: 30,
-    color: COLORS.offWhite,
+    lineHeight: 31,
+    color: '#F6ECDB',
     marginBottom: 8,
   },
-  issueTeaser: {
+  dossierHook: {
     fontFamily: FONTS.primary,
-    fontSize: 14,
-    lineHeight: 21,
-    color: COLORS.textSecondary,
-    marginBottom: 18,
+    fontSize: 14.5,
+    lineHeight: 22,
+    color: '#C8BEB0',
+    marginBottom: 20,
   },
-  stageRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 18,
+  brassCtaWrap: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.42,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
-  stageItem: {
-    flex: 1,
-    gap: 6,
-  },
-  stageBar: {
-    height: 3,
-    borderRadius: 99,
-    backgroundColor: 'rgba(245, 230, 205, 0.14)',
-  },
-  stageBarDone: {
-    backgroundColor: COLORS.successGreen,
-  },
-  stageBarActive: {
-    backgroundColor: COLORS.amberLight,
-  },
-  stageLabel: {
-    fontFamily: FONTS.mono,
-    fontSize: 9,
-    letterSpacing: 0.6,
-    color: COLORS.textMuted,
-  },
-  stageLabelDone: {
-    color: COLORS.successGreen,
-  },
-  stageLabelActive: {
-    color: COLORS.amberLight,
-    fontFamily: FONTS.monoBold,
-  },
-  caseBankedBonusPill: {
-    alignSelf: 'flex-start',
-    marginTop: -6,
-    marginBottom: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(212, 168, 87, 0.16)',
+  brassCta: {
+    minHeight: 52,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.55)',
-  },
-  caseBankedBonusText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.9,
-    color: COLORS.amberLight,
-  },
-  primaryCta: {
+    borderColor: 'rgba(255, 236, 184, 0.42)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    minHeight: 50,
-    borderRadius: 12,
-    backgroundColor: COLORS.amberLight,
-    paddingHorizontal: 20,
-    shadowColor: COLORS.amberLight,
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    gap: 10,
   },
-  primaryCtaText: {
-    fontFamily: FONTS.primarySemiBold,
-    fontWeight: '700',
-    fontSize: 15,
-    letterSpacing: 0.4,
-    color: '#180D08',
+  brassCtaHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 10,
+    right: 10,
+    height: 1,
+    backgroundColor: 'rgba(255, 248, 224, 0.6)',
+  },
+  brassCtaText: {
+    fontFamily: FONTS.secondaryBold,
+    fontSize: 16.5,
+    letterSpacing: 0.3,
+    color: '#140F0A',
   },
   errorBox: {
-    marginTop: 12,
+    marginTop: 14,
     padding: 12,
     borderRadius: 10,
-    backgroundColor: 'rgba(220, 98, 89, 0.14)',
+    backgroundColor: 'rgba(166, 43, 43, 0.18)',
     borderWidth: 1,
-    borderColor: 'rgba(220, 98, 89, 0.45)',
-    alignItems: 'center',
+    borderColor: 'rgba(224, 108, 92, 0.42)',
     gap: 8,
   },
   errorText: {
     fontFamily: FONTS.primary,
     fontSize: 12.5,
     lineHeight: 18,
-    color: COLORS.offWhite,
-    textAlign: 'center',
+    color: '#F5CFC8',
   },
   retryBtn: {
-    minHeight: 40,
-    paddingHorizontal: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.coralBright,
-    backgroundColor: 'rgba(224, 113, 95, 0.18)',
+    backgroundColor: '#E3B462',
   },
   retryBtnText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 1.6,
-    color: COLORS.offWhite,
+    fontSize: 10.5,
+    letterSpacing: 1.4,
+    color: '#140F0A',
   },
   lockNote: {
     fontFamily: FONTS.mono,
-    fontSize: 11,
+    fontSize: 11.5,
     letterSpacing: 0.8,
-    color: COLORS.amberLight,
+    color: '#D4A857',
     textAlign: 'center',
-    marginTop: 12,
+    marginTop: 14,
   },
   bribeTouch: {
-    minHeight: 44,
-    justifyContent: 'center',
+    marginTop: 8,
+    paddingVertical: 6,
     alignItems: 'center',
-    marginTop: 4,
   },
   bribeNote: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11.5,
-    color: COLORS.coralBright,
-    textAlign: 'center',
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    color: '#E07A5F',
     textDecorationLine: 'underline',
   },
-  underMapCard: {
+  dailyMapCard: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 13,
+    gap: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
     borderRadius: 16,
-    backgroundColor: '#151221',
+    backgroundColor: '#17151C',
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.24)',
+    borderColor: 'rgba(241, 197, 114, 0.16)',
+    borderTopColor: 'rgba(241, 197, 114, 0.28)',
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.4,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
   },
-  underMapCardStir: {
-    borderColor: 'rgba(103, 232, 249, 0.48)',
-    backgroundColor: '#131826',
+  dailyMapTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 18,
+    right: 18,
+    height: 1,
+    backgroundColor: 'rgba(248, 224, 174, 0.22)',
   },
-  constellationIcon: {
+  pipeEmblem: {
     width: 48,
-    height: 42,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#110E14',
+    borderWidth: 1,
+    borderColor: 'rgba(227, 180, 98, 0.24)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  underMapCopy: {
+  dailyMapCopy: {
     flex: 1,
     minWidth: 0,
-    paddingRight: 10,
-    gap: 2,
+    paddingRight: 8,
+    gap: 3,
   },
-  underMapKickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  underMapKicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    color: COLORS.underViolet,
-  },
-  dailyStreakBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(103, 232, 249, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.45)',
-  },
-  dailyStreakBadgeText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.9,
-    color: COLORS.underCyan,
-  },
-  bankedToolBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(212, 168, 87, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.6)',
-  },
-  bankedToolBadgeText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.9,
-    color: COLORS.amberLight,
-  },
-  underMapTitle: {
+  dailyMapTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 18,
-    color: COLORS.offWhite,
+    fontSize: 19,
+    color: '#F6ECDB',
   },
-  underMapSub: {
+  dailyMapSub: {
     fontFamily: FONTS.primary,
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 1,
+    fontSize: 13,
+    color: '#B8AD9E',
   },
-  dailyBadgesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  footerWrap: {
+    paddingHorizontal: 28,
+    paddingTop: 10,
     alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
   },
-  dailyModifierBadge: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-    flexShrink: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(103, 232, 249, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.36)',
+  footerRule: {
+    width: '100%',
+    height: 1,
+    backgroundColor: 'rgba(241, 197, 114, 0.14)',
+    marginBottom: 12,
   },
-  dailySizeDoneBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(94, 219, 168, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(94, 219, 168, 0.48)',
-  },
-  dailySizeDoneText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.7,
-    color: '#7CE8BC',
-  },
-  resumeUnderMapCta: {
-    marginTop: 8,
-    minHeight: 42,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 11,
-    backgroundColor: 'rgba(19, 28, 42, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.55)',
+  footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 20,
   },
-  resumeUnderMapCtaText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 1.1,
-    color: COLORS.underCyan,
-  },
-  dailyModifierText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.7,
-    color: COLORS.underCyan,
-  },
-  dailyMutatorTeaser: {
-    fontFamily: FONTS.primary,
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginTop: 3,
-  },
-  masteryPillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
-  },
-  masteryPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(212, 168, 87, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.52)',
-  },
-  hardMasteryPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(103, 232, 249, 0.12)',
-    borderColor: 'rgba(103, 232, 249, 0.42)',
-  },
-  parMasteryPill: {
-    backgroundColor: 'rgba(167, 139, 250, 0.14)',
-    borderColor: 'rgba(167, 139, 250, 0.48)',
-  },
-  masteryPillText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.8,
-    color: COLORS.amberLight,
-  },
-  hardMasteryPillText: {
-    color: COLORS.underCyan,
-  },
-  parMasteryPillText: {
-    color: '#D8CCFF',
-  },
-  dockRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
-  dockTile: {
-    flex: 1,
-    minHeight: 52,
-    borderRadius: 14,
-    backgroundColor: '#161310',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
-    gap: 1,
-  },
-  dockNum: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 20,
-    color: COLORS.amberLight,
-  },
-  dockLabel: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    color: COLORS.textMuted,
-  },
-  branchArchiveRow: {
+  footerLink: {
     minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: '#151210',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 168, 87, 0.24)',
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 7,
   },
-  branchArchiveLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  branchArchiveLabel: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1.4,
-    color: COLORS.amberLight,
-  },
-  branchArchiveHint: {
+  footerLinkText: {
     fontFamily: FONTS.primary,
-    fontSize: 12,
-    color: COLORS.textSecondary,
+    fontSize: 13.5,
+    letterSpacing: 0.4,
+    color: '#C8BEB0',
   },
-  streakFootnote: {
-    fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 1,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    marginTop: 14,
+  footerDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(227, 180, 98, 0.45)',
   },
   buildBadge: {
     fontFamily: FONTS.mono,
@@ -1928,7 +1530,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
     color: '#8E8778',
     textAlign: 'center',
-    marginTop: 10,
+    marginTop: 8,
     marginBottom: 4,
   },
 });

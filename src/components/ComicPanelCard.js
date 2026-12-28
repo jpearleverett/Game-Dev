@@ -437,8 +437,7 @@ export default function ComicPanelCard({
     ? [fullBleed ? styles.viewportBleed : styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
     : [fullBleed ? styles.viewportBleed : styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
 
-  const hasRightBadge = Boolean(showInspectHint && onPress);
-  const showTopRow = !compact && Boolean((!fullBleed && issueTag) || hasRightBadge);
+  const showTopRow = !compact && Boolean(!fullBleed && issueTag);
 
   const content = (
     <View style={frameStyle}>
@@ -481,23 +480,11 @@ export default function ComicPanelCard({
 
         {showTopRow ? (
           <View style={styles.topHeaderRow} pointerEvents="none">
-            {!fullBleed && issueTag ? (
-              <View style={[styles.issueTag, { borderColor: theme.border }]}>
-                <Text style={styles.issueTagText} numberOfLines={1} ellipsizeMode="tail">
-                  {issueTag}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.topRowSpacer} />
-            )}
-
-            {showInspectHint && onPress ? (
-              <View style={fullBleed ? styles.zoomChip : styles.inspectHint}>
-                <Text style={styles.inspectHintText} numberOfLines={1}>
-                  {fullBleed ? '⤢ ZOOM' : 'TAP TO INSPECT'}
-                </Text>
-              </View>
-            ) : null}
+            <View style={[styles.issueTag, { borderColor: theme.border }]}>
+              <Text style={styles.issueTagText} numberOfLines={1} ellipsizeMode="tail">
+                {issueTag}
+              </Text>
+            </View>
           </View>
         ) : null}
 
@@ -535,7 +522,7 @@ export default function ComicPanelCard({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel || caption || 'Inspect comic panel'}
+      accessibilityLabel={accessibilityLabel || caption || 'Inspect illustration'}
       style={({ pressed }) => [style, pressed && styles.pressed]}
     >
       {content}

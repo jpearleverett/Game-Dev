@@ -136,8 +136,9 @@ describe('FTUE Screens', () => {
       });
 
       const texts = getAllText(tree);
-      expect(texts).toContain('ISSUE NO. 01 · A MARDEN MYSTERY');
+      expect(texts).toContain('ISSUE NO. 01 · MARDEN');
       expect(texts).toContain('DEAD LETTERS');
+      expect(texts).toContain('A MARDEN DETECTIVE MYSTERY');
       expect(texts).toContain('Tap to Enter the Case');
 
       // Reduced motion skips Animated.loop and Animated.timing entirely
@@ -221,7 +222,7 @@ describe('FTUE Screens', () => {
           );
         });
         const badge = nativeTree.root.findByProps({ testID: 'splash-native-build-badge' });
-        expect(String(badge.props.children)).toMatch(/^BUILD B19 · /);
+        expect(String(badge.props.children)).toMatch(/^BUILD [A-Z0-9-]+ · /);
         act(() => nativeTree.unmount());
 
         Platform.OS = 'web';
@@ -264,7 +265,7 @@ describe('FTUE Screens', () => {
       expect(texts).toContain("You just don't remember yet.");
       expect(texts).toContain('When the envelope arrives, it all begins.');
       expect(texts).toContain("When you write this letter, you'll remember.");
-      expect(texts).toContain('PIN CLUES IN PROSE · WALL OFF RIVAL INK ON THE GRID');
+      expect(tree.root.findAllByProps({ testID: 'prologue-genre-whisper' })).toHaveLength(0);
       expect(texts.join(' ')).not.toContain('CRIMSON');
 
       // Tap anywhere above CTA to complete fade reveal immediately
@@ -278,7 +279,7 @@ describe('FTUE Screens', () => {
       expect(beginBtn.props.accessibilityRole).toBe('button');
       expect(flattenStyle(beginBtn.props.style).backgroundColor).toBe('#D4A857');
       const beginLabelNode = beginBtn.findAllByType(Text).find((n) => n.props.children === 'BEGIN INVESTIGATION');
-      expect(flattenStyle(beginLabelNode.props.style).color).toBe('#12101A');
+      expect(flattenStyle(beginLabelNode.props.style).color).toBe('#140F0A');
       act(() => {
         beginBtn.props.onPress();
       });

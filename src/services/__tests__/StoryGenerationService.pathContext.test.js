@@ -528,6 +528,7 @@ describe('StoryGenerationService path-scoped context', () => {
         previousChapters: [
           {
             caseNumber: '001A',
+            title: 'Beneath the Boards',
             narrative: 'Ray opened the hatch to see narrow stairs sloping down into a dark cellar below the bar at 5:49 PM.',
             branchingNarrative: { opening: { visualBeat: { caption: "5:49 PM, TULLY'S BAR" } } },
           },
@@ -536,6 +537,8 @@ describe('StoryGenerationService path-scoped context', () => {
       1,
     );
     expect(anchorWave18).toContain('Previous scene timestamp: 5:49 PM');
+    expect(anchorWave18).toContain('FORBIDDEN_TITLES');
+    expect(anchorWave18).toContain('Beneath the Boards');
     expect(anchorWave18).toContain('MANDATORY COMPOSITION (spatial continuity): Preserve stairs sloping DOWN into a dark cellar/basement');
   });
 });

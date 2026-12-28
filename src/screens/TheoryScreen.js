@@ -45,6 +45,45 @@ const metaFor = (kind) => KIND_META[kind] || KIND_META[FRAGMENT_KIND.PHENOMENON]
 
 const BELIEF_TONES = [COLORS.amberLight, COLORS.underViolet, COLORS.underCyan];
 const toneFor = (i) => BELIEF_TONES[i % BELIEF_TONES.length];
+const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+const SUPPORT_STOPWORDS = new Set([
+  'the', 'and', 'for', 'was', 'were', 'are', 'his', 'her', 'its', 'that', 'this',
+  'with', 'from', 'into', 'onto', 'like', 'way', 'not', 'yet', 'has', 'had', 'have',
+  'did', 'can', 'all', 'one', 'two', 'out', 'off', 'you', 'your', 'ray', 'but', 'she',
+  'him', 'who', 'what', 'when', 'where', 'than', 'then', 'them', 'they', 'been', 'will',
+]);
+
+function readSyncCampaignTruths(campaignStartedAt) {
+  const extract = (record) => {
+    if (!record || typeof record !== 'object' || !Array.isArray(record.entries)) return [];
+    const recStart = record.startedAt ?? null;
+    const campStart = campaignStartedAt ?? null;
+    if (campStart != null && recStart != null && String(recStart) !== String(campStart)) return [];
+    return record.entries.filter((e) => e && typeof e === 'object' && String(e.revelation || '').trim());
+  };
+  try {
+    const g = extract(globalThis?.__DEAD_LETTERS_STORY_TRUTHS__);
+    if (g.length > 0) return g;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
+      if (raw) {
+        const s = extract(JSON.parse(raw));
+        if (s.length > 0) return s;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return [];
+}
+
+function contentTokens(normStr) {
+  return new Set(
+    String(normStr || '')
+      .split(' ')
+      .filter((w) => w.length >= 3 && !SUPPORT_STOPWORDS.has(w)),
+  );
+}
 
 const CROSSING_LINES = [
   'The threshold takes what it is owed.',
@@ -214,18 +253,56 @@ export default function TheoryScreen({ navigation, route }) {
     const normTxt = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const e = normTxt(ev);
     if (!e) return false;
-    return map.nodes.some((n) => {
-      if (n.unresolvedReading || n.foilClaimed) return false;
-      const r = normTxt(n.revelation);
+    const ew = contentTokens(e);
+    const campaignStartedAt = storyCampaign?.startedAt ?? progress?.startedAt ?? null;
+    const persistedEntries = readSyncCampaignTruths(campaignStartedAt);
+    const allTruthPool = [
+      ...(Array.isArray(map.nodes) ? map.nodes : [])
+        .filter((n) => n && !n.unresolvedReading && !n.foilClaimed)
+        .map((n) => ({
+          revelation: n.revelation || n.label || '',
+          pairId: n.pairId || '',
+          aLabel: n.aLabel || '',
+          bLabel: n.bLabel || '',
+        })),
+      ...persistedEntries.map((entry) => ({
+        revelation: entry.revelation || '',
+        pairId: entry.pairId || '',
+        aLabel: entry.aLabel || '',
+        bLabel: entry.bLabel || '',
+      })),
+    ];
+
+    return allTruthPool.some((entry) => {
+      const r = normTxt(entry.revelation);
       if (!r) return false;
       if (r.includes(e) || e.includes(r)) return true;
-      const ew = new Set(e.split(' ').filter((w) => w.length >= 5));
-      const rw = new Set(r.split(' ').filter((w) => w.length >= 5));
+      const rw = contentTokens(r);
+      const labelTokens = contentTokens(normTxt(`${entry.aLabel} ${entry.bLabel}`));
+      const combined = new Set([...rw, ...labelTokens]);
+      if (!ew.size || !combined.size) return false;
       let hits = 0;
-      rw.forEach((w) => { if (ew.has(w)) hits += 1; });
-      return hits >= 2;
+      ew.forEach((w) => {
+        if (combined.has(w)) {
+          hits += 1;
+          return;
+        }
+        // Match close morphological stems ("addressed" / "address", "locks" / "lock", "keys" / "key")
+        const stem = w.length >= 4 ? w.replace(/(?:ed|ing|es|s)$/, '') : w;
+        if (stem.length >= 3) {
+          for (const cw of combined) {
+            const cstem = cw.length >= 4 ? cw.replace(/(?:ed|ing|es|s)$/, '') : cw;
+            if (cstem === stem) {
+              hits += 1;
+              return;
+            }
+          }
+        }
+      });
+      const minLen = Math.min(ew.size, rw.size || combined.size);
+      return hits >= 2 || (minLen > 0 && hits / minLen >= 0.5 && hits >= 1);
     });
-  }, [map.nodes]);
+  }, [map.nodes, storyCampaign?.startedAt, progress?.startedAt]);
 
   useEffect(() => {
     if (!caseNumber || !beliefs.length || chapter >= TOTAL_CHAPTERS) return;
@@ -445,6 +522,8 @@ export default function TheoryScreen({ navigation, route }) {
               const active = b.key === beliefKey;
               const tone = toneFor(bi);
               const body = b.focus || b.consequence;
+              const evList = Array.isArray(b.evidence) ? b.evidence.slice(0, 2) : [];
+              const supportedCount = evList.filter((ev) => evidenceSurfaced(ev)).length;
               return (
                 <Reveal key={b.key} index={bi} reducedMotion={reducedMotion} distance={10}>
                   <PressableScale
@@ -452,13 +531,35 @@ export default function TheoryScreen({ navigation, route }) {
                     onPress={() => { if (!sealed) { setBeliefKey(b.key); setGenError(null); } }}
                     disabled={sealed}
                     style={[styles.beliefCard, active && { borderColor: tone, backgroundColor: `${tone}1f` }, sealed && !active && { opacity: 0.4 }]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                     accessibilityLabel={b.title || 'A reading of the hidden world'}
                   >
                     <View style={styles.beliefTop}>
                       <BeliefGlyph tone={tone} on={active} />
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.beliefTitle, active && { color: COLORS.offWhite }]}>{b.title || 'A reading of the hidden world'}</Text>
-                        {!active ? <Text style={styles.beliefHint}>TAP TO WEIGH THIS READING</Text> : null}
+                        <View style={styles.beliefMetaRow}>
+                          {evList.length > 0 ? (
+                            <View
+                              style={[
+                                styles.supportPill,
+                                supportedCount > 0 ? styles.supportPillActive : styles.supportPillDim,
+                              ]}
+                              testID={`theory-support-pill-${b.key}`}
+                            >
+                              <Text
+                                style={[
+                                  styles.supportPillText,
+                                  supportedCount > 0 && styles.supportPillTextActive,
+                                ]}
+                              >
+                                {`◆ ${supportedCount}/${evList.length} SUPPORTED`}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {!active ? <Text style={styles.beliefHint}>TAP TO WEIGH</Text> : null}
+                        </View>
                       </View>
                       <MaterialCommunityIcons
                         name={active ? 'radiobox-marked' : 'radiobox-blank'}
@@ -650,7 +751,13 @@ const styles = StyleSheet.create({
   beliefCardActive: { borderColor: COLORS.underViolet, backgroundColor: 'rgba(167,139,250,0.12)' },
   beliefTop: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   beliefTitle: { fontFamily: FONTS.secondaryBold, fontSize: 18, lineHeight: 21, color: COLORS.textPrimary },
-  beliefHint: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1, color: COLORS.textMuted, textTransform: 'uppercase', marginTop: 4 },
+  beliefMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 },
+  supportPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
+  supportPillActive: { backgroundColor: 'rgba(212, 168, 87, 0.16)', borderColor: 'rgba(212, 168, 87, 0.55)' },
+  supportPillDim: { backgroundColor: 'rgba(167, 139, 250, 0.08)', borderColor: 'rgba(167, 139, 250, 0.28)' },
+  supportPillText: { fontFamily: FONTS.monoBold, fontSize: 9.5, letterSpacing: 0.9, color: COLORS.textMuted },
+  supportPillTextActive: { color: COLORS.amberLight },
+  beliefHint: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1, color: COLORS.textMuted, textTransform: 'uppercase' },
   // RN 0.86 defaults every <Text> to overflow:'hidden' (defaultTextToOverflowHidden),
   // which clips this glow to the text box. RN prepends its default, so this wins.
   beliefMark: { overflow: 'visible', fontSize: 16, marginLeft: 6, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 12 },
