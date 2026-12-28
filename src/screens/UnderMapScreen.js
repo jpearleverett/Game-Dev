@@ -163,11 +163,15 @@ async function readCasePerksAsync(caseNumber, campaignStartedAt) {
   return null;
 }
 
+function normalizeCaseCode(caseNumber) {
+  return String(caseNumber || '').replace(/[\s-]+/g, '').toUpperCase();
+}
+
 function findBranchingChoice(storyCampaign, caseNumber) {
   if (!storyCampaign || !caseNumber) return null;
-  const target = String(caseNumber).toUpperCase();
+  const target = normalizeCaseCode(caseNumber);
   const list = Array.isArray(storyCampaign.branchingChoices) ? storyCampaign.branchingChoices : [];
-  return list.find((bc) => String(bc?.caseNumber || '').toUpperCase() === target) || null;
+  return list.find((bc) => normalizeCaseCode(bc?.caseNumber) === target) || null;
 }
 
 function extractChoiceLetter(rawChoice, prefixDigit) {
@@ -178,14 +182,31 @@ function extractChoiceLetter(rawChoice, prefixDigit) {
   return match?.[1] || (upper.match(/[ABC]/)?.[0] ?? null);
 }
 
+const VALID_STORY_EDGES = new Set([
+  'methodical',
+  'bold',
+  'observant',
+  'barricade_breach',
+  'fortified',
+  'stalled',
+  'scouted',
+]);
+
 function deriveStoryEdge(storyCampaign, caseNumber, casePerks) {
   const entry = findBranchingChoice(storyCampaign, caseNumber);
-  const explicit = String(casePerks?.firstApproach || entry?.firstApproach || '').toLowerCase();
-  if (explicit === 'methodical' || explicit === 'bold' || explicit === 'observant') {
+  const explicit = String(casePerks?.firstApproach || entry?.firstApproach || '').trim().toLowerCase();
+  if (VALID_STORY_EDGES.has(explicit)) {
     return explicit;
   }
   const rawChoice = entry?.firstChoice || entry?.path || '';
   const letter = extractChoiceLetter(rawChoice, '1');
+  const isPartB = normalizeCaseCode(caseNumber).endsWith('B');
+  if (isPartB) {
+    if (letter === 'A') return 'barricade_breach';
+    if (letter === 'B') return 'fortified';
+    if (letter === 'C') return 'stalled';
+    return null;
+  }
   if (letter === 'A') return 'methodical';
   if (letter === 'B') return 'bold';
   if (letter === 'C') return 'observant';
@@ -210,7 +231,7 @@ function deriveStoryPrep(storyCampaign, caseNumber, casePerks) {
 }
 
 function deriveDeductionBonusTool(routeParams, storyCampaign, caseNumber, casePerks) {
-  const upper = String(caseNumber || '').toUpperCase();
+  const upper = normalizeCaseCode(caseNumber);
   const fromRoute = routeParams?.deductionBonusTool;
   const fromCampaign = storyCampaign?.deductionsByCase?.[caseNumber]?.bonusTool
     || storyCampaign?.deductionsByCase?.[upper]?.bonusTool;
@@ -451,7 +472,8 @@ export default function UnderMapScreen({ navigation, route }) {
   const colorBlindMode = Boolean(progress?.settings?.colorBlindMode);
 
   const asPuzzle = Boolean(route?.params?.asPuzzle);
-  const gateCaseNumber = route?.params?.caseNumber || progress?.storyCampaign?.activeCaseNumber || '001A';
+  const rawCaseNumber = route?.params?.caseNumber || progress?.storyCampaign?.activeCaseNumber || '001A';
+  const gateCaseNumber = normalizeCaseCode(rawCaseNumber) || '001A';
   const gateCaseId = route?.params?.caseId || null;
   const currentChapter = (gateCaseNumber ? parseCaseNumber(gateCaseNumber).chapter : null)
     ?? progress?.storyCampaign?.chapter
@@ -719,14 +741,14 @@ export default function UnderMapScreen({ navigation, route }) {
     const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
     const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
 
-    // Delay "Their Ink on Your Map" Field Note by 750ms (150ms reducedMotion) so player sees Crimson spread first
+    // 650ms (180ms reducedMotion) crimson-claim settle beat before "Their Ink on Your Map" Field Note opens
     if (nextRivalCount > prevRivalCount) {
       const note = FIELD_NOTES.incursion;
       if (note && !(progress?.seenLessons || {})[note.key]) {
         if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
         fieldNoteTimerRef.current = setTimeout(() => {
           maybeNote('incursion');
-        }, reducedMotion ? 150 : 750);
+        }, reducedMotion ? 180 : 650);
       }
     }
 
@@ -749,7 +771,24 @@ export default function UnderMapScreen({ navigation, route }) {
       triggerSuccess();
       audio?.playReveal?.();
       setFeedNotice(null);
-      if (newlyContained) {
+      const relaySkippedFreeze = Boolean(
+        next.lastEvent?.relaySkippedFreezeCooldown
+        || next.relaySkippedFreezeCooldown
+        || next.lastLockRelaySkippedFreeze,
+      );
+      if (relaySkippedFreeze) {
+        const rechargedLabel = next.lastEvent?.relayAwarded
+          ? String(next.lastEvent.relayAwarded).toUpperCase()
+          : null;
+        flashFeedNotice({
+          kicker: 'SIGNAL RELAY · COOLDOWN',
+          body: rechargedLabel
+            ? `Relay recharged ${rechargedLabel} (Freeze cools down 1 lock)`
+            : 'Relay skipped Freeze (Freeze cools down 1 lock)',
+          color: COLORS.underCyan,
+          icon: 'lightning-bolt',
+        }, 3600);
+      } else if (newlyContained) {
         flashFeedNotice({
           kicker: '✦ RIVAL CONTAINED',
           body: 'Crimson breach walled off cleanly. Finish the remaining pairs!',
@@ -798,8 +837,8 @@ export default function UnderMapScreen({ navigation, route }) {
         flashFeedNotice({
           kicker: '✦ LANDMARK RESCUED',
           body: glyph
-            ? `✦ LANDMARK RESCUED · Pair ${glyph} is open again!`
-            : formatRivalMessage(ev.message || 'Landmark rescued!'),
+            ? `Pair ${glyph} is open again! Link it before Crimson returns.`
+            : formatRivalMessage(ev.message || 'Pair is open again!'),
           color: COLORS.underViolet,
           icon: 'fire',
         }, 3800);
@@ -845,19 +884,26 @@ export default function UnderMapScreen({ navigation, route }) {
             return nextCount;
           });
         }
-        if ((next.toolsUsed || 0) === 0) {
+        const nextPar = Number(next.parTools ?? (next.size <= 5 ? 1 : next.size === 6 ? 2 : 3));
+        const earnedGold = Boolean(
+          next.goldMastery ?? ((next.undosUsed || 0) === 0 && (next.toolsUsed || 0) <= nextPar),
+        );
+        const earnedPurist = Boolean(
+          next.puristBonus ?? ((next.toolsUsed || 0) === 0 && (next.undosUsed || 0) === 0),
+        );
+        if (earnedGold) {
+          setFlawlessMasteryCount((prevCount) => {
+            const nextCount = prevCount + 1;
+            writeCounterValue(FLAWLESS_MASTERY_STORAGE_KEY, nextCount);
+            return nextCount;
+          });
+        }
+        if (earnedPurist) {
           setPureMasteryCount((prevCount) => {
             const nextCount = prevCount + 1;
             writeCounterValue(PURE_MASTERY_STORAGE_KEY, nextCount);
             return nextCount;
           });
-          if (next.flawlessMastery || (next.undosUsed || 0) === 0) {
-            setFlawlessMasteryCount((prevCount) => {
-              const nextCount = prevCount + 1;
-              writeCounterValue(FLAWLESS_MASTERY_STORAGE_KEY, nextCount);
-              return nextCount;
-            });
-          }
         }
       } else if (nextRivalCount > 0) {
         setFinishBanner({
@@ -1255,14 +1301,40 @@ export default function UnderMapScreen({ navigation, route }) {
     }
     return computeDraftPreviewTelegraph(puzzle);
   }, [puzzle]);
-  const previewThreatGlyph = useMemo(() => {
-    if (!previewTelegraph?.active) return null;
-    if (previewTelegraph.willClaimGlyph) return previewTelegraph.willClaimGlyph;
-    const claimId = previewTelegraph.willClaimPairId;
-    if (!claimId) return null;
-    const pair = puzzle.pairs.find((p) => p.pairId === claimId);
-    return pair?.glyph || null;
+  const previewClaimGlyphs = useMemo(() => {
+    if (!previewTelegraph?.active) return [];
+    if (Array.isArray(previewTelegraph.threatenedPairGlyphs) && previewTelegraph.threatenedPairGlyphs.length > 0) {
+      return [...new Set(previewTelegraph.threatenedPairGlyphs)].sort();
+    }
+    const ids = new Set();
+    if (Array.isArray(previewTelegraph.threatenedPairIds)) {
+      previewTelegraph.threatenedPairIds.forEach((id) => { if (id) ids.add(id); });
+    }
+    if (previewTelegraph.willClaimPairId) ids.add(previewTelegraph.willClaimPairId);
+    const steps = previewTelegraph.allSteps || previewTelegraph.steps || [];
+    steps.forEach((s) => {
+      if (s?.willClaimPairId) ids.add(s.willClaimPairId);
+    });
+    if (ids.size === 0 && previewTelegraph.willClaimGlyph) {
+      return [previewTelegraph.willClaimGlyph];
+    }
+    const glyphs = [];
+    puzzle.pairs.forEach((p) => {
+      if (ids.has(p.pairId) && !glyphs.includes(p.glyph)) {
+        glyphs.push(p.glyph);
+      }
+    });
+    return glyphs.sort();
   }, [previewTelegraph, puzzle.pairs]);
+  const previewThreatWarningText = useMemo(() => {
+    if (previewClaimGlyphs.length === 0) return null;
+    if (previewClaimGlyphs.length === 1) {
+      return `IF LOCKED HERE · Crimson claims Pair ${previewClaimGlyphs[0]}!`;
+    }
+    const head = previewClaimGlyphs.slice(0, -1).map((g) => `Pair ${g}`).join(', ');
+    const tail = `Pair ${previewClaimGlyphs[previewClaimGlyphs.length - 1]}`;
+    return `IF LOCKED HERE · Crimson claims ${head} & ${tail}!`;
+  }, [previewClaimGlyphs]);
   const canContinueNow = asPuzzle && (
     lockedCount >= 2
     || rivalCount > 0
@@ -1270,36 +1342,37 @@ export default function UnderMapScreen({ navigation, route }) {
     || remainingStoryRelations === 0
   );
 
-  // Size board cleanly within 100% viewport height with room for 44px controls, rails & footer
+  // Size board cleanly within 100% viewport height with room for 44px controls, wrapping perk chips & footer
   const boardSize = Math.max(
-    224,
+    220,
     Math.min(
       Math.floor(width - 44),
-      Math.floor(height - 360),
-      Math.floor(height * 0.42),
-      356,
+      Math.floor(height - 372),
+      Math.floor(height * 0.41),
+      352,
     ),
   );
 
   const toolsUsedCount = Number(puzzle.toolsUsed || 0);
   const undosUsedCount = Number(puzzle.undosUsed || 0);
-  const isFlawlessMastery = Boolean(
+  const parTools = Number(puzzle.parTools ?? (puzzle.size <= 5 ? 1 : puzzle.size === 6 ? 2 : 3));
+  const isGoldMastery = Boolean(
     puzzle.status === 'mastery'
-    && (puzzle.flawlessMastery ?? (toolsUsedCount === 0 && undosUsedCount === 0)),
+    && (puzzle.goldMastery ?? (undosUsedCount === 0 && toolsUsedCount <= parTools)),
   );
-  const isCleanNoUndo = Boolean(
+  const isPuristBonus = Boolean(
     puzzle.status === 'mastery'
-    && (puzzle.cleanNoUndoMastery ?? (undosUsedCount === 0 && rivalCount === 0)),
+    && (puzzle.puristBonus ?? (toolsUsedCount === 0 && undosUsedCount === 0)),
   );
-  const isTopGoldMastery = isFlawlessMastery;
+  const noUnlinkedPairsLeft = lockedCount + rivalCount >= totalPairs && rivalCount > 0 && puzzle.status === 'playing';
 
   // Honest Rival live status badge text & tone
   const rivalBadge = useMemo(() => {
     if (puzzle.status === 'mastery') {
-      if (isTopGoldMastery) {
-        return { label: 'CLEAN MASTERY', icon: 'crown-outline', color: COLORS.amberLight, bg: 'rgba(241,197,114,0.14)', border: 'rgba(241,197,114,0.45)' };
+      if (isGoldMastery) {
+        return { label: '★ GOLD MASTERY', icon: 'crown-outline', color: COLORS.amberLight, bg: 'rgba(241,197,114,0.16)', border: 'rgba(241,197,114,0.5)' };
       }
-      return { label: 'TACTICAL CLEAR', icon: 'map-check-outline', color: COLORS.underCyan, bg: 'rgba(103,232,249,0.14)', border: 'rgba(103,232,249,0.45)' };
+      return { label: '✓ CASE SEALED', icon: 'map-check-outline', color: COLORS.underCyan, bg: 'rgba(103,232,249,0.14)', border: 'rgba(103,232,249,0.45)' };
     }
     if (rivalCount > 0 && puzzle.status !== 'playing') {
       return {
@@ -1310,10 +1383,19 @@ export default function UnderMapScreen({ navigation, route }) {
         border: 'rgba(255,77,109,0.52)',
       };
     }
+    if (awaitingRescue || noUnlinkedPairsLeft) {
+      return {
+        label: 'LAST CHANCE · PURGE RESCUE',
+        icon: 'fire',
+        color: '#E9DDFF',
+        bg: 'rgba(167,139,250,0.22)',
+        border: 'rgba(167,139,250,0.58)',
+      };
+    }
     if (puzzle.rivalFrozenTurns > 0) {
       const n = puzzle.rivalFrozenTurns;
       const lockWord = n === 1 ? 'LOCK' : 'LOCKS';
-      if (lockedCount === 0 && puzzle.storyEdge === 'observant') {
+      if (lockedCount === 0 && (puzzle.storyEdge === 'observant' || puzzle.storyEdge === 'stalled')) {
         return { label: `BREACH DELAYED · ${n} ${lockWord}`, icon: 'snowflake', color: COLORS.underCyan, bg: 'rgba(103,232,249,0.16)', border: 'rgba(103,232,249,0.52)' };
       }
       return { label: `RIVAL FROZEN · ${n} ${lockWord}`, icon: 'snowflake', color: COLORS.underCyan, bg: 'rgba(103,232,249,0.14)', border: 'rgba(103,232,249,0.45)' };
@@ -1355,7 +1437,7 @@ export default function UnderMapScreen({ navigation, route }) {
       bg: 'rgba(255,77,109,0.12)',
       border: 'rgba(255,77,109,0.34)',
     };
-  }, [isTopGoldMastery, lockedCount, puzzle.rivalFrozenTurns, puzzle.status, puzzle.storyEdge, puzzle.surgeSteps, puzzle.telegraph, rivalCount]);
+  }, [awaitingRescue, isGoldMastery, lockedCount, noUnlinkedPairsLeft, puzzle.rivalFrozenTurns, puzzle.status, puzzle.storyEdge, puzzle.surgeSteps, puzzle.telegraph, rivalCount]);
 
   const latestTruth = revealedTruths[0] || null;
   const activeToolMeta = puzzle.activeTool ? TOOL_META[puzzle.activeTool] : null;
@@ -1369,24 +1451,28 @@ export default function UnderMapScreen({ navigation, route }) {
   const resolvedDailyBankedLabel = bankedToolLabel
     || puzzle.bankedToolLabel
     || getBankedToolForDailyBonus(dailyBonus).label;
-  const masteryMedalLabel = isFlawlessMastery
-    ? '✦ FLAWLESS CARTOGRAPHY · 0 TOOLS · 0 UNDOS'
-    : toolsUsedCount === 0
-      ? `✦ PURE CARTOGRAPHY · 0 TOOLS · ${undosUsedCount} ${undosUsedCount === 1 ? 'UNDO' : 'UNDOS'}`
-      : `✦ TACTICAL CLEAR · ${toolsUsedCount} ${toolsUsedCount === 1 ? 'TOOL' : 'TOOLS'} · ${undosUsedCount} ${undosUsedCount === 1 ? 'UNDO' : 'UNDOS'}`;
-  const activeStoryEdgeLabel = useMemo(() => {
-    const parts = [];
-    if (puzzle.storyEdgeLabel) parts.push(puzzle.storyEdgeLabel);
+  const masteryMedalLabel = isGoldMastery
+    ? `${toolsUsedCount}/${parTools} PAR TOOLS · 0 UNDOS`
+    : `${toolsUsedCount} ${toolsUsedCount === 1 ? 'TOOL' : 'TOOLS'} · ${undosUsedCount} ${undosUsedCount === 1 ? 'UNDO' : 'UNDOS'} · PAR ${parTools}`;
+  const storyPerkChips = useMemo(() => {
+    const chips = [];
+    if (puzzle.storyEdgeLabel) {
+      chips.push({ id: 'edge', icon: 'compass-rose', text: String(puzzle.storyEdgeLabel) });
+    }
     if (puzzle.storyPrepLabel) {
-      const compactPrep = parts.length > 0
+      const compactPrep = chips.length > 0
         ? String(puzzle.storyPrepLabel).replace(/^PREP\s*·\s*/i, '')
-        : puzzle.storyPrepLabel;
-      parts.push(compactPrep);
+        : String(puzzle.storyPrepLabel);
+      chips.push({ id: 'prep', icon: 'toolbox-outline', text: compactPrep });
     }
     if (puzzle.deductionBonusTool) {
-      parts.push(`✦ DEDUCTION +1 ${String(puzzle.deductionBonusTool).toUpperCase()}`);
+      chips.push({
+        id: 'deduction',
+        icon: 'star-four-points-outline',
+        text: `DEDUCTION +1 ${String(puzzle.deductionBonusTool).toUpperCase()}`,
+      });
     }
-    return parts.length > 0 ? parts.join(' · ') : null;
+    return chips;
   }, [puzzle.deductionBonusTool, puzzle.storyEdgeLabel, puzzle.storyPrepLabel]);
   const dailyModifierRibbon = !asPuzzle && puzzle.mode === 'daily' && puzzle.dailyModifierLabel
     ? `TODAY'S DRIFT · ${puzzle.dailyModifierLabel}`
@@ -1496,22 +1582,13 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         </View>
 
-        {/* Compact Mode Badge + Story Perk Ribbon OR Desk 6x6 STD / 7x7 HARD Toggle */}
+        {/* Compact Mode Badge + Desk 6x6 STD / 7x7 HARD Toggle */}
         <View style={styles.modeRow}>
           <View style={styles.modeChip}>
             <Text style={styles.modeChipText}>
               {asPuzzle ? `${(gateCaseNumber || '001A').slice(0, 3)}·${beatLetter}` : puzzle.actLabel}
             </Text>
           </View>
-
-          {asPuzzle && activeStoryEdgeLabel ? (
-            <View testID="story-edge-ribbon" style={styles.storyEdgePill}>
-              <MaterialCommunityIcons name="compass-rose" size={11} color={COLORS.amberLight} />
-              <Text style={styles.storyEdgeText} numberOfLines={1}>
-                {activeStoryEdgeLabel}
-              </Text>
-            </View>
-          ) : null}
 
           {!asPuzzle ? (
             <View style={styles.diffToggleWrap}>
@@ -1564,13 +1641,23 @@ export default function UnderMapScreen({ navigation, route }) {
           ) : null}
         </View>
 
+        {/* Wrapping Story Route & Prep Perk Chips (zero truncation at 412px) */}
+        {asPuzzle && storyPerkChips.length > 0 ? (
+          <View testID="story-edge-ribbon" style={styles.storyPerkWrap}>
+            {storyPerkChips.map((chip) => (
+              <View key={chip.id} style={styles.storyPerkChip}>
+                <MaterialCommunityIcons name={chip.icon} size={11} color={COLORS.amberLight} />
+                <Text style={styles.storyEdgeText}>{chip.text}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         {/* Rotating Daily Drift Modifier Ribbon */}
         {dailyModifierRibbon ? (
           <View testID="daily-modifier-ribbon" style={styles.dailyModifierRibbon}>
             <MaterialCommunityIcons name="weather-fog" size={12} color={COLORS.amberLight} />
-            <Text style={styles.storyEdgeText} numberOfLines={1}>
-              {dailyModifierRibbon}
-            </Text>
+            <Text style={styles.storyEdgeText}>{dailyModifierRibbon}</Text>
           </View>
         ) : null}
 
@@ -1775,7 +1862,7 @@ export default function UnderMapScreen({ navigation, route }) {
               </Pressable>
             </View>
           </View>
-        ) : previewTelegraph?.active && previewThreatGlyph ? (
+        ) : previewTelegraph?.active && previewThreatWarningText ? (
           <View
             testID="undermap-preview-warning"
             style={[styles.feedStrip, styles.previewWarningCard]}
@@ -1785,7 +1872,7 @@ export default function UnderMapScreen({ navigation, route }) {
               <Text style={[styles.feedKicker, { color: '#FBBF24' }]}>LIVE THREAT PREVIEW</Text>
             </View>
             <Text style={[styles.feedBody, { color: '#FEF3C7' }]}>
-              {`⚠ IF LOCKED HERE · Crimson pivots to claim Pair ${previewThreatGlyph}!`}
+              {previewThreatWarningText}
             </Text>
           </View>
         ) : isDeadlocked ? (
@@ -1934,10 +2021,14 @@ export default function UnderMapScreen({ navigation, route }) {
             <Text style={styles.modalKicker}>MARDEN LEY-LINE BRIEFING</Text>
             <Text style={styles.primerTitle}>Map the Hidden Streets</Text>
 
-            {asPuzzle && activeStoryEdgeLabel ? (
-              <View style={styles.primerEdgePill}>
-                <MaterialCommunityIcons name="compass-rose" size={13} color={COLORS.amberLight} />
-                <Text style={styles.primerEdgeText}>{activeStoryEdgeLabel}</Text>
+            {asPuzzle && storyPerkChips.length > 0 ? (
+              <View style={styles.storyPerkWrap}>
+                {storyPerkChips.map((chip) => (
+                  <View key={`primer-${chip.id}`} style={styles.primerEdgePill}>
+                    <MaterialCommunityIcons name={chip.icon} size={12} color={COLORS.amberLight} />
+                    <Text style={styles.primerEdgeText}>{chip.text}</Text>
+                  </View>
+                ))}
               </View>
             ) : null}
 
@@ -2026,13 +2117,23 @@ export default function UnderMapScreen({ navigation, route }) {
                 </View>
               </View>
 
+              <View testID="legend-red-outline-row" style={styles.legendRow}>
+                <View style={[styles.legendIconBox, { borderColor: '#FF4D6D', borderWidth: 2, backgroundColor: 'rgba(255,77,109,0.2)' }]}>
+                  <MaterialCommunityIcons name="target" size={14} color="#FF6B85" />
+                </View>
+                <View style={styles.legendRowText}>
+                  <Text style={styles.legendItemTitle}>Red Square Outline</Text>
+                  <Text style={styles.legendItemDesc}>Claimed on next lock if unblocked!</Text>
+                </View>
+              </View>
+
               <View testID="legend-danger-halo-row" style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(245,158,11,0.8)', borderStyle: 'dashed', backgroundColor: 'rgba(245,158,11,0.14)' }]}>
                   <MaterialCommunityIcons name="alert-outline" size={14} color="#F59E0B" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Dashed Amber Ring</Text>
-                  <Text style={styles.legendItemDesc}>Landmark within 2 steps of Crimson. Wall it off or freeze before the next lock!</Text>
+                  <Text style={styles.legendItemDesc}>Within 2 steps of Crimson. Defend soon!</Text>
                 </View>
               </View>
 
@@ -2052,7 +2153,9 @@ export default function UnderMapScreen({ navigation, route }) {
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
-                  <Text style={styles.legendItemDesc}>Route any line through to recharge your lowest or empty Clue Tool.</Text>
+                  <Text style={styles.legendItemDesc}>
+                    Route through a Relay to recharge your lowest tool (Freeze cools down 1 lock and won't self-refund on the same turn).
+                  </Text>
                 </View>
               </View>
 
@@ -2147,37 +2250,35 @@ export default function UnderMapScreen({ navigation, route }) {
               <View
                 style={[
                   styles.rankBadge,
-                  isTopGoldMastery
+                  isGoldMastery
                     ? styles.rankBadgeMastery
-                    : puzzle.status === 'scarred'
+                    : rivalCount > 0
                       ? styles.rankBadgeScarred
                       : styles.rankBadgeComplete,
                 ]}
               >
                 <MaterialCommunityIcons
-                  name={isTopGoldMastery ? 'crown-outline' : puzzle.status === 'scarred' ? 'alert-outline' : 'map-check-outline'}
+                  name={isGoldMastery ? 'crown-outline' : rivalCount > 0 ? 'alert-outline' : 'map-check-outline'}
                   size={16}
-                  color={isTopGoldMastery ? COLORS.amberLight : puzzle.status === 'scarred' ? '#FF6B85' : COLORS.underCyan}
+                  color={isGoldMastery ? COLORS.amberLight : rivalCount > 0 ? '#FF6B85' : COLORS.underCyan}
                 />
                 <Text
                   style={[
                     styles.rankBadgeText,
                     {
-                      color: isTopGoldMastery
+                      color: isGoldMastery
                         ? COLORS.amberLight
-                        : puzzle.status === 'scarred'
+                        : rivalCount > 0
                           ? '#FF6B85'
                           : COLORS.underCyan,
                     },
                   ]}
                 >
-                  {isTopGoldMastery
-                    ? 'CLEAN MASTERY'
+                  {isGoldMastery
+                    ? '★ GOLD MASTERY'
                     : puzzle.status === 'mastery'
-                      ? 'TACTICAL CLEAR'
-                      : puzzle.status === 'scarred'
-                        ? 'RIVAL INCURSION'
-                        : 'TRUTHS SURFACED'}
+                      ? '✓ CASE SEALED'
+                      : 'SCARRED CLEAR'}
                 </Text>
               </View>
               <Pressable
@@ -2213,21 +2314,30 @@ export default function UnderMapScreen({ navigation, route }) {
                 testID="mastery-medal-pill"
                 style={[
                   styles.dailyBonusPill,
-                  isFlawlessMastery && styles.flawlessMedalPill,
+                  isGoldMastery && styles.flawlessMedalPill,
                 ]}
               >
                 <MaterialCommunityIcons
-                  name={isFlawlessMastery ? 'crown-outline' : 'star-four-points-outline'}
+                  name={isGoldMastery ? 'crown-outline' : 'map-check-outline'}
                   size={14}
-                  color={isFlawlessMastery ? COLORS.amberLight : COLORS.underCyan}
+                  color={isGoldMastery ? COLORS.amberLight : COLORS.underCyan}
                 />
                 <Text
                   style={[
                     styles.dailyBonusText,
-                    { color: isFlawlessMastery ? COLORS.amberLight : COLORS.underCyan },
+                    { color: isGoldMastery ? COLORS.amberLight : COLORS.underCyan },
                   ]}
                 >
                   {masteryMedalLabel}
+                </Text>
+              </View>
+            ) : null}
+
+            {isPuristBonus ? (
+              <View testID="purist-bonus-pill" style={styles.puristBonusPill}>
+                <MaterialCommunityIcons name="star-four-points-outline" size={14} color={COLORS.underCyan} />
+                <Text style={[styles.dailyBonusText, { color: COLORS.underCyan }]}>
+                  NO-TOOL PURIST · 0 CLUE TOOLS USED
                 </Text>
               </View>
             ) : null}
@@ -2464,24 +2574,28 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     color: COLORS.underCyan,
   },
-  storyEdgePill: {
+  storyPerkWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  storyPerkChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingVertical: 3,
+    borderRadius: 7,
     borderWidth: 1,
-    borderColor: 'rgba(212,168,87,0.45)',
-    backgroundColor: 'rgba(212,168,87,0.12)',
-    flexShrink: 1,
+    borderColor: 'rgba(212,168,87,0.48)',
+    backgroundColor: 'rgba(212,168,87,0.14)',
   },
   storyEdgeText: {
     fontFamily: FONTS.monoBold,
     fontSize: 8.5,
     letterSpacing: 0.7,
     color: COLORS.amberLight,
-    flexShrink: 1,
   },
   dailyModifierRibbon: {
     flexDirection: 'row',
@@ -2498,20 +2612,23 @@ const styles = StyleSheet.create({
   diffToggleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 8,
+    minHeight: 48,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(167,139,250,0.28)',
+    borderColor: 'rgba(167,139,250,0.32)',
     backgroundColor: 'rgba(12,14,26,0.9)',
     padding: 2,
-    gap: 2,
+    gap: 3,
   },
   diffPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
   diffPillBtnActive: {
     backgroundColor: 'rgba(103,232,249,0.2)',
@@ -3226,6 +3343,17 @@ const styles = StyleSheet.create({
   flawlessMedalPill: {
     borderColor: 'rgba(241,197,114,0.72)',
     backgroundColor: 'rgba(212,168,87,0.2)',
+  },
+  puristBonusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(103,232,249,0.52)',
+    backgroundColor: 'rgba(103,232,249,0.14)',
   },
   primerEdgePill: {
     flexDirection: 'row',

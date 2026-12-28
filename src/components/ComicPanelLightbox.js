@@ -239,11 +239,12 @@ export default function ComicPanelLightbox({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(7, 5, 4, 0.96)',
+    backgroundColor: '#0A0B10',
     overflow: 'hidden',
   },
   safeContainer: {
     flex: 1,
+    backgroundColor: '#0A0B10',
     justifyContent: 'space-between',
   },
   topBar: {
@@ -252,6 +253,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     paddingBottom: 12,
+    backgroundColor: '#0A0B10',
+    zIndex: 5,
   },
   metaWrap: {
     flex: 1,

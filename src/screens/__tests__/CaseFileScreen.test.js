@@ -544,7 +544,7 @@ describe('CaseFileScreen', () => {
     // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper, ZERO Under-Map jargon
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('Tap colored phrases in the story to pin clues.');
+    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools for Marden\'s street grid.');
     expect(getAllText(tree).join(' ')).not.toContain('Under-Map tools');
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
 
@@ -598,7 +598,12 @@ describe('CaseFileScreen', () => {
       evidenceCard: 'Margot Perrin',
       phrase: 'Margot Perrin',
     });
-    expect(overflowFb).toEqual({ overflowTool: 'bridge', toolMaxed: false, capForTool: 1 });
+    expect(overflowFb).toEqual({
+      overflowTool: 'bridge',
+      toolMaxed: false,
+      allClueToolsFull: false,
+      capForTool: 1,
+    });
 
     // Completing SealMicroMap clears first-pin caption and reveals Scene 1 teaser
     act(() => {
@@ -671,7 +676,7 @@ describe('CaseFileScreen', () => {
     act(() => secondMount.tree.unmount());
   });
 
-  test('live-refreshes Part C FOLLOWS FROM WHAT YOU MAPPED from newest Part B truths instead of stale prefetched Part A echoes', () => {
+  test('live-refreshes Part C mapped truths inside collapsed Case Recap strip and hides Under-Map tool bar on Theory Board chapters', () => {
     const stalePartATruth = 'Old Part A truth from the initial envelope.';
     const freshPartBTruth = 'Fresh Part B truth from the Civic Archive ledger gap.';
     const { tree } = mountCaseFile({
@@ -703,10 +708,22 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    const texts = getAllText(tree).join(' ');
-    expect(texts).toContain(freshPartBTruth);
+    // Under-Map tool strip is hidden cleanly on Part C Theory Board chapters
+    expect(tree.root.findAllByProps({ testID: 'undermap-ready-strip' })).toHaveLength(0);
+
+    // Consolidated Case Recap starts collapsed so opening art & prose sit immediately above the fold
+    const toggle = tree.root.findByProps({ testID: 'case-recap-collapsible' });
+    expect(tree.root.findAllByProps({ testID: 'case-recap-expanded-body' })).toHaveLength(0);
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
+    expect(reader.props.hideHistoryStrip).toBe(true);
     expect(reader.props.mappedEchoTruths[0].nodeRef).toBe(freshPartBTruth);
+
+    // Tapping expands and displays newest Part B mapped truth instead of stale Part A echo
+    act(() => {
+      toggle.props.onPress();
+    });
+    expect(tree.root.findByProps({ testID: 'case-recap-expanded-body' })).toBeTruthy();
+    expect(getAllText(tree).join(' ')).toContain(freshPartBTruth);
     act(() => tree.unmount());
   });
 
@@ -797,7 +814,7 @@ describe('CaseFileScreen', () => {
     act(() => tree.unmount());
   });
 
-  test('docks flush bottom ObservationToast with primary, OVERFLOW -> +1 TOOL, MAXED (1/1), and Detective Note badges, and auto-dismisses on >40px scroll or outside tap', () => {
+  test('docks flush bottom ObservationToast with primary, PURGE FULL · +1 CLEAR, ALL 4 TOOLS READY, Title Case titles, and Detective Note badges', () => {
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
     const { tree } = mountCaseFile();
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
@@ -823,11 +840,11 @@ describe('CaseFileScreen', () => {
       expect(getAllText(tree)).toContain(expectedBadge);
     }
 
-    // Overflow pill displays plain-English PURGE FULL · +1 CLEAR with zero clipping at 412px
+    // Overflow pill displays plain-English PURGE FULL · +1 CLEAR and normalizes all-lowercase titles
     act(() => {
       reader.props.onObservationChange({
         phrase: 'overflow-phrase',
-        evidenceCard: 'Second Phenomenon Clue',
+        evidenceCard: 'dead gray smear',
         note: 'Overflows into an uncharged tool.',
         kind: 'phenomenon',
         isFragment: true,
@@ -835,6 +852,7 @@ describe('CaseFileScreen', () => {
       });
     });
     expect(getAllText(tree)).toContain('PURGE FULL · +1 CLEAR');
+    expect(getAllText(tree)).toContain('Dead Gray Smear');
 
     // Got it dismiss button enforces >= 44px touch height
     const closeBtn = findButton(tree, 'Close clue note');
@@ -845,7 +863,7 @@ describe('CaseFileScreen', () => {
     );
     expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // Maxed pill displays exact dynamic cap: PLACE · CLEAR MAXED (1/1)
+    // When all 4 base clue tools are already full, displays friendly CLUE PINNED · ALL 4 TOOLS READY
     act(() => {
       reader.props.onObservationChange({
         phrase: 'maxed-phrase',
@@ -854,10 +872,11 @@ describe('CaseFileScreen', () => {
         kind: 'place',
         isFragment: true,
         toolMaxed: true,
+        allClueToolsFull: true,
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('PLACE · CLEAR MAXED (1/1)');
+    expect(getAllText(tree)).toContain('CLUE PINNED · ALL 4 TOOLS READY');
 
     // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
@@ -980,7 +999,54 @@ describe('CaseFileScreen', () => {
     act(() => withPrior.tree.unmount());
   });
 
-  test('renders 1-tap DETECTIVE DEDUCTION card after Choice 2, awards +1 specialty tool, and persists deductionBonusTool', () => {
+  test('renders branch-aware 1-tap DETECTIVE DEDUCTION (deductionSealed on 1C never mentions November 28th), awards +1 specialty tool, and persists deductionBonusTool', () => {
+    const deductionOpened = {
+      prompt: 'Three clues sit on Ray blotter including November 28th.',
+      bonusTool: 'bridge',
+      options: [
+        { id: 'right', label: 'Cold wax and November 28th timestamp', correct: true, reaction: 'Sharp call.' },
+        { id: 'wrong', label: 'Forger copied old affidavits', correct: false, reaction: 'Close.' },
+      ],
+    };
+    const deductionSealed = {
+      prompt: 'Ray kept the seal intact: which reading explains the frost-pressed border?',
+      bonusTool: 'bridge',
+      options: [
+        { id: 'sealed_right', label: 'Crossed over from a second Marden below this one', correct: true, reaction: 'Sharp call.' },
+        { id: 'sealed_wrong', label: 'Private collector commissioned rag stationery', correct: false, reaction: 'Not quite.' },
+      ],
+    };
+
+    // 1C sealed branch selects deductionSealed and NEVER mentions November 28th!
+    const sealed = mountCaseFile({
+      activeCase: makeCase({
+        caseNumber: '001A',
+        storyMeta: {
+          caseNumber: '001A',
+          chapter: 1,
+          subchapter: 1,
+          branchingNarrative: SAMPLE_BRANCHING,
+          fragments: [],
+          relations: [],
+          deductionOpened,
+          deductionSealed,
+        },
+      }),
+      storyCampaign: makeStoryCampaign({
+        startedAt: '2026-12-27T17:55:00.000Z',
+      }),
+    });
+    const sealedReader = sealed.tree.root.findByProps({ testID: 'branching-reader' });
+    act(() => {
+      sealedReader.props.onFirstChoice('1C', 'observant');
+      sealedReader.props.onComplete({ firstChoice: '1C', secondChoice: '1C-2C', path: '1C-2C', evidence: [] });
+    });
+    const sealedText = getAllText(sealed.tree).join(' ');
+    expect(sealedText).toContain('frost-pressed border');
+    expect(sealedText).not.toContain('November 28th');
+    act(() => sealed.tree.unmount());
+
+    // 1A opened branch selects deductionOpened, awards +1 BRIDGE, and persists deductionBonusTool
     const { tree } = mountCaseFile({
       activeCase: makeCase({
         caseNumber: '001A',
@@ -991,18 +1057,12 @@ describe('CaseFileScreen', () => {
           branchingNarrative: SAMPLE_BRANCHING,
           fragments: [],
           relations: [],
-          deduction: {
-            prompt: 'Which detail proves this envelope was never ordinary mail?',
-            bonusTool: 'bridge',
-            options: [
-              { id: 'right', label: 'Cold wax and future timestamp', correct: true, reaction: 'Sharp call.' },
-              { id: 'wrong', label: 'Benny played a prank', correct: false, reaction: 'Not quite.' },
-            ],
-          },
+          deductionOpened,
+          deductionSealed,
         },
       }),
       storyCampaign: makeStoryCampaign({
-        startedAt: '2026-12-27T16:55:00.000Z',
+        startedAt: '2026-12-27T17:56:00.000Z',
       }),
     });
 
@@ -1014,10 +1074,8 @@ describe('CaseFileScreen', () => {
       reader.props.onComplete({ firstChoice: '1A', secondChoice: '1A-2A', path: '1A-2A', evidence: [] });
     });
 
-    // Visible right above Descend CTA after Choice 2
     expect(tree.root.findByProps({ testID: 'deduce-the-lead-card' })).toBeTruthy();
 
-    // Selecting correct option celebrates +1 BRIDGE EARNED and immediately updates CaseFile tool strip + shared perks store
     act(() => {
       tree.root.findByProps({ testID: 'deduce-option-right' }).props.onPress();
     });
@@ -1153,12 +1211,12 @@ describe('CaseFileScreen', () => {
     jest.useRealTimers();
   });
 
-  test('AchievementToast renders as sleek 36px top-edge ribbon (top<=40, maxWidth<=232, pointerEvents="none", zero button role)', () => {
+  test('AchievementToast renders as 100% opaque full-width top slide-in banner (top=0, left=0, right=0, #121521, pointerEvents="none", zero button role)', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
         <AchievementToast
-          toast={{ achievement: { id: 'first_clue', title: 'First Thread' }, count: 1 }}
+          toast={{ achievement: { id: 'first_clue', title: 'The Map Takes Shape' }, count: 1 }}
           onDismiss={jest.fn()}
           reducedMotion
         />,
@@ -1168,17 +1226,17 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
+    expect(wrapStyle.top).toBe(0);
+    expect(wrapStyle.left).toBe(0);
+    expect(wrapStyle.right).toBe(0);
     expect(wrapStyle.bottom).toBeUndefined();
-    // Mocked safe area top inset is 24 -> top = 28 (cleanly inside top bar gap, never overlapping chapter titles or prose!)
-    expect(wrapStyle.top).toBeGreaterThanOrEqual(6);
-    expect(wrapStyle.top).toBeLessThanOrEqual(40);
+    expect(wrapStyle.backgroundColor).toBe('#121521');
+    expect(wrapStyle.borderBottomColor).toBe('#D4A853');
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(9000);
     expect(wrapStyle.elevation).toBeGreaterThanOrEqual(50);
-
-    const cardNode = rootJson.children[0];
-    const cardStyle = StyleSheet.flatten(cardNode.props.style);
-    expect(cardStyle.height).toBe(36);
-    expect(cardStyle.maxWidth).toBeLessThanOrEqual(232);
+    const toastTexts = getAllText(toastTree).join(' ');
+    expect(toastTexts).toContain('ACHIEVEMENT UNLOCKED ·');
+    expect(toastTexts).toContain('The Map Takes Shape');
 
     // Must not inject a role="button" that shifts DOM button indices when auto-dismissing
     expect(

@@ -357,7 +357,7 @@ describe('fragment labels stay short enough to be an identity', () => {
     const out = validationMethods._normalizeFragments([
       { label: 'the long slow tolling of a bell somewhere under the street', kind: 'phenomenon', phrase: 'the long slow tolling' },
     ]);
-    expect(out[0].label).toBe('long slow tolling of');
+    expect(out[0].label).toBe('Long Slow Tolling of');
   });
 
   test('an explicit evidenceCard always wins over the condensed phrase', () => {

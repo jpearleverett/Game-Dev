@@ -303,6 +303,9 @@ export default function UnderMapBoard({
     const set = new Set();
     if (effectiveTelegraph?.threatenedPairId) set.add(effectiveTelegraph.threatenedPairId);
     if (effectiveTelegraph?.threatensPairId) set.add(effectiveTelegraph.threatensPairId);
+    (effectiveTelegraph?.threatenedPairIds || []).forEach((pid) => {
+      if (pid) set.add(pid);
+    });
     (effectiveTelegraph?.breachTelegraphs || []).forEach((bt) => {
       if (bt && !bt.stunned && bt.targetPairId) set.add(bt.targetPairId);
     });
@@ -672,12 +675,13 @@ export default function UnderMapBoard({
                 );
               })() : null}
 
-              {/* Subtle bridge arch indicators over crossing lines */}
+              {/* Subtle bridge arch indicators inset cleanly inside cell padding */}
               {Object.keys(bridges).map((bk) => {
                 const [br, bc] = bk.split(',').map(Number);
-                const x = bc * cellSize + 5;
-                const y = br * cellSize + 5;
-                const box = cellSize - 10;
+                const inset = 8;
+                const x = bc * cellSize + inset;
+                const y = br * cellSize + inset;
+                const box = Math.max(12, cellSize - inset * 2);
                 return (
                   <Rect
                     key={`br-${bk}`}
@@ -685,7 +689,7 @@ export default function UnderMapBoard({
                     y={y}
                     width={box}
                     height={box}
-                    rx={7}
+                    rx={6}
                     fill="none"
                     stroke="#F1C572"
                     strokeWidth="1.5"
@@ -1022,7 +1026,7 @@ const styles = StyleSheet.create({
   },
   bridgeBadge: {
     ...StyleSheet.absoluteFill,
-    margin: 5,
+    margin: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },

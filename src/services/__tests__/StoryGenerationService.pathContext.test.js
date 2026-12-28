@@ -351,6 +351,22 @@ describe('StoryGenerationService path-scoped context', () => {
     const sanitized = sanitizeGeneratedEntry(spoiledEntry, { underMap });
     expect(sanitized.previously).not.toMatch(/1953 survey sheet/i);
     expect(sanitized.branchingNarrative.opening.visualBeat.locationKey).toBe('fulton_exchange');
+
+    // Contradicting a confirmed mapped truth ("razor-cut" vs "never torn out") is replaced cleanly
+    const razorMap = {
+      fragments: [{ id: 'f_b1', label: 'Sheet Nineteen', caseNumber: '001B' }],
+      connections: [],
+      nodes: [{ id: 'node_b', revelation: 'Sheet Nineteen was razor-cut from the 1953 ledger.' }],
+    };
+    const contradictoryEntry = {
+      caseNumber: '001C',
+      title: 'The Threshold',
+      previously: 'Sheet Nineteen was never torn out of the city binder.',
+      fragments: [],
+    };
+    const fixedRecap = sanitizePreviouslyRecap(contradictoryEntry, { underMap: razorMap });
+    expect(fixedRecap).not.toMatch(/never torn out/i);
+    expect(fixedRecap).toContain('Sheet Nineteen was razor-cut from the 1953 ledger.');
   });
 });
 

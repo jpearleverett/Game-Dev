@@ -295,16 +295,16 @@ describe('BranchingNarrativeReader', () => {
     unmountClean(tree);
   });
 
-  test('renders inline 3x3 SealMicroMap with honest red-creep containment after Choice 1 in Case 001A, zero premature jargon, and distinct Choice 1 vs Choice 2 badges', () => {
+  test('renders inline 3x3 SealMicroMap with honest red-creep containment after Choice 1 in Case 001A, plain-English Part A badges, and distinct Choice 2 prep badges', () => {
     const onSealMicroMapComplete = jest.fn();
     const onFirstChoice = jest.fn();
     const tree = mount({ caseNumber: '001A', onSealMicroMapComplete, onFirstChoice });
 
-    // Choice 1 renders District Edge badges
+    // Choice 1 renders plain-English Issue 01 Part A District Edge badges
     const preTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
-    expect(preTexts).toContain('METHODICAL · +1 RELAY');
-    expect(preTexts).toContain('BOLD · +1 CLEAR');
-    expect(preTexts).toContain('OBSERVANT · BREACH DELAYED');
+    expect(preTexts).toContain('METHODICAL · +1 Relay (recharges a tool)');
+    expect(preTexts).toContain('BOLD · +1 Clear (breaks walls)');
+    expect(preTexts).toContain('OBSERVANT · Delays red spread 1 move');
 
     // Not rendered before Choice 1
     expect(tree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
@@ -356,6 +356,43 @@ describe('BranchingNarrativeReader', () => {
     expect(allTexts.some((t) => t.includes('CREEP BLOCKED · INK SEALED'))).toBe(true);
     expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
     unmountClean(tree);
+  });
+
+  test('renders distinct Part B Choice 1 badges (BREACH CUT, FORTIFIED, STALLED) and preserves trailing periods after inline clue pills', () => {
+    const { parseTextWithDetails } = require('../BranchingNarrativeReader');
+
+    // 1. Trailing periods right after a clue phrase MUST stay outside the highlight span, never dropped
+    const segs1 = parseTextWithDetails(
+      'Ray listened to the hidden layer of the building. Lying flat in the dark, he waited.',
+      [{ phrase: 'the hidden layer of the building.', __fragment: true }],
+    );
+    expect(segs1[1]).toMatchObject({ type: 'tappable', content: 'the hidden layer of the building' });
+    expect(segs1[2]).toEqual({ type: 'text', content: '. Lying flat in the dark, he waited.' });
+
+    // 2. Dropped period between a clue pill and an unambiguous sentence starter is restored cleanly
+    const segs2 = parseTextWithDetails(
+      'Ray traced the frost-pressed edge Behind Tully\'s bar, rain hammered the alley.',
+      [{ phrase: 'the frost-pressed edge', __fragment: true }],
+    );
+    expect(segs2[1]).toMatchObject({ type: 'tappable', content: 'the frost-pressed edge' });
+    expect(segs2[2].content.startsWith('. Behind')).toBe(true);
+
+    // 3. Part B Choice 1 displays fresh tactical badges distinct from Part A
+    const onFirstChoice = jest.fn();
+    const partBTree = mount({ caseNumber: '001B', onFirstChoice });
+    const textsB = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+    expect(textsB).toContain('BREACH CUT · -2 Walls & +1 Clear');
+    expect(textsB).toContain('FORTIFIED · +1 Bridge & +1 Purge');
+    expect(textsB).toContain('STALLED · Delays Breach 1 Lock');
+
+    const firstBtn = partBTree.root.findAll(
+      (n) => typeof n.props?.onPress === 'function' && String(n.props?.accessibilityLabel || '').includes('Follow it down'),
+    )[0];
+    act(() => {
+      firstBtn.props.onPress();
+    });
+    expect(onFirstChoice).toHaveBeenCalledWith('1A', 'barricade_breach');
+    unmountClean(partBTree);
   });
 
   test('hydrates Choice 1 alone from initialChoice without requiring secondChoice and surfaces CLUE INSIGHT once >=2 clues are pinned', () => {

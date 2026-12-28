@@ -90,7 +90,10 @@ export default function CodexScreen({ navigation }) {
   const v = VARIANT[variant] || VARIANT.unproven;
 
   const theories = useMemo(() => [...map.theories].sort((a, b) => (b.chapter || 0) - (a.chapter || 0)), [map.theories]);
-  const nodes = useMemo(() => map.nodes.filter((n) => n && n.revelation && !n.unresolvedReading && !n.foilClaimed), [map.nodes]);
+  const nodes = useMemo(
+    () => map.nodes.filter((n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed),
+    [map.nodes],
+  );
   const currentChapter = Math.max(1, Number(progress?.storyCampaign?.chapter) || 1);
   const campaignDone = Boolean(progress?.storyCampaign?.completed);
   const totalIssues = 12;
@@ -123,6 +126,7 @@ export default function CodexScreen({ navigation }) {
 
   const empty = map.fragments.length === 0 && theories.length === 0;
   const daysMapped = Math.max(dailyStreak(map), map.bestDailyStreak || 0);
+  const streakVal = bestFlawlessStreak(map);
 
   return (
     <ScreenSurface variant="default" glow="violet" frameless contentStyle={styles.surface}>
@@ -164,154 +168,49 @@ export default function CodexScreen({ navigation }) {
           </Text>
         ) : null}
 
-        {/* Worldview / ending steer */}
-        <View style={[styles.worldview, { borderColor: v.color + '66' }]}>
-          <Text style={styles.worldviewKicker}>WHERE YOUR BELIEFS STEER</Text>
-          <Text style={[styles.worldviewLabel, { color: v.color }]}>{v.label}</Text>
-          {theories.length === 0 ? (
-            <Text style={styles.worldviewStarterHint} testID="codex-belief-starter-hint">
-              Sealed in Part C: finish Parts A & B, then commit what you believe at the chapter climax.
-            </Text>
-          ) : null}
-          {cl.resolved > 0 ? (
-            <Text style={styles.worldviewClarity}>You read the hidden world true {cl.correct} of {cl.resolved} times · {Math.round(cl.ratio * 100)}% clarity</Text>
-          ) : null}
-          <Text style={styles.worldviewLine}>{v.line}</Text>
+        {/* Clean 3-metric overview strip (zero buzzword clutter) + Daily Threads bar */}
+        <View style={styles.statStrip}>
+          {[
+            [nodes.length, 'TRUTHS', 'Campaign truths'],
+            [map.fragments.length, 'CLUES', 'Pinned anomalies'],
+            [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
+          ].map(([n, l, def]) => (
+            <View key={l} style={styles.stat}>
+              <Text style={styles.statNum}>{n}</Text>
+              <Text style={styles.statLabel}>{l}</Text>
+              <Text style={styles.statDef}>{def}</Text>
+            </View>
+          ))}
+        </View>
+        <View style={styles.daysMappedBar}>
+          <View style={styles.daysMappedCopy}>
+            <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
+            <Text style={styles.daysMappedHint}>Optional Desk grids that bank bonus tools</Text>
+          </View>
+          <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
         </View>
 
-        {/* The Other Reader: the road not taken, given a face */}
-        {fl ? (
-          <View style={styles.foilCard}>
-            {/* The name is pinned once the story gives them one; the ending prints
-                it and this card did not, so the rival stayed anonymous in the one
-                place the player goes to look them up. */}
-            <Text style={styles.foilKicker}>◆ THE OTHER READER{fl.name ? ` · ${String(fl.name).toUpperCase()}` : ''}</Text>
-            <Text style={styles.foilBelief}>“{fl.belief}”</Text>
-            <Text style={styles.foilLine}>{flLine}</Text>
-          </View>
-        ) : null}
-
-        {/* Stat strip: crisp 1x3 Day-1 row + folded Upcoming Arc Milestones until first arc milestone is earned, then balanced 2x3 grid */}
-        {(() => {
-          const motifsVal = motifCount(map);
-          const keystonesVal = keystoneCount(map);
-          const arcVal = arcNodeCount(map);
-          const streakVal = bestFlawlessStreak(map);
-          const hasArcProgress = motifsVal > 0 || keystonesVal > 0 || arcVal > 0;
-          const activeStats = hasArcProgress
-            ? [
-              [map.fragments.length, 'CLUES', 'Pinned anomalies'],
-              [nodes.length, 'TRUTHS', 'Campaign truths'],
-              [motifsVal, 'MOTIFS', 'Clues seen 2+ times'],
-              [keystonesVal, 'KEYSTONES', 'Motifs across issues'],
-              [arcVal, 'ARC TRUTHS', 'Cross-issue truths'],
-              [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
-            ]
-            : [
-              [map.fragments.length, 'CLUES', 'Pinned anomalies'],
-              [nodes.length, 'TRUTHS', 'Campaign truths'],
-              [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
-            ];
-
-          return (
-            <>
-              <View style={styles.statStrip}>
-                {activeStats.map(([n, l, def]) => (
-                  <View key={l} style={styles.stat}>
-                    <Text style={styles.statNum}>{n}</Text>
-                    <Text style={styles.statLabel}>{l}</Text>
-                    <Text style={styles.statDef}>{def}</Text>
-                  </View>
-                ))}
-              </View>
-              <View style={styles.daysMappedBar}>
-                <View style={styles.daysMappedCopy}>
-                  <Text style={styles.daysMappedLabel}>DAILY THREADS MAPPED</Text>
-                  <Text style={styles.daysMappedHint}>Optional Desk grids that bank bonus tools</Text>
-                </View>
-                <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
-              </View>
-              {!hasArcProgress ? (
-                <View style={styles.milestonesBox} testID="codex-upcoming-milestones">
-                  <Text style={styles.milestonesKicker}>UPCOMING ARC MILESTONES</Text>
-                  <View style={styles.milestonesRow}>
-                    <View style={styles.milestonePill}>
-                      <Text style={styles.milestonePillText}>◇ Motifs · clues seen 2+ times</Text>
-                    </View>
-                    <View style={styles.milestonePill}>
-                      <Text style={styles.milestonePillText}>◇ Keystones · clues spanning issues</Text>
-                    </View>
-                    <View style={styles.milestonePill}>
-                      <Text style={styles.milestonePillText}>◇ Arc Truths · cross-issue links</Text>
-                    </View>
-                  </View>
-                </View>
-              ) : null}
-            </>
-          );
-        })()}
-
-        {/* Beliefs sealed */}
-        {theories.length > 0 ? (
-          <Section title="Beliefs you have sealed" count={theories.length}>
-            {theories.map((t, i) => {
-              const status = t.correct == null ? 'unproven' : t.correct ? 'true' : 'false';
-              return (
-                <View key={i} style={styles.belief}>
-                  <View style={styles.beliefHead}>
-                    <Text style={styles.beliefChapter}>CH {String(t.chapter || 0).padStart(3, '0')}</Text>
-                    <Text style={[
-                      styles.beliefStatus,
-                      status === 'true' && { color: COLORS.amberLight },
-                      status === 'false' && { color: COLORS.bloodRed },
-                    ]}>
-                      {status === 'true' ? 'HELD TRUE' : status === 'false' ? 'SUBVERTED' : 'UNPROVEN'}
-                    </Text>
-                  </View>
-                  <Text style={styles.beliefText}>“{t.interpretation}”</Text>
-                </View>
-              );
-            })}
-          </Section>
-        ) : null}
-
-        {/* Truths revealed */}
-        {nodes.length > 0 ? (
-          <Section title="Truths you have surfaced" count={nodes.length}>
-            <Text style={styles.sectionSub}>Campaign truths linked from story clues across Marden.</Text>
-            {nodes.map((n, i) => (
+        {/* PILLAR 1: MAPPED TRUTHS */}
+        <Section title="MAPPED TRUTHS" count={nodes.length}>
+          <Text style={styles.sectionSub}>Campaign truths linked from story clues across Marden.</Text>
+          {nodes.length > 0 ? (
+            nodes.map((n, i) => (
               <View key={i} style={styles.truth}>
                 <Text style={[styles.truthMark, n.scope === 'arc' && styles.truthMarkArc]}>{n.scope === 'arc' ? '◆' : '•'}</Text>
                 <View style={{ flex: 1 }}>
-                  {n.scope === 'arc' ? <Text style={styles.arcTag}>ARC TRUTH · the payoff for your long attention</Text> : null}
-                  <Text style={styles.truthText}>{n.revelation}</Text>
+                  {n.scope === 'arc' ? <Text style={styles.arcTag}>ARC TRUTH · cross-issue discovery</Text> : null}
+                  <Text style={styles.truthText}>{n.revelation || n.label}</Text>
                 </View>
               </View>
-            ))}
-          </Section>
-        ) : null}
+            ))
+          ) : (
+            <Text style={styles.sectionEmpty}>Link pairs on the Under-Map to record your first truth here.</Text>
+          )}
+        </Section>
 
-        {/* Motifs & keystones */}
-        {motifs.length > 0 ? (
-          <Section title="Recurring motifs" count={motifs.length}>
-            <View style={styles.motifWrap}>
-              {motifs.map((f) => {
-                const key = isKeystone(f);
-                return (
-                  <View key={f.id} style={[styles.motif, key && styles.motifKey]}>
-                    <View style={[styles.kdot, { backgroundColor: colorFor(f.kind), shadowColor: colorFor(f.kind) }]} />
-                    <Text style={styles.motifLabel}>{f.label}</Text>
-                    <Text style={styles.motifSeen}>×{f.seen || 1}{key ? ' · keystone' : ''}</Text>
-                  </View>
-                );
-              })}
-            </View>
-          </Section>
-        ) : null}
-
-        {/* Fragments by kind */}
+        {/* PILLAR 2: CLUES & MOTIFS */}
         {map.fragments.length > 0 ? (
-          <Section title="Fragments collected" count={map.fragments.length}>
+          <Section title="CLUES & MOTIFS" count={map.fragments.length}>
             <View style={styles.kindRow}>
               {Object.keys(KIND_LABEL).map((k) => (
                 <View key={k} style={styles.kindChip}>
@@ -321,8 +220,77 @@ export default function CodexScreen({ navigation }) {
                 </View>
               ))}
             </View>
+            {motifs.length > 0 ? (
+              <View style={styles.motifGroup}>
+                <Text style={styles.motifSubhead}>RECURRING MOTIFS ({motifs.length})</Text>
+                <View style={styles.motifWrap}>
+                  {motifs.map((f) => {
+                    const key = isKeystone(f);
+                    return (
+                      <View key={f.id} style={[styles.motif, key && styles.motifKey]}>
+                        <View style={[styles.kdot, { backgroundColor: colorFor(f.kind), shadowColor: colorFor(f.kind) }]} />
+                        <Text style={styles.motifLabel}>{f.label}</Text>
+                        <Text style={styles.motifSeen}>×{f.seen || 1}{key ? ' · keystone' : ''}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : (
+              <Text style={styles.sectionSubAfter}>Clues that resurface across issues gather here as recurring motifs.</Text>
+            )}
           </Section>
         ) : null}
+
+        {/* PILLAR 3: BELIEFS & ENDINGS */}
+        <Section title="BELIEFS & ENDINGS" count={theories.length}>
+          {/* Worldview / ending steer */}
+          <View style={[styles.worldview, { borderColor: v.color + '66' }]}>
+            <Text style={styles.worldviewKicker}>WHERE YOUR BELIEFS STEER</Text>
+            <Text style={[styles.worldviewLabel, { color: v.color }]}>{v.label}</Text>
+            {theories.length === 0 ? (
+              <Text style={styles.worldviewStarterHint} testID="codex-belief-starter-hint">
+                Sealed in Part C: finish Parts A & B, then commit what you believe at the chapter climax.
+              </Text>
+            ) : null}
+            {cl.resolved > 0 ? (
+              <Text style={styles.worldviewClarity}>You read the hidden world true {cl.correct} of {cl.resolved} times · {Math.round(cl.ratio * 100)}% clarity</Text>
+            ) : null}
+            <Text style={styles.worldviewLine}>{v.line}</Text>
+          </View>
+
+          {/* The Other Reader: the road not taken, given a face */}
+          {fl ? (
+            <View style={styles.foilCard}>
+              <Text style={styles.foilKicker}>◆ THE OTHER READER{fl.name ? ` · ${String(fl.name).toUpperCase()}` : ''}</Text>
+              <Text style={styles.foilBelief}>“{fl.belief}”</Text>
+              <Text style={styles.foilLine}>{flLine}</Text>
+            </View>
+          ) : null}
+
+          {theories.length > 0 ? (
+            <View style={styles.beliefList}>
+              {theories.map((t, i) => {
+                const status = t.correct == null ? 'unproven' : t.correct ? 'true' : 'false';
+                return (
+                  <View key={i} style={styles.belief}>
+                    <View style={styles.beliefHead}>
+                      <Text style={styles.beliefChapter}>CH {String(t.chapter || 0).padStart(3, '0')}</Text>
+                      <Text style={[
+                        styles.beliefStatus,
+                        status === 'true' && { color: COLORS.amberLight },
+                        status === 'false' && { color: COLORS.bloodRed },
+                      ]}>
+                        {status === 'true' ? 'HELD TRUE' : status === 'false' ? 'SUBVERTED' : 'UNPROVEN'}
+                      </Text>
+                    </View>
+                    <Text style={styles.beliefText}>“{t.interpretation}”</Text>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </Section>
 
         <View style={{ height: 28 }} />
         {/* FIELD NOTES glossary: every system lesson, re-readable any time. */}
@@ -438,9 +406,14 @@ const styles = StyleSheet.create({
 
   section: { marginTop: 26 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
-  sectionTitle: { fontFamily: FONTS.secondaryBold, fontSize: 17, color: '#e9e2ff' },
+  sectionTitle: { fontFamily: FONTS.secondaryBold, fontSize: 17, color: '#e9e2ff', letterSpacing: 1 },
   sectionCount: { fontFamily: FONTS.mono, fontSize: 11, color: COLORS.textMuted },
   sectionSub: { fontFamily: FONTS.primary, fontSize: 12.5, lineHeight: 18, color: COLORS.textSecondary, marginTop: -4, marginBottom: 12 },
+  sectionSubAfter: { fontFamily: FONTS.primary, fontSize: 12, lineHeight: 18, color: COLORS.textMuted, marginTop: 10 },
+  sectionEmpty: { fontFamily: FONTS.primary, fontSize: 13, lineHeight: 19, color: COLORS.textMuted },
+  motifGroup: { marginTop: 14, gap: 8 },
+  motifSubhead: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 1.4, color: COLORS.textMuted },
+  beliefList: { marginTop: 14 },
 
   belief: { borderLeftWidth: 2, borderLeftColor: 'rgba(167,139,250,0.4)', paddingLeft: 12, marginBottom: 14 },
   beliefHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },

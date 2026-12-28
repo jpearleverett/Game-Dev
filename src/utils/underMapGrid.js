@@ -32,9 +32,15 @@ export const CELL = {
 
 export const STORY_TOOL_CLUE_CAP = 1;
 export const STORY_TOOL_MAX_CAP = 3;
-export const STORY_TOOL_TOTAL_CLUE_CAP = 5;
+export const STORY_TOOL_TOTAL_CLUE_CAP = 4;
 export const MAX_UNDO_HISTORY = 5;
 export const MAX_PERSISTED_UNDO = 3;
+
+/** Par Clue Tools allowed for top Gold Mastery rank (`5x5 -> 1`, `6x6 -> 2`, `7x7 -> 3`). */
+export const getParToolsForBoard = (size) => (size <= 5 ? 1 : size === 6 ? 2 : 3);
+
+/** Normalize case identifiers so `'001-B'`, `'001B'`, and `' 001 b '` match identically. */
+export const normalizeCaseKey = (cn) => String(cn || '').replace(/[\s-]+/g, '').trim().toUpperCase();
 
 export const TOOL_IDS = ['bridge', 'clear', 'freeze', 'purge'];
 
@@ -131,6 +137,10 @@ export const STORY_EDGE_LABELS = {
   methodical: 'METHODICAL ROUTE · +1 SIGNAL RELAY',
   bold: 'BOLD ROUTE · +1 CLEAR CHARGE',
   observant: 'OBSERVANT · BREACH DELAYED (1 LOCK)',
+  barricade_breach: 'BREACH CUT · -2 BARRICADES · +1 CLEAR',
+  fortified: 'FORTIFIED · +1 BRIDGE · +1 PURGE',
+  stalled: 'STALLED · BREACH DELAYED (1 LOCK)',
+  scouted: 'SCOUTED · +1 SIGNAL RELAY · +1 BRIDGE',
 };
 
 export const STORY_PREP_LABELS = {
@@ -584,6 +594,86 @@ export const PRACTICE_PAIRS = [
   },
 ];
 
+/**
+ * Case-001-authentic story fallback pairs (8 pairs, 16 unique labels, 0 em dashes)
+ * used ONLY if a generated Case 001A/001B/001C story board needs a unique pair
+ * beyond its authored chapter relations — never falling back to generic harbor pairs!
+ */
+export const CASE_001_STORY_FALLBACK_PAIRS = [
+  {
+    aLabel: 'Sheet Nineteen',
+    bLabel: 'Razor-Cut Spine',
+    aDetail: 'The missing 1953 civic survey sheet covering Lower Fulton and the annex basement.',
+    bDetail: 'Clean surgical slice along the Civic Archive linen binding thread.',
+    revelation: 'Whoever took Sheet Nineteen from the Civic Archive ledger did not tear it in haste. They sliced it cleanly along the binding thread.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.SYMBOL,
+  },
+  {
+    aLabel: 'Fulton Brass Gate',
+    bLabel: 'Dry Interior Threshold',
+    aDetail: 'Padlocked iron vestibule gate at the south entrance of Fulton Exchange.',
+    bDetail: 'Marble sill that remained completely bone dry through four hours of storm.',
+    revelation: 'Rain hammered the ironwork all night, yet the marble step inside the locked Fulton vestibule stayed bone dry.',
+    aKind: FRAGMENT_KIND.PLACE,
+    bKind: FRAGMENT_KIND.PHENOMENON,
+  },
+  {
+    aLabel: 'Tully’s Cedar Floorboards',
+    bLabel: 'Hollow Sub-Floor Draft',
+    aDetail: 'Scuffed plank seam directly beneath Tully’s corner booth.',
+    bDetail: 'Chilled limestone air rising through timber built straight over bedrock.',
+    revelation: 'Beneath the corner booth at Tully’s, a draft colder than the harbor rises between boards never laid over a cellar.',
+    aKind: FRAGMENT_KIND.PLACE,
+    bKind: FRAGMENT_KIND.PHENOMENON,
+  },
+  {
+    aLabel: '3:00 AM Brass Horn',
+    bLabel: 'Stopped Lobby Pendulum',
+    aDetail: 'Low single-note foghorn sounding off an empty industrial basin at three sharp.',
+    bDetail: 'Wall clock behind Benny’s front desk that loses two seconds on every chime.',
+    revelation: 'Every night the brass horn sounds from the empty basin, the pendulum above Ray’s front desk hesitates for two full beats.',
+    aKind: FRAGMENT_KIND.PHENOMENON,
+    bKind: FRAGMENT_KIND.SYMBOL,
+  },
+  {
+    aLabel: 'Margot’s Annex Ledger',
+    bLabel: 'Unlisted Vault Stamp',
+    aDetail: 'Faded tenant register bearing Margot Perrin’s neat cursive margin notes.',
+    bDetail: 'Crescent clerk stamp assigned to a sub-basement floor absent from city rolls.',
+    revelation: 'The margin initials beside Fulton Exchange belong to a vault clerk who transferred off Marden’s payroll in 1952.',
+    aKind: FRAGMENT_KIND.PERSON,
+    bKind: FRAGMENT_KIND.SYMBOL,
+  },
+  {
+    aLabel: 'Inkless Paper Embossing',
+    bLabel: 'Cold Mortar Seam',
+    aDetail: 'Raised impression along the envelope’s bottom margin visible only under graphite.',
+    bDetail: 'Repointed brickwork behind Fulton Exchange chilled ten degrees below street air.',
+    revelation: 'Rub soft graphite across the blank lower margin and the raised coordinates match the patched brickwork behind Fulton Exchange.',
+    aKind: FRAGMENT_KIND.SYMBOL,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+  {
+    aLabel: 'Rain-Locked Service Door',
+    bLabel: 'Numbered Brass Tag',
+    aDetail: 'Recessed steel service door facing the narrow alley off Fulton Street.',
+    bDetail: 'Heavy brass key fob stamped with an annex sub-level number.',
+    revelation: 'The heavy key tag left in the letterbox opens the rear service entrance civic surveyors walled off after the spring flood.',
+    aKind: FRAGMENT_KIND.PLACE,
+    bKind: FRAGMENT_KIND.SYMBOL,
+  },
+  {
+    aLabel: 'Unmatched Return Postmark',
+    bLabel: 'Fulton Freight Chute',
+    aDetail: 'Sharp ink date cancellation struck with a steel die retired before 1954.',
+    bDetail: 'Tin-lined parcel slide descending two floors under Fulton’s receiving dock.',
+    revelation: 'The envelope’s date stamp was struck on a brass die stored two floors beneath Fulton’s abandoned receiving dock.',
+    aKind: FRAGMENT_KIND.PHENOMENON,
+    bKind: FRAGMENT_KIND.PLACE,
+  },
+];
+
 export const cellKey = (r, c) => `${r},${c}`;
 
 export const parseCellKey = (k) => {
@@ -652,7 +742,7 @@ export function getBoardSpec({
 } = {}) {
   const ch = Number.isFinite(Number(chapter)) ? Math.max(1, Number(chapter)) : 1;
   const diff = difficulty === 'hard' ? 'hard' : 'standard';
-  const cn = String(caseNumber || '').trim().toUpperCase();
+  const cn = normalizeCaseKey(caseNumber);
   const parsedSub = Number.isFinite(Number(subchapter)) && subchapter !== null && subchapter !== ''
     ? Number(subchapter)
     : (cn.endsWith('C') ? 3 : cn.endsWith('B') ? 2 : 1);
@@ -788,31 +878,20 @@ const KIND_TO_TOOL = {
   [FRAGMENT_KIND.PHENOMENON]: 'purge',
 };
 
-function fragmentMatchesCase(f, targetCaseUpper) {
-  if (!f || !targetCaseUpper) return false;
-  if (String(f.caseNumber || '').trim().toUpperCase() === targetCaseUpper) return true;
-  if (String(f.lastCaseNumber || '').trim().toUpperCase() === targetCaseUpper) return true;
+function fragmentMatchesCase(f, targetCaseKey) {
+  if (!f || !targetCaseKey) return false;
+  if (normalizeCaseKey(f.caseNumber) === targetCaseKey) return true;
+  if (normalizeCaseKey(f.lastCaseNumber) === targetCaseKey) return true;
+  if (normalizeCaseKey(f.firstCaseNumber) === targetCaseKey) return true;
   if (Array.isArray(f.discoveredInCases)) {
-    return f.discoveredInCases.some((cn) => String(cn || '').trim().toUpperCase() === targetCaseUpper);
+    return f.discoveredInCases.some((cn) => normalizeCaseKey(cn) === targetCaseKey);
   }
   return false;
 }
 
 function filterFragmentsForCase(frags, caseNumber) {
-  if (!caseNumber) return frags;
-  const target = String(caseNumber).trim().toUpperCase();
+  const target = normalizeCaseKey(caseNumber);
   if (!target) return frags;
-
-  const hasCaseMeta = frags.some((f) => Boolean(
-    f && (
-      f.caseNumber
-      || f.firstCaseNumber
-      || f.lastCaseNumber
-      || (Array.isArray(f.discoveredInCases) && f.discoveredInCases.length > 0)
-    ),
-  ));
-  if (!hasCaseMeta) return frags;
-
   return frags.filter((f) => fragmentMatchesCase(f, target));
 }
 
@@ -823,7 +902,7 @@ function orderDistinctFragmentsForEconomy(frags) {
     .map((f, idx) => ({ f, idx }));
 
   // `addFragments` prepends newest-first; sort chronologically oldest-first when timestamps exist
-  // so primary/overflow/specialty awards stay permanently monotonic as the player pins clues!
+  // so primary/overflow awards stay permanently monotonic as the player pins clues!
   if (hasTimestamps) {
     indexed.sort((a, b) => {
       const ta = a.f.discoveredAt || '';
@@ -844,23 +923,26 @@ function orderDistinctFragmentsForEconomy(frags) {
   return distinct;
 }
 
-/**
- * Single source of truth for per-case tactical Clue Tool economy across CaseFileScreen & UnderMapScreen.
- *
- * Returns `{ tools, rawEarned, toolCaps, fragmentAwardsByKey, overflowAwards, specialtyAward, floorApplied, dailyBonusTool, dailyBonusTools, caseFragmentCount, atTotalClueCap }`:
- *  - Filters `map.fragments` to `caseNumber` whenever `caseNumber` is provided and fragments carry case metadata.
- *  - Grants `+1` to each clue's primary tool up to `STORY_TOOL_CLUE_CAP` (1).
- *  - Duplicate clue kinds smartly overflow `+1` into the next uncharged tool (`['bridge','clear','freeze','purge']`).
- *  - Once all 4 tools are at `1`, grants at most `+1` specialty charge (`max 2` on the first duplicate kind,
- *    `STORY_TOOL_TOTAL_CLUE_CAP = 5` clue-earned charges max).
- *  - Applies minimal 2-tool floor (`1 freeze, 1 purge` if total < 2) ONLY when `applyFloor === true`.
- *  - Adds `dailyBonus` (`+1` alternating `purge` / `bridge`), capped at `STORY_TOOL_MAX_CAP` (3).
- */
 function normalizeToolId(toolId) {
   const k = String(toolId || '').trim().toLowerCase();
   return TOOL_IDS.includes(k) ? k : null;
 }
 
+/**
+ * Single source of truth for 1:1 per-case tactical Clue Tool economy across CaseFileScreen & UnderMapScreen.
+ *
+ * Returns `{ tools, rawEarned, toolCaps, fragmentAwardsByKey, overflowAwards, specialtyAward, floorApplied, dailyBonusTool, dailyBonusTools, caseFragmentCount, atTotalClueCap, allClueToolsFull }`:
+ *  - Normalizes `caseNumber` (`"001-B"` === `"001B"`) and strictly scopes `map.fragments` to that case
+ *    whenever `caseNumber` is provided (falling back to all fragments ONLY if `caseNumber` is null/empty).
+ *  - Uniform base clue cap of `1` per tool across ALL 4 tools (`STORY_TOOL_CLUE_CAP = 1`, `4` base slots):
+ *    native tool `0 -> 1`, else overflows into first `0`-charge tool (`wasOverflow: true`),
+ *    else marks `{ capped: true, allClueToolsFull: true }`.
+ *  - `applyFloor` (when `true` on `UnderMapScreen`) grants baseline `1/1/1/1` ONLY if `caseFragmentCount === 0`
+ *    (player skipped pinning clues); otherwise preserves exact earned charges 100% 1:1 with `CaseFileScreen`.
+ *  - Adds transparent `+1` bonus charges (raising `toolCaps[t]` up to `STORY_TOOL_MAX_CAP = 3`) for:
+ *    `storyEdge` (`bold`/`barricade_breach` +1 clear, `fortified` +1 bridge/+1 purge, `scouted` +1 bridge),
+ *    `storyPrep` (+1 tool), `deductionBonusTool` (+1 tool), and `dailyBonus` (+1 purge, then +1 bridge).
+ */
 export function computeCaseToolDetails(map, {
   dailyBonus = 0,
   mode = 'story',
@@ -876,7 +958,7 @@ export function computeCaseToolDetails(map, {
   const rawEarned = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
   const overflowAwards = [];
   const recordedAwards = [];
-  let specialtyAward = null;
+  const specialtyAward = null;
   let floorApplied = false;
   let caseFragmentCount = 0;
 
@@ -896,8 +978,8 @@ export function computeCaseToolDetails(map, {
 
       let grantedToolId = null;
       let wasOverflow = false;
-      let wasSpecialty = false;
       let capped = false;
+      let allClueToolsFull = false;
       let chargeAfter = rawEarned[primary];
 
       if (rawEarned[primary] < STORY_TOOL_CLUE_CAP) {
@@ -919,22 +1001,9 @@ export function computeCaseToolDetails(map, {
             toTool: overflowTarget,
           });
         } else {
-          const totalEarned = rawEarned.bridge + rawEarned.clear + rawEarned.freeze + rawEarned.purge;
-          if (totalEarned < STORY_TOOL_TOTAL_CLUE_CAP && rawEarned[primary] < 2) {
-            rawEarned[primary] += 1;
-            grantedToolId = primary;
-            wasSpecialty = true;
-            chargeAfter = rawEarned[primary];
-            specialtyAward = {
-              fragmentId: f.id || null,
-              fragmentLabel: f.label || '',
-              kind: f.kind,
-              toTool: primary,
-            };
-          } else {
-            capped = true;
-            chargeAfter = rawEarned[primary];
-          }
+          capped = true;
+          allClueToolsFull = true;
+          chargeAfter = rawEarned[primary];
         }
       }
 
@@ -943,8 +1012,9 @@ export function computeCaseToolDetails(map, {
         nativeToolId: primary,
         grantedToolId,
         wasOverflow,
-        wasSpecialty,
+        wasSpecialty: false,
         capped,
+        allClueToolsFull,
         chargeAfter,
       });
     }
@@ -952,23 +1022,16 @@ export function computeCaseToolDetails(map, {
 
   const tools = { ...rawEarned };
 
-  // Minimal 2-tool floor (`1 freeze, 1 purge` if total < 2) ONLY in story mode when applyFloor is true
-  if (mode === 'story' && applyFloor) {
-    let total = tools.bridge + tools.clear + tools.freeze + tools.purge;
-    if (total < 2) {
-      floorApplied = true;
-      if (total < 2 && tools.freeze === 0) {
-        tools.freeze = 1;
-        total += 1;
-      }
-      if (total < 2 && tools.purge === 0) {
-        tools.purge = 1;
-        total += 1;
-      }
-    }
+  // Baseline floor (`1/1/1/1`) ONLY when `applyFloor === true` AND player skipped pinning clues (`caseFragmentCount === 0`)!
+  if (mode === 'story' && applyFloor && caseFragmentCount === 0) {
+    floorApplied = true;
+    tools.bridge = 1;
+    tools.clear = 1;
+    tools.freeze = 1;
+    tools.purge = 1;
   }
 
-  // Daily banked bonus + narrative perks (storyEdge 'bold', storyPrep, deductionBonusTool)
+  // Transparent +1 bonus charges (raising toolCaps up to STORY_TOOL_MAX_CAP = 3)
   const bonus = Math.max(0, Number(dailyBonus) || 0);
   const dailyBonusTools = [];
   const extraBonusCounts = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
@@ -980,15 +1043,25 @@ export function computeCaseToolDetails(map, {
   }
 
   const normEdge = String(storyEdge || '').trim().toLowerCase();
-  if (normEdge === 'bold') {
+  if (normEdge === 'bold' || normEdge === 'barricade_breach') {
     tools.clear = Math.min(STORY_TOOL_MAX_CAP, tools.clear + 1);
     extraBonusCounts.clear += 1;
+  } else if (normEdge === 'fortified') {
+    tools.bridge = Math.min(STORY_TOOL_MAX_CAP, tools.bridge + 1);
+    tools.purge = Math.min(STORY_TOOL_MAX_CAP, tools.purge + 1);
+    extraBonusCounts.bridge += 1;
+    extraBonusCounts.purge += 1;
+  } else if (normEdge === 'scouted') {
+    tools.bridge = Math.min(STORY_TOOL_MAX_CAP, tools.bridge + 1);
+    extraBonusCounts.bridge += 1;
   }
+
   const normPrep = normalizeToolId(storyPrep);
   if (normPrep) {
     tools[normPrep] = Math.min(STORY_TOOL_MAX_CAP, tools[normPrep] + 1);
     extraBonusCounts[normPrep] += 1;
   }
+
   const normDeduction = normalizeToolId(deductionBonusTool);
   if (normDeduction) {
     tools[normDeduction] = Math.min(STORY_TOOL_MAX_CAP, tools[normDeduction] + 1);
@@ -1002,15 +1075,14 @@ export function computeCaseToolDetails(map, {
     purge: Math.min(STORY_TOOL_MAX_CAP, tools.purge),
   };
 
-  // Effective per-tool caps on this chapter (1 base, +1 for specialty / Daily / Prep / Deduction, 3 max)
+  // Uniform base cap (1) + transparent bonus counts (Daily / Edge / Prep / Deduction), capped at 3
   const toolCaps = {};
   for (const tid of TOOL_IDS) {
-    const baseClueCap = (specialtyAward?.toTool === tid || rawEarned[tid] >= 2) ? 2 : STORY_TOOL_CLUE_CAP;
-    const rawCap = Math.min(STORY_TOOL_MAX_CAP, baseClueCap + extraBonusCounts[tid]);
+    const rawCap = Math.min(STORY_TOOL_MAX_CAP, STORY_TOOL_CLUE_CAP + extraBonusCounts[tid]);
     toolCaps[tid] = Math.min(STORY_TOOL_MAX_CAP, Math.max(rawCap, finalTools[tid]));
   }
 
-  // Map every counted fragment by lowercase label AND lowercase id to its exact tool grant
+  // Map every counted fragment by lowercase label AND lowercase id to its exact 1:1 tool grant
   const fragmentAwardsByKey = {};
   for (const rec of recordedAwards) {
     const effectiveTool = rec.grantedToolId || rec.nativeToolId;
@@ -1018,9 +1090,10 @@ export function computeCaseToolDetails(map, {
       nativeToolId: rec.nativeToolId,
       grantedToolId: rec.grantedToolId,
       wasOverflow: rec.wasOverflow,
-      wasSpecialty: rec.wasSpecialty,
+      wasSpecialty: false,
       capped: rec.capped,
-      chargeAfter: rec.chargeAfter,
+      allClueToolsFull: rec.allClueToolsFull,
+      chargeAfter: rec.capped ? finalTools[effectiveTool] : Math.min(toolCaps[effectiveTool], rec.chargeAfter + extraBonusCounts[effectiveTool]),
       capForTool: toolCaps[effectiveTool] || STORY_TOOL_CLUE_CAP,
     };
     const labelKey = String(rec.frag.label || '').trim().toLowerCase();
@@ -1030,6 +1103,7 @@ export function computeCaseToolDetails(map, {
   }
 
   const totalRawEarned = rawEarned.bridge + rawEarned.clear + rawEarned.freeze + rawEarned.purge;
+  const allClueToolsFull = totalRawEarned >= STORY_TOOL_TOTAL_CLUE_CAP;
 
   return {
     tools: finalTools,
@@ -1042,21 +1116,34 @@ export function computeCaseToolDetails(map, {
     dailyBonusTool: dailyBonusTools.length > 0 ? dailyBonusTools[0] : null,
     dailyBonusTools,
     caseFragmentCount,
-    atTotalClueCap: totalRawEarned >= STORY_TOOL_TOTAL_CLUE_CAP,
+    atTotalClueCap: allClueToolsFull,
+    allClueToolsFull,
   };
 }
 
 /**
- * Look up the exact tool grant for a specific pinned fragment (by label, id, or fragment object).
- * If a fragment object with `.kind` is not yet in `map.fragments`, simulates what granting it next yields.
+ * Look up the exact 1:1 tool grant for a specific pinned fragment (by label, id, or fragment object).
+ * Accepts and forwards `storyEdge`, `storyPrep`, and `deductionBonusTool` so ObservationToast
+ * caps ALWAYS match the CaseFileScreen header pills 1:1!
  */
 export function getFragmentToolGrant(map, fragLabelOrId, {
   dailyBonus = 0,
   caseNumber = null,
   mode = 'story',
   applyFloor = false,
+  storyEdge = null,
+  storyPrep = null,
+  deductionBonusTool = null,
 } = {}) {
-  const details = computeCaseToolDetails(map, { dailyBonus, mode, caseNumber, applyFloor });
+  const details = computeCaseToolDetails(map, {
+    dailyBonus,
+    mode,
+    caseNumber,
+    applyFloor,
+    storyEdge,
+    storyPrep,
+    deductionBonusTool,
+  });
   if (!fragLabelOrId) return null;
 
   if (typeof fragLabelOrId === 'string') {
@@ -1078,41 +1165,32 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
     if (!primary) return null;
     const raw = details.rawEarned;
     if (raw[primary] < STORY_TOOL_CLUE_CAP) {
-      const chargeAfter = raw[primary] + 1;
+      const capForTool = details.toolCaps[primary] || STORY_TOOL_CLUE_CAP;
+      const chargeAfter = Math.min(capForTool, (details.tools[primary] || 0) + 1);
       return {
         nativeToolId: primary,
         grantedToolId: primary,
         wasOverflow: false,
         wasSpecialty: false,
         capped: false,
+        allClueToolsFull: false,
         chargeAfter,
-        capForTool: Math.max(details.toolCaps[primary] || STORY_TOOL_CLUE_CAP, chargeAfter),
+        capForTool,
       };
     }
     const overflowTarget = TOOL_IDS.find((tid) => raw[tid] === 0);
     if (overflowTarget) {
-      const chargeAfter = raw[overflowTarget] + 1;
+      const capForTool = details.toolCaps[overflowTarget] || STORY_TOOL_CLUE_CAP;
+      const chargeAfter = Math.min(capForTool, (details.tools[overflowTarget] || 0) + 1);
       return {
         nativeToolId: primary,
         grantedToolId: overflowTarget,
         wasOverflow: true,
         wasSpecialty: false,
         capped: false,
+        allClueToolsFull: false,
         chargeAfter,
-        capForTool: Math.max(details.toolCaps[overflowTarget] || STORY_TOOL_CLUE_CAP, chargeAfter),
-      };
-    }
-    const totalRaw = raw.bridge + raw.clear + raw.freeze + raw.purge;
-    if (totalRaw < STORY_TOOL_TOTAL_CLUE_CAP && raw[primary] < 2) {
-      const chargeAfter = raw[primary] + 1;
-      return {
-        nativeToolId: primary,
-        grantedToolId: primary,
-        wasOverflow: false,
-        wasSpecialty: true,
-        capped: false,
-        chargeAfter,
-        capForTool: Math.min(STORY_TOOL_MAX_CAP, Math.max(details.toolCaps[primary] || 2, chargeAfter)),
+        capForTool,
       };
     }
     return {
@@ -1121,7 +1199,8 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
       wasOverflow: false,
       wasSpecialty: false,
       capped: true,
-      chargeAfter: raw[primary],
+      allClueToolsFull: true,
+      chargeAfter: details.tools[primary] || raw[primary],
       capForTool: details.toolCaps[primary] || STORY_TOOL_CLUE_CAP,
     };
   }
@@ -1130,7 +1209,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
 }
 
 /**
- * Raw clue-earned tool counts (with smart overflow & specialty cap, BEFORE minimal floor or daily bonus).
+ * Raw clue-earned tool counts (uniform base cap 1 per tool with overflow, BEFORE floor or bonuses).
  */
 export function getClueToolCounts(map, { caseNumber = null } = {}) {
   return computeCaseToolDetails(map, {
@@ -1192,40 +1271,80 @@ export function formatDriftRevelation(aLabel, bLabel, seed = '', aKind = null, b
 
 /**
  * Pick which truth pairs appear on this board:
- *  - Story / Daily mode prioritizes unmapped / foil-claimed authored `map.relations` whose
- *    BOTH endpoints exist in the player's collected `map.fragments` (current `caseNumber` first).
- *  - Strictly enforces ZERO duplicate landmark labels across pairs (`usedLabels` across A & B).
- *  - Supplements remaining slots directly from curated `PRACTICE_PAIRS` (100% hand-matched
- *    `aLabel`, `bLabel`, and bespoke `revelation` — NEVER mixing raw story names with
- *    unrelated harbor flavor text!).
+ *  - Daily & Practice modes draw EXCLUSIVELY from curated 36-pair `PRACTICE_PAIRS`
+ *    (NEVER pulling campaign `map.relations`!), slicing disjoint ranges for `standard`
+ *    (`[0..3]`) vs `hard` (`[4..8]`) on the same day so switching 6x6 <-> 7x7 HARD
+ *    NEVER repeats a single landmark or truth back-to-back!
+ *  - Story mode prioritizes unmapped / foil-claimed authored `map.relations` whose BOTH
+ *    endpoints exist in the player's collected `map.fragments` (current `caseNumber` first),
+ *    strictly enforcing ZERO duplicate landmark labels, and supplementing ONLY from
+ *    Case-001-authentic `CASE_001_STORY_FALLBACK_PAIRS` before ever touching `PRACTICE_PAIRS`!
  */
 export function selectBoardPairs(map, {
   targetPairs = 3,
   mode = 'story',
   seed = '001A',
   caseNumber = null,
+  difficulty = 'standard',
+  seedSalt = 0,
+  size = null,
 } = {}) {
   const m = normalizeUnderMap(map);
   const fragById = new Map(m.fragments.map((f) => [f.id, f]));
   const connByKey = new Map(m.connections.map((c) => [relationKey(c.a, c.b), c]));
-  const targetCaseUpper = caseNumber ? String(caseNumber).trim().toUpperCase() : '';
+  const targetCaseKey = normalizeCaseKey(caseNumber);
   const normLabel = (s) => String(s || '').trim().toLowerCase();
 
-  const storyCandidates = [];
-  if (mode !== 'practice') {
+  const picked = [];
+  const usedLabels = new Set();
+
+  // Daily & Practice: strictly curated PRACTICE_PAIRS with guaranteed disjoint standard vs hard slices!
+  if (mode === 'daily' || mode === 'practice') {
+    const dateKey = String(caseNumber || seed || 'daily').trim();
+    const deckRng = createRng(`${mode}:${dateKey}:${seedSalt}_daily_deck`);
+    const deck = shuffled(PRACTICE_PAIRS, deckRng);
+    const sliceOffset = difficulty === 'hard' ? 4 : 0;
+
+    for (let i = 0; picked.length < targetPairs && i < deck.length; i += 1) {
+      const template = deck[(sliceOffset + i) % deck.length];
+      const la = normLabel(template.aLabel);
+      const lb = normLabel(template.bLabel);
+      if (usedLabels.has(la) || usedLabels.has(lb)) continue;
+      usedLabels.add(la);
+      usedLabels.add(lb);
+      const idx = picked.length;
+      picked.push({
+        pairId: `synth_${mode}_${difficulty}_${idx}_${sliceOffset + i}`,
+        relationId: null,
+        isStoryRelation: false,
+        wasFoilClaimed: false,
+        aId: `synth_a_${idx}`,
+        bId: `synth_b_${idx}`,
+        aLabel: template.aLabel,
+        bLabel: template.bLabel,
+        aDetail: template.aDetail,
+        bDetail: template.bDetail,
+        aKind: template.aKind || template.kind,
+        bKind: template.bKind || template.kind,
+        revelation: template.revelation,
+        scope: 'drift',
+      });
+    }
+  } else {
+    // Story mode: realized unique-endpoint authored relations first (current case prioritized)
+    const storyCandidates = [];
     for (let relIdx = 0; relIdx < m.relations.length; relIdx += 1) {
       const rel = m.relations[relIdx];
       const k = relationKey(rel.a, rel.b);
       const existing = connByKey.get(k);
-      // Include unmapped relations AND foil-claimed / unresolved ones so players can reclaim them!
       if (!existing || existing.foilClaimed || existing.unresolvedReading) {
         const fa = fragById.get(rel.a);
         const fb = fragById.get(rel.b);
         if (fa && fb && normLabel(fa.label) && normLabel(fb.label) && normLabel(fa.label) !== normLabel(fb.label)) {
           const relCaseMatch = Boolean(
-            targetCaseUpper && (
-              String(rel.caseNumber || '').trim().toUpperCase() === targetCaseUpper
-              || (fragmentMatchesCase(fa, targetCaseUpper) && fragmentMatchesCase(fb, targetCaseUpper))
+            targetCaseKey && (
+              normalizeCaseKey(rel.caseNumber) === targetCaseKey
+              || (fragmentMatchesCase(fa, targetCaseKey) && fragmentMatchesCase(fb, targetCaseKey))
             ),
           );
           storyCandidates.push({
@@ -1249,69 +1368,58 @@ export function selectBoardPairs(map, {
         }
       }
     }
-  }
 
-  // Deterministic order: current-case realized relations first, then foil-claimed, then original order.
-  storyCandidates.sort((x, y) => (
-    (Number(y._isCurrentCase) - Number(x._isCurrentCase))
-    || (Number(y.wasFoilClaimed) - Number(x.wasFoilClaimed))
-    || (x._order - y._order)
-  ));
+    storyCandidates.sort((x, y) => (
+      (Number(y._isCurrentCase) - Number(x._isCurrentCase))
+      || (Number(y.wasFoilClaimed) - Number(x.wasFoilClaimed))
+      || (x._order - y._order)
+    ));
 
-  // Strictly enforce ZERO duplicate landmark labels across pairs!
-  const picked = [];
-  const usedLabels = new Set();
-  for (const cand of storyCandidates) {
-    if (picked.length >= targetPairs) break;
-    const la = normLabel(cand.aLabel);
-    const lb = normLabel(cand.bLabel);
-    if (usedLabels.has(la) || usedLabels.has(lb)) continue;
-    usedLabels.add(la);
-    usedLabels.add(lb);
-    const { _isCurrentCase, _order, ...clean } = cand;
-    picked.push(clean);
-  }
+    for (const cand of storyCandidates) {
+      if (picked.length >= targetPairs) break;
+      const la = normLabel(cand.aLabel);
+      const lb = normLabel(cand.bLabel);
+      if (usedLabels.has(la) || usedLabels.has(lb)) continue;
+      usedLabels.add(la);
+      usedLabels.add(lb);
+      const { _isCurrentCase, _order, ...clean } = cand;
+      picked.push(clean);
+    }
 
-  // Supplement remaining slots directly with curated bespoke PRACTICE_PAIRS
-  // (100% hand-matched endpoints & revelations, zero duplicate labels, zero mismatched flavor text!)
-  if (picked.length < targetPairs) {
-    const rng = createRng(`${seed}_practice_pairs`);
-    const pool = shuffled(PRACTICE_PAIRS, rng);
-
-    let poolIdx = 0;
-    while (picked.length < targetPairs) {
-      const idx = picked.length;
-      let template = null;
-      for (let tries = 0; tries < pool.length; tries += 1) {
-        const cand = pool[(poolIdx + tries) % pool.length];
-        if (!usedLabels.has(normLabel(cand.aLabel)) && !usedLabels.has(normLabel(cand.bLabel))) {
-          template = cand;
-          poolIdx = poolIdx + tries + 1;
-          break;
-        }
-      }
-      if (!template) {
-        template = pool[poolIdx % pool.length];
+    // Supplement remaining Story slots with Case-001-authentic fallback pairs FIRST (never generic harbor pairs!)
+    if (picked.length < targetPairs) {
+      const rng = createRng(`${seed}:${size || ''}_story_fallback`);
+      const storyPool = [
+        ...shuffled(CASE_001_STORY_FALLBACK_PAIRS, rng),
+        ...shuffled(PRACTICE_PAIRS, rng),
+      ];
+      let poolIdx = 0;
+      while (picked.length < targetPairs && poolIdx < storyPool.length) {
+        const template = storyPool[poolIdx];
         poolIdx += 1;
+        const la = normLabel(template.aLabel);
+        const lb = normLabel(template.bLabel);
+        if (usedLabels.has(la) || usedLabels.has(lb)) continue;
+        usedLabels.add(la);
+        usedLabels.add(lb);
+        const idx = picked.length;
+        picked.push({
+          pairId: `story_fb_${idx}_${poolIdx}`,
+          relationId: null,
+          isStoryRelation: false,
+          wasFoilClaimed: false,
+          aId: `story_fb_a_${idx}`,
+          bId: `story_fb_b_${idx}`,
+          aLabel: template.aLabel,
+          bLabel: template.bLabel,
+          aDetail: template.aDetail,
+          bDetail: template.bDetail,
+          aKind: template.aKind || template.kind,
+          bKind: template.bKind || template.kind,
+          revelation: template.revelation,
+          scope: 'chapter',
+        });
       }
-      usedLabels.add(normLabel(template.aLabel));
-      usedLabels.add(normLabel(template.bLabel));
-      picked.push({
-        pairId: `synth_${idx}_${poolIdx}`,
-        relationId: null,
-        isStoryRelation: false,
-        wasFoilClaimed: false,
-        aId: `synth_a_${idx}`,
-        bId: `synth_b_${idx}`,
-        aLabel: template.aLabel,
-        bLabel: template.bLabel,
-        aDetail: template.aDetail,
-        bDetail: template.bDetail,
-        aKind: template.aKind || template.kind,
-        bKind: template.bKind || template.kind,
-        revelation: template.revelation,
-        scope: 'drift',
-      });
     }
   }
 
@@ -1735,6 +1843,8 @@ export function computeRivalTelegraph(state) {
       targetKeys: [],
       dangerLandmarkKeys: [],
       threatenedPairId: null,
+      threatenedPairIds: [],
+      threatenedPairGlyphs: [],
     };
   }
 
@@ -1748,6 +1858,8 @@ export function computeRivalTelegraph(state) {
       targetKeys: [],
       dangerLandmarkKeys: [],
       threatenedPairId: null,
+      threatenedPairIds: [],
+      threatenedPairGlyphs: [],
     };
   }
 
@@ -1782,6 +1894,16 @@ export function computeRivalTelegraph(state) {
     surgeSteps,
   );
 
+  // Collect all existing CELL.CRIMSON and CELL.BREACH keys so no breach EVER emits [1]/[2] onto already-crimson cells!
+  const allCrimsonOrBreachKeys = new Set();
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      if (cells[r][c] === CELL.CRIMSON || cells[r][c] === CELL.BREACH) {
+        allCrimsonOrBreachKeys.add(cellKey(r, c));
+      }
+    }
+  }
+
   const { sourceMap, orphanCrimson } = buildBreachSourceMap(size, cells, breachCells);
 
   // Attach orphan crimson tiles to nearest unstunned breach (if any)
@@ -1803,6 +1925,20 @@ export function computeRivalTelegraph(state) {
     }
   }
 
+  const pairOrderById = new Map(pairs.map((p, idx) => [p.pairId, idx]));
+  const pairGlyphById = new Map(pairs.map((p) => [p.pairId, p.glyph || null]));
+  const collectClaimedPairSummary = (stepsList) => {
+    const idSet = new Set();
+    for (const st of stepsList || []) {
+      if (st?.willClaimPairId) idSet.add(st.willClaimPairId);
+    }
+    const ids = Array.from(idSet).sort(
+      (a, b) => (pairOrderById.get(a) ?? 99) - (pairOrderById.get(b) ?? 99),
+    );
+    const glyphs = ids.map((id) => pairGlyphById.get(id)).filter(Boolean);
+    return { ids, glyphs };
+  };
+
   const breachTelegraphs = breachCells.map((b) => {
     const bk = cellKey(b.r, b.c);
     const stunnedTurns = Math.max(0, Math.floor(Number(stunnedBreaches?.[bk]) || 0));
@@ -1821,7 +1957,13 @@ export function computeRivalTelegraph(state) {
     }
 
     const sources = sourceMap.get(bk) || [{ r: b.r, c: b.c }];
-    const fullPath = bfsShortestPath(size, sources, targetSet, wallSet);
+    const ownSourceKeys = new Set(sources.map((s) => cellKey(s.r, s.c)));
+    const breachWallSet = new Set(wallSet);
+    for (const ck of allCrimsonOrBreachKeys) {
+      if (!ownSourceKeys.has(ck)) breachWallSet.add(ck);
+    }
+
+    const fullPath = bfsShortestPath(size, sources, targetSet, breachWallSet);
     if (!fullPath || fullPath.length === 0) {
       return {
         breachKey: bk,
@@ -1836,18 +1978,24 @@ export function computeRivalTelegraph(state) {
       };
     }
 
-    const steps = fullPath.slice(0, surgeSteps).map((seg, idx) => {
-      const tk = cellKey(seg.to.r, seg.to.c);
-      return {
-        from: seg.from,
-        to: seg.to,
-        key: tk,
-        dir: directionBetween(seg.from, seg.to),
-        order: idx + 1,
-        breachKey: bk,
-        willClaimPairId: anchorTargets.get(tk) || null,
-      };
-    });
+    const steps = fullPath
+      .slice(0, surgeSteps)
+      .filter((seg) => {
+        const destCell = cells[seg.to.r][seg.to.c];
+        return destCell !== CELL.CRIMSON && destCell !== CELL.BREACH;
+      })
+      .map((seg, idx) => {
+        const tk = cellKey(seg.to.r, seg.to.c);
+        return {
+          from: seg.from,
+          to: seg.to,
+          key: tk,
+          dir: directionBetween(seg.from, seg.to),
+          order: idx + 1,
+          breachKey: bk,
+          willClaimPairId: anchorTargets.get(tk) || null,
+        };
+      });
     const lastStep = fullPath[fullPath.length - 1];
     const targetPairId = anchorTargets.get(cellKey(lastStep.to.r, lastStep.to.c)) || null;
 
@@ -1876,6 +2024,8 @@ export function computeRivalTelegraph(state) {
         targetKeys: [],
         dangerLandmarkKeys: [],
         threatenedPairId: null,
+        threatenedPairIds: [],
+        threatenedPairGlyphs: [],
       };
     }
     const fullPath = bfsShortestPath(size, orphanCrimson, targetSet, wallSet);
@@ -1889,21 +2039,27 @@ export function computeRivalTelegraph(state) {
         targetKeys: [],
         dangerLandmarkKeys: [],
         threatenedPairId: null,
+        threatenedPairIds: [],
+        threatenedPairGlyphs: [],
       };
     }
-    const steps = fullPath.slice(0, surgeSteps).map((seg, idx) => {
-      const tk = cellKey(seg.to.r, seg.to.c);
-      return {
-        from: seg.from,
-        to: seg.to,
-        key: tk,
-        dir: directionBetween(seg.from, seg.to),
-        order: idx + 1,
-        breachKey: null,
-        willClaimPairId: anchorTargets.get(tk) || null,
-      };
-    });
+    const steps = fullPath
+      .slice(0, surgeSteps)
+      .filter((seg) => cells[seg.to.r][seg.to.c] !== CELL.CRIMSON && cells[seg.to.r][seg.to.c] !== CELL.BREACH)
+      .map((seg, idx) => {
+        const tk = cellKey(seg.to.r, seg.to.c);
+        return {
+          from: seg.from,
+          to: seg.to,
+          key: tk,
+          dir: directionBetween(seg.from, seg.to),
+          order: idx + 1,
+          breachKey: null,
+          willClaimPairId: anchorTargets.get(tk) || null,
+        };
+      });
     const lastStep = fullPath[fullPath.length - 1];
+    const claimed = collectClaimedPairSummary(steps);
     return {
       frozen: false,
       contained: false,
@@ -1913,6 +2069,8 @@ export function computeRivalTelegraph(state) {
       targetKeys: steps.map((s) => s.key),
       dangerLandmarkKeys,
       threatenedPairId: anchorTargets.get(cellKey(lastStep.to.r, lastStep.to.c)) || null,
+      threatenedPairIds: claimed.ids,
+      threatenedPairGlyphs: claimed.glyphs,
       distanceToAnchor: fullPath.length,
     };
   }
@@ -1932,6 +2090,8 @@ export function computeRivalTelegraph(state) {
       targetKeys: [],
       dangerLandmarkKeys,
       threatenedPairId: null,
+      threatenedPairIds: [],
+      threatenedPairGlyphs: [],
     };
   }
 
@@ -1948,6 +2108,7 @@ export function computeRivalTelegraph(state) {
   const allSteps = Array.from(stepByKey.values()).sort(
     (a, b) => (a.order - b.order) || a.key.localeCompare(b.key),
   );
+  const claimed = collectClaimedPairSummary(allSteps);
 
   const primary = activeTelegraphs[0];
   return {
@@ -1958,18 +2119,19 @@ export function computeRivalTelegraph(state) {
     breachTelegraphs,
     targetKeys: allSteps.map((s) => s.key),
     dangerLandmarkKeys,
-    threatenedPairId: primary.targetPairId,
+    threatenedPairId: claimed.ids[0] || primary.targetPairId,
+    threatenedPairIds: claimed.ids,
+    threatenedPairGlyphs: claimed.glyphs,
     distanceToAnchor: primary.distance,
   };
 }
 
 /**
- * Live drag threat-reroute preview: when `state.status === 'playing'` and
- * `state.draft.path.length >= 2`, simulates blocking `state.draft.path` cells
- * (and, if `draft` connects both endpoints of `draft.pairId`, marking `draft.pairId`
- * as tentatively locked) and runs `computeRivalTelegraph` on that hypothetical board.
+ * Live drag/tap threat-reroute preview: when `state.status === 'playing'` and
+ * `state.draft.path.length >= 2`, simulates locking `state.draft.pairId` along
+ * `state.draft.path` and runs `computeRivalTelegraph` on that hypothetical board.
  *
- * Returns `{ active, pivoted, threatensPairId, threatGlyph, willClaimPairId, willClaimGlyph, ...telegraph }`.
+ * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, willClaimPairId, willClaimGlyph, ...telegraph }`.
  */
 export function computeDraftPreviewTelegraph(state) {
   const baseTelegraph = state?.telegraph || (state ? computeRivalTelegraph(state) : {
@@ -1981,6 +2143,8 @@ export function computeDraftPreviewTelegraph(state) {
     targetKeys: [],
     dangerLandmarkKeys: [],
     threatenedPairId: null,
+    threatenedPairIds: [],
+    threatenedPairGlyphs: [],
   });
 
   if (
@@ -1996,6 +2160,8 @@ export function computeDraftPreviewTelegraph(state) {
       pivoted: false,
       threatensPairId: null,
       threatGlyph: null,
+      threatenedPairIds: baseTelegraph.threatenedPairIds || [],
+      threatenedPairGlyphs: baseTelegraph.threatenedPairGlyphs || [],
       willClaimPairId: null,
       willClaimGlyph: null,
     };
@@ -2024,10 +2190,12 @@ export function computeDraftPreviewTelegraph(state) {
     stepSignature(baseTelegraph) !== stepSignature(simTelegraph)
     || Boolean(baseTelegraph.contained) !== Boolean(simTelegraph.contained)
     || (baseTelegraph.threatenedPairId || null) !== (simTelegraph.threatenedPairId || null)
+    || (baseTelegraph.threatenedPairIds || []).join(',') !== (simTelegraph.threatenedPairIds || []).join(',')
   );
 
-  const claimStep = (simTelegraph.allSteps || simTelegraph.steps || []).find((s) => Boolean(s.willClaimPairId)) || null;
-  const willClaimPairId = claimStep?.willClaimPairId || null;
+  const threatenedPairIds = Array.isArray(simTelegraph.threatenedPairIds) ? simTelegraph.threatenedPairIds : [];
+  const threatenedPairGlyphs = Array.isArray(simTelegraph.threatenedPairGlyphs) ? simTelegraph.threatenedPairGlyphs : [];
+  const willClaimPairId = threatenedPairIds[0] || null;
   const threatensPairId = willClaimPairId || simTelegraph.threatenedPairId || null;
   const threatenedPair = threatensPairId
     ? (state.pairs || []).find((p) => p.pairId === threatensPairId) || null
@@ -2042,6 +2210,8 @@ export function computeDraftPreviewTelegraph(state) {
     pivoted,
     threatensPairId,
     threatGlyph: threatenedPair?.glyph || null,
+    threatenedPairIds,
+    threatenedPairGlyphs,
     willClaimPairId,
     willClaimGlyph: willClaimPair?.glyph || null,
   };
@@ -2195,9 +2365,14 @@ export function buildUnderMapPuzzle({
   const dailyModifierLabel = dailyMod ? dailyMod.label : null;
 
   const effectiveBreachCount = Math.max(spec.breachCount, dailyMod?.minBreaches || 0);
-  const effectiveBarricadeCount = spec.barricadeCount + (dailyMod?.extraBarricades || 0);
+  const effectiveBarricadeCount = Math.max(
+    0,
+    spec.barricadeCount
+      + (dailyMod?.extraBarricades || 0)
+      - (normalizedStoryEdge === 'barricade_breach' ? 2 : 0),
+  );
   const effectiveRelayCount = Math.max(
-    spec.relayCount + (normalizedStoryEdge === 'methodical' ? 1 : 0),
+    spec.relayCount + (normalizedStoryEdge === 'methodical' || normalizedStoryEdge === 'scouted' ? 1 : 0),
     dailyMod?.minRelays || 0,
   );
 
@@ -2232,7 +2407,10 @@ export function buildUnderMapPuzzle({
         targetPairs: spec.targetPairs,
         mode,
         seed,
-        caseNumber: mode === 'story' ? caseNumber : null,
+        caseNumber,
+        difficulty: spec.difficulty,
+        seedSalt,
+        size: spec.size,
       });
 
   const routes = carveDisjointRoutes(
@@ -2287,8 +2465,9 @@ export function buildUnderMapPuzzle({
   // Place Crimson Breaches strictly preferring:
   //  1) Interior multi-exit cells (1..size-2, NEVER a 2-exit corner when interior exists)
   //  2) NEVER within BFS distance <= 2 of TWO distinct pairs simultaneously (0-tool Pure Cartography safe!)
-  //  3) When `storyEdge === 'observant'`, strictly prefer breaches at distance >= 2 from every landmark!
+  //  3) When `storyEdge === 'observant' | 'stalled'`, strictly prefer breaches at distance >= 2 from every landmark!
   //  4) Preferring exactly 1 pair at dist 1..2 (all others >= 3) + no Turn-1 single-pair isolation trap!
+  const isDelayedEdge = normalizedStoryEdge === 'observant' || normalizedStoryEdge === 'stalled';
   const breaches = [];
   const emptyWalls = new Set();
   const breachCandidates = shuffled(freeCells, rng)
@@ -2303,7 +2482,7 @@ export function buildUnderMapPuzzle({
         : (fairness.zeroToolTurn1Safe ? 60 : -360);
       const isoScore = singlePairIso === 0 ? 140 : -70 * singlePairIso;
       const d = fairness.minPairDist;
-      const observantBonus = normalizedStoryEdge === 'observant'
+      const observantBonus = isDelayedEdge
         ? (d >= 2 ? 600 : -600)
         : 0;
       const distScore = (fairness.closePairCount === 1 && d === 2)
@@ -2424,7 +2603,7 @@ export function buildUnderMapPuzzle({
   const baseTools = computeToolLoadout(m, {
     dailyBonus,
     mode,
-    caseNumber,
+    caseNumber: mode === 'story' ? caseNumber : null,
     applyFloor: true,
     storyEdge: normalizedStoryEdge,
     storyPrep: normalizedStoryPrep,
@@ -2438,8 +2617,8 @@ export function buildUnderMapPuzzle({
     : baseTools;
   const priorDailyBonus = Math.max(0, Number(m.pendingProbeBonus) || 0);
 
-  // Honest OBSERVANT perk: starts the board with rivalFrozenTurns: 1 so Lock #1 advances 0 crimson tiles!
-  const initialFrozenTurns = normalizedStoryEdge === 'observant' ? 1 : 0;
+  // Honest OBSERVANT / STALLED perk: starts the board with rivalFrozenTurns: 1 so Lock #1 advances 0 crimson tiles!
+  const initialFrozenTurns = isDelayedEdge ? 1 : 0;
 
   const baseState = {
     seed,
@@ -2449,7 +2628,10 @@ export function buildUnderMapPuzzle({
     actLabel: spec.actLabel,
     surgeSteps: spec.surgeSteps,
     parMoves: pairs.length,
+    parTools: getParToolsForBoard(spec.size),
     zeroToolBonus: false,
+    goldMastery: false,
+    puristBonus: false,
     cleanNoUndoMastery: false,
     flawlessMastery: false,
     priorDailyBonus,
@@ -2464,6 +2646,8 @@ export function buildUnderMapPuzzle({
     dailyModifier,
     dailyModifierLabel,
     awaitingRescueDecision: false,
+    relaySkippedFreezeCooldown: false,
+    lastLockRelaySkippedFreeze: false,
     cells,
     pairs,
     breaches,
@@ -2829,18 +3013,35 @@ function tickStunnedBreaches(stunnedBreaches) {
  *  - Advances EVERY active unstunned uncontained breach along its telegraphed steps
  *    and decrements stunned breach counters cleanly.
  */
-export function advanceRivalSurge(state, { pairId = null, relayAwarded = null } = {}) {
+export function advanceRivalSurge(state, {
+  pairId = null,
+  relayAwarded = null,
+  relaySkippedFreezeCooldown = false,
+} = {}) {
   const unresolved = state.pairs.filter(
     (p) => !state.lockedPaths?.[p.pairId] && !state.claimedByRival?.[p.pairId],
   );
-  if (unresolved.length === 0) {
-    return finalizeStatus(state);
-  }
-
   const nextStunned = tickStunnedBreaches(state.stunnedBreaches);
+
+  // ALWAYS consume 1 FREEZE lock when a circuit locks — even if 0 unclaimed pairs remain
+  // (e.g., entering Last Chance rescue window) so FREEZE never persists across two locks!
+  if (unresolved.length === 0) {
+    return finalizeStatus({
+      ...state,
+      rivalFrozenTurns: Math.max(0, (state.rivalFrozenTurns || 0) - 1),
+      stunnedBreaches: nextStunned,
+    });
+  }
 
   // Global FREEZE skips all breach surges for this lock
   if ((state.rivalFrozenTurns || 0) > 0) {
+    const frozenMsg = relaySkippedFreezeCooldown
+      ? (relayAwarded
+        ? `Relay recharged ${relayAwarded} (Freeze cools down 1 lock).`
+        : 'Circuit locked · Freeze cools down 1 lock.')
+      : (relayAwarded
+        ? `Circuit locked · Relay charged +1 ${relayAwarded}!`
+        : 'Circuit locked · Crimson Drift stayed frozen.');
     return finalizeStatus({
       ...state,
       rivalFrozenTurns: Math.max(0, state.rivalFrozenTurns - 1),
@@ -2850,7 +3051,8 @@ export function advanceRivalSurge(state, { pairId = null, relayAwarded = null } 
         pairId,
         tone: 'cyan',
         relayAwarded,
-        message: 'Circuit locked · Crimson Drift stayed frozen.',
+        relaySkippedFreezeCooldown,
+        message: frozenMsg,
       },
     });
   }
@@ -2875,6 +3077,7 @@ export function advanceRivalSurge(state, { pairId = null, relayAwarded = null } 
             pairId,
             tone: 'violet',
             relayAwarded,
+            relaySkippedFreezeCooldown,
             message: 'Circuit locked · Stunned breach held back.',
           }
         : {
@@ -2882,6 +3085,7 @@ export function advanceRivalSurge(state, { pairId = null, relayAwarded = null } 
             pairId,
             tone: 'amber',
             relayAwarded,
+            relaySkippedFreezeCooldown,
             message: 'Rival Breach walled off! Route the remaining streets freely.',
           },
     });
@@ -2941,14 +3145,18 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   const nextClaimedRelays = { ...state.claimedRelays };
   const nextTools = { ...state.tools };
   let relayAwarded = null;
+  let relaySkippedFreezeCooldown = false;
 
   // Check if the locked route passed through any unclaimed Signal Relay!
   // Patch FREEZE + Signal Relay infinite stun loophole: if FREEZE was activated this turn,
-  // exclude 'freeze' from Relay recharge candidates on this lock!
+  // exclude 'freeze' from Relay recharge candidates and expose explicit cooldown feedback!
   for (const pt of completedPath) {
     const k = cellKey(pt.r, pt.c);
     if (state.cells[pt.r][pt.c] === CELL.RELAY && !nextClaimedRelays[k]) {
       nextClaimedRelays[k] = pair.pairId;
+      if (state.usedFreezeThisTurn && (nextTools.freeze || 0) < STORY_TOOL_MAX_CAP) {
+        relaySkippedFreezeCooldown = true;
+      }
       const relayOrder = state.usedFreezeThisTurn
         ? ['purge', 'bridge', 'clear']
         : ['purge', 'bridge', 'freeze', 'clear'];
@@ -2964,6 +3172,14 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     }
   }
 
+  const lockMessage = relaySkippedFreezeCooldown
+    ? (relayAwarded
+      ? `Relay recharged ${relayAwarded} (Freeze cools down 1 lock).`
+      : 'Circuit locked · Relay held (Freeze cools down 1 lock).')
+    : (relayAwarded
+      ? `Circuit locked · Relay charged +1 ${relayAwarded}!`
+      : 'Circuit locked · Truth surfaced.');
+
   const nextState = {
     ...state,
     lockedPaths: nextLocked,
@@ -2972,6 +3188,8 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     undoStack: nextUndoStack,
     canUndo: nextUndoStack.length > 0,
     usedFreezeThisTurn: false,
+    relaySkippedFreezeCooldown,
+    lastLockRelaySkippedFreeze: relaySkippedFreezeCooldown,
     draft: null,
     turnsTaken: state.turnsTaken + 1,
     lastEvent: {
@@ -2979,18 +3197,21 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
       pairId: pair.pairId,
       tone: 'success',
       relayAwarded,
-      message: relayAwarded
-        ? `Circuit locked · Relay charged +1 ${relayAwarded}!`
-        : 'Circuit locked · Truth surfaced.',
+      relaySkippedFreezeCooldown,
+      message: lockMessage,
     },
   };
 
-  return advanceRivalSurge(nextState, { pairId: pair.pairId, relayAwarded });
+  return advanceRivalSurge(nextState, {
+    pairId: pair.pairId,
+    relayAwarded,
+    relaySkippedFreezeCooldown,
+  });
 }
 
 /**
- * Check whether all pairs are resolved and compute final rank, zeroToolBonus,
- * cleanNoUndoMastery, flawlessMastery, bankedToolLabel, and last-chance PURGE rescue window.
+ * Check whether all pairs are resolved and compute final rank, parTools, goldMastery,
+ * puristBonus, cleanNoUndoMastery, bankedToolLabel, and last-chance PURGE rescue window.
  *
  * When `activeUnclaimed === 0` AND `rivalCount > 0` AND `tools.purge > 0` (and not `forceFinish`),
  * keeps `status: 'playing'` with `awaitingRescueDecision: true` so the player can spend PURGE
@@ -3027,9 +3248,14 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
 
   const toolsUsed = Math.max(0, Math.floor(Number(state.toolsUsed) || 0));
   const undosUsed = Math.max(0, Math.floor(Number(state.undosUsed) || 0));
+  const parTools = Number.isFinite(state.parTools)
+    ? Math.max(1, Math.floor(state.parTools))
+    : getParToolsForBoard(state.size);
   const zeroToolBonus = status === 'mastery' && toolsUsed === 0;
   const cleanNoUndoMastery = status === 'mastery' && undosUsed === 0;
-  const flawlessMastery = status === 'mastery' && toolsUsed === 0 && undosUsed === 0;
+  const goldMastery = status === 'mastery' && undosUsed === 0 && toolsUsed <= parTools;
+  const puristBonus = status === 'mastery' && toolsUsed === 0 && undosUsed === 0;
+  const flawlessMastery = puristBonus;
   let bankedToolId = null;
   let bankedToolLabel = null;
   if (state.mode === 'daily' && (status === 'mastery' || status === 'complete')) {
@@ -3045,9 +3271,12 @@ function finalizeStatus(state, { forceFinish = false } = {}) {
     undoStack,
     canUndo: undoStack.length > 0,
     parMoves: Number.isFinite(state.parMoves) ? state.parMoves : total,
+    parTools,
     toolsUsed,
     undosUsed,
     zeroToolBonus,
+    goldMastery,
+    puristBonus,
     cleanNoUndoMastery,
     flawlessMastery,
     bankedToolId,
@@ -3758,6 +3987,7 @@ export function serializePuzzleState(puzzle) {
     actLabel: String(puzzle.actLabel || ''),
     surgeSteps: Number.isFinite(puzzle.surgeSteps) ? Math.max(1, Math.floor(puzzle.surgeSteps)) : 2,
     parMoves: Number.isFinite(puzzle.parMoves) ? Math.max(1, Math.floor(puzzle.parMoves)) : puzzle.pairs.length,
+    parTools: Number.isFinite(puzzle.parTools) ? Math.max(1, Math.floor(puzzle.parTools)) : getParToolsForBoard(puzzle.size),
     priorDailyBonus: Number.isFinite(puzzle.priorDailyBonus) ? Math.max(0, Math.floor(puzzle.priorDailyBonus)) : 0,
     cells: puzzle.cells.map((row) => (Array.isArray(row) ? [...row] : [])),
     pairs: puzzle.pairs.map((p, idx) => {
@@ -3811,6 +4041,8 @@ export function serializePuzzleState(puzzle) {
     status: puzzle.status || 'playing',
     awaitingRescueDecision: Boolean(puzzle.awaitingRescueDecision),
     zeroToolBonus: Boolean(puzzle.zeroToolBonus),
+    goldMastery: Boolean(puzzle.goldMastery),
+    puristBonus: Boolean(puzzle.puristBonus),
     cleanNoUndoMastery: Boolean(puzzle.cleanNoUndoMastery),
     flawlessMastery: Boolean(puzzle.flawlessMastery),
     bankedToolId: puzzle.bankedToolId || null,
@@ -3995,6 +4227,7 @@ export function restorePuzzleState(saved) {
     actLabel: String(raw.actLabel || ''),
     surgeSteps: Number.isFinite(raw.surgeSteps) ? Math.max(1, Math.floor(raw.surgeSteps)) : 2,
     parMoves: Number.isFinite(raw.parMoves) ? Math.max(1, Math.floor(raw.parMoves)) : pairs.length,
+    parTools: Number.isFinite(raw.parTools) ? Math.max(1, Math.floor(raw.parTools)) : getParToolsForBoard(size),
     priorDailyBonus: Number.isFinite(raw.priorDailyBonus) ? Math.max(0, Math.floor(raw.priorDailyBonus)) : 0,
     storyEdge: restoredStoryEdge,
     storyEdgeLabel: restoredStoryEdge
@@ -4031,6 +4264,8 @@ export function restorePuzzleState(saved) {
     undoStack,
     canUndo: undoStack.length > 0,
     awaitingRescueDecision: Boolean(raw.awaitingRescueDecision),
+    relaySkippedFreezeCooldown: false,
+    lastLockRelaySkippedFreeze: false,
     draft: null,
     activeTool: null,
     tools,

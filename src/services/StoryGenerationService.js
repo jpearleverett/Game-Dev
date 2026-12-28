@@ -275,11 +275,22 @@ export function sanitizePreviouslyRecap(entry, { underMap = null } = {}) {
   const mentionsOwnTitle = titleLower.length >= 6 && prevLower.includes(titleLower);
   const forwardSpoiler = /\b(?:tonight\s+ray\s+(?:will|discovers|uncovers|finds)|in\s+this\s+(?:chapter|scene)|next\s+ray\s+will)\b/i.test(rawPrev);
 
-  if (!mentionsNewClue && !mentionsOwnTitle && !forwardSpoiler) {
+  // Also reject factual contradictions against confirmed mapped truths (e.g. claiming
+  // a sheet was "never torn out" / "still intact" when a mapped truth states it was cut/missing).
+  const priorTruthText = confirmedNodes(underMap)
+    .map((n) => String(n?.revelation || n?.label || '').toLowerCase())
+    .join(' ');
+  const contradictsCutOrMissing = Boolean(
+    priorTruthText
+    && /\b(?:razor|cut\s+out|torn\s+out|sliced|excised|missing\s+sheet|missing\s+1953)\b/i.test(priorTruthText)
+    && /\b(?:never\s+(?:torn|cut|removed|missing)|still\s+intact|remained\s+intact|untouched\s+in\s+the\s+binder)\b/i.test(rawPrev),
+  );
+
+  if (!mentionsNewClue && !mentionsOwnTitle && !forwardSpoiler && !contradictsCutOrMissing) {
     return rawPrev;
   }
 
-  // Replace spoiled recap cleanly with the player's latest confirmed prior mapped truth (or omit).
+  // Replace spoiled or contradictory recap cleanly with the player's latest confirmed prior mapped truth (or omit).
   const newest = selectNewestMappedTruths(underMap, 1)[0];
   if (newest?.revelation) {
     const cleanRev = String(newest.revelation).trim().replace(/[.!?]+$/, '');

@@ -244,18 +244,24 @@ describe('DeskScreen', () => {
     act(() => camp.tree.unmount());
   });
 
-  test('tapping FRAGMENTS opens Under-Map (onOpenCaseBoard), NOT Archive, and CHAPTER opens ChapterSelect / StoryCampaign', () => {
+  test('tapping CLUES opens Codex (onOpenCodex), BRANCH ARCHIVE opens Archive, and CHAPTERS opens ChapterSelect / StoryCampaign', () => {
     const { tree, handlers } = mountDesk();
 
-    const fragmentsBtn = tree.root.findByProps({
+    const cluesBtn = tree.root.findByProps({
       accessibilityRole: 'button',
-      accessibilityLabel: '2 fragments collected. Open Under-Map',
+      accessibilityLabel: '2 clues collected. Open Codex',
     });
     act(() => {
-      fragmentsBtn.props.onPress();
+      cluesBtn.props.onPress();
     });
-    expect(handlers.onOpenCaseBoard).toHaveBeenCalledTimes(1);
-    expect(handlers.onOpenArchive).not.toHaveBeenCalled();
+    expect(handlers.onOpenCodex).toHaveBeenCalledTimes(1);
+    expect(handlers.onOpenCaseBoard).not.toHaveBeenCalled();
+
+    const branchArchiveBtn = tree.root.findByProps({ testID: 'desk-branch-archive-btn' });
+    act(() => {
+      branchArchiveBtn.props.onPress();
+    });
+    expect(handlers.onOpenArchive).toHaveBeenCalledTimes(1);
 
     const chapterBtn = tree.root.findByProps({
       accessibilityRole: 'button',
@@ -269,7 +275,7 @@ describe('DeskScreen', () => {
 
     act(() => tree.unmount());
 
-    // Fallback: when onOpenChapterSelect is absent, CHAPTER opens StoryCampaign
+    // Fallback: when onOpenChapterSelect is absent, CHAPTERS opens StoryCampaign
     const fallback = mountDesk({ onOpenChapterSelect: undefined });
     const fallbackChapterBtn = fallback.tree.root.findByProps({
       accessibilityRole: 'button',

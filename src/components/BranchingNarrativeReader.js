@@ -236,8 +236,13 @@ export function formatReadableParagraphs(text) {
   return paragraphs;
 }
 
-// Parse narrative text for tappable phrases (longest match first, no overlaps)
-function parseTextWithDetails(text, details) {
+const POST_PILL_SENTENCE_STARTER_RE =
+  /^\s+(?=(?:He|She|They|It|There|Here|Lying|Standing|Walking|Turning|Holding|Nobody|Nothing|Someone|Something|Still|Yet|Then|Now|Instead|Before|After|When|While|Behind|Inside|Outside|Across|Beneath|Above|Downstairs|Upstairs|Along|Pale|Rain|Water|Dark|Cold|Ray|Margot|Tully|Benny|Sal)\b)/;
+
+// Parse narrative text for tappable phrases (longest match first, no overlaps).
+// Guarantees sentence-ending punctuation immediately following ANY inline clue/note pill
+// renders cleanly right outside the pill and is never swallowed or dropped.
+export function parseTextWithDetails(text, details) {
   if (!details || details.length === 0 || !text) {
     return [{ type: 'text', content: text || '' }];
   }
@@ -246,7 +251,10 @@ function parseTextWithDetails(text, details) {
   const lowerText = text.toLowerCase();
   for (const detail of details) {
     if (!detail?.phrase) continue;
-    const lowerPhrase = detail.phrase.toLowerCase();
+    const rawPhrase = String(detail.phrase);
+    const trimmedPhrase = rawPhrase.replace(/[.,!?;:]+$/, '').trim();
+    if (!trimmedPhrase) continue;
+    const lowerPhrase = trimmedPhrase.toLowerCase();
     let startIndex = 0;
 
     while (true) {
@@ -254,9 +262,9 @@ function parseTextWithDetails(text, details) {
       if (pos === -1) break;
       phrasePositions.push({
         start: pos,
-        end: pos + detail.phrase.length,
+        end: pos + trimmedPhrase.length,
         detail,
-        actualPhrase: text.substring(pos, pos + detail.phrase.length),
+        actualPhrase: text.substring(pos, pos + trimmedPhrase.length),
       });
       startIndex = pos + 1;
     }
@@ -280,16 +288,37 @@ function parseTextWithDetails(text, details) {
   const segments = [];
   let currentPos = 0;
 
-  for (const pos of filtered) {
+  for (let i = 0; i < filtered.length; i += 1) {
+    const pos = filtered[i];
     if (pos.start > currentPos) {
-      segments.push({ type: 'text', content: text.substring(currentPos, pos.start) });
+      let between = text.substring(currentPos, pos.start);
+      // If previous segment was a tappable pill and a sentence-ending period was dropped
+      // right before an unambiguous capitalized sentence starter, restore "." cleanly.
+      if (
+        segments.length > 0
+        && segments[segments.length - 1].type === 'tappable'
+        && !/^[.,!?;:)"”'’]/.test(between)
+        && POST_PILL_SENTENCE_STARTER_RE.test(between)
+      ) {
+        between = `.${between}`;
+      }
+      segments.push({ type: 'text', content: between });
     }
     segments.push({ type: 'tappable', content: pos.actualPhrase, detail: pos.detail });
     currentPos = pos.end;
   }
 
   if (currentPos < text.length) {
-    segments.push({ type: 'text', content: text.substring(currentPos) });
+    let tail = text.substring(currentPos);
+    if (
+      segments.length > 0
+      && segments[segments.length - 1].type === 'tappable'
+      && !/^[.,!?;:)"”'’]/.test(tail)
+      && POST_PILL_SENTENCE_STARTER_RE.test(tail)
+    ) {
+      tail = `.${tail}`;
+    }
+    segments.push({ type: 'text', content: tail });
   }
 
   return segments;
@@ -470,24 +499,66 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
   );
 });
 
+const TITLE_MINOR_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+
+export function formatClueTitle(rawTitle) {
+  const str = String(rawTitle || '').trim();
+  if (!str) return '';
+  // Normalize all-lowercase generated labels ("dead gray smear" -> "Dead Gray Smear")
+  // while leaving intentional mixed-case titles untouched.
+  if (str === str.toLowerCase()) {
+    return str
+      .split(/\s+/)
+      .map((word, idx) => {
+        if (!word) return word;
+        if (idx > 0 && TITLE_MINOR_WORDS.has(word)) return word;
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      })
+      .join(' ');
+  }
+  return str;
+}
+
 const FIRST_CHOICE_EDGES = {
   methodical: {
     key: 'methodical',
     tag: 'METHODICAL · +1 RELAY',
+    partATag: 'METHODICAL · +1 Relay (recharges a tool)',
     insight: '✦ CLUE INSIGHT · Steady trace · Grants +1 Signal Relay on the city grid.',
   },
   bold: {
     key: 'bold',
     tag: 'BOLD · +1 CLEAR',
+    partATag: 'BOLD · +1 Clear (breaks walls)',
     insight: '✦ CLUE INSIGHT · Direct push · Starts with +1 Clear charge on the city grid.',
   },
   observant: {
     key: 'observant',
     tag: 'OBSERVANT · BREACH DELAYED',
+    partATag: 'OBSERVANT · Delays red spread 1 move',
     insight: '✦ CLUE INSIGHT · Careful read · Delays rival spread for 1 lock on the city grid.',
   },
 };
 const FIRST_CHOICE_ORDER = ['methodical', 'bold', 'observant'];
+
+const PART_B_FIRST_CHOICE_EDGES = {
+  barricade_breach: {
+    key: 'barricade_breach',
+    tag: 'BREACH CUT · -2 Walls & +1 Clear',
+    insight: '✦ CLUE INSIGHT · Breaches alleys · Removes 2 barricades & adds +1 Clear.',
+  },
+  fortified: {
+    key: 'fortified',
+    tag: 'FORTIFIED · +1 Bridge & +1 Purge',
+    insight: '✦ CLUE INSIGHT · Heavy loadout · Starts with +1 Bridge & +1 Purge.',
+  },
+  stalled: {
+    key: 'stalled',
+    tag: 'STALLED · Delays Breach 1 Lock',
+    insight: '✦ CLUE INSIGHT · Holds the breach · Delays rival spread for 1 lock.',
+  },
+};
+const PART_B_FIRST_CHOICE_ORDER = ['barricade_breach', 'fortified', 'stalled'];
 
 const SECOND_CHOICE_PREPS = {
   bridge: {
@@ -513,7 +584,7 @@ const SECOND_CHOICE_PREPS = {
 };
 const SECOND_CHOICE_ORDER = ['bridge', 'clear', 'purge'];
 
-export function resolveChoiceBadge(option, idx, decisionStage = 'first') {
+export function resolveChoiceBadge(option, idx, decisionStage = 'first', caseNumber = '001A') {
   if (decisionStage === 'second') {
     const rawPrep = String(option?.prep || '').trim().toLowerCase();
     const prepKey = SECOND_CHOICE_PREPS[rawPrep]
@@ -521,11 +592,28 @@ export function resolveChoiceBadge(option, idx, decisionStage = 'first') {
       : SECOND_CHOICE_ORDER[idx % SECOND_CHOICE_ORDER.length];
     return SECOND_CHOICE_PREPS[prepKey];
   }
+
+  const normCn = String(caseNumber || '001A').replace(/[-\s]/g, '').toUpperCase();
+  const isPartB = normCn.endsWith('B');
+  if (isPartB) {
+    const rawApproach = String(option?.approach || '').trim().toLowerCase();
+    const mappedB =
+      PART_B_FIRST_CHOICE_EDGES[rawApproach]
+        ? rawApproach
+        : ({ methodical: 'barricade_breach', bold: 'fortified', observant: 'stalled' }[rawApproach]
+          || PART_B_FIRST_CHOICE_ORDER[idx % PART_B_FIRST_CHOICE_ORDER.length]);
+    return PART_B_FIRST_CHOICE_EDGES[mappedB];
+  }
+
   const rawApproach = String(option?.approach || '').trim().toLowerCase();
   const approachKey = FIRST_CHOICE_EDGES[rawApproach]
     ? rawApproach
     : FIRST_CHOICE_ORDER[idx % FIRST_CHOICE_ORDER.length];
-  return FIRST_CHOICE_EDGES[approachKey];
+  const base = FIRST_CHOICE_EDGES[approachKey];
+  if (normCn === '001A') {
+    return { ...base, tag: base.partATag || base.tag };
+  }
+  return base;
 }
 
 const DecisionBlock = React.memo(function DecisionBlock({
@@ -537,6 +625,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   normalizeOptionKey,
   scenePinnedCount = 0,
   decisionStage = 'first',
+  caseNumber = '001A',
 }) {
   const letters = ['A', 'B', 'C'];
   const chosen = useMemo(() => {
@@ -547,7 +636,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
   if (chosen) {
     const idx = Math.max(0, options.indexOf(chosen));
     const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
-    const badge = resolveChoiceBadge(chosen, idx, decisionStage);
+    const badge = resolveChoiceBadge(chosen, idx, decisionStage, caseNumber);
     return (
       <View style={styles.chosenWrap}>
         <View style={[styles.chosenPill, { borderColor: `${accent}55` }]}>
@@ -577,7 +666,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
       <View style={styles.decisionList}>
         {(options || []).map((option, idx) => {
           const accent = CHOICE_ACCENTS[idx % CHOICE_ACCENTS.length];
-          const badge = resolveChoiceBadge(option, idx, decisionStage);
+          const badge = resolveChoiceBadge(option, idx, decisionStage, caseNumber);
           const labelText = option.label || option.title || `Option ${letters[idx] || idx + 1}`;
           return (
             <Pressable
@@ -665,7 +754,6 @@ export const ObservationToast = React.memo(function ObservationToast({
 
   const isUnderMapClue = Boolean(detail.isFragment);
   const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
-  const kindLabel = kindKey.toUpperCase();
   const baseToolMeta = isUnderMapClue
     ? (KIND_TOOL_BADGE[kindKey] || KIND_TOOL_BADGE.phenomenon)
     : null;
@@ -674,16 +762,14 @@ export const ObservationToast = React.memo(function ObservationToast({
     : null;
   const displayMeta = overflowMeta || baseToolMeta;
   const accent = isUnderMapClue ? displayMeta.color : '#CBD5E1';
-  const capCount = Number.isFinite(Number(detail.capForTool)) && Number(detail.capForTool) > 0
-    ? Number(detail.capForTool)
-    : 1;
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
     : overflowMeta
       ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
-      : detail.toolMaxed
-        ? `${kindLabel} · ${baseToolMeta.tool} MAXED (${capCount}/${capCount})`
+      : (detail.allClueToolsFull || detail.toolMaxed)
+        ? 'CLUE PINNED · ALL 4 TOOLS READY'
         : baseToolMeta.badgeText;
+  const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
   return (
     <Animated.View
@@ -743,8 +829,8 @@ export const ObservationToast = React.memo(function ObservationToast({
         </View>
 
         <View style={styles.obsHeadingRow}>
-          {detail.evidenceCard ? (
-            <Text style={styles.obsTitle} numberOfLines={1}>{detail.evidenceCard}</Text>
+          {displayTitle ? (
+            <Text style={styles.obsTitle} numberOfLines={1}>{displayTitle}</Text>
           ) : null}
           <Text style={[styles.obsPhrase, { color: accent }]} numberOfLines={1}>
             “{detail.phrase}”
@@ -784,6 +870,7 @@ export default function BranchingNarrativeReader({
   toolClueCap = 1,
   resolveClueToolFeedback = null,
   hideInitialCueStrip = false,
+  hideHistoryStrip = false,
   onSealMicroMapComplete = null,
   style,
   secondChoiceLoading = false,
@@ -1324,6 +1411,7 @@ export default function BranchingNarrativeReader({
     const kindKey = String(detail.kind || 'phenomenon').toLowerCase();
     let overflowTool = null;
     let toolMaxed = false;
+    let allClueToolsFull = false;
     let capForTool = toolClueCap;
 
     if (detail.isFragment) {
@@ -1331,6 +1419,7 @@ export default function BranchingNarrativeReader({
         const fb = resolveClueToolFeedback(detail) || {};
         overflowTool = fb.overflowTool || null;
         toolMaxed = Boolean(fb.toolMaxed);
+        allClueToolsFull = Boolean(fb.allClueToolsFull);
         if (Number.isFinite(Number(fb.capForTool)) && Number(fb.capForTool) > 0) {
           capForTool = Number(fb.capForTool);
         }
@@ -1342,7 +1431,7 @@ export default function BranchingNarrativeReader({
       }
     }
 
-    emitObservation({ ...detail, overflowTool, toolMaxed, capForTool });
+    emitObservation({ ...detail, overflowTool, toolMaxed, allClueToolsFull, capForTool });
     if (!detail.isRevealed) {
       setRevealedDetails((prev) => new Set(prev).add(detail.phrase));
       if (detail.isFragment) {
@@ -1369,17 +1458,17 @@ export default function BranchingNarrativeReader({
   const handleFirstChoice = useCallback((option, idx = 0, approachKey = null) => {
     audio?.playPageFlip?.();
     emitObservation(null);
-    const resolvedApproach = approachKey || resolveChoiceBadge(option, idx, 'first').key;
+    const resolvedApproach = approachKey || resolveChoiceBadge(option, idx, 'first', caseNumber).key;
     setFirstChoiceMade(option.key);
     onFirstChoice?.(option.key, resolvedApproach);
     onBeatRevealed?.('middle');
-  }, [audio, emitObservation, onFirstChoice, onBeatRevealed]);
+  }, [audio, emitObservation, caseNumber, onFirstChoice, onBeatRevealed]);
 
   const handleSecondChoice = useCallback((option, idx = 0, prepKey = null) => {
     audio?.playPageFlip?.();
     emitObservation(null);
     const normalized = normalizePathKey(firstChoiceMade, option.key);
-    const resolvedPrep = prepKey || resolveChoiceBadge(option, idx, 'second').key;
+    const resolvedPrep = prepKey || resolveChoiceBadge(option, idx, 'second', caseNumber).key;
     setSecondChoiceMade(normalized);
     onSecondChoice?.({
       path: normalized,
@@ -1389,7 +1478,7 @@ export default function BranchingNarrativeReader({
       rawSecondChoice: option?.key || null,
     });
     onBeatRevealed?.('ending');
-  }, [audio, emitObservation, firstChoiceMade, normalizePathKey, onSecondChoice, onBeatRevealed]);
+  }, [audio, emitObservation, firstChoiceMade, normalizePathKey, caseNumber, onSecondChoice, onBeatRevealed]);
 
   const openPanelLightbox = useCallback((panelState, issueTag, smartArt = null) => {
     const resolvedSource = smartArt?.source || panelState?.source;
@@ -1423,7 +1512,7 @@ export default function BranchingNarrativeReader({
   return (
     <View style={[styles.container, style]}>
       {/* Optional collapsible read-back history for multi-subchapter continuity */}
-      {Array.isArray(history) && history.length > 0 ? (
+      {!hideHistoryStrip && Array.isArray(history) && history.length > 0 ? (
         <View style={styles.historyWrap}>
           <Pressable
             onPress={() => setHistoryOpen((v) => !v)}
@@ -1551,6 +1640,7 @@ export default function BranchingNarrativeReader({
           normalizeOptionKey={normalizeFirstKey}
           scenePinnedCount={anomalyProgress.openingFound}
           decisionStage="first"
+          caseNumber={caseNumber}
         />
       ) : null}
 
@@ -1604,6 +1694,7 @@ export default function BranchingNarrativeReader({
           normalizeOptionKey={normalizeSecondKey}
           scenePinnedCount={anomalyProgress.found}
           decisionStage="second"
+          caseNumber={caseNumber}
         />
       ) : null}
 

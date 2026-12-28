@@ -56,6 +56,19 @@ import { isLayer1Partial, secondChoiceResponsesNeeded } from "../services/storyG
 const FONT_TWEAK_FACTOR = 0.95;
 const shrinkFont = (value) => Math.max(10.5, Math.floor(value * FONT_TWEAK_FACTOR));
 
+const TITLE_MINOR_WORDS = new Set(["a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]);
+function formatClueTitle(rawTitle) {
+  const str = String(rawTitle || "").trim();
+  if (!str) return "";
+  if (str === str.toLowerCase()) {
+    return str
+      .split(/\s+/)
+      .map((word, idx) => (idx > 0 && TITLE_MINOR_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)))
+      .join(" ");
+  }
+  return str;
+}
+
 const FIRST_CHOICE_DRAFT_KEY = "dead_letters_first_choice_drafts_v1";
 const FIRST_CHOICE_MEMORY_DRAFTS = {};
 const CASE_PERKS_KEY = "dead_letters_case_perks_v1";
@@ -154,29 +167,34 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
     return aOk && bOk;
   }) || rels[0] || null;
 
-  const primaryA = matchedRel?.aLabel || pool[0]?.label || "the sealed mark";
-  const primaryB = matchedRel?.bLabel || pool[1]?.label || "the missing filing";
+  const primaryA = formatClueTitle(matchedRel?.aLabel || pool[0]?.label || "the sealed mark");
+  const primaryB = formatClueTitle(matchedRel?.bLabel || pool[1]?.label || "the missing filing");
+  const secondaryC = formatClueTitle(
+    pool.find(
+      (f) => f.label.toLowerCase() !== primaryA.toLowerCase() && f.label.toLowerCase() !== primaryB.toLowerCase(),
+    )?.label || "Marden's civic registry",
+  );
   const kindToTool = { symbol: "bridge", place: "clear", person: "freeze", phenomenon: "purge" };
   const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
 
   const rawOptions = [
     {
       id: "evidence_match",
-      label: `${primaryA} connects directly to ${primaryB}, pointing toward a deliberate cover-up in Marden`,
+      label: `${primaryA} and ${primaryB} were planted by the same hand to seal off a second Marden hidden inside the city ledger`,
       correct: true,
-      reaction: `Sharp call. ${primaryA} and ${primaryB} belong to the same handiwork, and Marden's paper trail confirms it.`,
+      reaction: `Sharp call. ${primaryA} and ${primaryB} fit together like two halves of a boundary seal, confirming the omission was intentional.`,
     },
     {
-      id: "clerical_noise",
-      label: "Routine municipal misfiling and harbor damp account for every oddity Ray spotted",
+      id: "broker_leverage",
+      label: `An information broker fabricated ${primaryA} to blackmail municipal officials over ${secondaryC} without any hidden district`,
       correct: false,
-      reaction: `Not quite. Look closer at ${primaryA}: clerical mistakes do not leave matching marks across two records.`,
+      reaction: `Close, but blackmail over ${secondaryC} does not explain why ${primaryB} reacts differently under Ray's own eyes.`,
     },
     {
-      id: "dock_prank",
-      label: "A dockside prankster staged the trail without leaving any real tie to the city records",
+      id: "rival_investigator",
+      label: `A rival investigator altered ${primaryB} first to keep Ray off the trail while quietly buying up the parcel behind ${primaryA}`,
       correct: false,
-      reaction: `Not quite. Look closer at ${primaryB}: somebody with real access to Marden's index laid this thread.`,
+      reaction: `Not quite. Look closer at ${primaryA} and ${primaryB}: no rival investigator could rewrite decades of city filings overnight.`,
     },
   ];
 
@@ -185,7 +203,7 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
 
   return {
-    prompt: `Before stepping onto the city grid, which link holds up under Ray's evidence?`,
+    prompt: "Ray weighs every clue before stepping onto the street grid. Which hypothesis holds up across all of the evidence?",
     bonusTool,
     options,
   };
@@ -321,6 +339,7 @@ export default function CaseFileScreen({
   const [hydratedFirstChoiceDraft, setHydratedFirstChoiceDraft] = useState(null);
   const [casePerks, setCasePerks] = useState(() => readCasePerkSync(storyCampaign?.startedAt, activeCase?.caseNumber) || {});
   const [selectedDeductionId, setSelectedDeductionId] = useState(null);
+  const [recapStripOpen, setRecapStripOpen] = useState(false);
   const pillPulseAnimsRef = useRef({
     bridge: new Animated.Value(1),
     clear: new Animated.Value(1),
@@ -761,8 +780,8 @@ export default function CaseFileScreen({
       .filter((f) => f && f.label && typeof f.phrase === "string" && f.phrase.trim())
       .map((f) => ({
         phrase: f.phrase.trim(),
-        note: (f.detail && f.detail.trim()) || `${f.label}: something here doesn't belong.`,
-        evidenceCard: f.label,
+        note: (f.detail && f.detail.trim()) || `${formatClueTitle(f.label)}: something here doesn't belong.`,
+        evidenceCard: formatClueTitle(f.label),
         kind: f.kind || "phenomenon",
         __fragment: true,
       }));
@@ -1337,8 +1356,12 @@ export default function CaseFileScreen({
       setHydratedFirstChoiceDraft(String(firstChoiceKey).trim().toUpperCase());
     }
     if (firstChoiceKey && caseNumber) {
+      const normCn = String(caseNumber).replace(/[-\s]/g, '').toUpperCase();
       const letter = String(firstChoiceKey).slice(-1).toUpperCase();
-      const resolvedApproach = firstApproach || ({ A: 'methodical', B: 'bold', C: 'observant' }[letter] || 'methodical');
+      const defaultMap = normCn.endsWith('B')
+        ? { A: 'barricade_breach', B: 'fortified', C: 'stalled' }
+        : { A: 'methodical', B: 'bold', C: 'observant' };
+      const resolvedApproach = firstApproach || defaultMap[letter] || (normCn.endsWith('B') ? 'barricade_breach' : 'methodical');
       const next = writeCasePerk(storyCampaign?.startedAt, caseNumber, { firstApproach: resolvedApproach });
       if (next) setCasePerks(next);
     }
@@ -1358,11 +1381,25 @@ export default function CaseFileScreen({
     runEnsureSecondChoice(firstChoiceKey);
   }, [runEnsureSecondChoice]);
 
-  // 1-Tap Detective Deduction ("DEDUCE THE LEAD"): authored per chapter (001A / Gemini) or
-  // deterministically synthesized from this chapter's realized clues/relations.
+  // 1-Tap Detective Deduction ("DEDUCE THE LEAD"): branch-aware (deductionSealed for 1C vs
+  // deductionOpened for 1A/1B on 001A), authored per chapter (Gemini), or synthesized cleanly.
   const activeDeduction = useMemo(() => {
     if (!isStoryMode || !hasBranchingNarrative) return null;
-    const authored = storyMeta?.deduction || activeCase?.deduction || null;
+    const rf =
+      branchingProgress?.firstChoice
+      || existingBranchingChoice?.firstChoice
+      || hydratedFirstChoiceDraft
+      || null;
+    const rs =
+      branchingProgress?.path
+      || branchingProgress?.secondChoice
+      || existingBranchingChoice?.secondChoice
+      || null;
+    const isSealedBranch = String(rf || '').trim().toUpperCase() === '1C';
+    const branchAuthored = isSealedBranch
+      ? (storyMeta?.deductionSealed || activeCase?.deductionSealed || null)
+      : (storyMeta?.deductionOpened || activeCase?.deductionOpened || null);
+    const authored = branchAuthored || storyMeta?.deduction || activeCase?.deduction || null;
     if (authored && authored.prompt && Array.isArray(authored.options) && authored.options.length >= 2) {
       return {
         prompt: String(authored.prompt).trim(),
@@ -1375,8 +1412,6 @@ export default function CaseFileScreen({
         })).filter((o) => o.label),
       };
     }
-    const rf = branchingProgress?.firstChoice || existingBranchingChoice?.firstChoice || null;
-    const rs = branchingProgress?.path || branchingProgress?.secondChoice || existingBranchingChoice?.secondChoice || null;
     const realized = branchingNarrative && rf && rs
       ? buildRealizedNarrative(branchingNarrative, rf, rs)
       : (branchingNarrative?.opening?.text || '');
@@ -1384,13 +1419,18 @@ export default function CaseFileScreen({
   }, [
     isStoryMode,
     hasBranchingNarrative,
+    storyMeta?.deductionOpened,
+    storyMeta?.deductionSealed,
     storyMeta?.deduction,
+    activeCase?.deductionOpened,
+    activeCase?.deductionSealed,
     activeCase?.deduction,
     branchingProgress?.firstChoice,
     branchingProgress?.path,
     branchingProgress?.secondChoice,
     existingBranchingChoice?.firstChoice,
     existingBranchingChoice?.secondChoice,
+    hydratedFirstChoiceDraft,
     branchingNarrative,
     caseNumber,
     sceneFragments,
@@ -1977,9 +2017,11 @@ export default function CaseFileScreen({
     }
   }, [previewLoadout, reducedMotion]);
 
-  // Compute exact primary / smart-overflow / maxed grant for ObservationToast via single source of truth
+  // Compute exact primary / smart-overflow / all-4-ready grant for ObservationToast via single source of truth
   const resolveClueToolFeedback = useCallback((detail) => {
-    if (!detail?.isFragment) return { overflowTool: null, toolMaxed: false, capForTool: STORY_TOOL_CLUE_CAP };
+    if (!detail?.isFragment) {
+      return { overflowTool: null, toolMaxed: false, allClueToolsFull: false, capForTool: STORY_TOOL_CLUE_CAP };
+    }
     const fragLabel = detail.evidenceCard || detail.phrase || '';
     const grant = getFragmentToolGrant(
       previewUnderMap,
@@ -1996,17 +2038,21 @@ export default function CaseFileScreen({
         caseNumber: caseNumber || null,
         mode: 'story',
         applyFloor: false,
+        storyEdge: activeStoryEdge,
+        storyPrep: activeStoryPrep,
+        deductionBonusTool: activeDeductionBonusTool,
       },
     );
     if (!grant) {
-      return { overflowTool: null, toolMaxed: false, capForTool: STORY_TOOL_CLUE_CAP };
+      return { overflowTool: null, toolMaxed: false, allClueToolsFull: false, capForTool: STORY_TOOL_CLUE_CAP };
     }
     return {
       overflowTool: grant.wasOverflow ? grant.grantedToolId : null,
       toolMaxed: Boolean(grant.capped),
+      allClueToolsFull: Boolean(grant.allClueToolsFull || grant.capped),
       capForTool: grant.capForTool || STORY_TOOL_CLUE_CAP,
     };
-  }, [previewUnderMap, dailyBonus, caseNumber]);
+  }, [previewUnderMap, dailyBonus, caseNumber, activeStoryEdge, activeStoryPrep, activeDeductionBonusTool]);
 
   const casePinnedCount = toolDetails.caseFragmentCount || 0;
   const chargedToolsCount = useMemo(
@@ -2019,14 +2065,19 @@ export default function CaseFileScreen({
     || chapter > 1
     || (subchapterLetter && subchapterLetter !== 'A'),
   );
+  const normCaseNumberUpper = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase();
+  const isPartCTheory = normCaseNumberUpper.endsWith('C');
+
   const showToolPills = Boolean(
-    casePinnedCount > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0 || chargedToolsCount > 0,
+    !isPartCTheory && (casePinnedCount > 0 || hasRevealedNodes || chapter > 1 || dailyBonus > 0 || chargedToolsCount > 0),
   );
 
+  // Hide Under-Map tool strip cleanly on Part C (Theory Board chapters)
   const showUnderMapStrip = Boolean(
     isStoryMode
     && hasBranchingNarrative
     && !isCaseSolved
+    && !isPartCTheory
     && (anomalyProgress.total > 0 || showToolPills || sceneFragments.length > 0),
   );
   const allScene1Pinned = Boolean(
@@ -2059,6 +2110,36 @@ export default function CaseFileScreen({
         : `${activeToolMeta.label} · ${activeToolMeta.shortDesc}`
     )
     : null;
+
+  // Consolidate stacked Part B/C recaps (PREVIOUSLY + MAPPED TRUTHS + EARLIER SCENES) into ONE
+  // sleek single-row collapsible strip (collapsed by default) so Scene 1 art & prose sit above the fold!
+  const recapPartCount =
+    (summaryContent ? 1 : 0)
+    + (showEchoCard ? 1 : 0)
+    + (caseHistory.length > 0 ? 1 : 0);
+  const useConsolidatedRecap = Boolean(
+    isStoryMode
+    && hasBranchingNarrative
+    && recapPartCount > 0
+    && (isPartCTheory || recapPartCount >= 2),
+  );
+  const consolidatedRecapLabel = useMemo(() => {
+    const parts = [];
+    if (showEchoCard && visibleEchoes.length > 0) {
+      parts.push(`${visibleEchoes.length} MAPPED TRUTH${visibleEchoes.length === 1 ? '' : 'S'}`);
+    }
+    if (caseHistory.length > 0) {
+      parts.push(`${caseHistory.length} SCENE${caseHistory.length === 1 ? '' : 'S'}`);
+    }
+    if (parts.length === 0 && summaryContent) {
+      parts.push('PRIOR BRIEF');
+    }
+    return `CASE RECAP · ${parts.join(' & ')}`;
+  }, [showEchoCard, visibleEchoes.length, caseHistory.length, summaryContent]);
+
+  useEffect(() => {
+    setRecapStripOpen(false);
+  }, [caseNumber]);
 
   return (
     <View style={styles.root}>
@@ -2097,19 +2178,11 @@ export default function CaseFileScreen({
         )}
       </View>
 
-      {/* Compact live tool status strip beneath header */}
+      {/* Compact live tool status strip beneath header (hidden on Part C Theory Board chapters) */}
       {showUnderMapStrip ? (
         <View style={styles.underMapStrip} testID="undermap-ready-strip">
           {showToolPills ? (
             <View style={styles.underMapStripRow}>
-              <View style={styles.underMapCompassWrap} accessibilityElementsHidden>
-                <MaterialCommunityIcons
-                  name="compass-outline"
-                  size={15}
-                  color={chargedToolsCount > 0 ? COLORS.underCyan : COLORS.textMuted}
-                />
-              </View>
-
               <View style={styles.underMapToolRow}>
                 {TOOL_IDS.map((toolId) => {
                   const meta = TOOL_META[toolId];
@@ -2134,13 +2207,13 @@ export default function CaseFileScreen({
                         accessibilityState={{ selected }}
                         style={({ pressed }) => [
                           styles.underMapToolChip,
-                          { borderColor: active ? `${meta.color}66` : `${meta.color}2B` },
+                          { borderColor: active ? `${meta.color}77` : `${meta.color}30` },
                           active && {
-                            backgroundColor: `${meta.color}1C`,
+                            backgroundColor: `${meta.color}1E`,
                           },
                           selected && {
                             borderColor: meta.color,
-                            backgroundColor: `${meta.color}2B`,
+                            backgroundColor: `${meta.color}2E`,
                           },
                           pressed && { opacity: 0.78 },
                         ]}
@@ -2148,24 +2221,15 @@ export default function CaseFileScreen({
                         <View
                           style={[
                             styles.underMapToolDot,
-                            { backgroundColor: meta.color, opacity: active ? 1 : 0.65 },
+                            { backgroundColor: meta.color, opacity: active ? 1 : 0.7 },
                           ]}
                         />
                         <MaterialCommunityIcons
                           name={meta.icon}
-                          size={11}
+                          size={16}
                           color={meta.color}
                           style={!active && styles.underMapToolIconDim}
                         />
-                        <Text
-                          style={[
-                            styles.underMapToolText,
-                            active && { color: meta.color },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {meta.label}
-                        </Text>
                         <Text style={styles.underMapToolCountWrap} numberOfLines={1}>
                           <Text
                             style={[
@@ -2187,7 +2251,7 @@ export default function CaseFileScreen({
             <View style={styles.underMapStarterRow} testID="undermap-starter-hint">
               <MaterialCommunityIcons name="compass-outline" size={14} color={COLORS.underCyan} />
               <Text style={styles.underMapStarterText}>
-                Tap colored phrases in the story to pin clues.
+                ◆ Tap colored clues to arm tools for Marden's street grid.
               </Text>
             </View>
           )}
@@ -2251,17 +2315,78 @@ export default function CaseFileScreen({
           <View style={styles.mastheadRule} />
         </View>
 
-        {/* Dark obsidian-charcoal prior-part recap dossier card (never spoils unread scenes!) */}
-        {summaryContent ? (
-          <View style={styles.paddedBlock}>
-            <View style={styles.noirRecapCard} testID="noir-recap-card">
-              <Text style={styles.noirRecapKicker}>{summaryContent.kicker || 'PREVIOUSLY IN MARDEN'}</Text>
-              {(summaryContent.lines || []).map((line, idx) => (
-                <Text key={idx} style={styles.noirRecapText}>{line}</Text>
-              ))}
-            </View>
+        {/* Consolidated single-row collapsible Case Recap on Part B/C so opening art & prose sit immediately above the fold */}
+        {useConsolidatedRecap ? (
+          <View style={[styles.paddedBlock, { marginBottom: 12 }]}>
+            <Pressable
+              testID="case-recap-collapsible"
+              onPress={() => setRecapStripOpen((v) => !v)}
+              style={({ pressed }) => [styles.recapCollapsibleToggle, pressed && { opacity: 0.85 }]}
+              accessibilityRole="button"
+              accessibilityLabel={recapStripOpen ? 'Collapse case recap' : 'Expand case recap'}
+            >
+              <MaterialCommunityIcons
+                name={recapStripOpen ? 'chevron-up' : 'book-open-variant'}
+                size={15}
+                color="#C9A25B"
+              />
+              <Text style={styles.recapCollapsibleText} numberOfLines={1}>
+                {consolidatedRecapLabel} {recapStripOpen ? '▴' : '▾'}
+              </Text>
+            </Pressable>
+
+            {recapStripOpen ? (
+              <View style={styles.recapCollapsibleBody} testID="case-recap-expanded-body">
+                {summaryContent ? (
+                  <View style={styles.noirRecapCard} testID="noir-recap-card">
+                    <Text style={styles.noirRecapKicker}>{summaryContent.kicker || 'PREVIOUSLY IN MARDEN'}</Text>
+                    {(summaryContent.lines || []).map((line, idx) => (
+                      <Text key={idx} style={styles.noirRecapText}>{line}</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                {showEchoCard ? (
+                  <View style={styles.echoCard}>
+                    <Text style={styles.echoKicker}>↳ FOLLOWS FROM WHAT YOU MAPPED</Text>
+                    {visibleEchoes.map((e, i) => (
+                      <Text key={i} style={styles.echoFrom}>“{e.nodeRef}”</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                {caseHistory.length > 0 ? (
+                  <View style={styles.recapHistoryList}>
+                    {caseHistory.map((entry) => (
+                      <View key={entry.caseNumber} style={styles.recapHistoryItem}>
+                        <Text style={styles.recapHistoryStamp}>
+                          CASE {entry.caseNumber}{entry.title ? ` · ${entry.title}` : ''}
+                        </Text>
+                        <Text style={styles.recapHistoryExcerpt} numberOfLines={4}>
+                          {entry.text}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
-        ) : null}
+        ) : (
+          <>
+            {/* Dark obsidian-charcoal prior-part recap dossier card (never spoils unread scenes!) */}
+            {summaryContent ? (
+              <View style={styles.paddedBlock}>
+                <View style={styles.noirRecapCard} testID="noir-recap-card">
+                  <Text style={styles.noirRecapKicker}>{summaryContent.kicker || 'PREVIOUSLY IN MARDEN'}</Text>
+                  {(summaryContent.lines || []).map((line, idx) => (
+                    <Text key={idx} style={styles.noirRecapText}>{line}</Text>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </>
+        )}
 
         {/* Advisory prompt for legacy C subchapters */}
         {showDecisionPrompt && (
@@ -2324,8 +2449,8 @@ export default function CaseFileScreen({
           </View>
         )}
 
-        {/* UNDER-MAP ECHO: links back to what you surfaced */}
-        {showEchoCard && (
+        {/* UNDER-MAP ECHO: links back to what you surfaced (rendered inline when not consolidated) */}
+        {!useConsolidatedRecap && showEchoCard && (
           <View style={[styles.paddedBlock, { marginBottom: 14 }]}>
             <View style={styles.echoCard}>
               <Text style={styles.echoKicker}>↳ FOLLOWS FROM WHAT YOU MAPPED</Text>
@@ -2364,6 +2489,7 @@ export default function CaseFileScreen({
               toolClueCap={STORY_TOOL_CLUE_CAP}
               resolveClueToolFeedback={resolveClueToolFeedback}
               hideInitialCueStrip={!showToolPills}
+              hideHistoryStrip={useConsolidatedRecap}
               onSealMicroMapComplete={() => setSealMicroMapSolved(true)}
               mappedEchoTruths={visibleEchoes}
               history={caseHistory}
@@ -2650,6 +2776,53 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: '#E6DCC8',
   },
+  recapCollapsibleToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#131622',
+    borderWidth: 1,
+    borderColor: 'rgba(201, 162, 91, 0.34)',
+  },
+  recapCollapsibleText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.3,
+    color: '#E6DCC8',
+    flexShrink: 1,
+  },
+  recapCollapsibleBody: {
+    marginTop: 10,
+    gap: 10,
+  },
+  recapHistoryList: {
+    gap: 8,
+  },
+  recapHistoryItem: {
+    backgroundColor: '#12131A',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.12)',
+    padding: 12,
+    gap: 4,
+  },
+  recapHistoryStamp: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 1.4,
+    color: COLORS.amberLight,
+  },
+  recapHistoryExcerpt: {
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.textSecondary,
+  },
   deduceCard: {
     backgroundColor: '#15131C',
     borderRadius: 14,
@@ -2794,7 +2967,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 8,
   },
   underMapToolAnimWrap: {
     flex: 1,
@@ -2804,48 +2977,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    minHeight: 40,
-    paddingHorizontal: 3,
+    gap: 6,
+    minHeight: 42,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(245, 230, 205, 0.12)',
+    borderColor: 'rgba(245, 230, 205, 0.14)',
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
   underMapToolDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     flexShrink: 0,
   },
   underMapToolIconDim: {
-    opacity: 0.62,
-  },
-  underMapToolText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 7.5,
-    letterSpacing: 0.15,
-    color: COLORS.textMuted,
+    opacity: 0.68,
   },
   underMapToolCountWrap: {
     flexDirection: 'row',
+    alignItems: 'baseline',
     flexShrink: 0,
   },
   underMapToolCount: {
     fontFamily: FONTS.monoBold,
-    fontSize: 8.5,
+    fontSize: 13,
     letterSpacing: 0,
   },
   underMapToolCountDim: {
     color: COLORS.textMuted,
-    opacity: 0.72,
+    opacity: 0.78,
   },
   underMapToolCap: {
     fontFamily: FONTS.mono,
-    fontSize: 7.5,
+    fontSize: 10.5,
     color: COLORS.textMuted,
-    opacity: 0.65,
+    opacity: 0.7,
   },
   underMapTooltipBox: {
     paddingHorizontal: 10,

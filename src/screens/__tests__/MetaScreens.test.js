@@ -338,16 +338,15 @@ describe('Meta Screens', () => {
       });
 
       const texts = getAllText(tree);
-      // Balanced 6-cell stat grid + full-width DAILY THREADS MAPPED bar once advanced arc stats are earned
-      expect(texts).toContain('CLUES');
+      // Clean 3-metric overview strip + 3-pillar Codex sections (no 6-buzzword clutter)
       expect(texts).toContain('TRUTHS');
-      expect(texts).toContain('MOTIFS');
-      expect(texts).toContain('KEYSTONES');
-      expect(texts).toContain('ARC TRUTHS');
+      expect(texts).toContain('CLUES');
       expect(texts).toContain('BEST STREAK');
       expect(texts).toContain('DAILY THREADS MAPPED');
       expect(texts).toContain('3 DAYS');
-      expect(texts).not.toContain('UPCOMING ARC MILESTONES');
+      expect(texts).toContain('MAPPED TRUTHS');
+      expect(texts).toContain('CLUES & MOTIFS');
+      expect(texts).toContain('BELIEFS & ENDINGS');
 
       // Worldview & foil readout
       expect(texts).toContain('Clear-eyed');
@@ -1348,7 +1347,21 @@ describe('Meta Screens', () => {
       act(() => tree.unmount());
     });
 
-    test('CodexScreen keeps Day-1 crisp (CLUES/TRUTHS/BEST STREAK + Daily Threads) and folds 0-count advanced arc trackers into Upcoming Arc Milestones', () => {
+    test('CodexScreen keeps Day-1 crisp with 3 clean pillars (MAPPED TRUTHS, CLUES & MOTIFS, BELIEFS & ENDINGS) and exact 1:1 truth count parity with DeskScreen', () => {
+      const sharedUnderMap = {
+        fragments: [
+          { id: 'f1', label: 'Wax Seal', kind: 'symbol', seen: 1, caseNumber: '001A' },
+          { id: 'f2', label: 'Fulton Exchange', kind: 'place', seen: 1, caseNumber: '001A' },
+        ],
+        relations: [{ id: 'r1', a: 'f1', b: 'f2', revelation: 'Same seal.' }],
+        connections: [{ a: 'f1', b: 'f2', relationId: 'r1' }],
+        nodes: [
+          { id: 'node_r1', label: 'Same seal.', revelation: 'Same seal.' },
+          { id: 'node_r2', label: 'Label-only truth counted identically.' },
+          { id: 'node_rival', label: 'Claimed by rival', revelation: 'Claimed by rival', foilClaimed: true },
+        ],
+        theories: [],
+      };
       mockGameState = {
         ...mockGameState,
         progress: {
@@ -1356,51 +1369,63 @@ describe('Meta Screens', () => {
           storyCampaign: {
             chapter: 1,
             completed: false,
-            underMap: {
-              fragments: [
-                { id: 'f1', label: 'Wax Seal', kind: 'symbol', seen: 1, caseNumber: '001A' },
-                { id: 'f2', label: 'Fulton Exchange', kind: 'place', seen: 1, caseNumber: '001A' },
-              ],
-              relations: [{ id: 'r1', a: 'f1', b: 'f2', revelation: 'Same seal.' }],
-              connections: [{ a: 'f1', b: 'f2', relationId: 'r1' }],
-              nodes: [{ id: 'node_r1', label: 'Same seal.', revelation: 'Same seal.' }],
-              theories: [],
-            },
+            underMap: sharedUnderMap,
           },
         },
       };
 
-      let tree;
+      let codexTree;
       act(() => {
-        tree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
+        codexTree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
       });
 
-      const texts = getAllText(tree);
+      const texts = getAllText(codexTree);
       const joined = texts.join(' ');
-      expect(joined).toContain('1 truth mapped · Issue 01 of 12');
+      expect(joined).toContain('2 truths mapped · Issue 01 of 12');
       expect(joined).not.toContain('100% mapped');
       expect(joined).not.toContain('The hidden world stands revealed');
-      expect(texts).toContain('CLUES');
       expect(texts).toContain('TRUTHS');
+      expect(texts).toContain('CLUES');
       expect(texts).toContain('BEST STREAK');
-      // 0-count advanced arc stats are folded into Upcoming Arc Milestones, NOT primary stat cells
-      expect(texts).not.toContain('MOTIFS');
+      expect(texts).toContain('MAPPED TRUTHS');
+      expect(texts).toContain('CLUES & MOTIFS');
+      expect(texts).toContain('BELIEFS & ENDINGS');
+      // Zero 6-buzzword clutter on Day 1
       expect(texts).not.toContain('KEYSTONES');
       expect(texts).not.toContain('ARC TRUTHS');
-      expect(tree.root.findByProps({ testID: 'codex-upcoming-milestones' })).toBeTruthy();
-      expect(joined).toContain('UPCOMING ARC MILESTONES');
-      expect(joined).toContain('Motifs');
-      expect(joined).toContain('Keystones');
-      expect(joined).toContain('Arc Truths');
+      expect(joined).toContain('Label-only truth counted identically.');
+      expect(joined).not.toContain('Claimed by rival');
       expect(joined).toContain('Campaign truths');
       expect(joined).toContain('Optional Desk grids that bank bonus tools');
       expect(joined).toContain('Campaign truths linked from story clues across Marden.');
       expect(joined).toContain('Sealed in Part C:');
+      act(() => codexTree.unmount());
 
-      act(() => tree.unmount());
+      // Desk CODEX counter matches CodexScreen 1:1 (02 CODEX === 2 truths mapped)
+      let deskTree;
+      act(() => {
+        deskTree = renderer.create(
+          <DeskScreen
+            activeCase={{ id: 1, caseNumber: '001A', title: 'Part A' }}
+            progress={mockGameState.progress}
+            onStartCase={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenCaseBoard={jest.fn()}
+            onOpenCodex={jest.fn()}
+            onOpenArchive={jest.fn()}
+            onOpenStoryCampaign={jest.fn()}
+          />,
+        );
+      });
+      const codexBtn = deskTree.root.findByProps({
+        accessibilityRole: 'button',
+        accessibilityLabel: '2 truths surfaced. Open Codex',
+      });
+      expect(codexBtn).toBeTruthy();
+      act(() => deskTree.unmount());
     });
 
-    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle + rotating modifier, banked tool badge, and FLAWLESS / 7x7 HARD / PURE mastery pills', async () => {
+    test('DeskScreen advances cleanly to OPEN 001C, pulls cached title, truncates long noir recaps cleanly, shows PART A/B/C arc, Daily 6x6 & 7x7 subtitle + rotating modifier, banked tool badge, GOLD/PURIST/7x7 HARD pills, and BRANCH ARCHIVE shortcut', async () => {
       const AsyncStorage = require('@react-native-async-storage/async-storage');
       const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
         if (key === 'undermap_hard_mastery_count_v1') return '2';
@@ -1450,6 +1475,7 @@ describe('Meta Screens', () => {
             onOpenSettings={jest.fn()}
             onOpenCaseBoard={jest.fn()}
             onOpenCodex={jest.fn()}
+            onOpenArchive={jest.fn()}
             onOpenStoryCampaign={jest.fn()}
           />,
         );
@@ -1479,10 +1505,12 @@ describe('Meta Screens', () => {
       expect(texts).toContain('PART C · THEORY');
       expect(texts).toContain('6×6 & 7×7 · +1 bonus tool');
       expect(tree.root.findByProps({ testID: 'desk-daily-modifier-badge' })).toBeTruthy();
+      expect(tree.root.findByProps({ testID: 'desk-branch-archive-btn' })).toBeTruthy();
+      expect(texts).toContain('BRANCH ARCHIVE');
       expect(texts).toContain('+1 PURGE READY');
-      expect(texts).toContain('FLAWLESS ★1');
+      expect(texts).toContain('GOLD ★1');
+      expect(texts).toContain('PURIST ★3');
       expect(texts).toContain('7×7 HARD ★2');
-      expect(texts).toContain('PURE ★3');
 
       getItemSpy.mockRestore();
       act(() => tree.unmount());

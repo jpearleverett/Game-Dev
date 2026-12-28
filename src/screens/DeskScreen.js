@@ -14,6 +14,7 @@ import { COMIC_SCREENS } from '../assets/comicAssets';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 import {
+  normalizeUnderMap,
   mapDepth,
   foilPresence,
   dailyStirFragment,
@@ -142,17 +143,24 @@ export default function DeskScreen({
   );
   const storyCampaign = progress?.storyCampaign || {};
   const reducedMotion = !!progress?.settings?.reducedMotion;
-  const underMap = storyCampaign?.underMap || {};
-  const fragments = underMap?.fragments?.length || 0;
-  const truths = (underMap?.nodes || [])
-    .filter((n) => n && !n.unresolvedReading && !n.foilClaimed).length;
+  const underMap = useMemo(
+    () => normalizeUnderMap(storyCampaign?.underMap),
+    [storyCampaign?.underMap],
+  );
+  const fragments = underMap.fragments.length;
+  const truths = useMemo(
+    () => underMap.nodes.filter(
+      (n) => n && Boolean(String(n.revelation || n.label || '').trim()) && !n.unresolvedReading && !n.foilClaimed,
+    ).length,
+    [underMap.nodes],
+  );
   const unlockedRelationCount = useMemo(() => {
-    const frags = Array.isArray(underMap?.fragments) ? underMap.fragments : [];
-    const rels = Array.isArray(underMap?.relations) ? underMap.relations : [];
+    const frags = underMap.fragments;
+    const rels = underMap.relations;
     if (!rels.length) return 0;
     const fragIds = new Set(frags.map((f) => f?.id).filter(Boolean));
     return rels.filter((r) => r && fragIds.has(r.a) && fragIds.has(r.b)).length;
-  }, [underMap?.fragments, underMap?.relations]);
+  }, [underMap.fragments, underMap.relations]);
   const flawlessFromStory = bestFlawlessStreak(underMap);
   const depth = mapDepth(underMap);
   const depthPct = Math.round(depth.ratio * 100);
@@ -636,18 +644,18 @@ export default function DeskScreen({
                 {(masteryCounts.hard > 0 || masteryCounts.pure > 0 || Math.max(masteryCounts.flawless, flawlessFromStory) > 0) ? (
                   <View style={styles.masteryPillRow} testID="desk-mastery-pills">
                     {Math.max(masteryCounts.flawless, flawlessFromStory) > 0 ? (
-                      <View style={styles.masteryPill} testID="desk-flawless-mastery-pill">
-                        <Text style={styles.masteryPillText}>FLAWLESS ★{Math.max(masteryCounts.flawless, flawlessFromStory)}</Text>
+                      <View style={styles.masteryPill} testID="desk-gold-mastery-pill">
+                        <Text style={styles.masteryPillText}>GOLD ★{Math.max(masteryCounts.flawless, flawlessFromStory)}</Text>
+                      </View>
+                    ) : null}
+                    {masteryCounts.pure > 0 ? (
+                      <View style={styles.masteryPill} testID="desk-purist-mastery-pill">
+                        <Text style={styles.masteryPillText}>PURIST ★{masteryCounts.pure}</Text>
                       </View>
                     ) : null}
                     {masteryCounts.hard > 0 ? (
                       <View style={styles.masteryPill} testID="desk-hard-mastery-pill">
                         <Text style={styles.masteryPillText}>7×7 HARD ★{masteryCounts.hard}</Text>
-                      </View>
-                    ) : null}
-                    {masteryCounts.pure > 0 ? (
-                      <View style={styles.masteryPill} testID="desk-pure-mastery-pill">
-                        <Text style={styles.masteryPillText}>PURE ★{masteryCounts.pure}</Text>
                       </View>
                     ) : null}
                   </View>
@@ -657,13 +665,13 @@ export default function DeskScreen({
             </PressableScale>
           </View>
 
-          {/* Clean 3-tile quick dock — zero stacked link clutter */}
+          {/* Clean 3-tile quick dock: CLUES and CODEX both open the Dossier/Codex cleanly */}
           <View style={[styles.dockRow, styles.sectionPad]}>
             <Pressable
               style={styles.dockTile}
-              onPress={tap(onOpenCaseBoard || onOpenArchive)}
+              onPress={tap(onOpenCodex || onOpenArchive)}
               accessibilityRole="button"
-              accessibilityLabel={`${fragments} fragments collected. Open Under-Map`}
+              accessibilityLabel={`${fragments} clues collected. Open Codex`}
             >
               <Text style={styles.dockNum}>{String(fragments).padStart(2, '0')}</Text>
               <Text style={styles.dockLabel}>CLUES</Text>
@@ -689,6 +697,26 @@ export default function DeskScreen({
               <Text style={styles.dockLabel}>CHAPTERS</Text>
             </Pressable>
           </View>
+
+          {/* 1-tap Branch Archive shortcut so players discover alternate routes cleanly */}
+          {(onOpenArchive || chapterAction) ? (
+            <View style={[styles.sectionPad, { marginTop: 10 }]}>
+              <Pressable
+                style={styles.branchArchiveRow}
+                onPress={tap(onOpenArchive || chapterAction)}
+                accessibilityRole="button"
+                accessibilityLabel="Open Branch Archive to explore alternate routes"
+                testID="desk-branch-archive-btn"
+              >
+                <View style={styles.branchArchiveLeft}>
+                  <MaterialCommunityIcons name="source-branch" size={16} color={COLORS.amberLight} />
+                  <Text style={styles.branchArchiveLabel}>BRANCH ARCHIVE</Text>
+                  <Text style={styles.branchArchiveHint}>· Replay alternate routes</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={18} color={COLORS.textMuted} />
+              </Pressable>
+            </View>
+          ) : null}
 
           {mappingStreak > 0 && !hasDailyStir ? (
             <Text style={styles.streakFootnote}>
@@ -1085,6 +1113,35 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 1.6,
     color: COLORS.textMuted,
+  },
+  branchArchiveRow: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#151210',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.24)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  branchArchiveLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  branchArchiveLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.4,
+    color: COLORS.amberLight,
+  },
+  branchArchiveHint: {
+    fontFamily: FONTS.primary,
+    fontSize: 12,
+    color: COLORS.textSecondary,
   },
   streakFootnote: {
     fontFamily: FONTS.mono,

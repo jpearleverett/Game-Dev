@@ -386,4 +386,37 @@ describe('branching narrative prose cleaning', () => {
     expect(out.deduction?.options).toHaveLength(3);
     expect(out.deduction?.options.filter((o) => o.correct)).toHaveLength(1);
   });
+
+  test('title-cases all-lowercase clue labels and bans mechanical "X is what wakes Y" truth templates', () => {
+    const content = {
+      title: 'Cold Mortar',
+      branchingNarrative: {
+        opening: {
+          text: 'Ray found a dead gray smear beside the iron salt ring in the basement.',
+          details: [
+            { phrase: 'dead gray smear', note: 'Cold soot.', evidenceCard: 'dead gray smear', kind: 'phenomenon' },
+            { phrase: 'iron salt ring', note: 'Etched circle.', evidenceCard: 'iron salt ring', kind: 'symbol' },
+          ],
+        },
+        firstChoice: { options: [] },
+        secondChoices: [],
+      },
+      relations: [
+        {
+          aLabel: 'iron salt ring',
+          bLabel: 'dead gray smear',
+          revelation: 'Iron Salt Ring is what wakes Dead Gray Smear. Once the mark dries, the street answers.',
+        },
+      ],
+    };
+
+    const out = validationMethods._parseGeneratedContent(content, false);
+    expect(out.branchingNarrative.opening.details[0].evidenceCard).toBe('Dead Gray Smear');
+    expect(out.branchingNarrative.opening.details[0].phrase).toBe('dead gray smear');
+    expect(out.fragments.map((f) => f.label)).toEqual(expect.arrayContaining(['Dead Gray Smear', 'Iron Salt Ring']));
+    out.relations.forEach((r) => {
+      expect(r.revelation).not.toMatch(/is what wakes/i);
+      expect(r.revelation).not.toContain('—');
+    });
+  });
 });

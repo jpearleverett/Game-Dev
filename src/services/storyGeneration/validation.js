@@ -278,7 +278,14 @@ class ValidationMethods {
     // to be cleaned identically (without forcing a trailing period) or the reader
     // can never highlight it.
     const cleanDetails = (details) => (Array.isArray(details)
-      ? details.map((d) => (d && typeof d.phrase === 'string' ? { ...d, phrase: cleanPhrase(d.phrase) } : d))
+      ? details.map((d) => {
+        if (!d || typeof d !== 'object') return d;
+        const nextPhrase = typeof d.phrase === 'string' ? cleanPhrase(d.phrase) : d.phrase;
+        const nextCard = typeof d.evidenceCard === 'string' && d.evidenceCard.trim()
+          ? this._titleCaseIfLowercase(d.evidenceCard)
+          : d.evidenceCard;
+        return { ...d, phrase: nextPhrase, ...(nextCard !== undefined ? { evidenceCard: nextCard } : {}) };
+      })
       : details);
     const cleanSegment = (t, cleanedDetails) => {
       const base = this._cleanBranchingProse(t, { ensureTerminalPunctuation: true });
@@ -426,6 +433,20 @@ class ValidationMethods {
     return words.slice(0, 4).join(' ');
   }
 
+  _titleCaseIfLowercase(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    if (str !== str.toLowerCase()) return str;
+    const SMALL = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'by', 'for', 'and', 'or', 'from', 'with']);
+    return str
+      .split(/\s+/)
+      .map((word, idx) => {
+        if (idx > 0 && SMALL.has(word)) return word;
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      })
+      .join(' ');
+  }
+
   /** UNDER-MAP: normalize the scene's collectable fragments (dedup, clamp, defaults). */
   _normalizeFragments(raw) {
     if (!Array.isArray(raw)) return [];
@@ -437,7 +458,8 @@ class ValidationMethods {
       const rawLabel = String(f.label).trim();
       // A label long enough to be a sentence is a prose clause that leaked in;
       // condense it so the id stays stable and the board caption stays readable.
-      const label = rawLabel.length > 40 ? this._shortFragmentLabel(rawLabel) : rawLabel;
+      const condensed = rawLabel.length > 40 ? this._shortFragmentLabel(rawLabel) : rawLabel;
+      const label = this._titleCaseIfLowercase(condensed);
       if (!label) continue;
       const kind = KINDS.has(f.kind) ? f.kind : 'phenomenon';
       const key = `${kind}:${label.toLowerCase()}`;
@@ -593,11 +615,18 @@ class ValidationMethods {
 
   /**
    * Strip any accidental meta chapter-title leak (e.g. `in "Below the Boards"` or
-   * `in The Ledger at Fulton`) from a relation revelation so truths read 100% diegetic.
+   * `in The Ledger at Fulton`) AND rewrite mechanical templated truths like
+   * `"X is what wakes Y"` so every surfaced truth reads like authentic noir.
    */
   _stripMetaChapterTitleFromRevelation(revelation, chapterTitle = '', fa = null, fb = null) {
     const raw = String(revelation || '').trim();
     if (!raw) return raw;
+
+    // Rewrite banned mechanical formula truths ("X is what wakes Y" / "is what sets ... loose")
+    if (fa && fb && /\b(?:is\s+what\s+wakes|is\s+what\s+sets\s+.+\s+loose)\b/i.test(raw)) {
+      return this._deriveBondRelation(fa, fb).revelation;
+    }
+
     const cleanTitle = typeof chapterTitle === 'string' && chapterTitle.trim() && chapterTitle.trim() !== 'Untitled'
       ? chapterTitle.trim()
       : '';
@@ -627,45 +656,73 @@ class ValidationMethods {
   }
 
   /**
-   * CONNECT GUARANTEE: a diegetic kind-bond relation between two real scene fragments,
-   * referencing ONLY the two endpoints directly (zero meta chapter titles, zero em dashes).
+   * CONNECT GUARANTEE: varied diegetic Raymond-Chandler noir truths between two real
+   * scene fragments, referencing ONLY the two endpoints directly (zero templated
+   * "X is what wakes Y" phrasing, zero meta chapter titles, zero em dashes).
    */
   _deriveBondRelation(fa, fb) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
     const byKind = (k) => (fa.kind === k ? fa.label : fb.label);
+    const seedStr = `${fa.label}::${fb.label}`;
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i += 1) {
+      hash = ((hash * 31) + seedStr.charCodeAt(i)) >>> 0;
+    }
+    const pick = (pool) => pool[hash % pool.length];
+
     let revelation;
     let falseReadings;
     switch (pairKey) {
       case 'place|symbol': {
         const sym = byKind('symbol');
         const place = byKind('place');
-        revelation = `${sym} is cut straight into ${place}. Whoever left the mark claimed the doorway too.`;
+        revelation = pick([
+          `${sym} was scored straight into ${place} by hand, marking the threshold before Ray ever got there.`,
+          `Someone cut ${sym} into ${place} as a deed of claim, not a warning.`,
+          `${sym} matches the mortar notch along ${place}; the mark and the building keep the same ledger.`,
+        ]);
         falseReadings = [`${sym} is only weathered graffiti left on ${place}.`, `${place} and ${sym} crossed paths by sheer chance.`];
         break;
       }
       case 'person|phenomenon': {
         const per = byKind('person');
         const phe = byKind('phenomenon');
-        revelation = `${phe} clings to ${per}. Wherever they pass, the city bends out of true.`;
+        revelation = pick([
+          `${phe} follows ${per} from block to block, as though the rain remembers whose coat it soaked.`,
+          `Every time ${per} turns up in Marden, ${phe} settles right behind them.`,
+          `${per} never arrives alone; ${phe} keeps pace at their shoulder wherever the street narrows.`,
+        ]);
         falseReadings = [`${per} merely stood too close to ${phe}.`, `${phe} is ordinary coastal weather with no tie to ${per}.`];
         break;
       }
       case 'person|place': {
         const per = byKind('person');
         const place = byKind('place');
-        revelation = `${place} still carries the print of ${per}. Their trail never left this threshold.`;
+        revelation = pick([
+          `${place} still holds the dust of ${per}'s passing, as if they never left the room.`,
+          `${per} signed into ${place} under ink no clerk recognizes, yet the doorway still answers.`,
+          `The trail from ${per} bends straight back to ${place}, right down to the cold latch.`,
+        ]);
         falseReadings = [`${per} never set foot near ${place}.`, `Seeing ${per} and ${place} linked is a clerical mix-up.`];
         break;
       }
       case 'phenomenon|symbol': {
         const sym = byKind('symbol');
         const phe = byKind('phenomenon');
-        revelation = `${sym} is what wakes ${phe}. Once the mark dries, the street answers.`;
+        revelation = pick([
+          `Wherever ${sym} turns up on dry stone, ${phe} arrives minutes later on the exact same draft.`,
+          `${sym} acts like a brass tuning fork for ${phe}; once the mark dries, the air goes out of true.`,
+          `The ink of ${sym} and the chill of ${phe} carry the same unspoken timestamp across Marden.`,
+        ]);
         falseReadings = [`${phe} would happen with or without ${sym}.`, `${sym} is ornamental; ${phe} has a mundane cause.`];
         break;
       }
       default: {
-        revelation = `${fa.label} and ${fb.label} match across the night's ledger, two halves of the same hidden route.`;
+        revelation = pick([
+          `${fa.label} and ${fb.label} belong to the same unfiled entry, two halves of a route nobody logged.`,
+          `Set ${fa.label} beside ${fb.label} and the street grid stops adding up by ordinary ink.`,
+          `${fa.label} points straight at ${fb.label}, linking two corners of Marden the archive tried to split.`,
+        ]);
         falseReadings = [`${fa.label} and ${fb.label} are unrelated scraps from the same night.`, `One explains the other through ordinary Marden paperwork.`];
       }
     }
