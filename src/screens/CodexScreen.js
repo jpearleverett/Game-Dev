@@ -496,7 +496,7 @@ export default function CodexScreen({ navigation }) {
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
         {empty ? (
           <Text style={styles.empty}>
-            Nothing mapped yet. Read the scenes, collect the anomalies that don’t belong, and connect them on the Under-Map. Your reading of the hidden world will assemble here.
+            Nothing mapped yet. Read the scenes, pin the underlined clues that don’t belong, and connect them on the Under-Map. Your reading of the hidden world will assemble here.
           </Text>
         ) : null}
 
@@ -504,7 +504,7 @@ export default function CodexScreen({ navigation }) {
         <View style={styles.statStrip}>
           {[
             [nodes.length, 'TRUTHS', 'Campaign truths'],
-            [clueCount, 'CLUES', 'Pinned anomalies'],
+            [clueCount, 'CLUES', 'Pinned clues'],
             [streakVal, 'BEST STREAK', streakVal > 0 ? 'Flawless map runs' : 'Clean runs in a row'],
           ].map(([n, l, def]) => (
             <View key={l} style={styles.stat}>
@@ -535,7 +535,7 @@ export default function CodexScreen({ navigation }) {
                   </Text>
                 </View>
                 <Text style={styles.threadStepCopy} numberOfLines={2}>
-                  {evidenceThread.aLead || 'Pin anomalies in Part A and map their first thread.'}
+                  {evidenceThread.aLead || 'Pin underlined clues in Part A and map their first thread.'}
                 </Text>
               </View>
               <Text style={styles.threadArrow}>↓</Text>

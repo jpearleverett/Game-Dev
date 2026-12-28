@@ -498,7 +498,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'primer-gold-criteria' })).toBeTruthy();
     const texts = getAllText(tree);
-    expect(texts).toContain('★ GOLD MASTERY: 0 Landmark Claims · 0 Undos');
+    expect(texts).toContain('1+ pair advances story · 0 Claims & 0 Undos = ★ Gold');
     expect(texts).toContain('Trace Lines');
     expect(texts).toContain('Crimson Drift');
     expect(
@@ -518,7 +518,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(tree.root.findAllByProps({ testID: 'undermap-primer-overlay' })).toHaveLength(0);
   });
 
-  test('opens compact unclipped Tactical Legend modal with Stunned (1) Preview, Red Square Outline, Dashed Amber Ring, Signal Relay cooldown, and ★ Gold Mastery & Tool Caps', () => {
+  test('opens compact unclipped Tactical Legend modal with Stunned (1) Preview, Red Square Outline, Dashed Amber Ring, FREEZE/PURGE cooldowns, and ★ Gold Mastery & Tool Caps', () => {
     const { tree } = mountUnderMap();
 
     act(() => {
@@ -546,8 +546,12 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(texts).toContain('Within 2 steps of Crimson. Defend soon!');
     expect(texts).toContain('Barricade');
     expect(texts).toContain('Signal Relay (+1 Clue Tool)');
+    expect(texts).toContain('Route through a Relay to recharge your lowest tool.');
     expect(
-      texts.some((t) => t.includes('1-lock cooldown per breach')),
+      texts.some((t) => t.includes('1-lock cooldown, incl. Breach Delayed')),
+    ).toBe(true);
+    expect(
+      texts.some((t) => t.includes('1-lock stun cooldown')),
     ).toBe(true);
     expect(texts).toContain('Bridge Overpass');
     expect(tree.root.findByProps({ testID: 'legend-gold-caps-row' })).toBeTruthy();
@@ -727,6 +731,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     expect(summaryTexts).toContain('Continue Story →');
     expect(summaryTexts).toContain('Replay Grid');
     expect(findButton(tree, 'Replay Grid')).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'summary-return-desk-btn' })).toBeTruthy();
 
     // Auto-hide "↓ Scroll for all truths" once scrolled to bottom!
     const truthScroll = tree.root.findByProps({ testID: 'summary-truth-scroll' });
@@ -1345,13 +1350,13 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & waits 1050ms before Field Note opens!
+    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & holds 650ms fracture beat before Field Note opens!
     tapPath(tree, lockPair.solutionRoute);
     expect(tree.root.findByProps({ testID: 'crimson-surge-fx' })).toBeTruthy();
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(1000);
+      jest.advanceTimersByTime(600);
     });
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
@@ -1524,8 +1529,8 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // FREEZE button displays COOL · 1L and tapping it shows clear cooldown explanation!
-    expect(getAllText(tree)).toContain('COOL · 1L');
+    // FREEZE button displays compact 1L badge (0px overflow!) and tapping it shows clear cooldown explanation!
+    expect(getAllText(tree)).toContain('1L');
     act(() => {
       tree.root.findByProps({ testID: 'tool-btn-freeze' }).props.onPress();
     });

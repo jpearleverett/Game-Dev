@@ -2089,7 +2089,83 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(rescued.telegraph.step1ClaimsLandmark).toBe(true);
     expect(rescued.telegraph.breachTelegraphs[0].endsOnLandmarkClaim).toBe(true);
   });
+
+  test('WAVE 16 BREACH-DELAYED + FREEZE CHAIN BYPASS CLOSED (R3 S30-S31) & ORDERED 2-STEP claimedSteps/surgeCells METADATA', () => {
+    const map = makeRichMap();
+    const traceRoute = (state, route) => {
+      let s = startDraftAt(state, route[0].r, route[0].c);
+      for (let i = 1; i < route.length; i += 1) {
+        s = extendDraftTo(s, route[i].r, route[i].c);
+      }
+      return s;
+    };
+
+    // 1. Both `storyEdge: 'observant'` AND `storyPrep: 'breach_delayed'` set freezeCooldownLocks = 1
+    //    after Lock #1 consumes the 1-lock start delay — closing the Breach Delayed -> FREEZE chain bypass!
+    for (const opts of [
+      { storyEdge: 'observant' },
+      { storyPrep: 'breach_delayed' },
+    ]) {
+      const init = buildUnderMapPuzzle({
+        map,
+        chapter: 1,
+        caseNumber: '001A',
+        mode: 'story',
+        seedSalt: 0,
+        ...opts,
+      });
+      expect(init.rivalFrozenTurns).toBe(1);
+      expect(init.freezeCooldownLocks).toBe(0);
+      expect(init.tools.freeze).toBeGreaterThanOrEqual(1);
+
+      // Lock #1 (Pair A) consumes Breach Delay -> freezeCooldownLocks becomes 1 on Lock #2!
+      const afterLock1 = traceRoute(init, init.pairs[0].solutionRoute);
+      expect(afterLock1.rivalFrozenTurns).toBe(0);
+      expect(afterLock1.freezeCooldownLocks).toBe(1);
+      expect(afterLock1.lastEvent?.claimedSteps).toEqual([]);
+
+      // Attempting FREEZE immediately on Lock #2 MUST be blocked!
+      const freezeAttempt = activateTool(afterLock1, 'freeze');
+      expect(freezeAttempt.rivalFrozenTurns).toBe(0);
+      expect(freezeAttempt.tools.freeze).toBe(afterLock1.tools.freeze);
+      expect(freezeAttempt.lastEvent?.type).toBe('tool_cooldown');
+
+      // Preserves freezeCooldownLocks === 1 across serialization/reload!
+      const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(afterLock1)));
+      expect(restored.freezeCooldownLocks).toBe(1);
+
+      // UNDO back to Turn 0 cleanly restores rivalFrozenTurns: 1 & freezeCooldownLocks: 0!
+      const undone = undoLastMove(restored);
+      expect(undone.rivalFrozenTurns).toBe(1);
+      expect(undone.freezeCooldownLocks).toBe(0);
+
+      // Lock #2 (Pair C) executes Crimson Drift surge & clears freezeCooldownLocks 1 -> 0!
+      const afterLock2 = traceRoute(restored, restored.pairs[2].solutionRoute);
+      expect(afterLock2.freezeCooldownLocks).toBe(0);
+    }
+
+    // 2. Normal 2-step Crimson Drift surge exposes strictly ordered `claimedSteps` & `surgeCells`
+    //    on BOTH `lastEvent` AND top-level `crimsonSurge` for sequential 0ms -> 220ms board animation!
+    const normalInit = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+    });
+    const afterSurge = traceRoute(normalInit, normalInit.pairs[0].solutionRoute);
+    expect(afterSurge.crimsonSurge).toBeTruthy();
+    expect(afterSurge.crimsonSurge.claimedSteps).toHaveLength(2);
+    expect(afterSurge.crimsonSurge.claimedSteps[0]).toMatchObject({ r: 4, c: 1, key: '4,1', step: 1 });
+    expect(afterSurge.crimsonSurge.claimedSteps[1]).toMatchObject({ r: 4, c: 2, key: '4,2', step: 2 });
+    expect(afterSurge.lastEvent?.claimedSteps).toEqual(afterSurge.crimsonSurge.claimedSteps);
+    expect(afterSurge.lastEvent?.surgeCells).toEqual([
+      { r: 4, c: 1, key: '4,1', step: 1 },
+      { r: 4, c: 2, key: '4,2', step: 2 },
+    ]);
+  });
 });
+
 
 
 

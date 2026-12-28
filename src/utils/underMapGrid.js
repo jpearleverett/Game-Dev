@@ -3050,7 +3050,9 @@ export function anySinglePairContainsAllBreaches(size, breaches, pairs, wallSet)
 
 function normalizeStoryEdge(storyEdge) {
   const rawKey = String(storyEdge || '').trim().toLowerCase();
-  const key = rawKey === 'breach_cut' ? 'barricade_breach' : rawKey;
+  const key = rawKey === 'breach_cut'
+    ? 'barricade_breach'
+    : (rawKey === 'breach_delayed' ? 'observant' : rawKey);
   return STORY_EDGE_LABELS[key] ? key : null;
 }
 
@@ -3225,7 +3227,11 @@ export function buildUnderMapPuzzle({
   const isCornerCell = (pt) => (
     (pt.r === 0 || pt.r === spec.size - 1) && (pt.c === 0 || pt.c === spec.size - 1)
   );
-  const isDelayedEdge = normalizedStoryEdge === 'observant' || normalizedStoryEdge === 'stalled';
+  const isDelayedEdge = (
+    normalizedStoryEdge === 'observant'
+    || normalizedStoryEdge === 'stalled'
+    || String(storyPrep || '').trim().toLowerCase() === 'breach_delayed'
+  );
 
   const assembleBoardLayout = (attemptRng) => {
     const routes = useSignature001A
@@ -3675,6 +3681,7 @@ export function buildUnderMapPuzzle({
     turnsTaken: 0,
     toolsUsed: 0,
     undosUsed: 0,
+    crimsonSurge: null,
     lastEvent: null,       // { type, message, pairId?, tone }
     status: 'playing',     // 'playing' | 'mastery' | 'complete' | 'scarred'
   };
@@ -4004,6 +4011,7 @@ export function undoLastMove(state) {
     undosUsed: (state.undosUsed || 0) + 1,
     draft: null,
     activeTool: null,
+    crimsonSurge: null,
     undoStack: remaining,
     canUndo: remaining.length > 0,
     lastEvent: {
@@ -4073,6 +4081,7 @@ export function advanceRivalSurge(state, {
       ...state,
       rivalFrozenTurns: Math.max(0, state.rivalFrozenTurns - 1),
       stunnedBreaches: nextStunned,
+      crimsonSurge: null,
       lastEvent: {
         type: 'rival_frozen_skip',
         pairId,
@@ -4080,6 +4089,8 @@ export function advanceRivalSurge(state, {
         relayAwarded,
         relaySkippedFreezeCooldown,
         relaySkippedPurgeCooldown,
+        claimedSteps: [],
+        surgeCells: [],
         message: frozenMsg,
       },
     });
@@ -4106,6 +4117,7 @@ export function advanceRivalSurge(state, {
     return finalizeStatus({
       ...state,
       stunnedBreaches: nextStunned,
+      crimsonSurge: null,
       lastEvent: anyWasStunned
         ? {
             type: 'rival_stunned_skip',
@@ -4114,6 +4126,8 @@ export function advanceRivalSurge(state, {
             relayAwarded,
             relaySkippedFreezeCooldown,
             relaySkippedPurgeCooldown,
+            claimedSteps: [],
+            surgeCells: [],
             message: stunnedMsg,
           }
         : {
@@ -4123,6 +4137,8 @@ export function advanceRivalSurge(state, {
             relayAwarded,
             relaySkippedFreezeCooldown,
             relaySkippedPurgeCooldown,
+            claimedSteps: [],
+            surgeCells: [],
             message: 'Rival Breach walled off! Route the remaining streets freely.',
           },
     });
@@ -4136,8 +4152,23 @@ export function advanceRivalSurge(state, {
     ? activeBreaches.map((bt) => bt.steps)
     : [surgePlan.steps];
 
+  const claimedStepMap = new Map();
   for (const steps of stepGroups) {
-    for (const step of steps) {
+    for (let stepIdx = 0; stepIdx < steps.length; stepIdx += 1) {
+      const step = steps[stepIdx];
+      const stepNum = Math.max(1, Number(step.order) || (stepIdx + 1));
+      const sk = cellKey(step.to.r, step.to.c);
+      const existingStep = claimedStepMap.get(sk);
+      if (!existingStep || stepNum < existingStep.step) {
+        claimedStepMap.set(sk, {
+          r: step.to.r,
+          c: step.to.c,
+          key: sk,
+          step: stepNum,
+          breachKey: step.breachKey || null,
+          claimedPairId: step.willClaimPairId || null,
+        });
+      }
       if (step.willClaimPairId) {
         if (!nextClaimedByRival[step.willClaimPairId] && !state.lockedPaths?.[step.willClaimPairId]) {
           nextClaimedByRival[step.willClaimPairId] = true;
@@ -4152,6 +4183,12 @@ export function advanceRivalSurge(state, {
     }
   }
 
+  const claimedSteps = Array.from(claimedStepMap.values()).sort(
+    (a, b) => (a.step - b.step) || a.key.localeCompare(b.key),
+  );
+  const surgeCells = claimedSteps.map((s) => ({ r: s.r, c: s.c, key: s.key, step: s.step }));
+  const crimsonSurge = claimedSteps.length > 0 ? { claimedSteps, surgeCells } : null;
+
   const everClaimedLandmark = Boolean(
     state.everClaimedLandmark || claimedPair || Object.keys(nextClaimedByRival).length > 0,
   );
@@ -4162,15 +4199,31 @@ export function advanceRivalSurge(state, {
     claimedByRival: nextClaimedByRival,
     everClaimedLandmark,
     stunnedBreaches: nextStunned,
+    crimsonSurge,
     lastEvent: claimedPair
       ? {
           type: 'rival_claimed',
           pairId,
           claimedPairId: claimedPair.pairId,
           tone: 'danger',
+          claimedSteps,
+          surgeCells,
           message: `Crimson Drift reached "${claimedPair.aLabel}" first!`,
         }
-      : state.lastEvent,
+      : (state.lastEvent
+        ? {
+            ...state.lastEvent,
+            claimedSteps,
+            surgeCells,
+          }
+        : {
+            type: 'rival_surge',
+            pairId,
+            tone: 'danger',
+            claimedSteps,
+            surgeCells,
+            message: 'Crimson Drift spread across the district.',
+          }),
   });
 }
 
@@ -4218,7 +4271,8 @@ export function getNextRelayToolId(state) {
  *
  * Signal Relays ALWAYS recharge the strictly lowest tool (including FREEZE 0 -> 1 and
  * PURGE 0 -> 1!). Anti-spam balance lives cleanly on 1-lock activation cooldowns
- * (`freezeCooldownLocks` after casting FREEZE, `purgeStunCooldownLocks` after stunning a breach).
+ * (`freezeCooldownLocks` after casting FREEZE OR consuming a Breach-Delayed start lock,
+ * and `purgeStunCooldownLocks` after stunning a breach).
  */
 function lockCircuitAndAdvanceRival(state, pair, completedPath) {
   const nextUndoStack = pushUndoSnapshot(state);
@@ -4252,11 +4306,14 @@ function lockCircuitAndAdvanceRival(state, pair, completedPath) {
     : 'Circuit locked · Truth surfaced.';
 
   // 1-lock activation cooldown progression:
-  //  - Casting FREEZE on Lock N sets `freezeCooldownLocks = 1` for Lock N+1, then clears to 0 on Lock N+2.
+  //  - Suppressing Crimson Drift globally on Lock N (either via FREEZE OR Breach-Delayed start delay!)
+  //    sets `freezeCooldownLocks = 1` for Lock N+1 so players cannot chain Breach Delayed -> FREEZE,
+  //    then clears cleanly to 0 on Lock N+2!
   //  - Stunning a breach with PURGE on Lock N sets `purgeStunCooldownLocks = 1` for Lock N+1, then clears to 0 on Lock N+2.
   const prevFreezeCd = Math.max(0, Math.floor(Number(state.freezeCooldownLocks) || 0));
   const prevPurgeCd = Math.max(0, Math.floor(Number(state.purgeStunCooldownLocks ?? state.purgeStunCooldownLock) || 0));
-  const nextFreezeCooldownLocks = state.usedFreezeThisTurn ? 1 : Math.max(0, prevFreezeCd - 1);
+  const suppressedByGlobalFreeze = Boolean(state.usedFreezeThisTurn || (state.rivalFrozenTurns || 0) > 0);
+  const nextFreezeCooldownLocks = suppressedByGlobalFreeze ? 1 : Math.max(0, prevFreezeCd - 1);
   const nextPurgeStunCooldownLocks = state.usedPurgeStunThisTurn ? 1 : Math.max(0, prevPurgeCd - 1);
 
   const nextState = {

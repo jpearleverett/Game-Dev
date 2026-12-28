@@ -172,16 +172,16 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
 
   // Extract actual scene venue & realized anomaly clues so fallback options NEVER mention unrelated props
-  // like "lower stairwell vents" or "chalked boundary marks" when Ray is at Tully's Bar or the waterfront!
+  // and prioritize explicit chapter venues (Civic Archive, Fulton Exchange, Callow Street) ahead of casual Tully's mentions!
   const venue =
-    /\btully'?s\b/i.test(proseLower) ? "Tully's Bar"
+    /\b(civic archive|municipal archive|archive vault)\b/i.test(proseLower) ? "the Civic Archive"
     : /\bfulton exchange\b/i.test(proseLower) ? "Fulton Exchange"
-    : /\b(civic archive|municipal archive|archive vault)\b/i.test(proseLower) ? "the Civic Archive"
     : /\bcallow street\b/i.test(proseLower) ? "Callow Street"
+    : /\btully'?s\b/i.test(proseLower) ? "Tully's Bar"
     : /\b(office|desk|blotter)\b/i.test(proseLower) ? "Ray's office"
     : "this block";
 
-  const PROPER_SET = new Set(["Marden", "Ray", "Coyle", "Benny", "Tully", "Tully's", "Sal", "Fulton", "Exchange", "November", "Civic", "Archive", "Callow", "Street", "Sheet", "Nineteen"]);
+  const PROPER_SET = new Set(["Marden", "Ray", "Coyle", "Benny", "Tully", "Tully's", "Sal", "Fulton", "Exchange", "November", "Civic", "Archive", "Callow", "Street", "Nineteen"]);
   const cleanAnom = (raw) => {
     const t = String(raw || "").trim().replace(/^the\s+/i, "");
     if (!t) return "the physical evidence";
@@ -571,11 +571,15 @@ export default function CaseFileScreen({
   const readerTopYRef = useRef(0);
 
   useEffect(() => {
-    if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
-      AchievementToastModule.setAchievementToastTopOffset(152);
+    if (typeof AchievementToastModule?.setAchievementToastPlacement === 'function') {
+      AchievementToastModule.setAchievementToastPlacement({ topOffset: 12, horizontalInset: 98 });
+    } else if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
+      AchievementToastModule.setAchievementToastTopOffset(12);
     }
     return () => {
-      if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
+      if (typeof AchievementToastModule?.setAchievementToastPlacement === 'function') {
+        AchievementToastModule.setAchievementToastPlacement({ topOffset: 58, horizontalInset: 16 });
+      } else if (typeof AchievementToastModule?.setAchievementToastTopOffset === 'function') {
         AchievementToastModule.setAchievementToastTopOffset(58);
       }
     };
@@ -2680,7 +2684,7 @@ export default function CaseFileScreen({
       parts.push(`${recapTruthList.length} TRUTH${recapTruthList.length === 1 ? '' : 'S'}`);
     }
     if (caseHistory.length > 0) {
-      parts.push(`${caseHistory.length} SCENE${caseHistory.length === 1 ? '' : 'S'}`);
+      parts.push(`${caseHistory.length} CASE${caseHistory.length === 1 ? '' : 'S'}`);
     }
     if (parts.length === 0 && summaryContent) {
       parts.push('PRIOR BRIEF');
@@ -2742,7 +2746,7 @@ export default function CaseFileScreen({
                     { key: 'symbol', label: 'SYMBOL', toolId: 'bridge', color: TOOL_META.bridge.color },
                     { key: 'place', label: 'PLACE', toolId: 'clear', color: TOOL_META.clear.color },
                     { key: 'person', label: 'PERSON', toolId: 'freeze', color: TOOL_META.freeze.color },
-                    { key: 'phenomenon', label: 'ANOMALY', toolId: 'purge', color: TOOL_META.purge.color },
+                    { key: 'phenomenon', label: 'PHENOMENON', toolId: 'purge', color: TOOL_META.purge.color },
                   ].map((slot) => {
                     const lit = (previewLoadout[slot.toolId] || 0) > 0;
                     return (
@@ -2909,7 +2913,7 @@ export default function CaseFileScreen({
                     ) : !canDescend ? (
                       <View style={styles.storyBankedPerkPillGold}>
                         <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
-                          FULL CASE → +1 RELAY
+                          FULL DOSSIER → +1 RELAY
                         </Text>
                       </View>
                     ) : null
@@ -2926,7 +2930,7 @@ export default function CaseFileScreen({
                   </Text>
                 ) : (
                   <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
-                    ✦ FULL CASE → +1 RELAY
+                    ✦ FULL DOSSIER → +1 RELAY
                   </Text>
                 )
               ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (

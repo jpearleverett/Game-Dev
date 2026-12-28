@@ -930,7 +930,7 @@ export const ObservationToast = React.memo(function ObservationToast({
             : (detail.allClueToolsFull || detail.toolMaxed)
               ? (showFinalCountdown
                 ? `CLUE PINNED · ${remainingForDossier} MORE FOR +1 BONUS RELAY`
-                : '✦ ALL 4 TOOLS ARMED · ADVANCES FULL DOSSIER')
+                : 'ALL 4 ARMED · FULL DOSSIER')
               : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
@@ -1581,7 +1581,6 @@ export default function BranchingNarrativeReader({
 
   const segmentOffsetsRef = useRef({ opening: null, middle: null, ending: null });
   const paragraphOffsetsRef = useRef({ opening: {}, middle: {} });
-  const [partBSeamSolved, setPartBSeamSolved] = useState(false);
 
   const handleOpeningParaLayout = useCallback((pIdx, y) => {
     paragraphOffsetsRef.current.opening[pIdx] = y;
@@ -1989,37 +1988,6 @@ export default function BranchingNarrativeReader({
               colorBlindMode={colorBlindMode}
               highContrast={highContrast}
               onParagraphLayout={handleMiddleParaLayout}
-              afterParagraphIndex={0}
-              afterParagraphElement={
-                !isTheoryPart
-                && String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase() !== '001A'
-                && !initialChoice?.secondChoice ? (
-                  <View style={styles.partBSeamWrap} testID="part-b-seam-check">
-                    <View style={styles.partBSeamBanner}>
-                      <MaterialCommunityIcons
-                        name={partBSeamSolved ? 'check-decagram' : 'radar'}
-                        size={14}
-                        color={partBSeamSolved ? COLORS.amberLight : COLORS.underCyan}
-                      />
-                      <Text
-                        testID="part-b-seam-status"
-                        style={[styles.partBSeamBannerText, partBSeamSolved && styles.partBSeamBannerSolved]}
-                      >
-                        {partBSeamSolved
-                          ? '✦ SEAM PULSED · READY FOR DESCENT'
-                          : 'SCENE II · UNDER\u2011MAP SEAM PULSE'}
-                      </Text>
-                    </View>
-                    <SealMicroMap
-                      reducedMotion={reducedMotion}
-                      onComplete={() => {
-                        setPartBSeamSolved(true);
-                        onSealMicroMapComplete?.();
-                      }}
-                    />
-                  </View>
-                ) : null
-              }
             />
           </BeatFadeIn>
         </View>
@@ -2292,26 +2260,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 10.5,
     letterSpacing: 0.45,
-    color: COLORS.amberLight,
-  },
-  partBSeamWrap: {
-    gap: 6,
-  },
-  partBSeamBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingTop: 4,
-  },
-  partBSeamBannerText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.1,
-    color: COLORS.underCyan,
-  },
-  partBSeamBannerSolved: {
     color: COLORS.amberLight,
   },
   decisionPrompt: {

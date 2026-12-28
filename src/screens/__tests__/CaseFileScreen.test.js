@@ -546,6 +546,8 @@ describe('CaseFileScreen', () => {
     expect(tree.root.findByProps({ testID: 's03-investigation-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
     expect(getAllText(tree).join(' ')).toContain('INVESTIGATE THE SCENE · TAP UNDERLINED CLUES');
+    expect(getAllText(tree)).toContain('PHENOMENON');
+    expect(getAllText(tree)).not.toContain('ANOMALY');
     expect(tree.root.findByProps({ testID: 's03-clue-dot-person' })).toBeTruthy();
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
     expect(tree.root.findByProps({ testID: 'scene-progress-pill' })).toBeTruthy();
@@ -1022,7 +1024,7 @@ describe('CaseFileScreen', () => {
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('✦ ALL 4 TOOLS ARMED · ADVANCES FULL DOSSIER');
+    expect(getAllText(tree)).toContain('ALL 4 ARMED · FULL DOSSIER');
     expect(tree.root.findByProps({ testID: 'obs-scroll-hint' }).props.children).toBe('Scroll to read on');
 
     // Final-scene maxed clue displays exact countdown
@@ -1515,8 +1517,8 @@ describe('CaseFileScreen', () => {
     expect(wrapStyle.left).toBe(16);
     expect(wrapStyle.right).toBe(16);
     expect(wrapStyle.zIndex).toBeGreaterThanOrEqual(1000);
-    expect(['#121521', 'rgba(18, 21, 33, 0.96)']).toContain(wrapStyle.backgroundColor);
-    expect(wrapStyle.borderColor).toBe('#D4A853');
+    expect(['#121521', '#0F131E', 'rgba(18, 21, 33, 0.96)']).toContain(wrapStyle.backgroundColor);
+    expect(['#D4A853', 'rgba(241,197,114,0.68)', 'rgba(241, 197, 114, 0.68)']).toContain(wrapStyle.borderColor);
     const toastTexts = getAllText(toastTree).join(' ');
     expect(toastTexts).toMatch(/ACHIEVEMENT.*·/);
     expect(toastTexts).toContain('The Map Takes Shape');

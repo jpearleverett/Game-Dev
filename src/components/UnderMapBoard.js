@@ -100,6 +100,7 @@ export default function UnderMapBoard({
   const lockBurst = useRef(new Animated.Value(0)).current;
   const impactAnim = useRef(new Animated.Value(0)).current;
   const surgeAnim = useRef(new Animated.Value(0)).current;
+  const surgeAnim2 = useRef(new Animated.Value(0)).current;
   const draftTipPop = useRef(new Animated.Value(1)).current;
   const draftLen = draft?.path?.length || 0;
 
@@ -158,26 +159,42 @@ export default function UnderMapBoard({
     return () => anim.stop();
   }, [impactAnim, reducedMotion, toolImpact]);
 
-  // Dramatic 650ms (200ms reducedMotion) Crimson Drift 1->2 Surge pulse on newly claimed tiles
+  // Sequential 2-step Crimson Drift ink spread: tile 1 at 0ms, tile 2 staggered +220ms (instant under reducedMotion)
   useEffect(() => {
     if (!crimsonSurge) {
       surgeAnim.setValue(0);
+      surgeAnim2.setValue(0);
       return undefined;
     }
     if (reducedMotion) {
       surgeAnim.setValue(0.5);
+      surgeAnim2.setValue(0.5);
       return undefined;
     }
     surgeAnim.setValue(0);
-    const anim = Animated.timing(surgeAnim, {
+    surgeAnim2.setValue(0);
+    const anim1 = Animated.timing(surgeAnim, {
       toValue: 1,
-      duration: 650,
+      duration: 560,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
-    anim.start();
-    return () => anim.stop();
-  }, [crimsonSurge, reducedMotion, surgeAnim]);
+    const anim2 = Animated.sequence([
+      Animated.delay(220),
+      Animated.timing(surgeAnim2, {
+        toValue: 1,
+        duration: 560,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim1.start();
+    anim2.start();
+    return () => {
+      anim1.stop();
+      anim2.stop();
+    };
+  }, [crimsonSurge, reducedMotion, surgeAnim, surgeAnim2]);
 
   // Brief crisp 160ms tile scale-pop when extending an active trace tip
   useEffect(() => {
@@ -458,6 +475,8 @@ export default function UnderMapBoard({
   const impactSecondaryOpacity = impactAnim.interpolate({ inputRange: [0, 0.15, 0.65, 1], outputRange: [0.95, 0.85, 0.4, 0] });
   const surgeRingScale = surgeAnim.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1.72] });
   const surgeRingOpacity = surgeAnim.interpolate({ inputRange: [0, 0.2, 0.75, 1], outputRange: [0.95, 0.88, 0.42, 0] });
+  const surgeRingScale2 = surgeAnim2.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1.76] });
+  const surgeRingOpacity2 = surgeAnim2.interpolate({ inputRange: [0, 0.01, 0.22, 0.78, 1], outputRange: [0, 0.96, 0.9, 0.44, 0] });
   const [boardLayoutReady, setBoardLayoutReady] = useState(false);
 
   const handleLayout = useCallback(() => {
@@ -1136,9 +1155,10 @@ export default function UnderMapBoard({
               );
             })() : null}
 
-            {/* Dramatic 650ms Crimson Drift 1->2 Surge FX on newly claimed tiles */}
+            {/* Sequential 2-Step Crimson Drift Ink Surge FX (step 1 at 0ms, step 2 staggered +220ms!) */}
             {crimsonSurge && Array.isArray(crimsonSurge.cells) ? crimsonSurge.cells.map((pt, idx) => {
-              const ringSize = Math.round(cellSize * 0.92);
+              const isStepTwo = Number(pt.step || (idx === 0 ? 1 : 2)) >= 2;
+              const ringSize = Math.round(cellSize * 0.94);
               const cx = (pt.c + 0.5) * cellSize;
               const cy = (pt.r + 0.5) * cellSize;
               return (
@@ -1153,10 +1173,11 @@ export default function UnderMapBoard({
                       borderRadius: ringSize / 2,
                       left: cx - ringSize / 2,
                       top: cy - ringSize / 2,
-                      borderColor: '#FF4D6D',
-                      backgroundColor: 'rgba(255, 77, 109, 0.34)',
-                      opacity: surgeRingOpacity,
-                      transform: [{ scale: surgeRingScale }],
+                      borderWidth: 2.4,
+                      borderColor: isStepTwo ? '#FF2E5B' : '#FF4D6D',
+                      backgroundColor: isStepTwo ? 'rgba(255, 46, 91, 0.38)' : 'rgba(255, 77, 109, 0.34)',
+                      opacity: isStepTwo ? surgeRingOpacity2 : surgeRingOpacity,
+                      transform: [{ scale: isStepTwo ? surgeRingScale2 : surgeRingScale }],
                     },
                   ]}
                 />

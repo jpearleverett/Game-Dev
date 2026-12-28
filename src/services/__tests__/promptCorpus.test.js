@@ -179,7 +179,9 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/SHARED OPENING/i);
     expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
     expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
-    expect(sys).toMatch(/2-3 short paragraphs per segment \(110-155 words max/i);
+    expect(sys).toMatch(/2-3 short paragraphs per segment \(90-135 words max/i);
+    expect(sys).toMatch(/STRICTLY ZERO first-person pronouns.*clue "note" fields/i);
+    expect(sys).toMatch(/NEVER have the final sentence before a choice already perform an action/i);
     expect(sys).toMatch(/NEVER write unquoted spoken dialogue/i);
     expect(sys).toMatch(/Every object, witness reaction, or prop named in a choice button/i);
     expect(sys).toMatch(/Arithmetic & physical consistency/i);

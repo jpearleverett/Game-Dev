@@ -15,7 +15,7 @@ import { SPACING, RADIUS } from '../constants/layout';
 const SHARE_MESSAGE = [
   'Dead Letters',
   'Map a hidden reality beneath Marden.',
-  'Read the letters, sense anomalies, and seal what you believe.',
+  'Read the letters, pin underlined clues, and seal what you believe.',
   'https://deadletters.app/game',
 ].join('\n');
 
@@ -91,7 +91,7 @@ export default function MenuScreen({
               <View style={styles.guideTextWrap}>
                 <Text style={styles.guideHeading}>Clues charge Under-Map Tools</Text>
                 <Text style={styles.guideCopy}>
-                  Tap glowing anomalies as you read to pin clues and charge tactical tools: Symbol = Bridge, Place = Clear, Person = Freeze, Phenomenon = Purge.
+                  Tap underlined clues as you read to pin them and charge tactical tools: Symbol = Bridge, Place = Clear, Person = Freeze, Phenomenon = Purge.
                 </Text>
               </View>
             </View>
@@ -186,7 +186,7 @@ export default function MenuScreen({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Need a refresher?</Text>
           <Text style={styles.body}>
-            Read carefully. Tap colored anomalies to pin fragments, connect related fragments to surface truths, then seal the belief Marden will test.
+            Read carefully. Tap underlined clues to arm your tools, link pairs on The Under-Map to surface truths, then seal the belief Marden will test.
           </Text>
           <PrimaryButton label="Replay Tutorial" onPress={onReplayTutorial} />
         </View>

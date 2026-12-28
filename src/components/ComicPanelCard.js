@@ -40,13 +40,13 @@ const INDOOR_CUE_RE = /\b(archive|archives|rubbing|jamb|door|doorway|office|desk
 const LOCATION_KEYWORD_RULES = [
   {
     key: 'civic_archive',
-    strong: /\b(archive|archives|ledger|ledgers|civic|records|plat|plats|survey|map|vault|municipal|filing|deed|sheet|rubbing|cellar|basement)\b/gi,
+    strong: /\b(archive|archives|ledger|ledgers|civic|records|plat|plats|survey|map|vault|municipal|filing|deed|sheet|rubbing)\b/gi,
     soft: /\b(clerk|index|drawer|microfilm|cabinet|stack|register|hall|hallway)\b/gi,
   },
   {
     key: 'tullys_bar',
-    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub|booth|stamp\s+wheel|behind\s+the\s+bar|cash\s+register|cellar\s+hatch|taproom|barstool)\b/gi,
-    soft: /\b(stool|neon|drink|club soda|pour|liquor|glasses|mahogany|counter)\b/gi,
+    strong: /\b(tully|tully's|tully’s|whiskey|bourbon|jukebox|bar|tavern|bartender|pub|booth|back\s+booth|stamp\s+wheel|behind\s+the\s+bar|cash\s+register|cellar\s+hatch|beer\s+taps|mahogany\s+counter|keg\s+foam|taproom|barstool)\b/gi,
+    soft: /\b(stool|neon|drink|club soda|pour|liquor|glasses|mahogany|counter|cellar)\b/gi,
   },
   {
     key: 'perrin_penthouse',
@@ -129,7 +129,7 @@ export function pickLocationKeyFromContext({
   const indoorSet = new Set(INDOOR_LOCATION_KEYS);
 
   // Priority 1: Explicit scene location header/caption FIRST across ALL LOCATION_KEYWORD_RULES
-  // (ignoring excludeLocationKeys so a second scene explicitly captioned "TULLY'S BAR" stays at tullys_bar!)
+  // (ignoring excludeLocationKeys so a second scene explicitly captioned "TULLY'S BAR" or "CELLAR HATCH" stays at tullys_bar!)
   let headingBestKey = null;
   let headingBestScore = 0;
   for (const rule of LOCATION_KEYWORD_RULES) {
@@ -138,6 +138,9 @@ export function pickLocationKeyFromContext({
       countPatternHits(cleanedHeading, rule.soft) * 1.8;
     if (isAboveTullyHeading && rule.key === 'office') {
       score += 6;
+    }
+    if (rule.key === 'tullys_bar' && /\b(?:cellar\s+hatch|beer\s+taps|mahogany\s+counter|keg\s+foam|taproom|back\s+booth)\b/i.test(cleanedHeading)) {
+      score += 5;
     }
     if (score > headingBestScore) {
       headingBestScore = score;
@@ -148,7 +151,7 @@ export function pickLocationKeyFromContext({
     return headingBestKey;
   }
 
-  // Priority 2A: Unambiguous strong venue match in prose (e.g. Tully's Bar stamp wheel / behind the bar)
+  // Priority 2A: Unambiguous strong venue match in prose (e.g. Tully's Bar stamp wheel / behind the bar / beer taps / cellar hatch)
   // before falling back to exclusion-filtered rotation.
   let strongProseBestKey = null;
   let strongProseBestScore = 0;
@@ -156,11 +159,18 @@ export function pickLocationKeyFromContext({
     if (preferIndoor && !indoorSet.has(rule.key)) continue;
     const isGenericFulton = rule.key === 'fulton_exchange';
     const strongProse = countPatternHits(cleanedProse, rule.strong);
-    if (strongProse < 2 && !(rule.key === 'tullys_bar' && strongProse >= 1 && /\b(tully|behind\s+the\s+bar|stamp\s+wheel|cash\s+register|cellar\s+hatch|taproom|barstool)\b/i.test(cleanedProse))) {
+    const hasExplicitTullyCue = rule.key === 'tullys_bar'
+      && strongProse >= 1
+      && /\b(tully|behind\s+the\s+bar|stamp\s+wheel|cash\s+register|cellar\s+hatch|beer\s+taps|mahogany\s+counter|keg\s+foam|taproom|back\s+booth|barstool)\b/i.test(cleanedProse);
+    if (strongProse < 2 && !hasExplicitTullyCue) {
       continue;
     }
     const softProse = countPatternHits(cleanedProse, rule.soft);
-    const score = strongProse * (isGenericFulton ? 1.2 : 2.4) + softProse * 0.8 + (normalizedHint === rule.key ? 1.5 : 0);
+    const score =
+      strongProse * (isGenericFulton ? 1.2 : 2.4)
+      + softProse * 0.8
+      + (hasExplicitTullyCue ? 3.5 : 0)
+      + (normalizedHint === rule.key ? 1.5 : 0);
     if (score > strongProseBestScore) {
       strongProseBestScore = score;
       strongProseBestKey = rule.key;

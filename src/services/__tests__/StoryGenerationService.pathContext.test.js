@@ -505,6 +505,13 @@ describe('StoryGenerationService path-scoped context', () => {
       1,
     );
     expect(anchor1A).not.toContain('On Branch 1C, Ray NEVER broke');
+
+    // Wave 16: "7:22 AM, CELLAR HATCH SEAM" + beer-taps prose resolves to tullys_bar, NEVER civic_archive
+    const cellarHatchBeat = ensureIndoorVisualBeat(
+      { locationKey: 'civic_archive', caption: '7:22 AM, CELLAR HATCH SEAM' },
+      'Ray crouched behind the beer taps and mahogany counter where cold keg foam beaded along the cellar hatch seam.',
+    );
+    expect(cellarHatchBeat.locationKey).toBe('tullys_bar');
   });
 });
 

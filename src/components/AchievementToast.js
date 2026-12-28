@@ -4,31 +4,54 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const DEFAULT_TOP_OFFSET = 58;
-let sharedTopOffset = DEFAULT_TOP_OFFSET;
-const topOffsetListeners = new Set();
+const DEFAULT_PLACEMENT = { topOffset: 58, horizontalInset: 16 };
+let sharedPlacement = { ...DEFAULT_PLACEMENT };
+const placementListeners = new Set();
 
-/**
- * Allows screens with taller sticky headers (e.g. CaseFileScreen at 152px or
- * UnderMapScreen at 168px) to dock the floating AchievementToast cleanly inside
- * their empty dark safe margin with 0px overlap on any button, pill, or board.
- */
-export function setAchievementToastTopOffset(px) {
-  const next = Number.isFinite(Number(px)) && Number(px) >= 0
-    ? Number(px)
-    : DEFAULT_TOP_OFFSET;
-  if (next === sharedTopOffset) return;
-  sharedTopOffset = next;
-  topOffsetListeners.forEach((fn) => {
+function emitPlacement(next) {
+  if (
+    next.topOffset === sharedPlacement.topOffset
+    && next.horizontalInset === sharedPlacement.horizontalInset
+  ) {
+    return;
+  }
+  sharedPlacement = next;
+  placementListeners.forEach((fn) => {
     try { fn(next); } catch (_e) { /* ignore */ }
   });
+}
+
+/**
+ * Allows screens to dock the opaque floating AchievementToast cleanly inside
+ * their exact 0px-overlap safe lane (e.g. CaseFileScreen center top gap at
+ * { topOffset: 12, horizontalInset: 98 }, UnderMapScreen empty header-to-grid
+ * lane at { topOffset: 168, horizontalInset: 16 }).
+ */
+export function setAchievementToastPlacement({ topOffset, horizontalInset } = {}) {
+  const nextTop = Number.isFinite(Number(topOffset)) && Number(topOffset) >= 0
+    ? Number(topOffset)
+    : DEFAULT_PLACEMENT.topOffset;
+  const nextInset = Number.isFinite(Number(horizontalInset)) && Number(horizontalInset) >= 0
+    ? Number(horizontalInset)
+    : DEFAULT_PLACEMENT.horizontalInset;
+  emitPlacement({ topOffset: nextTop, horizontalInset: nextInset });
+}
+
+/**
+ * Backwards-compatible wrapper updating only topOffset (preserving current horizontalInset).
+ */
+export function setAchievementToastTopOffset(px) {
+  const nextTop = Number.isFinite(Number(px)) && Number(px) >= 0
+    ? Number(px)
+    : DEFAULT_PLACEMENT.topOffset;
+  emitPlacement({ topOffset: nextTop, horizontalInset: sharedPlacement.horizontalInset });
 }
 
 /**
  * Kept exported for backwards-compatibility with legacy callers.
  */
 export function setAchievementToastBottomOffset(_px) {
-  // no-op: top safe lane controlled via setAchievementToastTopOffset
+  // no-op: top safe lane controlled via setAchievementToastPlacement
 }
 
 function useSafeInsetsOptional() {
@@ -40,34 +63,38 @@ function useSafeInsetsOptional() {
 }
 
 /**
- * Dedicated non-occluding below-header floating achievement ribbon (ZERO flex layout
- * shift, ZERO overlap with < DESK / ? / UNDO / RETRY, tool bar, Under-Map grid,
- * or bottom Surfaced Truth banner).
- * Positioned absolutely at top: topInset + topOffset, left: 16, right: 16, zIndex: 1000,
- * pointerEvents="none".
+ * Dedicated opaque non-occluding floating achievement ribbon (ZERO flex layout
+ * shift, ZERO overlap with < DESK / ◆ clues / ? / UNDO / RETRY / tool bar / grid).
+ * Positioned absolutely at top: topInset + topOffset, left/right: horizontalInset,
+ * zIndex: 1000, pointerEvents="none".
  */
 export default function AchievementToast({
   toast,
   onDismiss,
   reducedMotion = false,
   topOffset = null,
+  horizontalInset = null,
 }) {
   const insets = useSafeInsetsOptional();
   const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
-  const [dynamicTop, setDynamicTop] = useState(sharedTopOffset);
+  const [dynamicPlacement, setDynamicPlacement] = useState(sharedPlacement);
 
   useEffect(() => {
-    topOffsetListeners.add(setDynamicTop);
-    setDynamicTop(sharedTopOffset);
+    placementListeners.add(setDynamicPlacement);
+    setDynamicPlacement(sharedPlacement);
     return () => {
-      topOffsetListeners.delete(setDynamicTop);
+      placementListeners.delete(setDynamicPlacement);
     };
   }, []);
 
   const effectiveTopOffset = Number.isFinite(Number(topOffset)) && topOffset !== null
     ? Number(topOffset)
-    : dynamicTop;
+    : dynamicPlacement.topOffset;
+  const effectiveHorizontalInset = Number.isFinite(Number(horizontalInset)) && horizontalInset !== null
+    ? Number(horizontalInset)
+    : dynamicPlacement.horizontalInset;
   const resolvedTop = topInset + effectiveTopOffset;
+  const compactMode = effectiveHorizontalInset >= 90;
 
   const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -16)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
@@ -149,17 +176,19 @@ export default function AchievementToast({
         styles.wrap,
         {
           top: resolvedTop,
+          left: effectiveHorizontalInset,
+          right: effectiveHorizontalInset,
           opacity,
           transform: [{ translateY }],
         },
       ]}
     >
       <View
-        style={styles.inner}
+        style={[styles.inner, compactMode && styles.innerCompact]}
         accessibilityLabel={`Achievement unlocked: ${achievement.title}`}
       >
         <Text style={styles.ribbonText} numberOfLines={1}>
-          <Text style={styles.ribbonPrefix}>✦ ACHIEVEMENT · </Text>
+          <Text style={styles.ribbonPrefix}>{compactMode ? '✦ ' : '✦ ACHIEVEMENT · '}</Text>
           {achievement.title}
           {suffix}
         </Text>
@@ -171,16 +200,14 @@ export default function AchievementToast({
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    left: 16,
-    right: 16,
     zIndex: 1000,
     elevation: 50,
     borderRadius: 10,
-    backgroundColor: 'rgba(18, 21, 33, 0.96)',
-    borderWidth: 1,
-    borderColor: '#D4A853',
+    backgroundColor: '#0F131E',
+    borderWidth: 1.2,
+    borderColor: 'rgba(241,197,114,0.68)',
     shadowColor: '#000',
-    shadowOpacity: 0.65,
+    shadowOpacity: 0.72,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     overflow: 'hidden',
@@ -192,6 +219,11 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  innerCompact: {
+    minHeight: 28,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
   },
   ribbonText: {
     fontFamily: FONTS.primarySemiBold,
@@ -205,6 +237,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoBold,
     fontSize: 9.5,
     letterSpacing: 0.85,
-    color: '#D4A853',
+    color: '#F1C572',
   },
 });

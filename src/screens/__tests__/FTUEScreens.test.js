@@ -231,8 +231,10 @@ describe('FTUE Screens', () => {
       expect(texts).toContain("You just don't remember yet.");
       expect(texts).toContain('When the envelope arrives, it all begins.');
       expect(texts).toContain("When you write this letter, you'll remember.");
+      expect(texts).toContain('PIN CLUES IN PROSE · WALL OFF RIVAL INK ON THE GRID');
+      expect(texts.join(' ')).not.toContain('CRIMSON');
 
-      // Tap prose stage to complete fade reveal immediately
+      // Tap anywhere above CTA to complete fade reveal immediately
       const revealBtn = findButton(tree, 'Tap to reveal all text');
       act(() => {
         revealBtn.props.onPress();

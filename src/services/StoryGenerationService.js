@@ -206,11 +206,11 @@ function readPanelImageFromEntry(entry, nodeKey = 'opening') {
 const EXTERIOR_KEYS = new Set(['threshold_rain', 'underbridge_market']);
 const EXPLICIT_EXTERIOR_CAPTION_RE = /\b(?:street|alley|curb|dock|pier|wharf|harbor|rainstorm|sidewalk|viaduct|bridge|crosswalk|loading\s+dock|empty\s+lot|stoop)\b/i;
 const FULTON_THRESHOLD_PROSE_RE = /\b(?:fulton\s+exchange|cellar\s+stairs|iron\s+gate|back\s+alley|empty\s+lot|front\s+stoop|padlocked\s+doors|limestone\s+steps)\b/i;
-const TULLY_OR_CELLAR_PROSE_RE = /\b(?:tully(?:'s|\u2019s)?(?:\s+bar|\s+cellar)?|cellar\s+hatch|barstool|behind\s+the\s+bar|taproom|back\s+booth)\b/i;
+const TULLY_OR_CELLAR_PROSE_RE = /\b(?:tully(?:'s|\u2019s)?(?:\s+bar|\s+cellar)?|cellar\s+hatch|beer\s+taps|mahogany\s+counter|keg\s+foam|barstool|behind\s+the\s+bar|taproom|back\s+booth)\b/i;
 const ARCHIVE_CAPTION_RE = /\b(?:marden\s+)?(?:civic\s+archive|records\s+annex|records\s+office)\b/i;
 const DEPARTURE_CLAUSE_RE = /\b(?:(?:the\s+)?stairs\s+down\s+from|(?:coming|came|stepped|walked)\s+down\s+from|leaving|left|departed|exited|drove\s+from|walked\s+(?:out\s+of|away\s+from)|recalled\s+from|remembered\s+from|pulled\s+from|past|above|below|outside\s+of)\s+(?:the\s+)?(?:ray(?:'s|\u2019s)?\s+|his\s+)?(?:third-floor\s+)?(?:office|marden\s+civic\s+archive|civic\s+archive|records\s+annex|records\s+office|archive|tully(?:'s|\u2019s)?(?:\s+bar)?|fulton\s+exchange)\b/gi;
 const INDOOR_RULES = [
-  { key: 'tullys_bar', re: /\b(?:tully(?:'s|\u2019s)?|cellar\s+hatch|cellar|basement|booth|tavern|barstool|barroom|whiskey|backroom)\b/i },
+  { key: 'tullys_bar', re: /\b(?:tully(?:'s|\u2019s)?|cellar\s+hatch|beer\s+taps|mahogany\s+counter|keg\s+foam|taproom|back\s+booth|cellar|basement|booth|tavern|barstool|barroom|whiskey|backroom)\b/i },
   { key: 'fulton_exchange', re: /\b(?:fulton\s+exchange|fulton\b|graphite\s+rubbing|front\s+jamb|door\s+jamb|jamb|lintel|doorway|brass\s+hinge|interior\s+door|hallway|stairwell|corridor|back\s+hall|lobby)\b/i },
   { key: 'office', re: /\b(?:ray(?:'s|\u2019s)?\s+office|his\s+office|office|desk|blotter|typewriter|third-floor|cabinet|venetian\s+blind)\b/i },
   { key: 'perrin_penthouse', re: /\b(?:penthouse|high-rise|twelfth-floor|glass\s+suite|slate\s+floor)\b/i },
@@ -433,7 +433,7 @@ export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
     if (OFFICE_CONTEXT_RE.test(caption)) {
       return sanitizeOfficeArtBeat({ ...visualBeat, locationKey: 'office' });
     }
-    if (/\btully(?:'s|\u2019s)?\b|\bcellar\s+hatch\b|\bback\s+booth\b|\bbarroom\b/i.test(caption)) {
+    if (/\btully(?:'s|\u2019s)?\b|\bcellar\s+hatch\b|\bbeer\s+taps\b|\bmahogany\s+counter\b|\bkeg\s+foam\b|\btaproom\b|\bback\s+booth\b|\bbarroom\b/i.test(caption)) {
       return visualBeat.locationKey === 'tullys_bar' ? visualBeat : { ...visualBeat, locationKey: 'tullys_bar' };
     }
     if (/\bfulton(?:\s+exchange)?\b|\bgraphite\s+rubbing\b|\bfront\s+jamb\b/i.test(caption)) {

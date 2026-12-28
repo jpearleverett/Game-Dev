@@ -1016,8 +1016,8 @@ export default function DeskScreen({
             </View>
           </View>
 
-          {/* Under-Map Card — absorbs daily stir cleanly when present */}
-          <View style={[styles.sectionPad, { marginTop: 14 }]}>
+          {/* Under-Map Card: absorbs daily stir cleanly when present */}
+          <View style={[styles.sectionPad, { marginTop: 10 }]}>
             <PressableScale
               onPress={hasDailyStir ? onDailyStirPress : tap(onOpenCaseBoard)}
               reducedMotion={reducedMotion}
@@ -1064,7 +1064,9 @@ export default function DeskScreen({
                 </Text>
                 {hasDailyStir && dailyModifier?.label ? (
                   <View style={styles.dailyModifierBadge} testID="desk-daily-modifier-badge">
-                    <Text style={styles.dailyModifierText} numberOfLines={1}>{dailyModifier.label}</Text>
+                    <Text style={styles.dailyModifierText} numberOfLines={1} ellipsizeMode="tail">
+                      {String(dailyModifier.label).split(' · ').slice(0, 2).join(' · ')}
+                    </Text>
                   </View>
                 ) : null}
                 {(hasDailyStir || masteryCounts.dailyCompletedToday || effectiveDailyStreak >= 1) ? (
@@ -1176,7 +1178,7 @@ const styles = StyleSheet.create({
   },
   heroWindow: {
     position: 'relative',
-    height: 232,
+    height: 192,
     width: '100%',
     justifyContent: 'space-between',
     overflow: 'hidden',
@@ -1248,8 +1250,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(212, 168, 87, 0.28)',
-    padding: 20,
-    paddingLeft: 23,
+    padding: 16,
+    paddingLeft: 19,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOpacity: 0.45,
@@ -1461,8 +1463,8 @@ const styles = StyleSheet.create({
   underMapCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    padding: 16,
+    gap: 12,
+    padding: 13,
     borderRadius: 16,
     backgroundColor: '#151221',
     borderWidth: 1,
@@ -1473,14 +1475,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#131826',
   },
   constellationIcon: {
-    width: 52,
-    height: 44,
+    width: 48,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   underMapCopy: {
     flex: 1,
+    minWidth: 0,
+    paddingRight: 10,
     gap: 2,
   },
   underMapKickerRow: {
@@ -1525,18 +1529,20 @@ const styles = StyleSheet.create({
   },
   underMapTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 19,
+    fontSize: 18,
     color: COLORS.offWhite,
   },
   underMapSub: {
     fontFamily: FONTS.primary,
-    fontSize: 12.5,
+    fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 1,
   },
   dailyModifierBadge: {
     alignSelf: 'flex-start',
-    marginTop: 5,
+    maxWidth: '100%',
+    flexShrink: 1,
+    marginTop: 4,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -1554,14 +1560,14 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.primary,
     fontSize: 11,
     color: COLORS.textMuted,
-    marginTop: 4,
+    marginTop: 3,
   },
   masteryPillRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 5,
+    gap: 5,
+    marginTop: 4,
   },
   masteryPill: {
     paddingHorizontal: 7,
@@ -1590,23 +1596,23 @@ const styles = StyleSheet.create({
   dockRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 8,
+    marginTop: 6,
   },
   dockTile: {
     flex: 1,
-    minHeight: 58,
+    minHeight: 52,
     borderRadius: 14,
     backgroundColor: '#161310',
     borderWidth: 1,
     borderColor: 'rgba(245, 230, 205, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    gap: 2,
+    paddingVertical: 6,
+    gap: 1,
   },
   dockNum: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 22,
+    fontSize: 20,
     color: COLORS.amberLight,
   },
   dockLabel: {
@@ -1618,7 +1624,7 @@ const styles = StyleSheet.create({
   branchArchiveRow: {
     minHeight: 44,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 12,
     backgroundColor: '#151210',
     borderWidth: 1,

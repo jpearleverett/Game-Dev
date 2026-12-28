@@ -440,9 +440,16 @@ class ValidationMethods {
         if (phraseKey) seenPhrases.add(phraseKey);
         if (cardKey) seenCards.add(cardKey);
         if (stems.size >= 2) seenStemSets.push(stems);
+        const nextNote = typeof d.note === 'string' && d.note.trim()
+          ? d.note
+            .replace(/\bmy\b/g, 'his')
+            .replace(/\bMy\b/g, 'His')
+            .replace(/\bme\b/g, 'him')
+          : d.note;
         out.push({
           ...d,
           phrase: snappedPhrase,
+          ...(nextNote !== undefined ? { note: nextNote } : {}),
           ...(nextCard !== undefined ? { evidenceCard: nextCard } : {}),
         });
       }
@@ -1495,6 +1502,17 @@ class ValidationMethods {
     const hasMargot = !context || /\b(?:margot|perrin)\b/i.test(realizedCorpus);
     const hasSal = !context || /\b(?:sal\s+petrosian|petrosian)\b/i.test(realizedCorpus);
 
+    const openingCaption = String(context?.branchingNarrative?.opening?.visualBeat?.caption || '');
+    const openingLocKey = String(context?.branchingNarrative?.opening?.visualBeat?.locationKey || '').toLowerCase();
+    const activeVenue = (() => {
+      if (openingLocKey === 'civic_archive' || /\bcivic\s+archive|records\s+annex\b/i.test(openingCaption)) return 'Marden Civic Archive';
+      if (openingLocKey === 'fulton_exchange' || /\bfulton(?:\s+exchange)?\b/i.test(openingCaption)) return 'Fulton Exchange';
+      if (openingLocKey === 'perrin_penthouse' || /\bpenthouse\b/i.test(openingCaption)) return "Perrin's Penthouse";
+      if (openingLocKey === 'office' || /\boffice\b/i.test(openingCaption)) return "Ray's office";
+      return null;
+    })();
+    const hasTullyInProse = !context || /\btully(?:'s|\u2019s)?\b/i.test(realizedCorpus);
+
     const scrubUnintroducedEntities = (str) => {
       let out = String(str || '').replace(/\s*\u2014\s*/g, ', ').trim();
       if (!out) return out;
@@ -1512,6 +1530,15 @@ class ValidationMethods {
           .replace(/\bPetrosian(?:'s|\u2019s)\b/gi, "a quiet harbor intermediary's")
           .replace(/\bPetrosian\b/gi, 'the quiet harbor intermediary');
       }
+      // Never leave a hardcoded/stale "at Tully's Bar" in deductions when the chapter is at Civic Archive / Fulton Exchange
+      if (activeVenue && !hasTullyInProse) {
+        out = out.replace(/\bat\s+Tully(?:'s|\u2019s)?\s+Bar\b/gi, `at ${activeVenue}`);
+      }
+      // Normalize accidental mid-phrase capitalizations ("survey Sheet" -> "survey sheet", "ledger Entry" -> "ledger entry")
+      out = out.replace(
+        /\b(survey|ledger|plat|index|record|filing|property|tax|margin|cellar|mortar)\s+(Sheet|Entry|Ledger|Note|Stamp|Drawer|Folder|Mark|Seam|Latch|Hatch)\b(?!\s+(?:Nineteen|\d+))/g,
+        (_, w1, w2) => `${w1} ${w2.toLowerCase()}`,
+      );
       // Clean any doubled articles produced by entity replacement or possessive proper nouns
       return out
         .replace(/\b(?:the|a|an)\s+(an\s+unnamed\s+clerk|a\s+quiet\s+intermediary)/gi, '$1')

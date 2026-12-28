@@ -717,5 +717,42 @@ describe('branching narrative prose cleaning', () => {
     );
     expect(quoted).toContain('"You swallowed a bad subpoena," Tully said.');
     expect(quoted).toContain('"Check the stairs," Ray answered.');
+
+    // Wave 16: Location-accurate deduction venue rebinding + mid-phrase capitalization fix + 3rd-person clue note scrub
+    const archiveDed = validationMethods._normalizeDeduction(
+      {
+        prompt: "What links the missing survey Sheet to the lock at Tully's Bar?",
+        options: [
+          { id: 'a', label: "Someone tampered with the survey Sheet at Tully's Bar.", correct: true, reaction: 'Ray logged the ledger Entry.' },
+          { id: 'b', label: 'A routine misfile left the drawer empty.', correct: false, reaction: 'The cut edge ruled out a misfile.' },
+        ],
+      },
+      {
+        previously: 'Ray stepped inside the records hall.',
+        branchingNarrative: {
+          opening: {
+            text: 'Ray inspected the empty drawer inside Marden Civic Archive.',
+            visualBeat: { locationKey: 'civic_archive', caption: '6:02 PM, MARDEN CIVIC ARCHIVE' },
+          },
+        },
+      },
+    );
+    expect(archiveDed.prompt).toContain('survey sheet');
+    expect(archiveDed.prompt).toContain('at Marden Civic Archive');
+    expect(archiveDed.options[0].label).not.toMatch(/at Tully's Bar/i);
+    expect(archiveDed.options[0].label).toContain('survey sheet');
+    expect(archiveDed.options[0].reaction).toContain('ledger entry');
+
+    const povNotes = validationMethods._normalizeBranchingNarrative({
+      opening: {
+        text: 'Ray pinched the cold wax seal until it stung.',
+        details: [
+          { phrase: 'cold wax seal', note: 'Cold enough to sting my dry thumb and warn me off.', kind: 'symbol', evidenceCard: 'Cold Wax Seal' },
+        ],
+      },
+      firstChoice: { options: [] },
+      secondChoices: [],
+    });
+    expect(povNotes.opening.details[0].note).toBe('Cold enough to sting his dry thumb and warn him off.');
   });
 });

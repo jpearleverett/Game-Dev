@@ -304,6 +304,16 @@ describe('pickLocationKeyFromContext & visualBible Wave 14 regressions', () => {
     });
     expect(proseLoc).toBe('tullys_bar');
 
+    // Wave 16: "7:22 AM, CELLAR HATCH SEAM" + beer taps / keg foam prose MUST resolve to tullys_bar, NEVER civic_archive
+    const cellarHatchLoc = pickLocationKeyFromContext({
+      caption: '7:22 AM, CELLAR HATCH SEAM',
+      sceneText: 'Behind the beer taps and mahogany counter, keg foam clung near the cellar hatch seam.',
+      locationHint: 'civic_archive',
+      excludeLocationKeys: ['tullys_bar'],
+      sceneIndex: 1,
+    });
+    expect(cellarHatchLoc).toBe('tullys_bar');
+
     // "ABOVE TULLY'S BAR" still resolves to Ray's third-floor office
     const aboveLoc = pickLocationKeyFromContext({
       caption: "4:51 PM, OFFICE ABOVE TULLY'S BAR",

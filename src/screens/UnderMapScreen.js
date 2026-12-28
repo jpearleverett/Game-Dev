@@ -36,7 +36,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import UnderMapBoard from '../components/UnderMapBoard';
 import FieldNoteCard from '../components/FieldNoteCard';
-import { setAchievementToastTopOffset } from '../components/AchievementToast';
+import { setAchievementToastPlacement } from '../components/AchievementToast';
 import { COMIC_SCREENS } from '../assets/comicAssets';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
@@ -904,14 +904,14 @@ export default function UnderMapScreen({ navigation, route }) {
     if (dispatchTimerRef.current) clearTimeout(dispatchTimerRef.current);
   }, []);
 
-  // Reset residual window scroll on web mount & dock AchievementToast in empty header-to-grid lane (168px)
+  // Reset residual window scroll on web mount & dock opaque AchievementToast in empty header-to-grid lane (168px)
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo(0, 0);
     }
-    setAchievementToastTopOffset?.(168);
+    setAchievementToastPlacement?.({ topOffset: 168, horizontalInset: 16 });
     return () => {
-      setAchievementToastTopOffset?.(58);
+      setAchievementToastPlacement?.({ topOffset: 58, horizontalInset: 16 });
     };
   }, []);
 
@@ -1048,10 +1048,22 @@ export default function UnderMapScreen({ navigation, route }) {
     const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
     const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
 
-    // Detect newly crimson tiles & newly claimed landmark endpoints -> unmistakable 550-650ms crimson fracture pulse!
+    // Detect newly crimson tiles & newly claimed landmark endpoints -> sequential 0ms -> 220ms Crimson Drift Surge FX!
     if (Array.isArray(prev.cells) && Array.isArray(next.cells)) {
       const surgedCells = [];
       const seenKeys = new Set();
+      const eventSteps = Array.isArray(next.lastEvent?.claimedSteps)
+        ? next.lastEvent.claimedSteps
+        : Array.isArray(next.lastEvent?.surgeCells)
+          ? next.lastEvent.surgeCells
+          : [];
+      eventSteps.forEach((pt, idx) => {
+        if (!pt || pt.r == null || pt.c == null) return;
+        const k = cellKey(pt.r, pt.c);
+        if (seenKeys.has(k)) return;
+        seenKeys.add(k);
+        surgedCells.push({ r: pt.r, c: pt.c, step: Number(pt.step || (idx + 1)) });
+      });
       for (let r = 0; r < next.cells.length; r += 1) {
         const nextRow = next.cells[r];
         const prevRow = prev.cells[r];
@@ -1059,8 +1071,10 @@ export default function UnderMapScreen({ navigation, route }) {
         for (let c = 0; c < nextRow.length; c += 1) {
           if (nextRow[c] === CELL.CRIMSON && prevRow[c] !== CELL.CRIMSON) {
             const k = cellKey(r, c);
-            seenKeys.add(k);
-            surgedCells.push({ r, c });
+            if (!seenKeys.has(k)) {
+              seenKeys.add(k);
+              surgedCells.push({ r, c, step: surgedCells.length + 1 });
+            }
           }
         }
       }
@@ -1070,11 +1084,11 @@ export default function UnderMapScreen({ navigation, route }) {
             const claimedP = (next.pairs || []).find((p) => p.pairId === pid);
             if (claimedP?.a && !seenKeys.has(cellKey(claimedP.a.r, claimedP.a.c))) {
               seenKeys.add(cellKey(claimedP.a.r, claimedP.a.c));
-              surgedCells.push({ r: claimedP.a.r, c: claimedP.a.c });
+              surgedCells.push({ r: claimedP.a.r, c: claimedP.a.c, step: 2 });
             }
             if (claimedP?.b && !seenKeys.has(cellKey(claimedP.b.r, claimedP.b.c))) {
               seenKeys.add(cellKey(claimedP.b.r, claimedP.b.c));
-              surgedCells.push({ r: claimedP.b.r, c: claimedP.b.c });
+              surgedCells.push({ r: claimedP.b.r, c: claimedP.b.c, step: 2 });
             }
           }
         });
@@ -1085,18 +1099,18 @@ export default function UnderMapScreen({ navigation, route }) {
         setCrimsonSurge({ cells: surgedCells, key: surgeSeqRef.current });
         surgeTimerRef.current = setTimeout(() => {
           setCrimsonSurge(null);
-        }, reducedMotion ? 200 : 650);
+        }, reducedMotion ? 200 : 820);
       }
     }
 
-    // 1050ms (240ms reducedMotion) crimson fracture settle beat before "Their Ink on Your Map" Field Note opens
+    // Hold 650ms (180ms reducedMotion) crimson fracture impact beat before "Their Ink on Your Map" Field Note opens
     if (nextRivalCount > prevRivalCount) {
       const note = FIELD_NOTES.incursion;
       if (note && !(progress?.seenLessons || {})[note.key]) {
         if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
         fieldNoteTimerRef.current = setTimeout(() => {
           maybeNote('incursion');
-        }, reducedMotion ? 240 : 1050);
+        }, reducedMotion ? 180 : 650);
       }
     }
 
@@ -2103,7 +2117,11 @@ export default function UnderMapScreen({ navigation, route }) {
     puzzle.storyPrepLabel,
   ]);
   const dailyModifierRibbon = !asPuzzle && puzzle.mode === 'daily' && puzzle.dailyModifierLabel
-    ? `TODAY'S DRIFT · ${puzzle.dailyModifierLabel}`
+    ? String(puzzle.dailyModifierLabel)
+      .split(' · ')
+      .slice(0, 2)
+      .join(' · ')
+      .replace(/RELAYS RECHARGE \+2/i, 'RELAYS +2')
     : null;
   const showSummaryScrollHint = useMemo(() => {
     if (puzzle.pairs.length < 3) return false;
@@ -2272,11 +2290,11 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         </View>
 
-        {/* Compact Mode Badge + Live Gold Par Tracker + Desk 6x6 STD / 7x7 HARD Toggle */}
+        {/* Compact Mode Badge + Live Gold & Tools Par Tracker (always 1 crisp non-wrapping row!) */}
         <View style={styles.modeRow}>
           <View style={styles.modeLeftGroup}>
             <View style={styles.modeChip}>
-              <Text style={styles.modeChipText}>
+              <Text style={styles.modeChipText} numberOfLines={1}>
                 {asPuzzle ? `${(gateCaseNumber || '001A').slice(0, 3)}·${beatLetter}` : puzzle.actLabel}
               </Text>
             </View>
@@ -2335,56 +2353,6 @@ export default function UnderMapScreen({ navigation, route }) {
               </View>
             </Pressable>
           </View>
-
-          {!asPuzzle ? (
-            <View style={styles.diffToggleWrap}>
-              <Pressable
-                testID="difficulty-standard"
-                onPress={() => handleSelectDifficulty('standard')}
-                accessibilityRole="button"
-                accessibilityLabel="Standard 6 by 6 grid"
-                accessibilityState={{ selected: gridDifficulty === 'standard' }}
-                style={[
-                  styles.diffPillBtn,
-                  gridDifficulty === 'standard' && styles.diffPillBtnActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.diffPillText,
-                    gridDifficulty === 'standard' && styles.diffPillTextActive,
-                  ]}
-                >
-                  6×6 STD
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="difficulty-hard"
-                onPress={() => handleSelectDifficulty('hard')}
-                accessibilityRole="button"
-                accessibilityLabel="Hard 7 by 7 grid"
-                accessibilityState={{ selected: gridDifficulty === 'hard' }}
-                style={[
-                  styles.diffPillBtn,
-                  gridDifficulty === 'hard' && styles.diffPillBtnHardActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.diffPillText,
-                    gridDifficulty === 'hard' && styles.diffPillTextHardActive,
-                  ]}
-                >
-                  7×7 HARD
-                </Text>
-                {hardMasteryCount > 0 ? (
-                  <View testID="hard-mastery-badge" style={styles.hardMasteryPill}>
-                    <Text style={styles.hardMasteryText}>{`✓${hardMasteryCount}`}</Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            </View>
-          ) : null}
         </View>
 
         {/* Tappable Focused Inline HUD Tooltip (Gold Mastery or Under Par, auto-dismisses on board/tool tap!) */}
@@ -2467,11 +2435,62 @@ export default function UnderMapScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {/* Rotating Daily Drift Modifier Ribbon */}
-        {dailyModifierRibbon ? (
-          <View testID="daily-modifier-ribbon" style={styles.dailyModifierRibbon}>
-            <MaterialCommunityIcons name="weather-fog" size={12} color={COLORS.amberLight} />
-            <Text style={styles.storyEdgeText}>{dailyModifierRibbon}</Text>
+        {/* Desk Mode Sub-Row: Compact 6x6 STD / 7x7 HARD Toggle + Daily Modifier Ribbon (0 orphan pill wrap!) */}
+        {!asPuzzle ? (
+          <View style={styles.dailySubHeaderRow}>
+            {dailyModifierRibbon ? (
+              <View testID="daily-modifier-ribbon" style={styles.dailyModifierRibbon}>
+                <MaterialCommunityIcons name="weather-fog" size={12} color={COLORS.amberLight} />
+                <Text style={styles.dailyModifierText} numberOfLines={1}>{dailyModifierRibbon}</Text>
+              </View>
+            ) : <View style={{ flex: 1 }} />}
+            <View style={styles.diffToggleWrap}>
+              <Pressable
+                testID="difficulty-standard"
+                onPress={() => handleSelectDifficulty('standard')}
+                accessibilityRole="button"
+                accessibilityLabel="Standard 6 by 6 grid"
+                accessibilityState={{ selected: gridDifficulty === 'standard' }}
+                style={[
+                  styles.diffPillBtn,
+                  gridDifficulty === 'standard' && styles.diffPillBtnActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.diffPillText,
+                    gridDifficulty === 'standard' && styles.diffPillTextActive,
+                  ]}
+                >
+                  6×6 STD
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="difficulty-hard"
+                onPress={() => handleSelectDifficulty('hard')}
+                accessibilityRole="button"
+                accessibilityLabel="Hard 7 by 7 grid"
+                accessibilityState={{ selected: gridDifficulty === 'hard' }}
+                style={[
+                  styles.diffPillBtn,
+                  gridDifficulty === 'hard' && styles.diffPillBtnHardActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.diffPillText,
+                    gridDifficulty === 'hard' && styles.diffPillTextHardActive,
+                  ]}
+                >
+                  7×7 HARD
+                </Text>
+                {hardMasteryCount > 0 ? (
+                  <View testID="hard-mastery-badge" style={styles.hardMasteryPill}>
+                    <Text style={styles.hardMasteryText}>{`✓${hardMasteryCount}`}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
           </View>
         ) : null}
 
@@ -2666,6 +2685,7 @@ export default function UnderMapScreen({ navigation, route }) {
                   <View
                     style={[
                       styles.chargeBadge,
+                      onFreezeCooldown && styles.chargeBadgeCooldown,
                       {
                         backgroundColor: onFreezeCooldown
                           ? 'rgba(103,232,249,0.18)'
@@ -2675,8 +2695,14 @@ export default function UnderMapScreen({ navigation, route }) {
                       },
                     ]}
                   >
-                    <Text style={[styles.chargeText, { color: onFreezeCooldown ? COLORS.underCyan : disabled ? COLORS.textMuted : meta.color }]}>
-                      {onFreezeCooldown ? `COOL · ${Number(puzzle.freezeCooldownLocks || 1)}L` : charges}
+                    {onFreezeCooldown ? (
+                      <MaterialCommunityIcons name="timer-sand" size={9.5} color={COLORS.underCyan} />
+                    ) : null}
+                    <Text
+                      style={[styles.chargeText, { color: onFreezeCooldown ? COLORS.underCyan : disabled ? COLORS.textMuted : meta.color }]}
+                      numberOfLines={1}
+                    >
+                      {onFreezeCooldown ? `${Number(puzzle.freezeCooldownLocks || 1)}L` : charges}
                     </Text>
                   </View>
                 </View>
@@ -2960,7 +2986,9 @@ export default function UnderMapScreen({ navigation, route }) {
 
             <View testID="primer-gold-criteria" style={styles.primerGoldPill}>
               <Text style={styles.primerGoldText}>
-                ★ GOLD MASTERY: 0 Landmark Claims · 0 Undos
+                {asPuzzle
+                  ? '1+ pair advances story · 0 Claims & 0 Undos = ★ Gold'
+                  : '★ GOLD MASTERY: 0 Landmark Claims · 0 Undos'}
               </Text>
             </View>
 
@@ -3129,7 +3157,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
                   <Text style={styles.legendItemDesc}>
-                    Recharges lowest tool (Freeze & Purge breach-stun have a 1-lock cooldown per breach).
+                    Route through a Relay to recharge your lowest tool.
                   </Text>
                 </View>
               </View>
@@ -3149,6 +3177,11 @@ export default function UnderMapScreen({ navigation, route }) {
               <View style={styles.legendToolGrid}>
                 {TOOL_IDS.map((tid) => {
                   const meta = TOOL_META[tid];
+                  const legendDesc = tid === 'freeze'
+                    ? 'Freezes all breaches 1 lock (1-lock cooldown, incl. Breach Delayed).'
+                    : tid === 'purge'
+                      ? 'Rescues claimed landmark, wipes ink, or stuns 1 breach (1-lock stun cooldown).'
+                      : formatRivalMessage(meta.shortDesc);
                   return (
                     <View
                       key={tid}
@@ -3159,7 +3192,7 @@ export default function UnderMapScreen({ navigation, route }) {
                         <MaterialCommunityIcons name={meta.icon} size={13} color={meta.color} />
                         <Text style={[styles.legendToolName, { color: meta.color }]}>{meta.label}</Text>
                       </View>
-                      <Text style={styles.legendToolDesc}>{formatRivalMessage(meta.shortDesc)}</Text>
+                      <Text style={styles.legendToolDesc}>{legendDesc}</Text>
                     </View>
                   );
                 })}
@@ -3605,6 +3638,20 @@ export default function UnderMapScreen({ navigation, route }) {
                           : 'Retry for Clean Mastery'}
                     </Text>
                   </Pressable>
+                  <Pressable
+                    testID="summary-return-desk-btn"
+                    onPress={() => {
+                      triggerSelection();
+                      setSummaryVisible(false);
+                      navigation.navigate('Desk');
+                    }}
+                    disabled={continuing}
+                    style={styles.summaryDeskLink}
+                    accessibilityRole="button"
+                    accessibilityLabel="Return to Desk"
+                  >
+                    <Text style={styles.summaryDeskLinkText}>Return to Desk</Text>
+                  </Pressable>
                 </>
               ) : (
                 <>
@@ -3760,7 +3807,7 @@ const styles = StyleSheet.create({
   modeLeftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     gap: 6,
     flexShrink: 1,
   },
@@ -3899,17 +3946,31 @@ const styles = StyleSheet.create({
   storyEdgeTextUsed: {
     color: COLORS.textMuted,
   },
+  dailySubHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   dailyModifierRibbon: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    flex: 1,
+    minWidth: 0,
     gap: 5,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: 7,
     borderWidth: 1,
     borderColor: 'rgba(212,168,87,0.45)',
     backgroundColor: 'rgba(212,168,87,0.12)',
+  },
+  dailyModifierText: {
+    flex: 1,
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    letterSpacing: 0.6,
+    color: COLORS.amberLight,
   },
   diffToggleWrap: {
     flexDirection: 'row',
@@ -4219,6 +4280,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
+  },
+  chargeBadgeCooldown: {
+    flexDirection: 'row',
+    gap: 2,
+    paddingHorizontal: 5,
+    maxWidth: 44,
   },
   chargeText: {
     fontFamily: FONTS.monoBold,
@@ -4944,6 +5011,18 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.primarySemiBold,
     fontSize: 13.5,
     color: COLORS.textPrimary,
+  },
+  summaryDeskLink: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  summaryDeskLinkText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1,
+    color: COLORS.textMuted,
   },
   holdOverlay: {
     ...StyleSheet.absoluteFill,

@@ -6,7 +6,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import ScreenSurface from '../components/ScreenSurface';
 import SecondaryButton from '../components/SecondaryButton';
 import ComicPanelCard from '../components/ComicPanelCard';
-import { COMIC_LOCATIONS } from '../assets/comicAssets';
+import { COMIC_SCREENS } from '../assets/comicAssets';
 import Reveal from '../components/motion/Reveal';
 import { COLORS } from '../constants/colors';
 import { FONTS, FONT_SIZES } from '../constants/typography';
@@ -450,7 +450,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
         </View>
 
         <ComicPanelCard
-          source={COMIC_LOCATIONS.civic_archive}
+          source={COMIC_SCREENS.sealed_dossier}
           issueTag="RECORDS ANNEX · OPEN DOSSIERS"
           anomalyLevel="subtle"
           aspectRatio={4 / 3}
@@ -622,7 +622,7 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
             {completedCaseNumbers.length} of 36 subchapters filed in this playthrough
           </Text>
           <Text style={styles.futureCopy}>
-            Each new chapter takes shape from the anomalies Ray Coyle pins and the beliefs you seal at every threshold.
+            Each new chapter takes shape from the underlined clues Ray Coyle pins and the beliefs you seal at every threshold.
           </Text>
         </View>
       </ScrollView>

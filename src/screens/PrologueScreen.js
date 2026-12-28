@@ -74,49 +74,52 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
 
   return (
     <View style={styles.container}>
-      {/* Full-bleed comic cold-open artwork */}
-      <View style={styles.artStage} pointerEvents="none">
-        <Image
-          source={COMIC_SCREENS.prologue_letter}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          transition={0}
-          priority="high"
-        />
-        <LinearGradient
-          colors={['rgba(10,8,7,0.68)', 'rgba(10,8,7,0.08)', 'rgba(10,8,7,0.35)', '#0C0A09']}
-          locations={[0, 0.28, 0.72, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
-
-      {/* Subtle issue masthead */}
-      <View style={[styles.masthead, { paddingTop: topPad }]} pointerEvents="none">
-        <Text style={styles.kicker}>PROLOGUE · MARDEN</Text>
-      </View>
-
-      {/* Tap-anywhere prose stage */}
       <Pressable
-        style={styles.proseStage}
+        testID="prologue-tap-skip"
+        style={styles.topTapArea}
         onPress={revealAll}
         disabled={revealedAll}
         accessibilityRole={revealedAll ? undefined : 'button'}
         accessibilityLabel={revealedAll ? undefined : 'Tap to reveal all text'}
       >
-        <View style={styles.proseBlock}>
-          <Text style={styles.captionBar}>4:47 PM · A BLACK ENVELOPE WAITS AT YOUR THRESHOLD</Text>
-          {LINES.map((line, index) => (
-            <Animated.Text
-              key={index}
-              style={[
-                styles.line,
-                index === LINES.length - 1 && styles.lineAccent,
-                { opacity: fadeAnims[index] },
-              ]}
-            >
-              {line}
-            </Animated.Text>
-          ))}
+        {/* Full-bleed comic cold-open artwork */}
+        <View style={styles.artStage} pointerEvents="none">
+          <Image
+            source={COMIC_SCREENS.prologue_letter}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            transition={0}
+            priority="high"
+          />
+          <LinearGradient
+            colors={['rgba(10,8,7,0.68)', 'rgba(10,8,7,0.08)', 'rgba(10,8,7,0.35)', '#0C0A09']}
+            locations={[0, 0.28, 0.72, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+
+        {/* Subtle issue masthead */}
+        <View style={[styles.masthead, { paddingTop: topPad }]} pointerEvents="none">
+          <Text style={styles.kicker}>PROLOGUE · MARDEN</Text>
+        </View>
+
+        {/* Prose stage */}
+        <View style={styles.proseStage}>
+          <View style={styles.proseBlock}>
+            <Text style={styles.captionBar}>4:47 PM · A BLACK ENVELOPE WAITS AT YOUR THRESHOLD</Text>
+            {LINES.map((line, index) => (
+              <Animated.Text
+                key={index}
+                style={[
+                  styles.line,
+                  index === LINES.length - 1 && styles.lineAccent,
+                  { opacity: fadeAnims[index] },
+                ]}
+              >
+                {line}
+              </Animated.Text>
+            ))}
+          </View>
         </View>
       </Pressable>
 
@@ -141,8 +144,8 @@ export default function PrologueScreen({ onBegin, reducedMotion = false }) {
             </LinearGradient>
           )}
         </Pressable>
-        <Text style={styles.genreWhisper}>
-          GATHER CLUES IN PROSE · OUTMANEUVER CRIMSON ON THE GRID
+        <Text testID="prologue-genre-whisper" style={styles.genreWhisper}>
+          PIN CLUES IN PROSE · WALL OFF RIVAL INK ON THE GRID
         </Text>
       </Animated.View>
     </View>
@@ -154,8 +157,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0C0A09',
   },
+  topTapArea: {
+    flex: 1,
+  },
   artStage: {
-    height: '52%',
+    height: '56%',
     width: '100%',
     position: 'relative',
     overflow: 'hidden',

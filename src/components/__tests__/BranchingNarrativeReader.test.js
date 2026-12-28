@@ -449,9 +449,9 @@ describe('BranchingNarrativeReader', () => {
       firstBtn.props.onPress();
     });
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'barricade_breach');
-    // Interactive Part B Scene II 3x3 Seam Pulse mounts cleanly mid-chapter
-    expect(partBTree.root.findByProps({ testID: 'part-b-seam-check' })).toBeTruthy();
-    expect(partBTree.root.findByProps({ testID: 'part-b-seam-status' }).props.children).toBe('SCENE II · UNDER\u2011MAP SEAM PULSE');
+    // Recycled Case 001A 3x3 tutorial MUST NEVER appear inside Case 001B+!
+    expect(partBTree.root.findAllByProps({ testID: 'part-b-seam-check' })).toHaveLength(0);
+    expect(partBTree.root.findAllByProps({ testID: 'seal-micro-map' })).toHaveLength(0);
 
     // Part B Choice 2 displays fresh Wave 7 prep badges (RELAY SURGE (+2), +1 FREEZE, +1 PURGE)
     const textsB2 = partBTree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
