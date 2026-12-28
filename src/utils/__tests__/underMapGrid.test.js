@@ -1299,7 +1299,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(restored.bonusRelays).toBe(1);
   });
 
-  test('WAVE 10/12 SIGNATURE CASE 001A 5x5 TACTICAL PUZZLE: 0-tool winding Purist A->C->B wins, sloppy order loses, 1-tool CLEAR instant containment + BRIDGE shortcut shine', () => {
+  test('WAVE 10/13 SIGNATURE CASE 001A 5x5 TACTICAL PUZZLE: 0-tool 10-tile winding Purist A->B->C wins, sloppy order loses, 1-tool BRIDGE overpass cuts 4 tiles & triggers RIVAL CONTAINED on Lock #2', () => {
     const map = makeRichMap();
     const initial = buildUnderMapPuzzle({
       map,
@@ -1309,11 +1309,11 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       seedSalt: 0,
     });
     expect(initial.size).toBe(5);
-    expect(initial.breaches).toEqual([{ r: 2, c: 1 }]);
-    expect(initial.cells[2][3]).toBe(CELL.BLOCKED);
-    expect(initial.cells[3][1]).toBe(CELL.BLOCKED);
+    expect(initial.breaches).toEqual([{ r: 3, c: 1 }]);
+    expect(initial.cells[3][0]).toBe(CELL.BLOCKED);
+    expect(initial.cells[4][0]).toBe(CELL.BLOCKED);
     expect(initial.cells[1][2]).toBe(CELL.RELAY);
-    expect(initial.pairs[1].solutionRoute.length).toBeGreaterThanOrEqual(6); // Winding 6-tile Pair B detour!
+    expect(initial.pairs[1].solutionRoute.length).toBe(10); // Winding 10-tile Pair B detour!
     expect(initial.telegraph.threatenedPairIds).toEqual([initial.pairs[0].pairId]);
 
     const traceRoute = (state, route) => {
@@ -1324,53 +1324,42 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       return s;
     };
 
-    // 1. 0-Tool Purist Solution Proof (smart lock order: Pair A -> Pair C -> winding 6-tile Pair B)
-    let purist = traceRoute(initial, initial.pairs[0].solutionRoute); // Lock A -> Crimson surges (2,0)->(3,0)
+    // 1. 0-Tool Purist Solution Proof (smart lock order: Pair A -> 10-tile winding Pair B -> Pair C)
+    let purist = traceRoute(initial, initial.pairs[0].solutionRoute); // Lock A -> Crimson surges (4,1)->(4,2)
     expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
-    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[2].pairId]); // C1=(4,0) is 1 step away!
-    purist = traceRoute(purist, initial.pairs[2].solutionRoute); // Lock C -> Crimson surges (2,2)->(3,2)
+    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[1].pairId]); // B2=(4,3) is 1 step away!
+    purist = traceRoute(purist, initial.pairs[1].solutionRoute); // Lock 10-tile winding B -> RIVAL CONTAINED!
     expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
-    purist = traceRoute(purist, initial.pairs[1].solutionRoute); // Lock 6-tile winding B -> Purist Gold Mastery!
+    expect(purist.telegraph.contained).toBe(true);
+    purist = traceRoute(purist, initial.pairs[2].solutionRoute); // Lock C -> Purist Gold Mastery!
     expect(purist.status).toBe('mastery');
     expect(purist.toolsUsed).toBe(0);
     expect(purist.goldMastery).toBe(true);
     expect(purist.puristBonus).toBe(true);
 
-    // 2. Anti-Sleepwalk Proof: locking Pair B on Turn 1 immediately loses Pair A!
-    const sloppy1 = traceRoute(initial, initial.pairs[1].solutionRoute);
+    // 2. Anti-Sleepwalk Proof: locking Pair B or C on Turn 1 immediately loses Pair A!
+    const sloppy1 = traceRoute(initial, initial.pairs[2].solutionRoute);
     expect(sloppy1.claimedByRival[initial.pairs[0].pairId]).toBe(true);
-    // Locking A -> B (ignoring urgent Pair C after surge!) immediately loses Pair C!
+    // Locking A -> C (ignoring urgent Pair B after surge!) immediately loses Pair B!
     const afterA = traceRoute(initial, initial.pairs[0].solutionRoute);
-    const sloppy2 = traceRoute(afterA, initial.pairs[1].solutionRoute);
-    expect(sloppy2.claimedByRival[initial.pairs[2].pairId]).toBe(true);
+    const sloppy2 = traceRoute(afterA, initial.pairs[2].solutionRoute);
+    expect(sloppy2.claimedByRival[initial.pairs[1].pairId]).toBe(true);
 
-    // 3. 1-Tool Under-Par Gold (`parTools = 1`): Lock A (hits Relay (1,2)), then CLEAR choke barricade (2,3)
-    //    so Pair C walls off the right flank -> `RIVAL CONTAINED` immediately on Lock #2!
-    let clearPlay = traceRoute(initial, initial.pairs[0].solutionRoute);
-    clearPlay = applyToolAt(activateTool(clearPlay, 'clear'), 2, 3);
-    expect(clearPlay.cells[2][3]).toBe(CELL.OPEN);
-    clearPlay = traceRoute(clearPlay, [
-      { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 }, { r: 3, c: 2 },
-      { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 3, c: 3 }, { r: 4, c: 3 },
-    ]);
-    expect(clearPlay.telegraph.contained).toBe(true);
-    clearPlay = traceRoute(clearPlay, initial.pairs[1].solutionRoute); // Lock B -> 1/1 Under-Par Gold Mastery!
-    expect(clearPlay.status).toBe('mastery');
-    expect(clearPlay.toolsUsed).toBe(1);
-    expect(clearPlay.goldMastery).toBe(true);
-    expect(clearPlay.parBonus).toBe(true);
-    expect(clearPlay.puristBonus).toBe(false);
-
-    // 4. 1-Tool BRIDGE Shortcut: building BRIDGE on (1,2) lets Pair B cut perpendicularly right through Pair A!
+    // 3. 1-Tool Under-Par Gold (`parTools = 1`): Lock A (hits Relay (1,2)), then build 1 BRIDGE on (1,2)
+    //    so Pair B slices a 10-tile detour down to a crisp 6-tile overpass & triggers RIVAL CONTAINED on Lock #2!
     let bridgePlay = traceRoute(initial, initial.pairs[0].solutionRoute);
     bridgePlay = applyToolAt(activateTool(bridgePlay, 'bridge'), 1, 2);
     expect(bridgePlay.bridges['1,2']).toBe(true);
-    bridgePlay = traceRoute(bridgePlay, initial.pairs[2].solutionRoute);
     bridgePlay = traceRoute(bridgePlay, [
-      { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 2, c: 3 }, // wait: (2,2) crimson after C lock!
+      { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 4, c: 3 },
     ]);
-    // Verify BRIDGE on (1,2) is valid & built cleanly on Pair A's straight horizontal interior!
-    expect(bridgePlay.bridges['1,2']).toBe(true);
+    expect(bridgePlay.telegraph.contained).toBe(true);
+    bridgePlay = traceRoute(bridgePlay, initial.pairs[2].solutionRoute); // Lock C -> 1/1 Under-Par Gold Mastery!
+    expect(bridgePlay.status).toBe('mastery');
+    expect(bridgePlay.toolsUsed).toBe(1);
+    expect(bridgePlay.goldMastery).toBe(true);
+    expect(bridgePlay.parBonus).toBe(true);
+    expect(bridgePlay.puristBonus).toBe(false);
   });
 
   test('WAVE 10 findContainedCleanupPath: returns non-crossing path ONLY when all breaches are sealed and 1 pair remains', () => {
@@ -1401,18 +1390,17 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     let s = traceRoute(initial, initial.pairs[0].solutionRoute);
     expect(findContainedCleanupPath(s)).toBeNull();
 
-    // CLEAR (2,3) + Lock C containment wall -> Breach (2,1) 100% SEALED & 1 pair (B) remains!
-    s = applyToolAt(activateTool(s, 'clear'), 2, 3);
+    // BRIDGE (1,2) + Lock B 6-tile overpass -> Breach (3,1) 100% SEALED & 1 pair (C) remains!
+    s = applyToolAt(activateTool(s, 'bridge'), 1, 2);
     s = traceRoute(s, [
-      { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 }, { r: 3, c: 2 },
-      { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 3, c: 3 }, { r: 4, c: 3 },
+      { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 4, c: 3 },
     ]);
     expect(s.telegraph.contained).toBe(true);
     const cleanup = findContainedCleanupPath(s);
     expect(cleanup).toBeTruthy();
-    expect(cleanup.pairId).toBe(initial.pairs[1].pairId);
-    expect(cleanup.path[0]).toEqual(initial.pairs[1].a);
-    expect(cleanup.path[cleanup.path.length - 1]).toEqual(initial.pairs[1].b);
+    expect(cleanup.pairId).toBe(initial.pairs[2].pairId);
+    expect(cleanup.path[0]).toEqual(initial.pairs[2].a);
+    expect(cleanup.path[cleanup.path.length - 1]).toEqual(initial.pairs[2].b);
 
     // Tracing the returned cleanup path locks the final pair cleanly into Gold Mastery!
     const finished = traceRoute(s, cleanup.path);
@@ -1693,7 +1681,139 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       expect(predictedSet.has(k)).toBe(true);
     });
   });
+
+  test('WAVE 13 PURGE CORNER-LANDMARK SOFT-TRAP FIX (R3 S63): 1 PURGE rescues (5,5) AND auto-clears closest crimson entry lane (4,5)', () => {
+    const cells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    cells[0][0] = CELL.BREACH;
+    // Corner landmark (5,5) is claimed AND completely boxed in by Crimson Ink on BOTH (4,5) and (5,4)!
+    cells[5][5] = CELL.CRIMSON;
+    cells[4][5] = CELL.CRIMSON;
+    cells[5][4] = CELL.CRIMSON;
+
+    const boxedState = {
+      seed: 'corner_purge_softtrap_test',
+      mode: 'story',
+      difficulty: 'standard',
+      size: 6,
+      actLabel: 'ISSUE 01·B · 6×6',
+      surgeSteps: 2,
+      parMoves: 1,
+      parTools: 2,
+      cells,
+      pairs: [
+        {
+          pairId: 'pair_d',
+          glyph: 'D',
+          a: { r: 2, c: 5 }, // Partner directly UP col 5 -> (4,5) is dist 2 vs (5,4) dist 4!
+          b: { r: 5, c: 5 }, // Boxed-in corner landmark!
+          aLabel: 'Cold Mortar',
+          bLabel: 'Brass Key',
+          solutionRoute: [{ r: 2, c: 5 }, { r: 3, c: 5 }, { r: 4, c: 5 }, { r: 5, c: 5 }],
+        },
+      ],
+      breaches: [{ r: 0, c: 0 }],
+      lockedPaths: {},
+      claimedByRival: { pair_d: true },
+      stunnedBreaches: {},
+      undoStack: [],
+      canUndo: false,
+      bridges: {},
+      claimedRelays: {},
+      draft: null,
+      activeTool: null,
+      tools: { bridge: 0, clear: 0, freeze: 0, purge: 1 },
+      rivalFrozenTurns: 0,
+      usedFreezeThisTurn: false,
+      usedPurgeStunThisTurn: false,
+      purgeStunCooldownLock: false,
+      turnsTaken: 2,
+      toolsUsed: 0,
+      undosUsed: 0,
+      lastEvent: null,
+      status: 'playing',
+    };
+
+    // Single PURGE at (5,5) rescues pair_d AND auto-cleanses closest crimson neighbor (4,5)!
+    const rescued = applyToolAt(activateTool(boxedState, 'purge'), 5, 5);
+    expect(rescued.claimedByRival.pair_d).toBeUndefined();
+    expect(rescued.cells[5][5]).toBe(CELL.OPEN);
+    expect(rescued.cells[4][5]).toBe(CELL.OPEN);    // Auto-cleared entry lane closest to partner (2,5)!
+    expect(rescued.cells[5][4]).toBe(CELL.CRIMSON); // Other crimson neighbor stays crimson (only 1 lane cleared!)
+    expect(rescued.lastActionMeta?.autoClearedLane).toBe(true);
+    expect(rescued.lastEvent?.autoClearedLane).toBe(true);
+    expect(rescued.lastEvent?.callout).toBe('LANDMARK RESCUED · LANE CLEARED');
+    expect(rescued.lastEvent?.message).toBe('Pair D is open again with an entry lane cleared!');
+    // Immediately reachable and connectable with 0 extra tools!
+    expect(isPairReachable(rescued, rescued.pairs[0])).toBe(true);
+  });
+
+  test('WAVE 13 DEDUCTION ANTI-SYNERGY REDIRECT (R3 S56-S57) & DUAL-BREACH BLOCKED METADATA (R2 S78)', () => {
+    const map = makeRichMap();
+    // 1. On barricade_breach / breach_cut (-2 BARRICADES · +1 CLEAR) when CLEAR is already >= 2,
+    //    Deduction '+1 clear' redirects cleanly to 'bridge' (never creating 3 CLEAR for 2 barricades!)
+    const redirected = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      storyEdge: 'barricade_breach', // clear 1 -> 2
+      deductionBonusTool: 'clear',
+    });
+    expect(redirected.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 1 });
+    expect(redirected.deductionBonusGrantedTool).toBe('bridge');
+    expect(redirected.deductionOverflowedFrom).toBe('clear');
+
+    // Also supports 'breach_cut' alias and falls back to lowest of ['bridge','freeze','purge'] < 3 if bridge === 3!
+    const aliasBridgeFull = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      storyEdge: 'breach_cut',       // clear 1 -> 2
+      storyPrep: 'bridge',           // bridge 1 -> 2
+      dailyBonus: 0,
+      deductionBonusTool: 'clear',   // bridge < 3 -> bridge 2 -> 3!
+    });
+    expect(aliasBridgeFull.deductionBonusGrantedTool).toBe('bridge');
+    expect(aliasBridgeFull.tools.bridge).toBe(3);
+    expect(aliasBridgeFull.tools.clear).toBe(2);
+
+    const puzRedirected = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001B',
+      mode: 'story',
+      storyEdge: 'breach_cut',
+      deductionBonusTool: 'clear',
+    });
+    expect(puzRedirected.storyEdge).toBe('barricade_breach');
+    expect(puzRedirected.deductionBonusTool).toBe('bridge');
+    expect(puzRedirected.deductionBonusLabel).toBe('DEDUCTION · +1 BRIDGE');
+
+    // 2. Dual-breach totalBreachCount & blockedBreachCount when 1 of 2 breaches is walled off!
+    const cells = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => CELL.OPEN));
+    cells[0][0] = CELL.BREACH; // Walled off by barricades (0,1) & (1,0)!
+    cells[0][1] = CELL.BLOCKED;
+    cells[1][0] = CELL.BLOCKED;
+    cells[5][5] = CELL.BREACH; // Active breach!
+    const oneBlockedState = {
+      size: 6,
+      cells,
+      pairs: [
+        { pairId: 'p1', glyph: 'A', a: { r: 3, c: 5 }, b: { r: 3, c: 2 }, aLabel: 'A1', bLabel: 'A2', solutionRoute: [] },
+      ],
+      breaches: [{ r: 0, c: 0 }, { r: 5, c: 5 }],
+      lockedPaths: {},
+      claimedByRival: {},
+      stunnedBreaches: {},
+      rivalFrozenTurns: 0,
+      surgeSteps: 2,
+      status: 'playing',
+    };
+    const tg = computeRivalTelegraph(oneBlockedState);
+    expect(tg.totalBreachCount).toBe(2);
+    expect(tg.blockedBreachCount).toBe(1);
+    expect(tg.activeBreachCount).toBe(1);
+    expect(tg.tilesPerLock).toBe(2);
+  });
 });
+
 
 
 

@@ -627,6 +627,7 @@ describe('CaseFileScreen', () => {
       bonusRelayFromClues: false,
       isFirstBonusRelayClue: false,
       isFullDossierBonus: false,
+      remainingForDossier: 0,
       fullDossierBonusTool: null,
       capForTool: 1,
     });
@@ -645,6 +646,13 @@ describe('CaseFileScreen', () => {
     expect(
       getAllText(tree).some((t) => t.includes('✦ Tools ready for The Under\u2011Map · tap to preview')),
     ).toBe(true);
+
+    // Selecting Choice 1 ('methodical') surfaces live non-tool perk mini-pill in story-banked-perks-strip
+    act(() => {
+      reader.props.onFirstChoice('1A', 'methodical');
+    });
+    expect(tree.root.findByProps({ testID: 'story-banked-perks-strip' })).toBeTruthy();
+    expect(getAllText(tree).join(' ')).toContain('+1 SIGNAL RELAY');
 
     act(() => tree.unmount());
 
@@ -947,7 +955,7 @@ describe('CaseFileScreen', () => {
       expect(getAllText(tree)).toContain(expectedBadge);
     }
 
-    // Overflow pill displays plain-English PURGE FULL · +1 CLEAR and normalizes all-lowercase titles
+    // Overflow pill displays crystal-clear PHENOMENON · PURGE FULL → +1 CLEAR and normalizes all-lowercase titles
     act(() => {
       reader.props.onObservationChange({
         phrase: 'overflow-phrase',
@@ -958,10 +966,10 @@ describe('CaseFileScreen', () => {
         overflowTool: 'clear',
       });
     });
-    expect(getAllText(tree)).toContain('PURGE FULL · +1 CLEAR');
+    expect(getAllText(tree)).toContain('PHENOMENON · PURGE FULL → +1 CLEAR');
     expect(getAllText(tree)).toContain('Dead Gray Smear');
 
-    // Got it dismiss button enforces >= 44px touch height
+    // Close button enforces >= 44px touch height
     const closeBtn = findButton(tree, 'Close clue note');
     const closeStyle = StyleSheet.flatten(
       typeof closeBtn.props.style === 'function'
@@ -970,7 +978,7 @@ describe('CaseFileScreen', () => {
     );
     expect(closeStyle.minHeight).toBeGreaterThanOrEqual(44);
 
-    // Full Dossier final clue displays ✦ FULL DOSSIER · +1 BONUS RELAY; earlier maxed clue displays CLUE PINNED · ALL 4 TOOLS READY
+    // Full Dossier final clue displays ✦ FULL DOSSIER · +1 BONUS RELAY; earlier maxed clue displays live countdown
     act(() => {
       reader.props.onObservationChange({
         phrase: 'fifth-clue-phrase',
@@ -996,10 +1004,11 @@ describe('CaseFileScreen', () => {
         toolMaxed: true,
         allClueToolsFull: true,
         isFullDossierBonus: false,
+        remainingForDossier: 2,
         capForTool: 1,
       });
     });
-    expect(getAllText(tree)).toContain('CLUE PINNED · ALL 4 TOOLS READY');
+    expect(getAllText(tree)).toContain('CLUE PINNED · 2 MORE FOR +1 BONUS RELAY');
 
     // Flush bottom drawer anchors at bottom: 0 with zero borderBottomRadius gap
     const toastCard = tree.root.findByProps({ testID: 'clue-observation-toast' });
@@ -1011,16 +1020,23 @@ describe('CaseFileScreen', () => {
     const topFade = tree.root.findByProps({ testID: 'casefile-top-scroll-fade' });
     expect(StyleSheet.flatten(topFade.props.style).height).toBe(20);
 
-    // Auto-dismisses on scrolling > 40px after tap grace window
-    nowSpy.mockReturnValue(1250);
+    // Layout scroll-clamp within 550ms MUST NOT auto-dismiss the freshly opened clue card!
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
+    nowSpy.mockReturnValue(1250);
     act(() => {
       scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 55 } } });
+    });
+    expect(tree.root.findByProps({ testID: 'clue-observation-toast' })).toBeTruthy();
+
+    // Genuine scroll > 40px AFTER 550ms grace window dismisses cleanly
+    nowSpy.mockReturnValue(1700);
+    act(() => {
+      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 120 } } });
     });
     expect(tree.root.findAllByProps({ testID: 'clue-observation-toast' })).toHaveLength(0);
 
     // Re-open as Detective Note, then auto-dismiss via outside tap (> 180ms after clue tap)
-    nowSpy.mockReturnValue(1400);
+    nowSpy.mockReturnValue(1900);
     act(() => {
       reader.props.onObservationChange({
         phrase: 'black paper, heavy stock',
@@ -1031,7 +1047,7 @@ describe('CaseFileScreen', () => {
     });
     expect(getAllText(tree)).toContain('DETECTIVE NOTE · OPTIONAL');
 
-    nowSpy.mockReturnValue(1700);
+    nowSpy.mockReturnValue(2200);
     act(() => {
       tree.root.findByProps({ testID: 'casefile-outside-tap-catcher' }).props.onPress();
     });

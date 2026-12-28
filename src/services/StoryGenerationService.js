@@ -305,18 +305,42 @@ export function sanitizeOfficeArtBeat(visualBeat) {
   };
 }
 
+const WAX_SEAL_MENTION_RE = /\b(?:wax(?:\s+seal)?|sealed?\s+envelope|black\s+envelope|eye-compass|envelope)\b/i;
+const WAX_SEAL_COLOR_DIRECTIVE =
+  'Prop color canon: dark crimson-red eye-compass wax seal (NEVER blue, gray, or purple wax).';
+
+/**
+ * Whenever a visualBeat depicts an envelope or wax seal, enforce canonical dark crimson-red
+ * eye-compass wax seal color so Nano Banana 3 never renders blue/gray/purple wax.
+ */
+export function enforceWaxSealColorDirective(visualBeat) {
+  if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const combined = `${visualBeat.caption || ''} ${visualBeat.subject || ''} ${visualBeat.action || ''} ${visualBeat.lighting || ''}`;
+  if (!WAX_SEAL_MENTION_RE.test(combined)) return visualBeat;
+  const lighting = String(visualBeat.lighting || '').trim();
+  if (lighting.includes('dark crimson-red eye-compass wax seal')) return visualBeat;
+  return {
+    ...visualBeat,
+    lighting: lighting ? `${lighting}. ${WAX_SEAL_COLOR_DIRECTIVE}` : WAX_SEAL_COLOR_DIRECTIVE,
+  };
+}
+
 const COHERENT_LOCATION_DIRECTIVE =
   "SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Draw ONLY physical props inside the current room; NEVER draw off-screen or downstairs items mentioned in passing (never put an office desk inside a bar, never put a downstairs jukebox inside Ray's upstairs office, never put archive filing cabinets inside a cellar or street, NO extra floating hands or cropped limbs near bottom edges, and never spoil later rooms or unseen characters).";
 
 /**
- * Append the single-coherent-location, in-room-only, anti-barroom-office & non-spoiler
+ * Append the single-coherent-location, in-room-only, anti-barroom-office, wax-seal-color & non-spoiler
  * directive cleanly to a visualBeat before sending it to Nano Banana 3 image generation.
  */
 export function withCoherentLocationDirective(visualBeat) {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
   const rawLighting = String(visualBeat.lighting || '').trim();
-  if (rawLighting.includes('SINGLE COHERENT LOCATION ONLY')) return visualBeat;
-  const officeSafe = sanitizeOfficeArtBeat(stripOffScreenPropsFromVisualBeat(visualBeat));
+  if (rawLighting.includes('SINGLE COHERENT LOCATION ONLY')) {
+    return enforceWaxSealColorDirective(visualBeat);
+  }
+  const officeSafe = enforceWaxSealColorDirective(
+    sanitizeOfficeArtBeat(stripOffScreenPropsFromVisualBeat(visualBeat)),
+  );
   const lighting = String(officeSafe.lighting || '').trim();
   return {
     ...officeSafe,
@@ -963,17 +987,54 @@ const enhancedServiceMethods = {
   },
 
   /**
-   * Reinforce the branch-character boundary inside high-attention <continuity_anchors>.
+   * Reinforce the branch-character boundary and Branch 1C unbroken-seal continuity
+   * inside high-attention <continuity_anchors>.
    */
   _buildContinuityAnchorSection(context, chapter) {
     const base = promptAssemblyMethods._buildContinuityAnchorSection.call(this, context, chapter);
+    if (!base) return base;
     const { unintroduced } = extractIntroducedCharacters(context?.previousChapters);
-    if (!base || unintroduced.length === 0) return base;
-    const anchorLine = `- Branch cast boundary: Ray has NOT yet met or heard of ${unintroduced.join(', ')} on this realized path; never reference them in prose or choice buttons unless this scene introduces them on-screen first.`;
-    if (base.includes('</continuity_anchors>')) {
-      return base.replace('</continuity_anchors>', `${anchorLine}\n</continuity_anchors>`);
+    const extraAnchors = [];
+    if (unintroduced.length > 0) {
+      extraAnchors.push(
+        `- Branch cast boundary: Ray has NOT yet met or heard of ${unintroduced.join(', ')} on this realized path; never reference them in prose or choice buttons unless this scene introduces them on-screen first.`,
+      );
     }
-    return `${base}\n${anchorLine}`;
+
+    // Option 1C Unbroken-Seal Continuity Mandate: when generating 001B after Branch 1C
+    // (where Ray left the dark-red cold wax seal unbroken in Part A), Scene 1 MUST open
+    // with Ray finally cracking that dark-red wax seal open before reading the typed sheet.
+    const isCase001B = String(context?.caseNumber || '').toUpperCase() === '001B'
+      || (Number(chapter) === 1 && Number(context?.subchapter) === 2)
+      || (Number(chapter) === 1 && Array.isArray(context?.previousChapters) && context.previousChapters.length === 1 && String(context.previousChapters[0]?.caseNumber || '').toUpperCase() === '001A');
+    const prev001A = Array.isArray(context?.previousChapters)
+      ? context.previousChapters.find((c) => String(c?.caseNumber || '').toUpperCase() === '001A')
+      : null;
+    const branchCandidates = [
+      context?.previousBranchingPath,
+      context?.prevPath,
+      context?.pathKey,
+      prev001A?.branchingChoice?.firstChoice,
+      prev001A?.branchingChoice?.secondChoice,
+      prev001A?.selectedPath,
+      prev001A?.pathKey,
+      ...(Array.isArray(context?.branchingChoices) ? context.branchingChoices.filter((b) => String(b?.caseNumber || '').toUpperCase() === '001A').flatMap((b) => [b?.firstChoice, b?.secondChoice]) : []),
+    ]
+      .map((v) => String(v || '').trim().toUpperCase())
+      .filter(Boolean);
+    const cameFromBranch1C = branchCandidates.some((v) => v === '1C' || v.startsWith('1C-'));
+    if (isCase001B && cameFromBranch1C) {
+      extraAnchors.push(
+        '- CRITICAL CONTINUITY: On Branch 1C, Ray NEVER broke the dark-red cold wax seal in Part A. Scene 1 MUST open with Ray finally cracking that dark-red wax seal open before reading the typed sheet inside!',
+      );
+    }
+
+    if (extraAnchors.length === 0) return base;
+    const block = extraAnchors.join('\n');
+    if (base.includes('</continuity_anchors>')) {
+      return base.replace('</continuity_anchors>', `${block}\n</continuity_anchors>`);
+    }
+    return `${base}\n${block}`;
   },
 
   /**

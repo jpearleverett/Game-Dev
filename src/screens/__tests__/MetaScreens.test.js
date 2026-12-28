@@ -2053,10 +2053,11 @@ describe('Meta Screens', () => {
       expect(codexTexts[streakIdx - 1]).toBe('1');
       act(() => codexTree.unmount());
 
+      const onArchiveSelect = jest.fn();
       let archiveTree;
       await act(async () => {
         archiveTree = renderer.create(
-          <ArchiveScreen cases={SEASON_ONE_CASES.slice(0, 3)} progress={progress} onSelectCase={jest.fn()} onBack={jest.fn()} />,
+          <ArchiveScreen cases={SEASON_ONE_CASES.slice(0, 3)} progress={progress} onSelectCase={onArchiveSelect} onBack={jest.fn()} />,
         );
         await Promise.resolve();
         await Promise.resolve();
@@ -2071,6 +2072,11 @@ describe('Meta Screens', () => {
       expect(archiveTree.root.findByProps({ testID: 'archive-gold-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findByProps({ testID: 'archive-purist-badge-001A' })).toBeTruthy();
       expect(archiveTree.root.findAllByProps({ testID: 'archive-gold-badge-001B' })).toHaveLength(0);
+      // Every OPEN branch chip is directly tappable & launches non-destructive replay
+      const openBranchBtn = archiveTree.root.findByProps({ testID: 'archive-open-branch-001A-1B' });
+      expect(openBranchBtn.props.accessibilityRole).toBe('button');
+      act(() => openBranchBtn.props.onPress());
+      expect(onArchiveSelect).toHaveBeenCalledWith(1, { replayFromStart: true, targetBranch: '1B' });
       act(() => archiveTree.unmount());
 
       getItemSpy.mockRestore();

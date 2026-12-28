@@ -179,7 +179,8 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/SHARED OPENING/i);
     expect(sys).toMatch(/6-8 COMPLETELY UNIQUE landmark labels/i);
     expect(sys).toMatch(/NEVER quote or mention the chapter title/i);
-    expect(sys).toMatch(/strictly 2 crisp paragraphs per scene \(65-95 words max/i);
+    expect(sys).toMatch(/90-125 crisp words across 2-3 short paragraphs/i);
+    expect(sys).toMatch(/Every object, witness reaction, or prop named in a choice button/i);
     expect(sys).toMatch(/Arithmetic & physical consistency/i);
     expect(sys).toMatch(/ALWAYS place at least 1 inline clue inside Paragraph 1 of Scene 1/i);
     expect(sys).toMatch(/NEVER naming an unintroduced character/i);
@@ -200,10 +201,11 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/Draw ONLY physical props inside the current room/i);
     expect(sys).toMatch(/equally plausible, noir-grounded detective hypotheses/i);
     expect(sys).toMatch(/NEVER render extra floating hands or cropped limbs/i);
+    expect(sys).toMatch(/dark crimson-red eye-compass wax seal/i);
     expect(sys).toMatch(/CALLOW STREET/i);
     expect(sys).toMatch(/never attach an unrelated date-stamp truth/i);
     expect(sys).toMatch(/never repeat a "deduction\.options\[\]\.reaction"/i);
-    expect(sys).toMatch(/deduction \(optional\)/i);
+    expect(sys).toMatch(/deduction \(REQUIRED on every Part A and Part B chapter\)/i);
     expect(sys).toMatch(/pick the matching indoor locationKey/i);
   });
 });

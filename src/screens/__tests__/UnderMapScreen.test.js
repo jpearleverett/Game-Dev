@@ -343,12 +343,18 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     const parTracker = tree.root.findByProps({ testID: 'hud-par-tracker' });
     expect(parTracker).toBeTruthy();
     expect(texts).toContain('★ GOLD · PAR 0/2');
-    // Tapping ★ GOLD · PAR 0/2 reveals inline Gold criteria tooltip!
+    // Tapping ★ GOLD · PAR 0/2 reveals crisp 2-line Gold vs Under Par tooltip and auto-dismisses on grid tap!
     act(() => {
       parTracker.props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'gold-par-tooltip' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('★ Gold Mastery: 0 Landmark Claims · 0 Undos (spend earned Clue Tools freely!).');
+    const tipTexts = getAllText(tree);
+    expect(tipTexts).toContain('★ Gold Mastery: 0 Landmark Claims · 0 Undos (spend earned Clue Tools freely!)');
+    expect(tipTexts).toContain('✦ Under Par (0/2): Bonus efficiency medal for clearing in ≤ 2 tools (0 tools = Purist).');
+    act(() => {
+      findCell(tree, 0, 0).props.onPress();
+    });
+    expect(tree.root.findAllByProps({ testID: 'gold-par-tooltip' })).toHaveLength(0);
     expect(texts).toContain('0/4');
     expect(texts).toContain('06');
     // Part B Choice 1A -> BREACH CUT + Choice 2A -> RELAY SURGE rendered cleanly!
@@ -1347,41 +1353,40 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     ).toBe(true);
   });
 
-  test('CLEAR shatters barricade with callout, tap-to-trace shows halo & neighbor dots, and Fast-Seal Final Pair seals cleanly for ★ GOLD MASTERY + UNDER PAR', () => {
+  test('BRIDGE builds overpass with callout, tap-to-trace shows halo & neighbor dots, and Fast-Seal Final Pair seals cleanly for ★ GOLD MASTERY + UNDER PAR', () => {
     const { tree } = mountUnderMap();
-    // Start tap-to-trace on Wave 12 signature Pair A (0,1) -> glowing anchor halo & valid neighbor step dot (1,1) appear!
+    // Start tap-to-trace on Wave 13 signature Pair A (1,1) -> glowing anchor halo & valid neighbor step dot (1,2) appear!
     act(() => {
-      findCell(tree, 0, 1).props.onPress();
+      findCell(tree, 1, 1).props.onPress();
     });
     expect(tree.root.findByProps({ testID: 'draft-anchor-halo' })).toBeTruthy();
-    expect(tree.root.findByProps({ testID: 'valid-neighbor-dot-1-1' })).toBeTruthy();
-    // Complete Pair A cleanly!
+    expect(tree.root.findByProps({ testID: 'valid-neighbor-dot-1-2' })).toBeTruthy();
+    // Complete Pair A cleanly: (1,1)->(1,2)->(1,3)->(2,3)
     tapPath(tree, [
-      { r: 1, c: 1 },
       { r: 1, c: 2 },
       { r: 1, c: 3 },
-    ]);
-    act(() => {
-      tree.root.findByProps({ testID: 'tool-btn-clear' }).props.onPress();
-    });
-    act(() => {
-      findCell(tree, 2, 3).props.onPress();
-    });
-    expect(getAllText(tree)).toContain('✦ BARRICADE SHATTERED');
-
-    // Lock Pair C across cleared (2,3) to cage breach (2,1) 100% cleanly!
-    tapPath(tree, [
-      { r: 4, c: 0 },
-      { r: 4, c: 1 },
-      { r: 4, c: 2 },
-      { r: 3, c: 2 },
-      { r: 2, c: 2 },
       { r: 2, c: 3 },
+    ]);
+    // Spend 1 BRIDGE on Pair A's glowing (1,2) Relay tile -> ✦ OVERPASS BUILT!
+    act(() => {
+      tree.root.findByProps({ testID: 'tool-btn-bridge' }).props.onPress();
+    });
+    act(() => {
+      findCell(tree, 1, 2).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('✦ OVERPASS BUILT');
+
+    // Lock Pair B 6-tile overpass across bridged (1,2) to seal Breach (3,1) 100%!
+    tapPath(tree, [
+      { r: 0, c: 2 },
+      { r: 1, c: 2 },
+      { r: 2, c: 2 },
+      { r: 3, c: 2 },
       { r: 3, c: 3 },
       { r: 4, c: 3 },
     ]);
 
-    // Rival is now 100% contained with 1 pair (Pair B) remaining -> optional Fast-Seal Final Pair chip appears!
+    // Rival is now 100% contained with 1 pair (Pair C) remaining -> optional Fast-Seal Final Pair chip appears!
     const fastSealBtn = tree.root.findByProps({ testID: 'fast-seal-final-btn' });
     expect(fastSealBtn).toBeTruthy();
     expect(getAllText(tree)).toContain('Fast-Seal Final Pair');

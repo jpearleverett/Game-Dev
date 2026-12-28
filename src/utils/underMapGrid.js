@@ -1185,7 +1185,7 @@ export function computeCaseToolDetails(map, {
   };
 
   const normEdge = String(storyEdge || '').trim().toLowerCase();
-  if (normEdge === 'bold' || normEdge === 'barricade_breach') {
+  if (normEdge === 'bold' || normEdge === 'barricade_breach' || normEdge === 'breach_cut') {
     grantBonusWithOverflow('clear', 'storyEdge');
   } else if (normEdge === 'fortified') {
     grantBonusWithOverflow('bridge', 'storyEdge');
@@ -1204,9 +1204,34 @@ export function computeCaseToolDetails(map, {
   let deductionBonusGrantedTool = null;
   let deductionOverflowedFrom = null;
   if (normDeduction) {
-    const rec = grantBonusWithOverflow(normDeduction, 'deduction');
+    // Prevent Deduction anti-synergy: when `barricade_breach` / `breach_cut` (-2 BARRICADES · +1 CLEAR)
+    // already lifted CLEAR >= 2, smartly redirect Deduction's +1 CLEAR to BRIDGE (or lowest of bridge/freeze/purge < 3)!
+    const hasReducedBarricadesEdge = normEdge === 'barricade_breach' || normEdge === 'breach_cut';
+    let effectivePreferred = normDeduction;
+    let antiSynergyRedirectFrom = null;
+    if (hasReducedBarricadesEdge && normDeduction === 'clear' && (tools.clear || 0) >= 2) {
+      const altCandidates = ['bridge', 'freeze', 'purge'].filter((tid) => (tools[tid] || 0) < STORY_TOOL_MAX_CAP);
+      if (altCandidates.length > 0) {
+        effectivePreferred = (tools.bridge || 0) < STORY_TOOL_MAX_CAP
+          ? 'bridge'
+          : altCandidates.reduce(
+              (best, tid) => ((tools[tid] || 0) < (tools[best] || 0) ? tid : best),
+              altCandidates[0],
+            );
+        antiSynergyRedirectFrom = 'clear';
+      }
+    }
+    const rec = grantBonusWithOverflow(effectivePreferred, 'deduction');
     deductionBonusGrantedTool = rec?.granted || null;
-    deductionOverflowedFrom = rec?.overflowedFrom || null;
+    deductionOverflowedFrom = antiSynergyRedirectFrom || rec?.overflowedFrom || null;
+    if (antiSynergyRedirectFrom && rec?.granted && !rec.overflowedFrom) {
+      bonusOverflows.push({
+        source: 'deduction',
+        preferred: antiSynergyRedirectFrom,
+        granted: rec.granted,
+        overflowedFrom: antiSynergyRedirectFrom,
+      });
+    }
   }
 
   // Full Dossier Bonus (`allCluesFound` AND `dossierLockedReady !== false`):
@@ -2252,6 +2277,7 @@ export function computeRivalTelegraph(state) {
     };
   });
 
+  const totalBreachCount = breachCells.length;
   const activePairs = pairs.filter((p) => !lockedPaths[p.pairId] && !claimedByRival[p.pairId]);
   if (activePairs.length === 0 || (state.status && state.status !== 'playing')) {
     return {
@@ -2267,6 +2293,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
       nextClaimTiles: [],
+      totalBreachCount,
+      blockedBreachCount: 0,
       activeBreachCount: 0,
       tilesPerLock: 0,
     };
@@ -2287,6 +2315,7 @@ export function computeRivalTelegraph(state) {
 
   if (rivalFrozenTurns > 0) {
     let projectedThawSteps = [];
+    let blockedWhileFrozen = 0;
     if (!state._projectingThaw) {
       const thawed = computeRivalTelegraph({
         ...state,
@@ -2295,6 +2324,7 @@ export function computeRivalTelegraph(state) {
         _projectingThaw: true,
       });
       projectedThawSteps = (thawed.allSteps || []).map(formatProjectedStep);
+      blockedWhileFrozen = thawed.blockedBreachCount || 0;
     }
     return {
       frozen: true,
@@ -2309,6 +2339,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
       nextClaimTiles: [],
+      totalBreachCount,
+      blockedBreachCount: blockedWhileFrozen,
       activeBreachCount: 0,
       tilesPerLock: 0,
     };
@@ -2490,6 +2522,8 @@ export function computeRivalTelegraph(state) {
         threatenedPairIds: [],
         threatenedPairGlyphs: [],
         nextClaimTiles: [],
+        totalBreachCount: 0,
+        blockedBreachCount: 0,
         activeBreachCount: 0,
         tilesPerLock: 0,
       };
@@ -2509,6 +2543,8 @@ export function computeRivalTelegraph(state) {
         threatenedPairIds: [],
         threatenedPairGlyphs: [],
         nextClaimTiles: [],
+        totalBreachCount: 0,
+        blockedBreachCount: 0,
         activeBreachCount: 0,
         tilesPerLock: 0,
       };
@@ -2546,6 +2582,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairGlyphs: claimed.glyphs,
       nextClaimTiles: stepKeys,
       distanceToAnchor: fullPath.length,
+      totalBreachCount: 1,
+      blockedBreachCount: 0,
       activeBreachCount: 1,
       tilesPerLock: surgeSteps,
     };
@@ -2569,6 +2607,7 @@ export function computeRivalTelegraph(state) {
   const activeTelegraphs = breachTelegraphs
     .filter((bt) => !bt.stunned && !bt.contained && bt.steps.length > 0)
     .sort((a, b) => (a.distance - b.distance) || a.breachKey.localeCompare(b.breachKey));
+  const blockedBreachCount = breachTelegraphs.filter((bt) => bt.contained).length;
 
   const anyStunned = breachTelegraphs.some((bt) => bt.stunned);
   if (activeTelegraphs.length === 0) {
@@ -2585,6 +2624,8 @@ export function computeRivalTelegraph(state) {
       threatenedPairIds: [],
       threatenedPairGlyphs: [],
       nextClaimTiles: [],
+      totalBreachCount,
+      blockedBreachCount,
       activeBreachCount: 0,
       tilesPerLock: 0,
     };
@@ -2624,6 +2665,8 @@ export function computeRivalTelegraph(state) {
     threatenedPairIds: claimed.ids,
     threatenedPairGlyphs: claimed.glyphs,
     distanceToAnchor: primary.distance,
+    totalBreachCount,
+    blockedBreachCount,
     activeBreachCount,
     tilesPerLock,
   };
@@ -2634,7 +2677,7 @@ export function computeRivalTelegraph(state) {
  * `state.draft.path.length >= 2`, simulates locking `state.draft.pairId` along
  * `state.draft.path` and runs `computeRivalTelegraph` on that hypothetical board.
  *
- * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, projectedThawSteps, nextClaimTiles, activeBreachCount, tilesPerLock, ...telegraph }`.
+ * Returns `{ active, pivoted, threatensPairId, threatGlyph, threatenedPairIds, threatenedPairGlyphs, projectedThawSteps, nextClaimTiles, totalBreachCount, blockedBreachCount, activeBreachCount, tilesPerLock, ...telegraph }`.
  */
 export function computeDraftPreviewTelegraph(state) {
   const baseTelegraph = state?.telegraph || (state ? computeRivalTelegraph(state) : {
@@ -2650,6 +2693,8 @@ export function computeDraftPreviewTelegraph(state) {
     threatenedPairId: null,
     threatenedPairIds: [],
     threatenedPairGlyphs: [],
+    totalBreachCount: 0,
+    blockedBreachCount: 0,
     activeBreachCount: 0,
     tilesPerLock: 0,
   });
@@ -2812,7 +2857,8 @@ function countOpenNeighbors(size, cell, wallSet, breachKeySet) {
 }
 
 function normalizeStoryEdge(storyEdge) {
-  const key = String(storyEdge || '').trim().toLowerCase();
+  const rawKey = String(storyEdge || '').trim().toLowerCase();
+  const key = rawKey === 'breach_cut' ? 'barricade_breach' : rawKey;
   return STORY_EDGE_LABELS[key] ? key : null;
 }
 
@@ -2826,22 +2872,25 @@ function normalizeStoryEdge(storyEdge) {
  */
 /**
  * Signature handcrafted 5x5 tactical puzzle for Case 001A (`seedSalt === 0`):
- *  - Interior Crimson Breach at (2,1) with 3 open exits (UP, LEFT, RIGHT)
- *  - Only Pair A is within 2 steps on Turn 0 (`2/LOCK · IN RANGE` at A.a=(0,1)); all 6 landmarks at dist >= 2
- *  - 0-Tool Purist Mastery EXISTS via exact A -> C -> B lock order with a winding 6-tile Pair B detour
- *    around Pair A + Barricade (2,3) (sloppy order loses a landmark!)
- *  - Spending 1 CLEAR on central Barricade (2,3) opens a direct interior wall-off for Pair C that triggers
- *    `RIVAL CONTAINED` immediately on Lock #2 (and 1 BRIDGE on (1,2) cuts straight across Pair A)!
+ *  - Interior Crimson Breach at (3,1) with 3 open exits (UP, RIGHT, DOWN)
+ *  - Only Pair A is within 2 steps on Turn 0 (`2/LOCK · IN RANGE` at A.a=(1,1)); all 6 landmarks at dist >= 2
+ *  - 0-Tool Purist Mastery EXISTS via exact A -> B -> C lock order with a non-obvious 10-tile winding Pair B
+ *    wrap around Pair A (sloppy B/C first or A -> C immediately loses a landmark!)
+ *  - Spending 1 BRIDGE on Pair A's glowing (1,2) Relay tile slices Pair B's 10-tile detour down to a crisp
+ *    6-tile vertical overpass and triggers `RIVAL CONTAINED` immediately on Lock #2 for ★ GOLD + UNDER PAR (1/1)!
  */
 const CASE_001A_SIGNATURE_5X5 = {
   routes: [
-    [{ r: 0, c: 1 }, { r: 1, c: 1 }, { r: 1, c: 2 }, { r: 1, c: 3 }],
-    [{ r: 0, c: 2 }, { r: 0, c: 3 }, { r: 0, c: 4 }, { r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 }],
-    [{ r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 }, { r: 4, c: 3 }],
+    [{ r: 1, c: 1 }, { r: 1, c: 2 }, { r: 1, c: 3 }, { r: 2, c: 3 }],
+    [
+      { r: 0, c: 2 }, { r: 0, c: 1 }, { r: 0, c: 0 }, { r: 1, c: 0 }, { r: 2, c: 0 },
+      { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 4, c: 3 },
+    ],
+    [{ r: 0, c: 4 }, { r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 }, { r: 4, c: 4 }],
   ],
-  breach: { r: 2, c: 1 },
-  relayOrder: [{ r: 1, c: 2 }, { r: 0, c: 4 }, { r: 4, c: 1 }],
-  barricades: [{ r: 2, c: 3 }, { r: 3, c: 1 }],
+  breach: { r: 3, c: 1 },
+  relayOrder: [{ r: 1, c: 2 }, { r: 1, c: 0 }, { r: 2, c: 4 }],
+  barricades: [{ r: 3, c: 0 }, { r: 4, c: 0 }],
 };
 
 export function buildUnderMapPuzzle({
@@ -4250,6 +4299,48 @@ export function applyToolAt(state, r, c) {
       const nextClaimedByRival = { ...(state.claimedByRival || {}) };
       delete nextClaimedByRival[rescuedPair.pairId];
 
+      // Anti-soft-trap guard (R3 S63): if EITHER rescued endpoint has 0 open passable orthogonal
+      // neighbors (e.g. corner landmark (5,5) boxed in by Crimson Ink on (4,5) and (5,4)),
+      // automatically cleanse 1 adjacent non-breach Crimson Ink tile closest to its partner endpoint!
+      let autoClearedLane = false;
+      const clearedLanes = [];
+      const candidateState = {
+        ...state,
+        cells: nextCells,
+        claimedByRival: nextClaimedByRival,
+      };
+      const endpointPairs = [
+        [rescuedPair.a, rescuedPair.b],
+        [rescuedPair.b, rescuedPair.a],
+      ];
+      for (const [ep, partner] of endpointPairs) {
+        let passableCount = 0;
+        const adjacentCrimson = [];
+        for (const d of DIRS) {
+          const nr = ep.r + d.dr;
+          const nc = ep.c + d.dc;
+          if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) continue;
+          if (canEnterCell(candidateState, rescuedPair.pairId, nr, nc, ep, null)) {
+            passableCount += 1;
+          } else if (nextCells[nr][nc] === CELL.CRIMSON) {
+            const distToPartner = Math.abs(nr - partner.r) + Math.abs(nc - partner.c);
+            adjacentCrimson.push({ r: nr, c: nc, distToPartner });
+          }
+        }
+        if (passableCount === 0 && adjacentCrimson.length > 0) {
+          adjacentCrimson.sort(
+            (x, y) => (x.distToPartner - y.distToPartner) || (x.r - y.r) || (x.c - y.c),
+          );
+          const pick = adjacentCrimson[0];
+          nextCells[pick.r][pick.c] = CELL.OPEN;
+          clearedLanes.push({ r: pick.r, c: pick.c });
+          autoClearedLane = true;
+        }
+      }
+
+      const glyphTag = rescuedPair.glyph || rescuedPair.pairId;
+      const lastActionMeta = { autoClearedLane, clearedLanes };
+
       return finalizeStatus({
         ...state,
         activeTool: null,
@@ -4259,12 +4350,18 @@ export function applyToolAt(state, r, c) {
         canUndo: nextUndoStack.length > 0,
         cells: nextCells,
         claimedByRival: nextClaimedByRival,
+        lastActionMeta,
         lastEvent: {
           type: 'rescue',
           pairId: rescuedPair.pairId,
           glyph: rescuedPair.glyph,
           tone: 'violet',
-          message: `Landmark rescued! Pair ${rescuedPair.glyph || rescuedPair.pairId} is open again.`,
+          autoClearedLane,
+          clearedLanes,
+          callout: autoClearedLane ? 'LANDMARK RESCUED · LANE CLEARED' : 'LANDMARK RESCUED',
+          message: autoClearedLane
+            ? `Pair ${glyphTag} is open again with an entry lane cleared!`
+            : `Landmark rescued! Pair ${glyphTag} is open again.`,
         },
       });
     }

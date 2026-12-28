@@ -171,84 +171,53 @@ function buildFallbackDeduction(caseNumber, sceneFragments, sceneRelations, real
   const kindToTool = { symbol: "bridge", place: "clear", person: "freeze", phenomenon: "purge" };
   const bonusTool = kindToTool[String(pool[0]?.kind || "").toLowerCase()] || "bridge";
 
-  // Strictly match explicit archive/filing venues (never casual words like "record" on a jukebox or "sheet" of rain!)
-  const mentionsArchiveVenue = /\b(civic archive|municipal archive|archive vault|tax index|city filings|survey filing)\b/i.test(proseLower);
-  const mentionsCellarOrBar = /\b(cellar|hatch|basement|floorboards|tully|jukebox|brass horn|mortar|stairs)\b/i.test(proseLower);
-  const mentionsWaterfront = /\b(dock|harbor|cannery|canneries|fulton|alley|curb|limestone|stoop)\b/i.test(proseLower);
+  // Extract actual scene venue & realized anomaly clues so fallback options NEVER mention unrelated props
+  // like "lower stairwell vents" or "chalked boundary marks" when Ray is at Tully's Bar or the waterfront!
+  const venue =
+    /\btully'?s\b/i.test(proseLower) ? "Tully's Bar"
+    : /\bfulton exchange\b/i.test(proseLower) ? "Fulton Exchange"
+    : /\b(civic archive|municipal archive|archive vault)\b/i.test(proseLower) ? "the Civic Archive"
+    : /\bcallow street\b/i.test(proseLower) ? "Callow Street"
+    : /\b(office|desk|blotter)\b/i.test(proseLower) ? "Ray's office"
+    : "this block";
 
-  // All 3 options are comparable-length, genuinely plausible noir hypotheses grounded strictly
-  // in the realized scene's specific physical contradiction (ZERO unintroduced characters like Margot Perrin!).
-  const rawOptions = mentionsArchiveVenue
-    ? [
-        {
-          id: "evidence_match",
-          label: "The excised survey entries were scrubbed to keep an unmapped sub-street boundary from surfacing on any public plat",
-          correct: true,
-          reaction: "Sharp call. Ray connects the missing filings and physical marks into a crisp tactical read for The Under\u2011Map.",
-        },
-        {
-          id: "broker_leverage",
-          label: "An unnamed broker inside City Hall pulled selective parcel records from the vault to hold quiet leverage over waterfront landlords",
-          correct: false,
-          reaction: "Plausible motive, yet zoning leverage cannot account for physical marks that defy how ordinary stone and ink behave.",
-        },
-        {
-          id: "rival_investigator",
-          label: "A records clerk from the 1953 survey office quietly sealed the index to bury an unpermitted waterfront construction defect",
-          correct: false,
-          reaction: "Close, yet a routine construction cover-up would not leave fresh anomalies answering Ray's investigation seventy years later.",
-        },
-      ]
-    : mentionsCellarOrBar
-      ? [
-          {
-            id: "evidence_match",
-            label: "The cold masonry draft and stray acoustics below the floor are leaking across an active seam where lower rooms overlap",
-            correct: true,
-            reaction: "Sharp call. Ray ties the impossible sensory traces beneath the building into a crisp tactical read for The Under\u2011Map.",
-          },
-          {
-            id: "broker_leverage",
-            label: "An older harbor syndicate maintains bricked-off cellar vaults under this block and chalked boundary marks to deter snooping",
-            correct: false,
-            reaction: "Plausible street theory, yet sealed vaults cannot account for bone-cold seams or sounds from an absent floorplan.",
-          },
-          {
-            id: "rival_investigator",
-            label: "A quiet intermediary rigged the lower stairwell vents and chalked decoys along the landing to steer Ray into an ambush",
-            correct: false,
-            reaction: "Sharp caution, yet rigged vents do not keep mortar freezing or answer footsteps with music from no room below.",
-          },
-        ]
-      : [
-          {
-            id: "evidence_match",
-            label: mentionsWaterfront
-              ? "The fresh curb marks and impossible masonry along this block pin down an active seam crossing right under street level"
-              : "The contradictory physical traces in this scene pin down an active threshold where Marden's hidden street grid meets surface stone",
-            correct: true,
-            reaction: "Sharp call. Ray locks onto the pattern linking these traces and carries an extra tactical edge onto The Under\u2011Map.",
-          },
-          {
-            id: "broker_leverage",
-            label: "Paid couriers planted matching boundary markers across this stretch to test whether Ray can read an old harbor cipher",
-            correct: false,
-            reaction: "Plausible read, yet couriers cannot manufacture physical anomalies that defy ordinary rain, warmth, or stone.",
-          },
-          {
-            id: "rival_investigator",
-            label: "An earlier private detective worked this exact corner and left coded warnings along the stonework before vanishing from town",
-            correct: false,
-            reaction: "Compelling lead, yet a vanished detective's chalk would not explain phenomena still shifting right under Ray's eyes.",
-          },
-        ];
+  const PROPER_SET = new Set(["Marden", "Ray", "Coyle", "Benny", "Tully", "Tully's", "Sal", "Fulton", "Exchange", "November", "Civic", "Archive", "Callow", "Street", "Sheet", "Nineteen"]);
+  const cleanAnom = (raw) => {
+    const t = String(raw || "").trim().replace(/^the\s+/i, "");
+    if (!t) return "the physical evidence";
+    return t.split(/\s+/).map((w) => (PROPER_SET.has(w) ? w : w.toLowerCase())).join(" ");
+  };
+  const clueA = cleanAnom(pool[0]?.label);
+  const clueB = cleanAnom(pool[1]?.label || pool[0]?.label);
+
+  // All 3 hypotheses are balanced, comparable-length noir detective theories strictly grounded in THIS scene's venue & clues.
+  const rawOptions = [
+    {
+      id: "evidence_match",
+      label: `Both the ${clueA} and the ${clueB} at ${venue} mark a live seam where Marden's hidden street grid presses against the surface`,
+      correct: true,
+      reaction: `Sharp call. Ray connects what surfaced at ${venue} and carries a focused tactical edge onto The Under\u2011Map.`,
+    },
+    {
+      id: "broker_leverage",
+      label: `An unnamed intermediary planted the ${clueA} around ${venue} as a deliberate warning to steer Ray away from an older harbor debt`,
+      correct: false,
+      reaction: `Plausible street angle, yet an ordinary warning at ${venue} does not explain anomalies that defy light, temperature, or memory.`,
+    },
+    {
+      id: "rival_investigator",
+      label: `Someone who worked ${venue} years before Ray altered the ${clueB} to keep Marden's quietest boundary records off the books`,
+      correct: false,
+      reaction: `Sharp instinct, yet an old cover-up alone cannot account for fresh physical traces still shifting right in front of Ray.`,
+    },
+  ];
 
   // Deterministic order per caseNumber so the right answer isn't always option 1
   const shift = stableHashInt(caseNumber || "001B") % rawOptions.length;
   const options = rawOptions.map((_, i) => rawOptions[(i + shift) % rawOptions.length]);
 
   return {
-    prompt: "Ray weighs the contradiction in this scene before descending into The Under\u2011Map. Which reading holds up?",
+    prompt: `Ray weighs what turned up at ${venue} before descending into The Under\u2011Map. Which reading holds up?`,
     bonusTool,
     options,
   };
@@ -598,6 +567,7 @@ export default function CaseFileScreen({
 
   const isPartCCase = String(activeCase?.caseNumber || '').replace(/[-\s]/g, '').toUpperCase().endsWith('C');
   const scrollMetricsRef = useRef({ contentHeight: 0, viewportHeight: 0 });
+  const observationOpenedAtRef = useRef(0);
 
   useEffect(() => {
     setAchievementToastBottomOffset(activeObservation ? 176 : 22);
@@ -606,7 +576,9 @@ export default function CaseFileScreen({
 
   const handleObservationChange = useCallback((detail) => {
     if (detail) {
-      lastInnerTapAtRef.current = Date.now();
+      const now = Date.now();
+      lastInnerTapAtRef.current = now;
+      observationOpenedAtRef.current = now;
       observationScrollAnchorRef.current = scrollYRef.current;
       setActiveToolTipId(null);
       tooltipScrollAnchorRef.current = null;
@@ -627,6 +599,7 @@ export default function CaseFileScreen({
       }
     } else {
       observationScrollAnchorRef.current = null;
+      observationOpenedAtRef.current = 0;
       setActiveObservation(null);
     }
   }, [isPartCCase, reducedMotion]);
@@ -708,9 +681,14 @@ export default function CaseFileScreen({
     }
     if (typeof y === 'number' && Number.isFinite(y)) {
       scrollYRef.current = y;
-      const withinTapGrace = Date.now() - lastInnerTapAtRef.current < 180;
-      if (
-        !withinTapGrace
+      const now = Date.now();
+      const withinTapGrace = now - lastInnerTapAtRef.current < 180;
+      const withinObsGrace = now - observationOpenedAtRef.current < 550;
+      if (withinObsGrace && observationScrollAnchorRef.current !== null) {
+        // Re-anchor silently during layout clamp (e.g. removing "1 uncollected clue above")
+        observationScrollAnchorRef.current = y;
+      } else if (
+        !withinObsGrace
         && observationScrollAnchorRef.current !== null
         && Math.abs(y - observationScrollAnchorRef.current) > 40
       ) {
@@ -2454,11 +2432,16 @@ export default function CaseFileScreen({
         bonusRelayFromClues: false,
         isFirstBonusRelayClue: false,
         isFullDossierBonus: false,
+        remainingForDossier: 0,
         fullDossierBonusTool: null,
         capForTool: STORY_TOOL_CLUE_CAP,
       };
     }
     const allFull = Boolean(grant.allClueToolsFull || grant.capped);
+    const nextFoundCount = detail.isRevealed ? anomalyProgress.found : (anomalyProgress.found + 1);
+    const remainingAfterTap = anomalyProgress.total > 0
+      ? Math.max(0, anomalyProgress.total - nextFoundCount)
+      : 0;
     return {
       overflowTool: grant.wasOverflow ? grant.grantedToolId : null,
       toolMaxed: Boolean(grant.capped),
@@ -2466,6 +2449,7 @@ export default function CaseFileScreen({
       bonusRelayFromClues: Boolean(willCompleteDossier),
       isFirstBonusRelayClue: false,
       isFullDossierBonus: Boolean(willCompleteDossier),
+      remainingForDossier: willCompleteDossier ? 0 : remainingAfterTap,
       fullDossierBonusTool: null,
       capForTool: grant.capForTool || STORY_TOOL_CLUE_CAP,
     };
@@ -2484,6 +2468,20 @@ export default function CaseFileScreen({
   ]);
 
   const casePinnedCount = toolDetails.caseFragmentCount || 0;
+  const remainingCluesInChapter = anomalyProgress.total > 0
+    ? Math.max(0, anomalyProgress.total - anomalyProgress.found)
+    : 0;
+  const bankedNonToolPerks = useMemo(() => {
+    const out = [];
+    const edgeKey = String(activeStoryEdge || '').toLowerCase();
+    const prepKey = String(activeStoryPrep || '').toLowerCase();
+    if (edgeKey === 'methodical') out.push('+1 SIGNAL RELAY');
+    else if (edgeKey === 'observant') out.push('BREACH DELAYED');
+    else if (edgeKey === 'stalled') out.push('1 BREACH DELAYED');
+    else if (edgeKey === 'barricade_breach') out.push('-2 BARRICADES');
+    if (prepKey === 'relay_surge') out.push('RELAY SURGE +2');
+    return out;
+  }, [activeStoryEdge, activeStoryPrep]);
   const chargedToolsCount = useMemo(
     () => TOOL_IDS.filter((id) => (previewLoadout[id] || 0) > 0).length,
     [previewLoadout],
@@ -2737,12 +2735,40 @@ export default function CaseFileScreen({
             </View>
           ) : null}
 
-          {/* Fixed-height 28px status caption slot beneath always-mounted tool pills -> ZERO vertical prose jump! */}
+          {/* Fixed-height 28px status caption / banked-perks slot beneath always-mounted tool pills -> ZERO vertical prose jump! */}
           {showToolPills ? (
             <View style={styles.underMapStatusRowFixed}>
               {isFullDossierFound || toolDetails.fullDossierBonusLabel ? (
-                <Text style={styles.underMapDailyStatusText} testID="full-dossier-bonus-hint" numberOfLines={1}>
-                  {`✦ ${toolDetails.fullDossierBonusLabel || 'FULL DOSSIER · +1 BONUS RELAY'}`}
+                <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
+                  <View style={styles.storyBankedPerkPillGold}>
+                    <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-bonus-hint" numberOfLines={1}>
+                      {`✦ ${toolDetails.fullDossierBonusLabel || 'FULL DOSSIER · +1 BONUS RELAY'}`}
+                    </Text>
+                  </View>
+                  {bankedNonToolPerks.slice(0, 1).map((perk) => (
+                    <View key={perk} style={styles.storyBankedPerkPill}>
+                      <Text style={styles.storyBankedPerkText} numberOfLines={1}>{perk}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : bankedNonToolPerks.length > 0 ? (
+                <View style={styles.storyBankedPerksStrip} testID="story-banked-perks-strip">
+                  {bankedNonToolPerks.map((perk) => (
+                    <View key={perk} style={styles.storyBankedPerkPill}>
+                      <Text style={styles.storyBankedPerkText} numberOfLines={1}>✦ {perk}</Text>
+                    </View>
+                  ))}
+                  {chargedToolsCount >= 4 && remainingCluesInChapter > 0 ? (
+                    <View style={styles.storyBankedPerkPillGold}>
+                      <Text style={styles.storyBankedPerkTextGold} testID="full-dossier-progress-hint" numberOfLines={1}>
+                        {`${remainingCluesInChapter} MORE → +1 RELAY`}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : chargedToolsCount >= 4 && remainingCluesInChapter > 0 ? (
+                <Text style={styles.underMapDailyStatusText} testID="full-dossier-progress-hint" numberOfLines={1}>
+                  {`✦ ${remainingCluesInChapter} MORE CLUE${remainingCluesInChapter === 1 ? '' : 'S'} FOR +1 BONUS RELAY`}
                 </Text>
               ) : casePinnedCount === 0 && chargedToolsCount === 0 ? (
                 <Text style={styles.underMapStarterText} testID="undermap-starter-hint" numberOfLines={1}>
@@ -3381,6 +3407,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   deduceCard: {
+    marginTop: 28,
     backgroundColor: '#15131C',
     borderRadius: 14,
     borderWidth: 1,
@@ -3592,6 +3619,43 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 4,
+  },
+  storyBankedPerksStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    maxWidth: '100%',
+  },
+  storyBankedPerkPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(103, 232, 249, 0.11)',
+    borderWidth: 1,
+    borderColor: 'rgba(103, 232, 249, 0.34)',
+    flexShrink: 1,
+  },
+  storyBankedPerkPillGold: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(241, 197, 114, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.42)',
+    flexShrink: 1,
+  },
+  storyBankedPerkText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    letterSpacing: 0.45,
+    color: COLORS.underCyan,
+  },
+  storyBankedPerkTextGold: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 8.5,
+    letterSpacing: 0.45,
+    color: COLORS.amberLight,
   },
   underMapDailyStatusText: {
     fontFamily: FONTS.monoBold,

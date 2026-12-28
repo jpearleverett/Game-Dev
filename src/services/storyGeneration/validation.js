@@ -456,8 +456,7 @@ class ValidationMethods {
 
     const cleanSegment = (t, cleanedDetails) => {
       const base = this._cleanBranchingProse(t, { ensureTerminalPunctuation: true });
-      const repaired = this._repairClueSpanBoundaries(base, cleanedDetails);
-      return trimVerboseSceneProse(repaired, cleanedDetails, 125);
+      return this._repairClueSpanBoundaries(base, cleanedDetails);
     };
     const cleanBeat = (vb, prose) => (
       vb && typeof vb === 'object'
@@ -800,11 +799,14 @@ class ValidationMethods {
    */
   _stripMetaChapterTitleFromRevelation(revelation, chapterTitle = '', fa = null, fb = null) {
     const normalizeLeadingArticle = (str) => {
-      // Never drop "The " before capitalized date/month/place-modified common nouns ("November 28th future date...")
-      return String(str || '').replace(
-        /^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+(future\s+date|date|postmark|entry|letter|note|stamp|ledger|sheet|mark|seal)\b/i,
-        'The $&',
-      );
+      // Never drop "The " before capitalized date/month/place-modified common nouns ("November 28th future date..."),
+      // and NEVER prepend a double determiner before possessive proper nouns ("the Tully's..." -> "Tully's...").
+      return String(str || '')
+        .replace(
+          /^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+(future\s+date|date|postmark|entry|letter|note|stamp|ledger|sheet|mark|seal)\b/i,
+          'The $&',
+        )
+        .replace(/\b(?:The|the|A|a|An|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1');
     };
 
     const raw = normalizeLeadingArticle(String(revelation || '').trim());
@@ -855,12 +857,13 @@ class ValidationMethods {
     if (!clean) return clean;
     const PROPER_SINGLE_RE = /^(?:ray|coyle|margot|perrin|benny|tully|tully's|tully\u2019s|sal|petrosian|marden|fulton|acheron|january|february|march|april|may|june|july|august|september|october|november|december|doreen|ondrej|renata|novak|mona|prine|corliss|pell|cutler|callow|grafton)$/i;
     const PROPER_MULTI_FOLLOW = new Set(['exchange', 'avenue', 'archive', 'market', 'penthouse', 'bar', 'pier', 'nineteen', 'four', 'hall', 'row']);
-    const ROLE_NOUNS = new Set(['clerk', 'man', 'woman', 'kid', 'boy', 'girl', 'guard', 'watcher', 'driver', 'porter', 'figure', 'stranger', 'courier', 'agent', 'reader', 'hand', 'voice', 'shadow', 'officer', 'harbor', 'desk', 'front', 'night', 'old', 'tall', 'pale', 'thin', 'quiet', 'hooded']);
+    const ROLE_NOUNS = new Set(['clerk', 'man', 'woman', 'kid', 'boy', 'girl', 'guard', 'watcher', 'driver', 'porter', 'figure', 'stranger', 'courier', 'agent', 'reader', 'hand', 'voice', 'shadow', 'officer', 'harbor', 'desk', 'front', 'night', 'old', 'tall', 'pale', 'thin', 'quiet', 'hooded', 'visitor', 'bartender', 'guest', 'patron', 'caller', 'witness', 'tenant', 'keeper', 'owner', 'sender', 'unremembered', 'unnamed', 'missing', 'unseen', 'forgotten']);
 
     const tokens = clean.split(/\s+/);
     const isProperPersonName = kind === 'person'
       && tokens.length >= 1
       && tokens.length <= 3
+      && !/(?:'s|\u2019s)$/i.test(tokens[0])
       && tokens.every((t) => {
         const bare = t.replace(/[^a-z']/gi, '').toLowerCase();
         return bare.length >= 2 && !ROLE_NOUNS.has(bare) && !/^(?:the|a|an|of|from|at|in|on|by)$/.test(bare);
@@ -903,6 +906,8 @@ class ValidationMethods {
     const clean = String(text || '').trim();
     if (!clean) return false;
     if (/^(?:the|a|an|his|her|their|this|that)\b/i.test(clean)) return true;
+    // Possessive proper nouns NEVER take a leading "the " ("Tully's unremembered visitor", "Ray's coat")
+    if (/^[A-Z][a-z]+(?:'s|\u2019s)\b/.test(clean)) return true;
     const STANDALONE_PROPER_RE = /^(?:marden|fulton\s+exchange|tully(?:'s|\u2019s)?(?:\s+bar)?|civic\s+archive|marden\s+civic\s+archive|underbridge\s+market|acheron\s+avenue|pier\s+(?:four|\d+)|city\s+hall|sheet\s+(?:nineteen|\d+)|perrin(?:'s|\u2019s)?\s+penthouse|margot(?:'s|\u2019s)?\s+penthouse|ray(?:'s|\u2019s)?\s+office)$/i;
     if (STANDALONE_PROPER_RE.test(clean)) return true;
     // Standalone person name (every word capitalized, e.g. "Margot Perrin", "Benny", "Sal Petrosian")
@@ -1727,6 +1732,26 @@ class ValidationMethods {
 
     // Scrub raw metadata clue-label strings if accidentally pasted into dialogue/margin notes
     cleaned = cleaned.replace(/\bNovember 28th future date\b/gi, 'November 28th');
+
+    // Fix double-determiner possessives ("the Tully's unremembered visitor" -> "Tully's unremembered visitor")
+    cleaned = cleaned.replace(/\b(?:the|a|an)\s+([A-Z][a-z]+(?:'s|\u2019s))\b/g, '$1');
+
+    // Fix morphological & consecutive duplicate-word stutters ("beveled bevel" -> "beveled edge", "cold cold" -> "cold")
+    cleaned = cleaned
+      .replace(/\b(bevel)(?:ed|led)?\s+\1(?:ed|led)?\b/gi, (m) => (m[0] === m[0].toUpperCase() ? 'Beveled edge' : 'beveled edge'))
+      .replace(/\b([a-z]{3,})\s+\1\b/gi, '$1');
+
+    // Lowercase mid-sentence title-cased common hyphenated clue phrases (e.g. "the Frost-pressed edge script" -> "the frost-pressed edge script")
+    // while strictly preserving Marden proper nouns and sentence-initial capitals.
+    const HYPHEN_PROPER_PREFIX_RE = /^(?:Marden|Ray|Coyle|Tully|Benny|Margot|Perrin|Sal|Petrosian|Fulton|Callow|Acheron|Tanner|Harbor|North|South|East|West|Mid|Pre|Post|Non)$/i;
+    cleaned = cleaned.replace(
+      /\b(the|a|an|this|that|his|her|their|its|with|of|into|onto|from|near|along|across|beneath|under|on|in)\s+([A-Z][a-z]{2,}-[a-z]{2,})\b/g,
+      (full, lead, hyph) => {
+        const firstPart = hyph.split('-')[0];
+        if (HYPHEN_PROPER_PREFIX_RE.test(firstPart)) return full;
+        return `${lead} ${hyph.charAt(0).toLowerCase()}${hyph.slice(1)}`;
+      },
+    );
 
     // Repair missing sentence-ending period before unambiguous capitalized sentence starters
     // (e.g. "The missing 1953 survey sheet In its slot..." or "warm chalk chevron Three...").

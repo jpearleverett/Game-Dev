@@ -461,6 +461,50 @@ describe('StoryGenerationService path-scoped context', () => {
     );
     expect(callowBeat.locationKey).toBe('threshold_rain');
     expect(callowBeat.caption).toBe('6:14 PM, CALLOW STREET');
+
+    // Wave 13: Envelope/wax seal panels enforce dark crimson-red eye-compass wax seal color
+    const waxBeat = withCoherentLocationDirective({
+      locationKey: 'office',
+      caption: "4:51 PM, RAY'S OFFICE",
+      subject: 'Ray turning the black envelope with its cold wax seal under the green banker lamp',
+      lighting: 'warm desk lamp',
+    });
+    expect(waxBeat.lighting).toContain('dark crimson-red eye-compass wax seal (NEVER blue, gray, or purple wax)');
+
+    // Wave 13: Generating 001B after Branch 1C injects unbroken dark-red wax seal continuity mandate
+    const anchor1C = storyGenerationService._buildContinuityAnchorSection(
+      {
+        caseNumber: '001B',
+        subchapter: 2,
+        previousBranchingPath: '1C-2A',
+        previousChapters: [
+          {
+            caseNumber: '001A',
+            branchingChoice: { firstChoice: '1C', secondChoice: '1C-2A' },
+            narrative: 'Ray left the dark-red wax seal unbroken and pocketed the black envelope.',
+          },
+        ],
+      },
+      1,
+    );
+    expect(anchor1C).toContain('CRITICAL CONTINUITY: On Branch 1C, Ray NEVER broke the dark-red cold wax seal in Part A');
+
+    const anchor1A = storyGenerationService._buildContinuityAnchorSection(
+      {
+        caseNumber: '001B',
+        subchapter: 2,
+        previousBranchingPath: '1A-2B',
+        previousChapters: [
+          {
+            caseNumber: '001A',
+            branchingChoice: { firstChoice: '1A', secondChoice: '1A-2B' },
+            narrative: 'Ray broke the wax seal cleanly and read the typed page.',
+          },
+        ],
+      },
+      1,
+    );
+    expect(anchor1A).not.toContain('On Branch 1C, Ray NEVER broke');
   });
 });
 

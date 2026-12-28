@@ -543,12 +543,13 @@ describe('branching narrative prose cleaning', () => {
     expect(wave11Seg.opening.visualBeat.locationKey).toBe('threshold_rain');
     expect(wave11Seg.opening.visualBeat.caption).toBe('6:14 PM, CALLOW STREET');
 
-    // Wave 12: trailing-conjunction snap ("fresh and" -> "fresh and wet"), cross-scene semantic dedupe
-    // ("Dry rain-proof mortar" blocks "Dry White Mortar"), and deterministic <= 125-word conciseness guard
+    // Wave 12/13: trailing-conjunction snap ("fresh and" -> "fresh and wet"), cross-scene semantic dedupe
+    // ("Dry rain-proof mortar" blocks "Dry White Mortar"), AND non-destructive prose preservation
+    // (NEVER chopping witness dialogue or choice props like Tully's silver coin mid-scene!)
     const longFiller = Array.from({ length: 12 }, (_, idx) => `Rain drummed steadily along stone gutter number ${idx + 1} without a single passing cab in sight.`).join(' ');
     const wave12Seg = validationMethods._normalizeBranchingNarrative({
       opening: {
-        text: `Ray knelt beside the dry rain-proof mortar along the lower sill.\n\nThe hinge grease looked fresh and wet along the jamb. ${longFiller}\n\nAnother raindrop slid down the cold window.\n\nA fourth paragraph of pure ambient mist drifted past.`,
+        text: `Ray knelt beside the dry rain-proof mortar along the lower sill.\n\nThe hinge grease looked fresh and wet along the jamb. ${longFiller}\n\nTully slid a tarnished silver coin across the counter and spoke about the Tully's unremembered visitor with a beveled bevel near the Frost-pressed edge script and cold cold glass.`,
         details: [
           { phrase: 'dry rain-proof mortar', note: 'Dry in a downpour.', kind: 'place', evidenceCard: 'Dry Rain-Proof Mortar' },
           { phrase: 'fresh and', note: 'Recently oiled.', kind: 'phenomenon', evidenceCard: 'Fresh Hinge Grease' },
@@ -571,10 +572,25 @@ describe('branching narrative prose cleaning', () => {
     });
     expect(wave12Seg.opening.details[1].phrase).toBe('fresh and wet');
     expect(wave12Seg.firstChoice.options[0].details).toHaveLength(0);
-    expect(wave12Seg.opening.text.split(/\s+/).length).toBeLessThanOrEqual(125);
-    expect(wave12Seg.opening.text.split(/\n\s*\n/).length).toBeLessThanOrEqual(3);
+    // Witness dialogue & choice prop ("tarnished silver coin") preserved 100% uncut!
+    expect(wave12Seg.opening.text).toContain('tarnished silver coin');
     expect(wave12Seg.opening.text.toLowerCase()).toContain('dry rain-proof mortar');
     expect(wave12Seg.opening.text.toLowerCase()).toContain('fresh and wet');
+    // Double-determiner possessive, morphological/duplicate stutters, and mid-sentence hyphenated title-case fixed!
+    expect(wave12Seg.opening.text).not.toContain("the Tully's");
+    expect(wave12Seg.opening.text).toContain("Tully's unremembered visitor");
+    expect(wave12Seg.opening.text).not.toMatch(/beveled bevel/i);
+    expect(wave12Seg.opening.text).toContain('beveled edge');
+    expect(wave12Seg.opening.text).toContain('the frost-pressed edge script');
+    expect(wave12Seg.opening.text).not.toMatch(/cold cold/i);
+
+    // _deriveBondRelation never prepends "the " before possessive proper nouns ("Tully's unremembered visitor")
+    const tullyVisitorBond = validationMethods._deriveBondRelation(
+      { label: "Tully's Unremembered Visitor", kind: 'person' },
+      { label: 'Frost-Pressed Edge Script', kind: 'phenomenon' },
+    );
+    expect(tullyVisitorBond.revelation).not.toMatch(/\bthe Tully's\b/i);
+    expect(tullyVisitorBond.revelation).toContain("Tully's unremembered visitor");
 
     // Wave 12: Entity-Introduction Guard scrubs unintroduced Margot Perrin & Sal Petrosian from deductions
     const scrubbedDed = validationMethods._normalizeDeduction(

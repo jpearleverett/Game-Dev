@@ -806,6 +806,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const [expandedTruth, setExpandedTruth] = useState(null);
   const [summaryVisible, setSummaryVisible] = useState(false);
   const [truthListScroll, setTruthListScroll] = useState({ viewportH: 0, contentH: 0, scrollY: 0 });
+  const [legendListScroll, setLegendListScroll] = useState({ viewportH: 0, contentH: 0, scrollY: 0 });
   const [dailySettledBanner, setDailySettledBanner] = useState(false);
   const [bankedToolLabel, setBankedToolLabel] = useState(null);
   const [continuing, setContinuing] = useState(false);
@@ -1169,11 +1170,18 @@ export default function UnderMapScreen({ navigation, route }) {
         audio?.playReveal?.();
         const rescuedPair = next.pairs.find((p) => p.pairId === ev.pairId);
         const glyph = rescuedPair?.glyph || '';
+        const autoClearedLane = Boolean(ev.autoClearedLane || next.lastActionMeta?.autoClearedLane);
         flashFeedNotice({
-          kicker: glyph ? `✦ LANDMARK RESCUED · PAIR ${glyph} BACK IN PLAY` : '✦ LANDMARK RESCUED',
-          body: glyph
-            ? `Pair ${glyph} is open again! Link it before Crimson returns.`
-            : formatRivalMessage(ev.message || 'Pair is open again!'),
+          kicker: autoClearedLane
+            ? '✦ LANDMARK RESCUED · LANE CLEARED'
+            : glyph
+              ? `✦ LANDMARK RESCUED · PAIR ${glyph} BACK IN PLAY`
+              : '✦ LANDMARK RESCUED',
+          body: autoClearedLane && glyph
+            ? `Pair ${glyph} is open again with an entry lane cleared!`
+            : glyph
+              ? `Pair ${glyph} is open again! Link it before Crimson returns.`
+              : formatRivalMessage(ev.message || 'Pair is open again!'),
           color: '#34D399',
           icon: 'fire',
         }, 4200);
@@ -1353,6 +1361,7 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [reducedMotion]);
 
   const handleStartDrag = useCallback((r, c) => {
+    setGoldTooltipVisible(false);
     applyTransition((prev) => startDraftAt(prev, r, c));
   }, [applyTransition]);
 
@@ -1366,6 +1375,7 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [applyTransition]);
 
   const handleTapCell = useCallback((r, c) => {
+    setGoldTooltipVisible(false);
     const prev = puzzleRef.current;
     const isRelayCell = prev.cells?.[r]?.[c] === CELL.RELAY;
     const hadDraft = Boolean(prev.draft);
@@ -1407,6 +1417,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const handleToolPress = useCallback((toolId) => {
     triggerSelection();
+    setGoldTooltipVisible(false);
     setInspectedAnchor(null);
     setUndoConfirmVisible(false);
     const prev = puzzleRef.current;
@@ -1422,11 +1433,13 @@ export default function UnderMapScreen({ navigation, route }) {
 
   const handleFinishScarred = useCallback(() => {
     triggerSelection();
+    setGoldTooltipVisible(false);
     fastFinishRef.current = true;
     applyTransition((prev) => finishScarredBoard(prev));
   }, [applyTransition]);
 
   const handleInspectAnchor = useCallback((anchorInfo) => {
+    setGoldTooltipVisible(false);
     // Never overwrite tool-rescue feedback (e.g. ✦ LANDMARK RESCUED) while an active tool is armed
     if (puzzleRef.current?.activeTool) return;
     if (feedTimerRef.current) {
@@ -1745,6 +1758,7 @@ export default function UnderMapScreen({ navigation, route }) {
   const handleFastSealFinalPair = useCallback(() => {
     if (!cleanupPath || !Array.isArray(cleanupPath.path) || cleanupPath.path.length < 2) return;
     triggerSelection();
+    setGoldTooltipVisible(false);
     fastFinishRef.current = true;
     applyTransition((cur) => {
       if (cur.status !== 'playing') return cur;
@@ -1897,7 +1911,14 @@ export default function UnderMapScreen({ navigation, route }) {
     }
     const dist = puzzle.telegraph?.distanceToAnchor;
     const perBreachSurge = Number(puzzle.surgeSteps || 2);
+    const totalBreachCount = Number(
+      puzzle.telegraph?.totalBreachCount ?? (Array.isArray(puzzle.breaches) ? puzzle.breaches.length : breachEntries.length),
+    );
     const activeBreachCount = Number(puzzle.telegraph?.activeBreachCount ?? activeEntries.length);
+    const blockedBreachCount = Number(
+      puzzle.telegraph?.blockedBreachCount
+      ?? breachEntries.filter((bt) => bt && !bt.stunned && (bt.contained || (bt.steps?.length || 0) === 0)).length,
+    );
     const tilesPerLock = Number(
       puzzle.telegraph?.tilesPerLock
       || (Math.max(1, activeBreachCount) * perBreachSurge),
@@ -1921,6 +1942,15 @@ export default function UnderMapScreen({ navigation, route }) {
         border: 'rgba(255,77,109,0.34)',
       };
     }
+    if (totalBreachCount >= 2 && activeBreachCount === 1 && blockedBreachCount >= 1) {
+      return {
+        label: `${tilesPerLock}/LOCK · ${blockedBreachCount} BLOCKED`,
+        icon: anyInRange ? 'alert-outline' : 'shield-check-outline',
+        color: anyInRange ? '#FF5A79' : COLORS.amberLight,
+        bg: anyInRange ? 'rgba(255,77,109,0.18)' : 'rgba(241,197,114,0.14)',
+        border: anyInRange ? 'rgba(255,77,109,0.55)' : 'rgba(241,197,114,0.44)',
+      };
+    }
     if (anyInRange) {
       return { label: `${tilesPerLock}/LOCK · IN RANGE`, icon: 'alert-outline', color: '#FF5A79', bg: 'rgba(255,77,109,0.18)', border: 'rgba(255,77,109,0.55)' };
     }
@@ -1932,7 +1962,7 @@ export default function UnderMapScreen({ navigation, route }) {
       bg: 'rgba(255,77,109,0.12)',
       border: 'rgba(255,77,109,0.34)',
     };
-  }, [awaitingRescue, isGoldMastery, lockedCount, noUnlinkedPairsLeft, puzzle.rivalFrozenTurns, puzzle.status, puzzle.storyEdge, puzzle.surgeSteps, puzzle.telegraph, rivalCount]);
+  }, [awaitingRescue, isGoldMastery, lockedCount, noUnlinkedPairsLeft, puzzle.breaches, puzzle.rivalFrozenTurns, puzzle.status, puzzle.storyEdge, puzzle.surgeSteps, puzzle.telegraph, rivalCount]);
 
   const latestTruth = revealedTruths[0] || null;
   const revealedByPairId = useMemo(() => {
@@ -1944,7 +1974,13 @@ export default function UnderMapScreen({ navigation, route }) {
   }, [revealedTruths]);
   const activeToolMeta = puzzle.activeTool ? TOOL_META[puzzle.activeTool] : null;
   const summaryScrollMaxH = Math.min(340, Math.max(245, Math.floor(height * 0.37)));
-  const legendScrollMaxH = Math.min(600, Math.max(380, Math.floor(height * 0.72)));
+  const legendScrollMaxH = Math.min(720, Math.max(420, Math.floor(height * 0.78)));
+  const showLegendScrollCue = useMemo(() => {
+    const { viewportH, contentH, scrollY } = legendListScroll;
+    if (viewportH <= 0 || contentH <= 0) return false;
+    if (contentH <= viewportH + 6) return false;
+    return scrollY + viewportH < contentH - 10;
+  }, [legendListScroll]);
   const showDailyBonusCard = Boolean(
     !asPuzzle
     && puzzle.status !== 'scarred'
@@ -2227,12 +2263,17 @@ export default function UnderMapScreen({ navigation, route }) {
           ) : null}
         </View>
 
-        {/* Tappable 1-line Inline Gold Mastery Tooltip (44px tap target + 44x44 close) */}
+        {/* Tappable 2-line Inline Gold Mastery vs Under Par Tooltip (auto-dismisses on board/tool tap!) */}
         {goldTooltipVisible ? (
           <View testID="gold-par-tooltip" style={styles.goldTooltipBar}>
-            <Text style={styles.goldTooltipText}>
-              ★ Gold Mastery: 0 Landmark Claims · 0 Undos (spend earned Clue Tools freely!).
-            </Text>
+            <View style={styles.goldTooltipTextWrap}>
+              <Text style={styles.goldTooltipText}>
+                ★ Gold Mastery: 0 Landmark Claims · 0 Undos (spend earned Clue Tools freely!)
+              </Text>
+              <Text style={styles.goldTooltipSubText}>
+                {`✦ Under Par (${toolsUsedCount}/${parTools}): Bonus efficiency medal for clearing in ≤ ${parTools} ${parTools === 1 ? 'tool' : 'tools'} (0 tools = Purist).`}
+              </Text>
+            </View>
             <Pressable
               testID="gold-par-tooltip-close"
               onPress={() => setGoldTooltipVisible(false)}
@@ -2629,7 +2670,7 @@ export default function UnderMapScreen({ navigation, route }) {
           <Pressable
             testID="surfaced-truth-banner"
             onPress={() => setExpandedTruth(latestTruth)}
-            style={[styles.feedStrip, styles.feedStripTruth, { borderColor: `${latestTruth.color}55` }]}
+            style={[styles.feedStrip, styles.feedStripFixed, { borderColor: `${latestTruth.color}55` }]}
             accessibilityRole="button"
             accessibilityLabel="Read surfaced truth in full"
           >
@@ -2648,7 +2689,7 @@ export default function UnderMapScreen({ navigation, route }) {
               </Text>
               <Text style={styles.feedExpandHint}>TAP TO READ ›</Text>
             </View>
-            <Text style={styles.feedBody} numberOfLines={4}>{latestTruth.revelation}</Text>
+            <Text style={styles.feedBody} numberOfLines={3}>{latestTruth.revelation}</Text>
           </Pressable>
         ) : (
           <View style={[styles.feedStrip, styles.feedStripFixed]}>
@@ -2842,19 +2883,39 @@ export default function UnderMapScreen({ navigation, route }) {
               contentContainerStyle={styles.legendScrollContent}
               showsVerticalScrollIndicator
               persistentScrollbar
+              scrollEventThrottle={16}
+              onLayout={(e) => {
+                const h = e?.nativeEvent?.layout?.height || 0;
+                setLegendListScroll((prev) => (Math.abs(prev.viewportH - h) < 1 ? prev : { ...prev, viewportH: h }));
+              }}
+              onContentSizeChange={(_w, contentH) => {
+                setLegendListScroll((prev) => (Math.abs(prev.contentH - contentH) < 1 ? prev : { ...prev, contentH }));
+              }}
+              onScroll={(e) => {
+                const ne = e?.nativeEvent;
+                if (!ne) return;
+                const y = ne.contentOffset?.y || 0;
+                const vh = ne.layoutMeasurement?.height;
+                const ch = ne.contentSize?.height;
+                setLegendListScroll((prev) => ({
+                  viewportH: vh != null && vh > 0 ? vh : prev.viewportH,
+                  contentH: ch != null && ch > 0 ? ch : prev.contentH,
+                  scrollY: y,
+                }));
+              }}
             >
               <Text style={styles.legendSectionLabel}>BLUEPRINT SYMBOLS</Text>
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(255,77,109,0.5)', backgroundColor: 'rgba(140,22,52,0.45)' }]}>
-                  <MaterialCommunityIcons name="flare" size={15} color="#FF5A79" />
+                  <MaterialCommunityIcons name="flare" size={14} color="#FF5A79" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Crimson Breach</Text>
                   <Text style={styles.legendItemDesc}>
                     {useCrimsonDriftName
-                      ? 'Crimson Drift (an unseen rival) spreads from here. If all remaining pairs are claimed, use PURGE to rescue a pair or tap RETRY.'
-                      : 'Crimson Drift (The Other Reader) spreads from here. If all remaining pairs are claimed, use PURGE to rescue a pair or tap RETRY.'}
+                      ? 'Crimson Drift (an unseen rival) spreads here. If all pairs are claimed, PURGE rescues a pair or RETRY.'
+                      : 'Crimson Drift (The Other Reader) spreads here. If all pairs are claimed, PURGE rescues a pair or RETRY.'}
                   </Text>
                 </View>
               </View>
@@ -2866,7 +2927,7 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Numbered 1→2 Threat Arrows</Text>
                   <Text style={styles.legendItemDesc}>
-                    Exact 2 tiles crimson claims after every locked line. Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.
+                    2 tiles claimed per lock. Blocking a target makes Crimson pivot immediately. Watch the live amber preview while dragging.
                   </Text>
                 </View>
               </View>
@@ -2878,14 +2939,14 @@ export default function UnderMapScreen({ navigation, route }) {
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Stunned / Frozen Dashed (1) Preview</Text>
                   <Text style={styles.legendItemDesc}>
-                    Shows the exact 1→2 path a stunned or frozen breach will target as soon as it wakes.
+                    Shows the exact 1→2 path a stunned or frozen breach targets when it wakes.
                   </Text>
                 </View>
               </View>
 
               <View testID="legend-red-outline-row" style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: '#FF4D6D', borderWidth: 2, backgroundColor: 'rgba(255,77,109,0.2)' }]}>
-                  <MaterialCommunityIcons name="target" size={14} color="#FF6B85" />
+                  <MaterialCommunityIcons name="target" size={13} color="#FF6B85" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Red Square Outline</Text>
@@ -2895,7 +2956,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
               <View testID="legend-danger-halo-row" style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(245,158,11,0.8)', borderStyle: 'dashed', backgroundColor: 'rgba(245,158,11,0.14)' }]}>
-                  <MaterialCommunityIcons name="alert-outline" size={14} color="#F59E0B" />
+                  <MaterialCommunityIcons name="alert-outline" size={13} color="#F59E0B" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Dashed Amber Ring</Text>
@@ -2905,7 +2966,7 @@ export default function UnderMapScreen({ navigation, route }) {
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(148,163,184,0.4)', backgroundColor: 'rgba(26,28,40,0.9)' }]}>
-                  <MaterialCommunityIcons name="wall" size={15} color="#94A3B8" />
+                  <MaterialCommunityIcons name="wall" size={14} color="#94A3B8" />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Barricade</Text>
@@ -2915,19 +2976,19 @@ export default function UnderMapScreen({ navigation, route }) {
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(103,232,249,0.55)', backgroundColor: 'rgba(103,232,249,0.16)' }]}>
-                  <MaterialCommunityIcons name="lightning-bolt" size={15} color={COLORS.underCyan} />
+                  <MaterialCommunityIcons name="lightning-bolt" size={14} color={COLORS.underCyan} />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Signal Relay (+1 Clue Tool)</Text>
                   <Text style={styles.legendItemDesc}>
-                    Route through a Relay to recharge your lowest tool (Freeze & Purge breach-stun cool down 1 lock and won't self-refund on the same turn).
+                    Recharges lowest tool (Freeze & Purge breach-stun cool down 1 lock and won't self-refund on the same turn).
                   </Text>
                 </View>
               </View>
 
               <View style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.55)', backgroundColor: 'rgba(241,197,114,0.16)' }]}>
-                  <MaterialCommunityIcons name="bridge" size={15} color={COLORS.amberLight} />
+                  <MaterialCommunityIcons name="bridge" size={14} color={COLORS.amberLight} />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>Bridge Overpass</Text>
@@ -2937,17 +2998,17 @@ export default function UnderMapScreen({ navigation, route }) {
 
               <View testID="legend-gold-caps-row" style={styles.legendRow}>
                 <View style={[styles.legendIconBox, { borderColor: 'rgba(241,197,114,0.65)', backgroundColor: 'rgba(212,168,87,0.18)' }]}>
-                  <MaterialCommunityIcons name="crown-outline" size={15} color={COLORS.amberLight} />
+                  <MaterialCommunityIcons name="crown-outline" size={14} color={COLORS.amberLight} />
                 </View>
                 <View style={styles.legendRowText}>
                   <Text style={styles.legendItemTitle}>★ Gold Mastery & Tool Caps</Text>
                   <Text style={styles.legendItemDesc}>
-                    ★ Gold = lock all pairs with 0 Landmark Claims and 0 Undos (max 3 charges/tool). Under Par = {'<='} Par tools. No-Tool Purist = 0 tools.
+                    ★ Gold = 0 Landmark Claims and 0 Undos (max 3 charges/tool). Under Par = {'<='} Par tools. No-Tool Purist = 0 tools.
                   </Text>
                 </View>
               </View>
 
-              <Text style={[styles.legendSectionLabel, { marginTop: 4 }]}>CLUE TOOLS</Text>
+              <Text style={[styles.legendSectionLabel, { marginTop: 3 }]}>CLUE TOOLS</Text>
 
               <View style={styles.legendToolGrid}>
                 {TOOL_IDS.map((tid) => {
@@ -2955,10 +3016,11 @@ export default function UnderMapScreen({ navigation, route }) {
                   return (
                     <View
                       key={tid}
+                      testID={`legend-tool-${tid}`}
                       style={[styles.legendToolCard, { borderColor: `${meta.color}44` }]}
                     >
                       <View style={styles.legendToolHead}>
-                        <MaterialCommunityIcons name={meta.icon} size={14} color={meta.color} />
+                        <MaterialCommunityIcons name={meta.icon} size={13} color={meta.color} />
                         <Text style={[styles.legendToolName, { color: meta.color }]}>{meta.label}</Text>
                       </View>
                       <Text style={styles.legendToolDesc}>{formatRivalMessage(meta.shortDesc)}</Text>
@@ -2967,6 +3029,12 @@ export default function UnderMapScreen({ navigation, route }) {
                 })}
               </View>
             </ScrollView>
+
+            {showLegendScrollCue ? (
+              <View testID="legend-scroll-cue" style={styles.scrollHintPill}>
+                <Text style={styles.scrollHintText}>Scroll for all tools ↓</Text>
+              </View>
+            ) : null}
 
             <Pressable
               onPress={() => setLegendVisible(false)}
@@ -3517,12 +3585,21 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(241,197,114,0.45)',
     backgroundColor: 'rgba(28,22,14,0.92)',
   },
-  goldTooltipText: {
+  goldTooltipTextWrap: {
     flex: 1,
-    fontFamily: FONTS.primary,
-    fontSize: 11.5,
-    lineHeight: 15,
+    gap: 2,
+  },
+  goldTooltipText: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 11,
+    lineHeight: 14.5,
     color: '#F5E7C8',
+  },
+  goldTooltipSubText: {
+    fontFamily: FONTS.primary,
+    fontSize: 10.5,
+    lineHeight: 14,
+    color: COLORS.underCyan,
   },
   storyPerkWrap: {
     flexDirection: 'row',
@@ -3925,13 +4002,14 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   feedStripFixed: {
-    height: 82,
+    height: 96,
     justifyContent: 'center',
     overflow: 'hidden',
   },
   feedStripTruth: {
-    minHeight: 82,
+    height: 96,
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   feedHead: {
     flexDirection: 'row',
@@ -3952,8 +4030,8 @@ const styles = StyleSheet.create({
   },
   feedBody: {
     fontFamily: FONTS.primary,
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 12.2,
+    lineHeight: 16.5,
     color: COLORS.textSecondary,
   },
   rescueWindowCard: {
@@ -4170,13 +4248,13 @@ const styles = StyleSheet.create({
   legendCard: {
     width: '100%',
     maxWidth: 388,
-    maxHeight: '94%',
+    maxHeight: '95%',
     borderRadius: 18,
     borderWidth: 1.5,
     borderColor: 'rgba(212,168,87,0.52)',
     backgroundColor: '#131122',
-    padding: 13,
-    gap: 7,
+    padding: 11,
+    gap: 5,
     shadowColor: '#000',
     shadowOpacity: 0.65,
     shadowRadius: 24,
@@ -4185,86 +4263,87 @@ const styles = StyleSheet.create({
   },
   legendTitle: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 17,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 19,
     color: '#F6F2FF',
     marginTop: 1,
   },
   legendScroll: {
-    maxHeight: 580,
+    maxHeight: 720,
   },
   legendScrollContent: {
-    gap: 5,
-    paddingBottom: 2,
+    gap: 4,
+    paddingBottom: 20,
   },
   legendSectionLabel: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 1.8,
+    fontSize: 9,
+    letterSpacing: 1.6,
     color: COLORS.textMuted,
   },
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 7,
   },
   legendIconBox: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 7,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   legendStepGlyph: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
+    fontSize: 8.5,
     color: '#FFE4E8',
   },
   legendRowText: {
     flex: 1,
-    gap: 1,
+    gap: 0.5,
   },
   legendItemTitle: {
     fontFamily: FONTS.monoBold,
-    fontSize: 11,
+    fontSize: 10.5,
+    lineHeight: 13,
     color: '#F5F0FF',
   },
   legendItemDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 12.5,
-    lineHeight: 16.5,
+    fontSize: 11.5,
+    lineHeight: 14.5,
     color: COLORS.textSecondary,
   },
   legendToolGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 5,
   },
   legendToolCard: {
-    width: '48.5%',
-    borderRadius: 10,
+    width: '48.8%',
+    borderRadius: 9,
     borderWidth: 1,
     backgroundColor: 'rgba(18,20,34,0.88)',
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    gap: 2,
   },
   legendToolHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   legendToolName: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 0.9,
+    fontSize: 10,
+    letterSpacing: 0.8,
   },
   legendToolDesc: {
     fontFamily: FONTS.primary,
-    fontSize: 12,
-    lineHeight: 15.5,
+    fontSize: 11,
+    lineHeight: 14,
     color: COLORS.textSecondary,
   },
   modalKicker: {

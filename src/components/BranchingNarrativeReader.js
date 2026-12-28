@@ -531,8 +531,8 @@ const BeatFadeIn = React.memo(function BeatFadeIn({ children, reducedMotion }) {
       translateY.setValue(0);
       return undefined;
     }
-    opacity.setValue(0.85);
-    translateY.setValue(8);
+    opacity.setValue(0.42);
+    translateY.setValue(14);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
@@ -906,6 +906,9 @@ export const ObservationToast = React.memo(function ObservationToast({
   const dossierMeta = isUnderMapClue && !isTheoryClue && detail.fullDossierBonusTool
     ? (TOOL_ID_BADGE[String(detail.fullDossierBonusTool).toLowerCase()] || null)
     : null;
+  const remainingForDossier = Number.isFinite(Number(detail.remainingForDossier)) && Number(detail.remainingForDossier) > 0
+    ? Number(detail.remainingForDossier)
+    : 0;
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
     : isTheoryClue
@@ -915,9 +918,11 @@ export const ObservationToast = React.memo(function ObservationToast({
         : dossierMeta
           ? `✦ FULL DOSSIER · +1 ${dossierMeta.tool}`
           : overflowMeta
-            ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
+            ? `${kindKey.toUpperCase()} · ${baseToolMeta.tool} FULL → +1 ${overflowMeta.tool}`
             : (detail.allClueToolsFull || detail.toolMaxed)
-              ? 'CLUE PINNED · ALL 4 TOOLS READY'
+              ? (remainingForDossier > 0
+                ? `CLUE PINNED · ${remainingForDossier} MORE FOR +1 BONUS RELAY`
+                : 'CLUE PINNED · ALL 4 TOOLS READY')
               : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
@@ -1575,6 +1580,7 @@ export default function BranchingNarrativeReader({
     let bonusRelayFromClues = false;
     let isFirstBonusRelayClue = false;
     let isFullDossierBonus = false;
+    let remainingForDossier = 0;
     let fullDossierBonusTool = null;
     let capForTool = toolClueCap;
 
@@ -1587,6 +1593,9 @@ export default function BranchingNarrativeReader({
         bonusRelayFromClues = Boolean(fb.bonusRelayFromClues);
         isFirstBonusRelayClue = Boolean(fb.isFirstBonusRelayClue);
         isFullDossierBonus = Boolean(fb.isFullDossierBonus);
+        remainingForDossier = Number.isFinite(Number(fb.remainingForDossier))
+          ? Math.max(0, Number(fb.remainingForDossier))
+          : 0;
         fullDossierBonusTool = fb.fullDossierBonusTool || null;
         if (Number.isFinite(Number(fb.capForTool)) && Number(fb.capForTool) > 0) {
           capForTool = Number(fb.capForTool);
@@ -1609,6 +1618,7 @@ export default function BranchingNarrativeReader({
       bonusRelayFromClues,
       isFirstBonusRelayClue,
       isFullDossierBonus,
+      remainingForDossier,
       fullDossierBonusTool,
       capForTool,
     });
@@ -2081,7 +2091,7 @@ const styles = StyleSheet.create({
   },
   dropCap: {
     fontFamily: FONTS.secondaryBold,
-    fontSize: 26,
+    fontSize: 22,
     lineHeight: 34,
     color: COLORS.amberLight,
   },

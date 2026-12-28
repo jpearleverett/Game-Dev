@@ -502,6 +502,18 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                   <Text style={styles.coverageText}>{item.coverageLabel}</Text>
                 </View>
               ) : null}
+              {item.unlocked && item.hasAlternateBranch ? (
+                <Pressable
+                  style={styles.replayBranchCtaProminent}
+                  onPress={() => onSelectCase?.(item.id, { replayFromStart: true })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Replay alternate branch for ${item.title}`}
+                  testID={`archive-replay-${item.caseNumber}`}
+                >
+                  <MaterialCommunityIcons name="replay" size={16} color="#17120C" />
+                  <Text style={styles.replayBranchCtaProminentText}>↻ REPLAY ALTERNATE BRANCH</Text>
+                </Pressable>
+              ) : null}
               {item.unlocked ? (
                 <View style={styles.branchTreeBox} testID={`archive-branch-tree-${item.caseNumber}`}>
                   <View style={styles.branchRow}>
@@ -509,13 +521,27 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                     <View style={styles.branchPillGroup}>
                       {FIRST_KEYS.map((k) => {
                         const taken = item.takenFirstSet.has(k);
+                        if (!taken) {
+                          return (
+                            <Pressable
+                              key={k}
+                              style={[styles.branchPill, styles.branchPillOpenInteractive]}
+                              onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
+                              testID={`archive-open-branch-${item.caseNumber}-${k}`}
+                            >
+                              <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
+                            </Pressable>
+                          );
+                        }
                         return (
                           <View
                             key={k}
-                            style={[styles.branchPill, taken ? styles.branchPillTaken : styles.branchPillOpen]}
+                            style={[styles.branchPill, styles.branchPillTaken]}
                           >
-                            <Text style={[styles.branchPillText, taken && styles.branchPillTextTaken]}>
-                              {taken ? `✓ ${k}` : `${k} · OPEN`}
+                            <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
+                              {`✓ ${k}`}
                             </Text>
                           </View>
                         );
@@ -527,13 +553,27 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                     <View style={styles.branchPillGroup}>
                       {SECOND_SUFFIXES.map((k) => {
                         const taken = item.takenSecondSuffixSet.has(k);
+                        if (!taken) {
+                          return (
+                            <Pressable
+                              key={k}
+                              style={[styles.branchPill, styles.branchPillOpenInteractive]}
+                              onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
+                              testID={`archive-open-branch-${item.caseNumber}-${k}`}
+                            >
+                              <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
+                            </Pressable>
+                          );
+                        }
                         return (
                           <View
                             key={k}
-                            style={[styles.branchPill, taken ? styles.branchPillTaken : styles.branchPillOpen]}
+                            style={[styles.branchPill, styles.branchPillTaken]}
                           >
-                            <Text style={[styles.branchPillText, taken && styles.branchPillTextTaken]}>
-                              {taken ? `✓ ${k}` : `${k} · OPEN`}
+                            <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
+                              {`✓ ${k}`}
                             </Text>
                           </View>
                         );
@@ -557,18 +597,6 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
                     }
                     onPress={() => onSelectCase?.(item.id)}
                   />
-                  {item.hasAlternateBranch ? (
-                    <Pressable
-                      style={styles.replayBranchBtn}
-                      onPress={() => onSelectCase?.(item.id, { replayFromStart: true })}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Replay alternate branch for ${item.title}`}
-                      testID={`archive-replay-${item.caseNumber}`}
-                    >
-                      <MaterialCommunityIcons name="source-branch" size={15} color={COLORS.amberLight} />
-                      <Text style={styles.replayBranchText}>REPLAY ALTERNATE BRANCH</Text>
-                    </Pressable>
-                  ) : null}
                 </View>
               ) : (
                 <Text style={styles.lockedCopy}>Unlocks as the investigation progresses.</Text>
@@ -857,9 +885,28 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     color: COLORS.amberLight,
   },
+  replayBranchCtaProminent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.amberLight,
+    borderWidth: 1,
+    borderColor: '#F6D893',
+  },
+  replayBranchCtaProminentText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11.5,
+    letterSpacing: 1.2,
+    color: '#17120C',
+  },
   branchTreeBox: {
-    gap: 6,
-    paddingVertical: 8,
+    gap: 8,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     borderRadius: RADIUS.sm,
     backgroundColor: 'rgba(18, 15, 22, 0.55)',
@@ -885,18 +932,33 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   branchPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   branchPillTaken: {
+    minHeight: 38,
     backgroundColor: 'rgba(212, 168, 87, 0.18)',
     borderColor: 'rgba(212, 168, 87, 0.65)',
   },
   branchPillOpen: {
     backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderColor: 'rgba(245, 230, 205, 0.14)',
+  },
+  branchPillOpenInteractive: {
+    minHeight: 38,
+    paddingHorizontal: 10,
+    backgroundColor: 'rgba(103, 232, 249, 0.1)',
+    borderColor: 'rgba(103, 232, 249, 0.45)',
+  },
+  branchPillTextOpen: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.7,
+    color: COLORS.underCyan,
   },
   branchPillText: {
     fontFamily: FONTS.mono,
