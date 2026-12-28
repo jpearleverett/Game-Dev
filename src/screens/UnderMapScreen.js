@@ -57,6 +57,7 @@ import {
   computeDraftPreviewTelegraph,
   detectDeadlock,
   extendDraftTo,
+  findContainedCleanupPath,
   finishScarredBoard,
   getBankedToolForDailyBonus,
   handleCellTap,
@@ -81,6 +82,7 @@ const CURRENT_STREAK_KEY = 'undermap_current_streak_v1';
 const BEST_STREAK_KEY = 'undermap_best_streak_v1';
 const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+const CASE_MASTERY_STORAGE_KEY = 'dead_letters_case_mastery_v1';
 
 const HOLD_STEPS = [
   'Cross-referencing mapped truths...',
@@ -351,6 +353,47 @@ function recordStoryTruth({ startedAt = null, caseNumber, pairId, aLabel, bLabel
       }
     }
     AsyncStorage.setItem(STORY_TRUTHS_STORAGE_KEY, encoded).catch(() => {});
+  } catch (_e) {
+    // ignore storage errors
+  }
+}
+
+function recordCaseMastery({ startedAt = null, caseNumber, gold = false, purist = false } = {}) {
+  const normalizedCase = normalizeCaseCode(caseNumber);
+  if (!normalizedCase) return;
+  try {
+    let store = null;
+    if (typeof globalThis !== 'undefined' && globalThis.__DEAD_LETTERS_CASE_MASTERY__ && typeof globalThis.__DEAD_LETTERS_CASE_MASTERY__ === 'object') {
+      store = globalThis.__DEAD_LETTERS_CASE_MASTERY__;
+    } else if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      const raw = globalThis.localStorage.getItem(CASE_MASTERY_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') store = parsed;
+      }
+    }
+    const storeStarted = store?.startedAt ?? null;
+    const sameCampaign = !startedAt || !storeStarted || storeStarted === startedAt;
+    const prevByCase = sameCampaign && store?.byCase && typeof store.byCase === 'object' ? store.byCase : {};
+    const prevEntry = prevByCase[normalizedCase] || {};
+    const nextStore = {
+      startedAt: startedAt ?? storeStarted ?? null,
+      byCase: {
+        ...prevByCase,
+        [normalizedCase]: {
+          gold: Boolean(prevEntry.gold || gold),
+          purist: Boolean(prevEntry.purist || purist),
+        },
+      },
+    };
+    const encoded = JSON.stringify(nextStore);
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__DEAD_LETTERS_CASE_MASTERY__ = nextStore;
+      if (globalThis.localStorage) {
+        globalThis.localStorage.setItem(CASE_MASTERY_STORAGE_KEY, encoded);
+      }
+    }
+    AsyncStorage.setItem(CASE_MASTERY_STORAGE_KEY, encoded).catch(() => {});
   } catch (_e) {
     // ignore storage errors
   }
@@ -684,6 +727,7 @@ export default function UnderMapScreen({ navigation, route }) {
     () => (asPuzzle && Array.isArray(casePerks?.pinnedClueLabels) ? casePerks.pinnedClueLabels : null),
     [asPuzzle, casePerks],
   );
+  const allCluesFound = Boolean(asPuzzle && casePerks?.allCluesFound);
 
   const formatRivalMessage = useCallback((msg) => {
     if (!msg) return '';
@@ -746,6 +790,7 @@ export default function UnderMapScreen({ navigation, route }) {
       storyPrep: asPuzzle ? storyPrep : null,
       deductionBonusTool: asPuzzle ? deductionBonusTool : null,
       pinnedLabels: asPuzzle ? pinnedLabels : null,
+      allCluesFound,
     });
     initialPairsRef.current = cloneCanonicalPairs(built.pairs);
     return built;
@@ -775,6 +820,26 @@ export default function UnderMapScreen({ navigation, route }) {
   const [lockedPulsePairId, setLockedPulsePairId] = useState(null);
   const [containedPulse, setContainedPulse] = useState(false);
   const [toolImpact, setToolImpact] = useState(null);
+  const [crimsonSurge, setCrimsonSurge] = useState(null);
+
+  const entranceAnim = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  useEffect(() => {
+    if (reducedMotion) {
+      entranceAnim.setValue(1);
+      return undefined;
+    }
+    entranceAnim.setValue(0);
+    const anim = Animated.timing(entranceAnim, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [entranceAnim, reducedMotion]);
+  const entranceOpacity = entranceAnim.interpolate({ inputRange: [0, 1], outputRange: [0.15, 1] });
+  const entranceTranslateY = entranceAnim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
   const showPrimer = !primerDismissed && !(progress?.seenLessons || {}).underMapBriefing;
 
@@ -797,6 +862,8 @@ export default function UnderMapScreen({ navigation, route }) {
   const pulseTimerRef = useRef(null);
   const impactTimerRef = useRef(null);
   const impactSeqRef = useRef(0);
+  const surgeTimerRef = useRef(null);
+  const surgeSeqRef = useRef(0);
 
   useEffect(() => () => {
     if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
@@ -804,6 +871,7 @@ export default function UnderMapScreen({ navigation, route }) {
     if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
     if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
+    if (surgeTimerRef.current) clearTimeout(surgeTimerRef.current);
   }, []);
 
   // Reset residual window scroll on web mount so Under-Map sits flush in viewport
@@ -835,12 +903,14 @@ export default function UnderMapScreen({ navigation, route }) {
           const nextPrep = deriveStoryPrep(progress?.storyCampaign, gateCaseNumber, loadedPerks);
           const nextDeduction = deriveDeductionBonusTool(route?.params, progress?.storyCampaign, gateCaseNumber, loadedPerks);
           const nextPinnedLabels = Array.isArray(loadedPerks.pinnedClueLabels) ? loadedPerks.pinnedClueLabels : null;
+          const nextAllCluesFound = Boolean(loadedPerks.allCluesFound);
           const cur = puzzleRef.current;
           if (
             nextEdge !== (cur.storyEdge || null)
             || nextPrep !== (cur.storyPrep || null)
             || nextDeduction !== (cur.deductionBonusTool || null)
             || nextPinnedLabels !== null
+            || nextAllCluesFound
           ) {
             const rebuilt = buildUnderMapPuzzle({
               map: initialMapRef.current,
@@ -854,6 +924,7 @@ export default function UnderMapScreen({ navigation, route }) {
               storyPrep: nextPrep,
               deductionBonusTool: nextDeduction,
               pinnedLabels: nextPinnedLabels,
+              allCluesFound: nextAllCluesFound,
             });
             initialPairsRef.current = cloneCanonicalPairs(rebuilt.pairs);
             puzzleRef.current = rebuilt;
@@ -943,14 +1014,37 @@ export default function UnderMapScreen({ navigation, route }) {
     const prevRivalCount = Object.keys(prev.claimedByRival || {}).length;
     const nextRivalCount = Object.keys(next.claimedByRival || {}).length;
 
-    // 1000ms (220ms reducedMotion) crimson-claim settle beat before "Their Ink on Your Map" Field Note opens
+    // Detect newly crimson tiles (1 -> 2 surge) and fire unmistakable 650ms Crimson Drift Surge FX!
+    if (Array.isArray(prev.cells) && Array.isArray(next.cells)) {
+      const surgedCells = [];
+      for (let r = 0; r < next.cells.length; r += 1) {
+        const nextRow = next.cells[r];
+        const prevRow = prev.cells[r];
+        if (!nextRow || !prevRow) continue;
+        for (let c = 0; c < nextRow.length; c += 1) {
+          if (nextRow[c] === CELL.CRIMSON && prevRow[c] !== CELL.CRIMSON) {
+            surgedCells.push({ r, c });
+          }
+        }
+      }
+      if (surgedCells.length > 0) {
+        if (surgeTimerRef.current) clearTimeout(surgeTimerRef.current);
+        surgeSeqRef.current += 1;
+        setCrimsonSurge({ cells: surgedCells, key: surgeSeqRef.current });
+        surgeTimerRef.current = setTimeout(() => {
+          setCrimsonSurge(null);
+        }, reducedMotion ? 200 : 650);
+      }
+    }
+
+    // 1050ms (240ms reducedMotion) crimson-claim settle beat before "Their Ink on Your Map" Field Note opens
     if (nextRivalCount > prevRivalCount) {
       const note = FIELD_NOTES.incursion;
       if (note && !(progress?.seenLessons || {})[note.key]) {
         if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
         fieldNoteTimerRef.current = setTimeout(() => {
           maybeNote('incursion');
-        }, reducedMotion ? 220 : 1000);
+        }, reducedMotion ? 240 : 1050);
       }
     }
 
@@ -1055,7 +1149,7 @@ export default function UnderMapScreen({ navigation, route }) {
           body: glyph
             ? `Pair ${glyph} is open again! Link it before Crimson returns.`
             : formatRivalMessage(ev.message || 'Pair is open again!'),
-          color: COLORS.underViolet,
+          color: '#34D399',
           icon: 'fire',
         }, 3800);
       } else if (ev.type === 'rival_claimed') {
@@ -1073,10 +1167,19 @@ export default function UnderMapScreen({ navigation, route }) {
         if (ev.type !== 'tool_armed' && ev.message) {
           const toolKey = ev.type.replace('tool_', '');
           const meta = TOOL_META[toolKey];
+          const kicker = toolKey === 'clear'
+            ? '✦ BARRICADE SHATTERED'
+            : toolKey === 'bridge'
+              ? '✦ OVERPASS BUILT'
+              : toolKey === 'purge'
+                ? '✦ CRIMSON PURGED'
+                : meta
+                  ? `${meta.label} TRIGGERED`
+                  : 'CLUE TOOL';
           flashFeedNotice({
-            kicker: meta ? `${meta.label} TRIGGERED` : 'CLUE TOOL',
+            kicker,
             body: formatRivalMessage(ev.message),
-            color: meta?.color || COLORS.amberLight,
+            color: toolKey === 'purge' ? '#34D399' : meta?.color || COLORS.amberLight,
             icon: meta?.icon || 'toolbox-outline',
           }, 3200);
         }
@@ -1085,10 +1188,11 @@ export default function UnderMapScreen({ navigation, route }) {
       triggerSelection();
     }
 
-    // Trigger 1400ms (260ms reducedMotion) Golden Victory / Scarred Beat before Summary opens!
+    // Trigger 1400ms mastery celebration or 1050ms claim/scarred settle beat before Summary opens!
     if (prev.status === 'playing' && next.status !== 'playing') {
       setUndoConfirmVisible(false);
       setRetryConfirmVisible(false);
+      let summaryDelayMs = reducedMotion ? 260 : 1400;
       if (next.status === 'mastery') {
         audio?.playVictory?.();
         setFinishBanner({
@@ -1111,6 +1215,14 @@ export default function UnderMapScreen({ navigation, route }) {
         );
         // BEST STREAK counts strictly true Gold / 0-claim runs (non-Gold clears reset streak cleanly!)
         recordMasteryStreak(earnedGold);
+        if (asPuzzle) {
+          recordCaseMastery({
+            startedAt: campaignStartedAt,
+            caseNumber: gateCaseNumber,
+            gold: earnedGold,
+            purist: earnedPurist,
+          });
+        }
         if (earnedGold) {
           setFlawlessMasteryCount((prevCount) => {
             const nextCount = prevCount + 1;
@@ -1127,12 +1239,22 @@ export default function UnderMapScreen({ navigation, route }) {
         }
       } else if (nextRivalCount > 0) {
         recordMasteryStreak(false);
+        if (asPuzzle) {
+          recordCaseMastery({
+            startedAt: campaignStartedAt,
+            caseNumber: gateCaseNumber,
+            gold: false,
+            purist: false,
+          });
+        }
+        summaryDelayMs = reducedMotion ? 240 : 1050;
         setFinishBanner({
           tone: 'danger',
           text: 'CASE SEALED · SCARRED',
         });
       } else {
         recordMasteryStreak(false);
+        summaryDelayMs = reducedMotion ? 240 : 1050;
         setFinishBanner({
           tone: 'complete',
           text: '✦ DISTRICT MAPPED · TRUTHS SURFACED!',
@@ -1165,7 +1287,7 @@ export default function UnderMapScreen({ navigation, route }) {
       if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
       summaryTimerRef.current = setTimeout(
         () => setSummaryVisible(true),
-        reducedMotion ? 260 : 1400,
+        summaryDelayMs,
       );
     }
     return true;
@@ -1194,7 +1316,7 @@ export default function UnderMapScreen({ navigation, route }) {
     setToolImpact({ cells: cellsList, color: color || COLORS.amberLight, toolId, key: impactSeqRef.current });
     impactTimerRef.current = setTimeout(() => {
       setToolImpact(null);
-    }, reducedMotion ? 220 : 700);
+    }, reducedMotion ? 200 : 550);
   }, [reducedMotion]);
 
   const handleStartDrag = useCallback((r, c) => {
@@ -1329,6 +1451,7 @@ export default function UnderMapScreen({ navigation, route }) {
     if (fieldNoteTimerRef.current) clearTimeout(fieldNoteTimerRef.current);
     if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
     if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
+    if (surgeTimerRef.current) clearTimeout(surgeTimerRef.current);
     removeSavedBoard(storageKeyRef.current);
     setRetryConfirmVisible(false);
     setUndoConfirmVisible(false);
@@ -1338,6 +1461,7 @@ export default function UnderMapScreen({ navigation, route }) {
     setLockedPulsePairId(null);
     setContainedPulse(false);
     setToolImpact(null);
+    setCrimsonSurge(null);
     setFeedNotice(null);
     setGenError(null);
     setInspectedAnchor(null);
@@ -1355,6 +1479,7 @@ export default function UnderMapScreen({ navigation, route }) {
       storyPrep: asPuzzle ? storyPrep : null,
       deductionBonusTool: asPuzzle ? deductionBonusTool : null,
       pinnedLabels: asPuzzle ? pinnedLabels : null,
+      allCluesFound,
       pinnedPairs: asPuzzle && Array.isArray(initialPairsRef.current) && initialPairsRef.current.length > 0
         ? cloneCanonicalPairs(initialPairsRef.current)
         : undefined,
@@ -1362,6 +1487,7 @@ export default function UnderMapScreen({ navigation, route }) {
     puzzleRef.current = fresh;
     setPuzzle(fresh);
   }, [
+    allCluesFound,
     asPuzzle,
     boardMode,
     currentChapter,
@@ -1509,11 +1635,17 @@ export default function UnderMapScreen({ navigation, route }) {
 
     const hadRivalLoss = claimedPairIds.length > 0;
     const lockedCountNow = Object.keys(puzzle.lockedPaths || {}).length;
+    const parForContinue = Number(puzzle.parTools ?? (puzzle.size <= 5 ? 1 : puzzle.size === 6 ? 2 : 3));
+    const earnedGoldNow = Boolean(
+      puzzle.status === 'mastery'
+      && (puzzle.goldMastery ?? ((puzzle.undosUsed || 0) === 0 && !puzzle.everClaimedLandmark && (puzzle.toolsUsed || 0) <= parForContinue)),
+    );
     if (!descentRecordedRef.current) {
       descentRecordedRef.current = true;
       recordUnderMapDescent?.({
         caseNumber: gateCaseNumber,
-        hadMisstep: hadRivalLoss,
+        hadMisstep: hadRivalLoss || !earnedGoldNow,
+        goldMastery: earnedGoldNow,
         used: lockedCountNow > 0 || hadRivalLoss,
       });
     }
@@ -1522,7 +1654,8 @@ export default function UnderMapScreen({ navigation, route }) {
       reveals: lockedCountNow,
       rivalClaims: claimedPairIds.length,
       toolsUsed: puzzle.toolsUsed,
-      flawless: !hadRivalLoss && lockedCountNow >= puzzle.pairs.length,
+      goldMastery: earnedGoldNow,
+      flawless: earnedGoldNow,
     });
     analytics.logEvent('generation_wait', { where: 'descent-continue', ms: Date.now() - waitStart });
 
@@ -1532,7 +1665,12 @@ export default function UnderMapScreen({ navigation, route }) {
 
     removeSavedBoard(storageKeyRef.current);
     const resolvedCaseId = gateCaseId || game.activeCase?.id || getCaseByNumber(gateCaseNumber)?.id || null;
-    game.completeLogicPuzzle?.({ caseId: resolvedCaseId, caseNumber: gateCaseNumber, mistakes: claimedPairIds.length });
+    game.completeLogicPuzzle?.({
+      caseId: resolvedCaseId,
+      caseNumber: gateCaseNumber,
+      mistakes: claimedPairIds.length,
+      goldMastery: earnedGoldNow,
+    });
     navigation.replace('CaseFile', nextCase ? { caseNumber: nextCase } : undefined);
   }, [
     asPuzzle,
@@ -1547,9 +1685,15 @@ export default function UnderMapScreen({ navigation, route }) {
     progress?.storyCampaign?.currentPathKey,
     puzzle.claimedByRival,
     puzzle.dailyBonusAppliedLabel,
+    puzzle.everClaimedLandmark,
+    puzzle.goldMastery,
     puzzle.lockedPaths,
     puzzle.pairs,
+    puzzle.parTools,
+    puzzle.size,
+    puzzle.status,
     puzzle.toolsUsed,
+    puzzle.undosUsed,
     recordUnderMapDescent,
     recordUnderMapRivalClaim,
     todayKey,
@@ -1562,6 +1706,25 @@ export default function UnderMapScreen({ navigation, route }) {
   const deadlock = useMemo(() => detectDeadlock(puzzle), [puzzle]);
   const isDeadlocked = Boolean(deadlock?.deadlocked) && puzzle.status === 'playing';
   const awaitingRescue = Boolean(puzzle.awaitingRescueDecision) && puzzle.status === 'playing';
+  const cleanupPath = useMemo(() => {
+    if (puzzle.status !== 'playing' || typeof findContainedCleanupPath !== 'function') return null;
+    return findContainedCleanupPath(puzzle);
+  }, [puzzle]);
+
+  const handleFastSealFinalPair = useCallback(() => {
+    if (!cleanupPath || !Array.isArray(cleanupPath.path) || cleanupPath.path.length < 2) return;
+    triggerSelection();
+    applyTransition((cur) => {
+      if (cur.status !== 'playing') return cur;
+      const pts = cleanupPath.path;
+      let nextState = startDraftAt(cur, pts[0].r, pts[0].c);
+      for (let i = 1; i < pts.length; i += 1) {
+        if (nextState.status !== 'playing' || !nextState.draft) break;
+        nextState = extendDraftTo(nextState, pts[i].r, pts[i].c);
+      }
+      return nextState;
+    });
+  }, [applyTransition, cleanupPath]);
   const previewTelegraph = useMemo(() => {
     if (puzzle.status !== 'playing' || !puzzle.draft || (puzzle.draft.path?.length || 0) < 2) {
       return null;
@@ -1767,12 +1930,22 @@ export default function UnderMapScreen({ navigation, route }) {
         used: false,
       });
     }
+    if (puzzle.fullDossierBonusLabel) {
+      chips.push({
+        id: 'full_dossier',
+        testID: 'full-dossier-bonus-chip',
+        icon: 'folder-star-outline',
+        text: String(puzzle.fullDossierBonusLabel),
+        used: false,
+      });
+    }
     return chips;
   }, [
     lockedCount,
     puzzle.bonusRelayFromClues,
     puzzle.dailyBonusAppliedLabel,
     puzzle.deductionBonusTool,
+    puzzle.fullDossierBonusLabel,
     puzzle.storyEdge,
     puzzle.storyEdgeLabel,
     puzzle.storyPrepLabel,
@@ -1799,6 +1972,13 @@ export default function UnderMapScreen({ navigation, route }) {
       ]}
       contentStyle={styles.surface}
     >
+      <Animated.View
+        testID="undermap-entrance-wrap"
+        style={[
+          styles.entranceWrap,
+          { opacity: entranceOpacity, transform: [{ translateY: entranceTranslateY }] },
+        ]}
+      >
       {/* Compact Nocturnal Header */}
       <View style={styles.header}>
         <Image
@@ -1901,22 +2081,26 @@ export default function UnderMapScreen({ navigation, route }) {
               }}
               accessibilityRole="button"
               accessibilityLabel="Gold mastery criteria"
-              style={[
-                styles.parTrackerPill,
-                goldStillLive ? styles.parTrackerGold : styles.parTrackerSlate,
-              ]}
+              style={styles.hitPadPillBtn}
             >
-              <Text
+              <View
                 style={[
-                  styles.parTrackerText,
-                  goldStillLive ? styles.parTrackerTextGold : styles.parTrackerTextSlate,
+                  styles.parTrackerPill,
+                  goldStillLive ? styles.parTrackerGold : styles.parTrackerSlate,
                 ]}
-                numberOfLines={1}
               >
-                {goldStillLive
-                  ? `★ GOLD · ${toolsUsedCount}/${parTools} USED`
-                  : `${toolsUsedCount}/${parTools} USED · PAR ${parTools}`}
-              </Text>
+                <Text
+                  style={[
+                    styles.parTrackerText,
+                    goldStillLive ? styles.parTrackerTextGold : styles.parTrackerTextSlate,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {goldStillLive
+                    ? `★ GOLD · ${toolsUsedCount}/${parTools} USED`
+                    : `${toolsUsedCount}/${parTools} USED · PAR ${parTools}`}
+                </Text>
+              </View>
             </Pressable>
           </View>
 
@@ -1971,19 +2155,22 @@ export default function UnderMapScreen({ navigation, route }) {
           ) : null}
         </View>
 
-        {/* Tappable 1-line Inline Gold Mastery Tooltip */}
+        {/* Tappable 1-line Inline Gold Mastery Tooltip (44px tap target + 44x44 close) */}
         {goldTooltipVisible ? (
-          <Pressable
-            testID="gold-par-tooltip"
-            onPress={() => setGoldTooltipVisible(false)}
-            style={styles.goldTooltipBar}
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss Gold Mastery hint"
-          >
+          <View testID="gold-par-tooltip" style={styles.goldTooltipBar}>
             <Text style={styles.goldTooltipText}>
               {`★ Gold Mastery: lock all pairs with 0 claims, 0 Undos, and <= ${parTools} ${parTools === 1 ? 'tool' : 'tools'}.`}
             </Text>
-          </Pressable>
+            <Pressable
+              testID="gold-par-tooltip-close"
+              onPress={() => setGoldTooltipVisible(false)}
+              style={styles.goldTooltipCloseBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss Gold Mastery hint"
+            >
+              <MaterialCommunityIcons name="close" size={16} color="#F5E7C8" />
+            </Pressable>
+          </View>
         ) : null}
 
         {/* Compact 1-Row Tappable Route & Prep Perk Strip (>2 chips collapse cleanly into +N PERKS ▾) */}
@@ -2012,11 +2199,13 @@ export default function UnderMapScreen({ navigation, route }) {
                   triggerSelection();
                   setPerksExpanded(true);
                 }}
-                style={styles.expandPerksChip}
+                style={styles.hitPadPillBtn}
                 accessibilityRole="button"
                 accessibilityLabel="Show all active perks"
               >
-                <Text style={styles.expandPerksText}>{`+${storyPerkChips.length - 1} PERKS ▾`}</Text>
+                <View style={styles.expandPerksChip}>
+                  <Text style={styles.expandPerksText}>{`+${storyPerkChips.length - 1} PERKS ▾`}</Text>
+                </View>
               </Pressable>
             ) : storyPerkChips.length > 2 && perksExpanded ? (
               <Pressable
@@ -2025,11 +2214,13 @@ export default function UnderMapScreen({ navigation, route }) {
                   triggerSelection();
                   setPerksExpanded(false);
                 }}
-                style={styles.expandPerksChip}
+                style={styles.hitPadPillBtn}
                 accessibilityRole="button"
                 accessibilityLabel="Collapse active perks"
               >
-                <Text style={styles.expandPerksText}>LESS ▴</Text>
+                <View style={styles.expandPerksChip}>
+                  <Text style={styles.expandPerksText}>LESS ▴</Text>
+                </View>
               </Pressable>
             ) : null}
           </View>
@@ -2186,6 +2377,7 @@ export default function UnderMapScreen({ navigation, route }) {
           lockedPulsePairId={lockedPulsePairId}
           containedPulse={containedPulse}
           toolImpact={toolImpact}
+          crimsonSurge={crimsonSurge}
           onStartDrag={handleStartDrag}
           onDragEnter={handleDragEnter}
           onEndDrag={handleEndDrag}
@@ -2401,6 +2593,19 @@ export default function UnderMapScreen({ navigation, route }) {
         {genError ? <Text style={styles.genError}>{genError}</Text> : null}
 
         <View style={styles.bottomActions}>
+          {cleanupPath && puzzle.status === 'playing' && !awaitingRescue ? (
+            <Pressable
+              testID="fast-seal-final-btn"
+              onPress={handleFastSealFinalPair}
+              style={({ pressed }) => [styles.fastSealBtn, pressed && { opacity: 0.84 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Fast-Seal Final Pair"
+            >
+              <MaterialCommunityIcons name="lightning-bolt" size={16} color="#06221A" />
+              <Text style={styles.fastSealBtnText}>Fast-Seal Final Pair</Text>
+            </Pressable>
+          ) : null}
+
           {puzzle.status !== 'playing' ? (
             <Pressable
               onPress={() => setSummaryVisible(true)}
@@ -2449,6 +2654,12 @@ export default function UnderMapScreen({ navigation, route }) {
             <View style={styles.primerTopAccent} />
             <Text style={styles.modalKicker}>MARDEN LEY-LINE BRIEFING</Text>
             <Text style={styles.primerTitle}>Map the Hidden Streets</Text>
+
+            <View testID="primer-gold-criteria" style={styles.primerGoldPill}>
+              <Text style={styles.primerGoldText}>
+                {`★ GOLD MASTERY: ≤ ${parTools} ${parTools === 1 ? 'tool' : 'tools'} · 0 Claims · 0 Undos`}
+              </Text>
+            </View>
 
             {asPuzzle && storyPerkChips.length > 0 ? (
               <View style={styles.storyPerkWrap}>
@@ -3008,6 +3219,7 @@ export default function UnderMapScreen({ navigation, route }) {
         onDismiss={() => setFieldNote(null)}
         reducedMotion={reducedMotion}
       />
+      </Animated.View>
     </ScreenSurface>
   );
 }
@@ -3022,6 +3234,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     paddingVertical: 0,
     overflow: 'hidden',
+  },
+  entranceWrap: {
+    flex: 1,
+  },
+  hitPadPillBtn: {
+    minHeight: 40,
+    justifyContent: 'center',
+    marginVertical: -8,
+  },
+  goldTooltipCloseBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -8,
+    marginVertical: -6,
+  },
+  fastSealBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#34D399',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+  },
+  fastSealBtnText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11.5,
+    letterSpacing: 0.9,
+    color: '#06221A',
+  },
+  primerGoldPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(241,197,114,0.58)',
+    backgroundColor: 'rgba(212,168,87,0.16)',
+  },
+  primerGoldText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.8,
+    color: COLORS.amberLight,
   },
   header: {
     paddingHorizontal: 14,
@@ -3103,14 +3364,19 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   goldTooltipBar: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(241,197,114,0.45)',
     backgroundColor: 'rgba(28,22,14,0.92)',
   },
   goldTooltipText: {
+    flex: 1,
     fontFamily: FONTS.primary,
     fontSize: 11.5,
     lineHeight: 15,

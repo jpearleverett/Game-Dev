@@ -30,42 +30,65 @@ const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
 const BEST_STREAK_STORAGE_KEY = 'undermap_best_streak_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
+const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 
-function extractCampaignPinnedLabels(record, campaignStartedAt) {
-  if (!record || typeof record !== 'object' || !Array.isArray(record.labels)) return null;
-  const recStart = record.startedAt ?? null;
-  const campStart = campaignStartedAt ?? null;
-  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
-    return null;
-  }
+function isMatchingCampaignStart(recStart, campStart) {
+  if (campStart == null || recStart == null) return true;
+  const a = String(recStart).trim();
+  const b = String(campStart).trim();
+  if (!a || !b || a === 'default' || b === 'default') return true;
+  return a === b;
+}
+
+function extractCumulativePinnedLabels(pinnedRecord, perksStore, campaignStartedAt) {
+  let hasStore = false;
   const unique = [];
   const seen = new Set();
-  record.labels.forEach((l) => {
+  const addLabel = (l) => {
     const clean = String(l || '').trim().toLowerCase();
     if (clean && !seen.has(clean)) {
       seen.add(clean);
       unique.push(clean);
     }
-  });
-  return unique;
+  };
+  if (pinnedRecord && typeof pinnedRecord === 'object' && Array.isArray(pinnedRecord.labels)) {
+    if (isMatchingCampaignStart(pinnedRecord.startedAt, campaignStartedAt)) {
+      hasStore = true;
+      pinnedRecord.labels.forEach(addLabel);
+    }
+  }
+  if (perksStore && typeof perksStore === 'object') {
+    Object.values(perksStore).forEach((entry) => {
+      if (!entry || typeof entry !== 'object' || !Array.isArray(entry.pinnedClueLabels)) return;
+      if (!isMatchingCampaignStart(entry.campaignStartedAt ?? entry.startedAt, campaignStartedAt)) return;
+      hasStore = true;
+      entry.pinnedClueLabels.forEach(addLabel);
+    });
+  }
+  return hasStore ? unique : null;
 }
 
 function readSyncPinnedLabels(campaignStartedAt) {
+  let pinnedRecord = null;
+  let perksStore = null;
   try {
-    const fromGlobal = extractCampaignPinnedLabels(globalThis?.__DEAD_LETTERS_PINNED_CLUES__, campaignStartedAt);
-    if (fromGlobal != null) return fromGlobal;
+    if (globalThis?.__DEAD_LETTERS_PINNED_CLUES__) pinnedRecord = globalThis.__DEAD_LETTERS_PINNED_CLUES__;
+    if (globalThis?.__DEAD_LETTERS_CASE_PERKS__) perksStore = globalThis.__DEAD_LETTERS_CASE_PERKS__;
   } catch (_e) { /* ignore */ }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem(PINNED_CLUES_STORAGE_KEY);
-      if (raw) {
-        const fromStorage = extractCampaignPinnedLabels(JSON.parse(raw), campaignStartedAt);
-        if (fromStorage != null) return fromStorage;
+      if (!pinnedRecord) {
+        const rawPinned = window.localStorage.getItem(PINNED_CLUES_STORAGE_KEY);
+        if (rawPinned) pinnedRecord = JSON.parse(rawPinned);
+      }
+      if (!perksStore) {
+        const rawPerks = window.localStorage.getItem(CASE_PERKS_STORAGE_KEY);
+        if (rawPerks) perksStore = JSON.parse(rawPerks);
       }
     }
   } catch (_e) { /* ignore */ }
-  return null;
+  return extractCumulativePinnedLabels(pinnedRecord, perksStore, campaignStartedAt);
 }
 
 function extractCampaignStoryTruths(record, campaignStartedAt) {
@@ -95,16 +118,24 @@ function readSyncStoryTruths(campaignStartedAt) {
   return [];
 }
 
-function readSyncInt(key) {
+function readSyncIntOrNull(key) {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const parsed = parseInt(window.localStorage.getItem(key) || '0', 10);
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      const raw = window.localStorage.getItem(key);
+      if (raw != null && raw !== '') {
+        const parsed = parseInt(raw, 10);
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
     }
   } catch (_e) {
     // Ignore storage access errors
   }
-  return 0;
+  return null;
+}
+
+function readSyncInt(key) {
+  const val = readSyncIntOrNull(key);
+  return val != null && val > 0 ? val : 0;
 }
 
 function readSyncDailyDates() {
@@ -186,43 +217,59 @@ export default function CodexScreen({ navigation }) {
   const rawUnderMap = storyCampaign?.underMap || null;
   const map = useMemo(() => normalizeUnderMap(rawUnderMap), [rawUnderMap]);
   const [sharing, setSharing] = useState(false);
-  const [persistedStats, setPersistedStats] = useState(() => ({
-    goldCount: readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY),
-    bestStreak: readSyncInt(BEST_STREAK_STORAGE_KEY),
-    dailyDates: readSyncDailyDates(),
-    pinnedLabels: readSyncPinnedLabels(campaignStartedAt),
-    storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
-  }));
+  const [persistedStats, setPersistedStats] = useState(() => {
+    const syncBest = readSyncIntOrNull(BEST_STREAK_STORAGE_KEY);
+    return {
+      goldCount: readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY),
+      bestStreak: syncBest ?? 0,
+      hasBestStreakKey: syncBest != null,
+      dailyDates: readSyncDailyDates(),
+      pinnedLabels: readSyncPinnedLabels(campaignStartedAt),
+      storyTruthEntries: readSyncStoryTruths(campaignStartedAt),
+    };
+  });
 
   useEffect(() => {
     let cancelled = false;
     const syncPersisted = async () => {
       let goldCount = readSyncInt(FLAWLESS_MASTERY_STORAGE_KEY);
-      let bestStreak = readSyncInt(BEST_STREAK_STORAGE_KEY);
+      const syncBest = readSyncIntOrNull(BEST_STREAK_STORAGE_KEY);
+      let bestStreak = syncBest ?? 0;
+      let hasBestStreakKey = syncBest != null;
       const dateSet = new Set(readSyncDailyDates());
       let pinnedLabels = readSyncPinnedLabels(campaignStartedAt);
       let storyTruthEntries = readSyncStoryTruths(campaignStartedAt);
       try {
-        const [rawGold, rawBest, rawDates, rawPinned, rawStoryTruths] = await Promise.all([
+        const [rawGold, rawBest, rawDates, rawPinned, rawPerks, rawStoryTruths] = await Promise.all([
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(BEST_STREAK_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
           AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
+          AsyncStorage.getItem(CASE_PERKS_STORAGE_KEY),
           AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY),
         ]);
         const parsedGold = parseInt(rawGold || '0', 10);
-        const parsedBest = parseInt(rawBest || '0', 10);
         if (Number.isFinite(parsedGold) && parsedGold > goldCount) goldCount = parsedGold;
-        if (Number.isFinite(parsedBest) && parsedBest > bestStreak) bestStreak = parsedBest;
+        if (rawBest != null && rawBest !== '') {
+          const parsedBest = parseInt(rawBest, 10);
+          if (Number.isFinite(parsedBest) && parsedBest >= 0) {
+            hasBestStreakKey = true;
+            if (parsedBest > bestStreak) bestStreak = parsedBest;
+          }
+        }
         if (rawDates) {
           const parsedDates = JSON.parse(rawDates);
           if (Array.isArray(parsedDates)) {
             parsedDates.forEach((d) => { if (typeof d === 'string' && d.trim()) dateSet.add(d.trim()); });
           }
         }
-        if (pinnedLabels == null && rawPinned) {
-          const parsedPinned = extractCampaignPinnedLabels(JSON.parse(rawPinned), campaignStartedAt);
-          if (parsedPinned != null) pinnedLabels = parsedPinned;
+        const asyncPinned = extractCumulativePinnedLabels(
+          rawPinned ? JSON.parse(rawPinned) : null,
+          rawPerks ? JSON.parse(rawPerks) : null,
+          campaignStartedAt,
+        );
+        if (asyncPinned != null && (pinnedLabels == null || asyncPinned.length > pinnedLabels.length)) {
+          pinnedLabels = asyncPinned;
         }
         if (storyTruthEntries.length === 0 && rawStoryTruths) {
           const parsedTruths = extractCampaignStoryTruths(JSON.parse(rawStoryTruths), campaignStartedAt);
@@ -242,6 +289,7 @@ export default function CodexScreen({ navigation }) {
           if (
             prev.goldCount === goldCount
             && prev.bestStreak === bestStreak
+            && prev.hasBestStreakKey === hasBestStreakKey
             && prev.dailyDates.length === nextDates.length
             && prev.dailyDates.every((d, i) => d === nextDates[i])
             && samePinned
@@ -249,7 +297,7 @@ export default function CodexScreen({ navigation }) {
           ) {
             return prev;
           }
-          return { goldCount, bestStreak, dailyDates: nextDates, pinnedLabels, storyTruthEntries };
+          return { goldCount, bestStreak, hasBestStreakKey, dailyDates: nextDates, pinnedLabels, storyTruthEntries };
         });
       }
     };
@@ -357,6 +405,26 @@ export default function CodexScreen({ navigation }) {
     return counts;
   }, [pinnedFragments]);
 
+  // Visual Issue Evidence Thread chaining PART A -> PART B -> PART C toward the active mystery theory
+  const evidenceThread = useMemo(() => {
+    const chPad = String(currentChapter).padStart(3, '0');
+    const normCase = (cn) => String(cn || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+    const partANodes = nodes.filter((n) => normCase(n.caseNumber) === `${chPad}A`);
+    const partBNodes = nodes.filter((n) => normCase(n.caseNumber) === `${chPad}B`);
+    const unbucketed = nodes.filter((n) => !normCase(n.caseNumber));
+    const aLead = partANodes[0]?.revelation || partANodes[0]?.label || unbucketed[0]?.revelation || unbucketed[0]?.label || null;
+    const bLead = partBNodes[0]?.revelation || partBNodes[0]?.label || (partANodes.length === 0 && unbucketed.length > 3 ? (unbucketed[3]?.revelation || unbucketed[3]?.label) : null);
+    const activeTheory = theories.find((t) => Number(t?.chapter) === currentChapter) || theories[0] || null;
+    return {
+      issueNum: String(currentChapter).padStart(2, '0'),
+      partACount: partANodes.length || (aLead ? Math.min(3, unbucketed.length) : 0),
+      partBCount: partBNodes.length || (bLead ? Math.max(0, unbucketed.length - 3) : 0),
+      aLead,
+      bLead,
+      theoryText: activeTheory?.interpretation || null,
+    };
+  }, [currentChapter, nodes, theories]);
+
   const empty = clueCount === 0 && nodes.length === 0 && theories.length === 0;
   const daysMapped = useMemo(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -384,11 +452,13 @@ export default function CodexScreen({ navigation }) {
     return Math.max(dailyStreak(map), map.bestDailyStreak || 0, dates.size);
   }, [map, rawUnderMap, persistedStats.dailyDates, progress?.dailyCompletedDates, progress?.dailyStats?.completedDates]);
 
-  const streakVal = Math.max(
-    bestFlawlessStreak(map),
-    Number(rawUnderMap?.bestDailyFlawlessStreak) || 0,
-    persistedStats.bestStreak,
-  );
+  const streakVal = persistedStats.hasBestStreakKey
+    ? persistedStats.bestStreak
+    : Math.max(
+      bestFlawlessStreak(map),
+      Number(rawUnderMap?.bestDailyFlawlessStreak) || 0,
+      persistedStats.bestStreak,
+    );
 
   return (
     <ScreenSurface variant="default" glow="violet" frameless contentStyle={styles.surface}>
@@ -451,6 +521,50 @@ export default function CodexScreen({ navigation }) {
           </View>
           <Text style={styles.daysMappedVal}>{daysMapped} {daysMapped === 1 ? 'DAY' : 'DAYS'}</Text>
         </View>
+
+        {/* Visual Issue Evidence Thread: chains PART A -> PART B -> PART C theory */}
+        {!empty ? (
+          <View style={styles.threadCard} testID="codex-issue-evidence-thread">
+            <Text style={styles.threadKicker}>{`ISSUE ${evidenceThread.issueNum} EVIDENCE THREAD`}</Text>
+            <View style={styles.threadSteps}>
+              <View style={styles.threadStep}>
+                <View style={styles.threadStepHead}>
+                  <View style={[styles.threadNodeDot, evidenceThread.aLead && styles.threadNodeDotActive]} />
+                  <Text style={styles.threadStepLabel}>
+                    {`PART A${evidenceThread.partACount > 0 ? ` · ${evidenceThread.partACount} ${evidenceThread.partACount === 1 ? 'TRUTH' : 'TRUTHS'}` : ''}`}
+                  </Text>
+                </View>
+                <Text style={styles.threadStepCopy} numberOfLines={2}>
+                  {evidenceThread.aLead || 'Pin anomalies in Part A and map their first thread.'}
+                </Text>
+              </View>
+              <Text style={styles.threadArrow}>↓</Text>
+              <View style={styles.threadStep}>
+                <View style={styles.threadStepHead}>
+                  <View style={[styles.threadNodeDot, evidenceThread.bLead && styles.threadNodeDotActive]} />
+                  <Text style={styles.threadStepLabel}>
+                    {`PART B${evidenceThread.partBCount > 0 ? ` · ${evidenceThread.partBCount} ${evidenceThread.partBCount === 1 ? 'TRUTH' : 'TRUTHS'}` : ''}`}
+                  </Text>
+                </View>
+                <Text style={styles.threadStepCopy} numberOfLines={2}>
+                  {evidenceThread.bLead || 'Follow the trail into Part B to expand the Under-Map.'}
+                </Text>
+              </View>
+              <Text style={styles.threadArrow}>↓</Text>
+              <View style={styles.threadStep}>
+                <View style={styles.threadStepHead}>
+                  <View style={[styles.threadNodeDot, evidenceThread.theoryText && styles.threadNodeDotTheory]} />
+                  <Text style={styles.threadStepLabel}>PART C · THEORY</Text>
+                </View>
+                <Text style={styles.threadStepCopy} numberOfLines={2}>
+                  {evidenceThread.theoryText
+                    ? `“${evidenceThread.theoryText}”`
+                    : 'Commit what you believe at Part C’s threshold.'}
+                </Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
 
         {/* PILLAR 1: MAPPED TRUTHS */}
         <Section title="MAPPED TRUTHS" count={nodes.length}>
@@ -644,6 +758,70 @@ const styles = StyleSheet.create({
   daysMappedLabel: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 1.4, color: COLORS.textMuted },
   daysMappedHint: { fontFamily: FONTS.primary, fontSize: 11.5, color: COLORS.textSecondary },
   daysMappedVal: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 1, color: COLORS.underCyan },
+  threadCard: {
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.3)',
+    backgroundColor: 'rgba(22, 17, 30, 0.62)',
+    gap: 10,
+  },
+  threadKicker: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.6,
+    color: COLORS.amberLight,
+  },
+  threadSteps: {
+    gap: 4,
+  },
+  threadStep: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(13, 10, 20, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.16)',
+    gap: 3,
+  },
+  threadStepHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  threadNodeDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'rgba(245, 230, 205, 0.25)',
+  },
+  threadNodeDotActive: {
+    backgroundColor: COLORS.underCyan,
+  },
+  threadNodeDotTheory: {
+    backgroundColor: COLORS.amberLight,
+  },
+  threadStepLabel: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.1,
+    color: COLORS.textSecondary,
+  },
+  threadStepCopy: {
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.textPrimary,
+  },
+  threadArrow: {
+    alignSelf: 'center',
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    color: COLORS.underViolet,
+    lineHeight: 14,
+  },
   milestonesBox: {
     marginTop: 10,
     paddingHorizontal: 14,

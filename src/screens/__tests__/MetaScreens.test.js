@@ -1932,5 +1932,141 @@ describe('Meta Screens', () => {
 
       getItemSpy.mockRestore();
     });
+
+    test('Desk renders GOLD ★1 (never ★2) after Gold 001A + non-Gold 001B, displays cumulative 10 CLUES across Parts A+B, Codex shows ISSUE 01 EVIDENCE THREAD, and Archive shows roadmap + per-case GOLD/PURIST badges', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage');
+      const startedAt = '2026-12-27T05:00:00Z';
+      const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
+        if (key === 'undermap_flawless_mastery_count_v1') return '1';
+        if (key === 'undermap_best_streak_v1') return '1';
+        if (key === 'dead_letters_case_mastery_v1') {
+          return JSON.stringify({
+            startedAt,
+            byCase: {
+              '001A': { gold: true, purist: true },
+              '001B': { gold: false, purist: false },
+            },
+          });
+        }
+        if (key === 'dead_letters_pinned_clues_v1') {
+          // Even if pinned_clues only holds Part B's 4 clues, union with case_perks preserves 6 + 4 = 10!
+          return JSON.stringify({ startedAt, labels: ['Sheet Nineteen', 'Cold Mortar', 'Brass Hinge', 'Salt Draft'] });
+        }
+        if (key === 'dead_letters_case_perks_v1') {
+          return JSON.stringify({
+            '001A': {
+              campaignStartedAt: startedAt,
+              pinnedClueLabels: ['Benny', 'Wax Seal', 'Silver Ink', 'Ray Handwriting', 'November 28th', 'Fulton Exchange'],
+            },
+            '001B': {
+              campaignStartedAt: startedAt,
+              pinnedClueLabels: ['Sheet Nineteen', 'Cold Mortar', 'Brass Hinge', 'Salt Draft'],
+            },
+          });
+        }
+        return null;
+      });
+
+      const progress = {
+        premiumUnlocked: false,
+        unlockedCaseIds: [1, 2, 3],
+        solvedCaseIds: [1, 2],
+        settings: { reducedMotion: true, dailyPacingEnabled: false },
+        storyCampaign: {
+          startedAt,
+          chapter: 1,
+          subchapter: 3,
+          activeCaseNumber: '001C',
+          completedCaseNumbers: ['001A', '001B'],
+          branchingChoices: [
+            { caseNumber: '001A', firstChoice: '1A', secondChoice: '1A-2B', isComplete: true },
+            { caseNumber: '001B', firstChoice: '1B', secondChoice: '1B-2A', isComplete: true },
+          ],
+          completed: false,
+          underMap: {
+            fragments: Array.from({ length: 10 }, (_, i) => ({ id: `f${i}`, label: `Clue ${i}`, kind: 'symbol', seen: 1 })),
+            relations: [],
+            nodes: [
+              { id: 'nA1', caseNumber: '001A', revelation: 'November 28th future date trails Benny across Marden.' },
+              { id: 'nB1', caseNumber: '001B', revelation: 'Sheet Nineteen was sliced from the 1953 survey ledger.' },
+            ],
+            theories: [],
+            // Even if legacy bestFlawlessStreak was 2 from a non-Gold CASE SEALED clear, GOLD ★ MUST stay 1!
+            bestFlawlessStreak: 2,
+            descents: {
+              '001A': { goldMastery: true, puristBonus: true },
+              '001B': { goldMastery: false, puristBonus: false },
+            },
+          },
+        },
+      };
+      mockGameState = { ...mockGameState, progress };
+
+      let deskTree;
+      await act(async () => {
+        deskTree = renderer.create(
+          <DeskScreen
+            activeCase={{ id: 3, caseNumber: '001C', title: 'The Threshold' }}
+            progress={progress}
+            onStartCase={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenCaseBoard={jest.fn()}
+            onOpenCodex={jest.fn()}
+            onOpenArchive={jest.fn()}
+            onOpenStoryCampaign={jest.fn()}
+          />,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const deskTexts = getAllText(deskTree);
+      expect(deskTexts).toContain('GOLD ★1');
+      expect(deskTexts).not.toContain('GOLD ★2');
+      // Cumulative 6 (001A) + 4 (001B) = 10 CLUES
+      expect(deskTree.root.findByProps({ accessibilityLabel: '10 clues collected. Open Codex' })).toBeTruthy();
+      expect(deskTexts).toContain('10');
+      // Leading article restored on Desk teaser ("The November 28th future date...")
+      expect(deskTexts.join(' ')).toContain('The November 28th future date trails Benny');
+      act(() => deskTree.unmount());
+
+      let codexTree;
+      await act(async () => {
+        codexTree = renderer.create(<CodexScreen navigation={{ goBack: jest.fn() }} />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const threadNode = codexTree.root.findByProps({ testID: 'codex-issue-evidence-thread' });
+      const threadText = threadNode.findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(threadText).toContain('ISSUE 01 EVIDENCE THREAD');
+      expect(threadText).toContain('PART A');
+      expect(threadText).toContain('PART B');
+      expect(threadText).toContain('PART C · THEORY');
+      // Cumulative 10 CLUES & strict BEST STREAK 1 (not inflated to 2 by legacy bestFlawlessStreak)
+      const codexTexts = getAllText(codexTree);
+      expect(codexTexts).toContain('10');
+      const streakIdx = codexTexts.indexOf('BEST STREAK');
+      expect(streakIdx).toBeGreaterThan(0);
+      expect(codexTexts[streakIdx - 1]).toBe('1');
+      act(() => codexTree.unmount());
+
+      let archiveTree;
+      await act(async () => {
+        archiveTree = renderer.create(
+          <ArchiveScreen cases={SEASON_ONE_CASES.slice(0, 3)} progress={progress} onSelectCase={jest.fn()} onBack={jest.fn()} />,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const roadmapNode = archiveTree.root.findByProps({ testID: 'archive-issue-roadmap' });
+      const roadmapText = roadmapNode.findAllByType(Text).map((t) => t.props.children).join(' ');
+      expect(roadmapText).toContain('ISSUE 01 · PARTS A, B, C');
+      expect(roadmapText).toContain('4 / 18 routes explored');
+      expect(archiveTree.root.findByProps({ testID: 'archive-gold-badge-001A' })).toBeTruthy();
+      expect(archiveTree.root.findByProps({ testID: 'archive-purist-badge-001A' })).toBeTruthy();
+      expect(archiveTree.root.findAllByProps({ testID: 'archive-gold-badge-001B' })).toHaveLength(0);
+      act(() => archiveTree.unmount());
+
+      getItemSpy.mockRestore();
+    });
   });
 });

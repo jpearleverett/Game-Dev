@@ -541,11 +541,11 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper with non-breaking Under-Map
+    // Fresh Screen 3 (0 clues, 0 mapped truths, 0 daily bonus): single atmospheric whisper with ZERO Under-Map jargon
     expect(tree.root.findByProps({ testID: 'undermap-ready-strip' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'undermap-starter-hint' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('◆ Tap colored clues to arm tools for The Under\u2011Map.');
-    expect(getAllText(tree).join(' ')).not.toContain('Under-Map tools');
+    expect(getAllText(tree)).toContain('◆ Tap colored phrases to gather clues & tactical tools');
+    expect(getAllText(tree).join(' ')).not.toContain('Under-Map');
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
 
     const reader = tree.root.findByProps({ testID: 'branching-reader' });
@@ -569,8 +569,9 @@ describe('CaseFileScreen', () => {
     expect(getAllText(tree)).toContain('CLEAR');
     expect(getAllText(tree)).toContain('FREEZE');
     expect(getAllText(tree)).toContain('PURGE');
-    // First-pin atmospheric caption appears beneath newly revealed tool pills on Issue 01
-    expect(tree.root.findByProps({ testID: 'undermap-first-pin-context' })).toBeTruthy();
+    // Concise zero-truncation helper caption appears beneath tool pills
+    const firstPinNode = tree.root.findByProps({ testID: 'undermap-first-pin-context' });
+    expect(firstPinNode.props.children).toBe('Tap any tool pill to preview');
 
     // Compact sticky tool bar pills stay crisp & readable while keeping bar <= 46px
     const pillStyle = StyleSheet.flatten(
@@ -580,7 +581,7 @@ describe('CaseFileScreen', () => {
     );
     expect(pillStyle.minHeight).toBeGreaterThanOrEqual(38);
 
-    // Tapping a pill before entering Under-Map renders floating absolute popover (zero ScrollView height jump!)
+    // Tapping a pill before entering grid renders floating absolute popover with 44x44 close button & plain-English copy
     const tooltipNowSpy = jest.spyOn(Date, 'now').mockReturnValue(2000);
     act(() => {
       purgePill.props.onPress();
@@ -588,18 +589,22 @@ describe('CaseFileScreen', () => {
     const popoverNode = tree.root.findByProps({ testID: 'undermap-tool-popover' });
     expect(StyleSheet.flatten(popoverNode.props.style).position).toBe('absolute');
     const tooltipNode = tree.root.findByProps({ testID: 'undermap-tool-tooltip' });
-    expect(tooltipNode.props.children).toContain('PURGE · Cleanses Crimson Drift or rescues a lost pair on The Under\u2011Map.');
+    expect(tooltipNode.props.children).toContain('PURGE · Cleanses red rival ink or rescues a claimed clue.');
     expect(StyleSheet.flatten(tooltipNode.props.style).color).toBe('#F4F0FF');
+    const closePreviewBtn = findButton(tree, 'Close tool preview');
+    const closePreviewStyle = StyleSheet.flatten(
+      typeof closePreviewBtn.props.style === 'function'
+        ? closePreviewBtn.props.style({ pressed: false })
+        : closePreviewBtn.props.style,
+    );
+    expect(closePreviewStyle.width).toBeGreaterThanOrEqual(44);
+    expect(closePreviewStyle.height).toBeGreaterThanOrEqual(44);
 
-    // Floating popover stays open on tiny scroll and closes cleanly via outside tap or close button
+    // Floating popover auto-dismisses cleanly on scroll (> 20px) so it never floats stuck over scrolled prose
     tooltipNowSpy.mockReturnValue(2300);
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];
     act(() => {
-      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 65 } } });
-    });
-    expect(tree.root.findByProps({ testID: 'undermap-tool-tooltip' })).toBeTruthy();
-    act(() => {
-      tree.root.findByProps({ testID: 'casefile-outside-tap-catcher' }).props.onPress();
+      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 35 } } });
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-tool-tooltip' })).toHaveLength(0);
     tooltipNowSpy.mockRestore();
@@ -618,10 +623,11 @@ describe('CaseFileScreen', () => {
       allClueToolsFull: false,
       bonusRelayFromClues: false,
       isFirstBonusRelayClue: false,
+      fullDossierBonusTool: null,
       capForTool: 1,
     });
 
-    // Completing SealMicroMap clears first-pin caption and reveals Scene 1 teaser
+    // Completing SealMicroMap clears first-pin caption and reveals concise Scene 1 teaser
     act(() => {
       reader.props.onSealMicroMapComplete();
       reader.props.onAnomalyProgress({
@@ -633,7 +639,7 @@ describe('CaseFileScreen', () => {
       });
     });
     expect(
-      getAllText(tree).some((t) => t.includes('tactical tools unlock on The Under\u2011Map')),
+      getAllText(tree).some((t) => t.includes('✦ Tools ready for the grid · tap to preview')),
     ).toBe(true);
 
     act(() => tree.unmount());
@@ -1329,7 +1335,7 @@ describe('CaseFileScreen', () => {
     jest.useRealTimers();
   });
 
-  test('AchievementToast renders as zero-overlap in-flow banner (no position absolute, overflow hidden, #121521, pointerEvents="none", zero button role)', () => {
+  test('AchievementToast renders as zero-shift floating overlay pill (position absolute, left 16, right 16, zIndex 1000, #121521, pointerEvents="none", zero button role)', () => {
     let toastTree;
     act(() => {
       toastTree = renderer.create(
@@ -1344,12 +1350,13 @@ describe('CaseFileScreen', () => {
     const rootJson = toastTree.toJSON();
     const wrapStyle = StyleSheet.flatten(rootJson.props.style);
     expect(rootJson.props.pointerEvents).toBe('none');
-    // Strictly IN-FLOW (pushes navigator down rather than absolutely overlapping headers/buttons!)
-    expect(wrapStyle.position).toBeUndefined();
-    expect(wrapStyle.overflow).toBe('hidden');
-    expect(wrapStyle.width).toBe('100%');
+    // True floating overlay (ZERO 40px flex layout shift!)
+    expect(wrapStyle.position).toBe('absolute');
+    expect(wrapStyle.left).toBe(16);
+    expect(wrapStyle.right).toBe(16);
+    expect(wrapStyle.zIndex).toBe(1000);
     expect(wrapStyle.backgroundColor).toBe('#121521');
-    expect(wrapStyle.borderBottomColor).toBe('#D4A853');
+    expect(wrapStyle.borderColor).toBe('#D4A853');
     const toastTexts = getAllText(toastTree).join(' ');
     expect(toastTexts).toContain('ACHIEVEMENT UNLOCKED ·');
     expect(toastTexts).toContain('The Map Takes Shape');

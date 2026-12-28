@@ -31,7 +31,7 @@ export const CELL = {
 };
 
 export const STORY_TOOL_CLUE_CAP = 1;
-export const STORY_TOOL_STORY_CAP = 2;
+export const STORY_TOOL_STORY_CAP = 3;
 export const STORY_TOOL_MAX_CAP = 3;
 export const STORY_TOOL_TOTAL_CLUE_CAP = 4;
 export const MAX_UNDO_HISTORY = 5;
@@ -1045,6 +1045,7 @@ export function computeCaseToolDetails(map, {
   storyPrep = null,
   deductionBonusTool = null,
   pinnedLabels = null,
+  allCluesFound = false,
 } = {}) {
   const m = normalizeUnderMap(map);
   const allFrags = Array.isArray(m.fragments) ? m.fragments : [];
@@ -1142,55 +1143,25 @@ export function computeCaseToolDetails(map, {
     tools.purge = 1;
   }
 
-  // Taut Campaign Economy:
+  // Unified 3-Charge Campaign Economy:
   //  - Base clues charge each tool up to STORY_TOOL_CLUE_CAP (1).
-  //  - Narrative story perks (storyEdge / storyPrep / deductionBonusTool) cap at STORY_TOOL_STORY_CAP (2),
-  //    keeping starting stockpiles razor-sharp at 4-5 charges so every choice & Relay counts!
-  //  - Daily Drift banked bonuses (and in-board Signal Relays) can exceed 2 up to STORY_TOOL_MAX_CAP (3),
-  //    overflowing cleanly into the lowest-charged tool < 3 if preferred tool is already 3!
-  const storyBonusCounts = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
-  const dailyBonusCounts = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
-  const addStoryPerkCharge = (tid) => {
-    if (!tid || !TOOL_IDS.includes(tid)) return;
-    if ((tools[tid] || 0) < STORY_TOOL_STORY_CAP) {
-      tools[tid] = Math.min(STORY_TOOL_STORY_CAP, (tools[tid] || 0) + 1);
-    }
-    storyBonusCounts[tid] += 1;
-  };
+  //  - Narrative perks (storyEdge, storyPrep, deductionBonusTool), Full Dossier bonus (`allCluesFound`),
+  //    and Daily Drift banked bonuses ALL stack cleanly up to STORY_TOOL_MAX_CAP (3).
+  //  - If ANY reward targets a tool ALREADY at 3, it deterministically overflows +1 into the
+  //    lowest-charged tool < 3 and returns explicit overflow metadata (`bonusOverflows`) so
+  //    ZERO earned rewards are ever silently swallowed!
+  const extraBonusCounts = { bridge: 0, clear: 0, freeze: 0, purge: 0 };
+  const bonusOverflows = [];
+  const overflowPriority = ['clear', 'freeze', 'bridge', 'purge'];
 
-  const normEdge = String(storyEdge || '').trim().toLowerCase();
-  if (normEdge === 'bold' || normEdge === 'barricade_breach') {
-    addStoryPerkCharge('clear');
-  } else if (normEdge === 'fortified') {
-    addStoryPerkCharge('bridge');
-    addStoryPerkCharge('purge');
-  } else if (normEdge === 'scouted') {
-    addStoryPerkCharge('bridge');
-  }
-
-  const normPrep = normalizeStoryPrep(storyPrep);
-  const prepBonusTool = resolveStoryPrepBonusTool(normPrep);
-  if (prepBonusTool) {
-    addStoryPerkCharge(prepBonusTool);
-  }
-
-  const normDeduction = normalizeToolId(deductionBonusTool);
-  if (normDeduction) {
-    addStoryPerkCharge(normDeduction);
-  }
-
-  const bonus = Math.max(0, Number(dailyBonus) || 0);
-  const dailyBonusTools = [];
-  const dailyBonusGrantRecords = [];
-  const dailyOverflowOrder = ['clear', 'freeze', 'bridge', 'purge'];
-  for (let i = 0; i < bonus; i += 1) {
-    const preferred = i % 2 === 0 ? 'purge' : 'bridge';
+  const grantBonusWithOverflow = (preferred, source) => {
+    if (!preferred || !TOOL_IDS.includes(preferred)) return null;
     let granted = null;
     let overflowedFrom = null;
     if ((tools[preferred] || 0) < STORY_TOOL_MAX_CAP) {
       granted = preferred;
     } else {
-      const belowCap = dailyOverflowOrder.filter((tid) => (tools[tid] || 0) < STORY_TOOL_MAX_CAP);
+      const belowCap = overflowPriority.filter((tid) => (tools[tid] || 0) < STORY_TOOL_MAX_CAP);
       if (belowCap.length > 0) {
         granted = belowCap.reduce(
           (best, tid) => ((tools[tid] || 0) < (tools[best] || 0) ? tid : best),
@@ -1201,9 +1172,75 @@ export function computeCaseToolDetails(map, {
     }
     if (granted) {
       tools[granted] = Math.min(STORY_TOOL_MAX_CAP, (tools[granted] || 0) + 1);
-      dailyBonusCounts[granted] += 1;
-      dailyBonusTools.push(granted);
-      dailyBonusGrantRecords.push({ granted, overflowedFrom });
+      extraBonusCounts[granted] += 1;
+      const record = { source, preferred, granted, overflowedFrom };
+      if (overflowedFrom) bonusOverflows.push(record);
+      return record;
+    }
+    return { source, preferred, granted: null, overflowedFrom: preferred };
+  };
+
+  const normEdge = String(storyEdge || '').trim().toLowerCase();
+  if (normEdge === 'bold' || normEdge === 'barricade_breach') {
+    grantBonusWithOverflow('clear', 'storyEdge');
+  } else if (normEdge === 'fortified') {
+    grantBonusWithOverflow('bridge', 'storyEdge');
+    grantBonusWithOverflow('purge', 'storyEdge');
+  } else if (normEdge === 'scouted') {
+    grantBonusWithOverflow('bridge', 'storyEdge');
+  }
+
+  const normPrep = normalizeStoryPrep(storyPrep);
+  const prepBonusTool = resolveStoryPrepBonusTool(normPrep);
+  if (prepBonusTool) {
+    grantBonusWithOverflow(prepBonusTool, 'storyPrep');
+  }
+
+  const normDeduction = normalizeToolId(deductionBonusTool);
+  let deductionBonusGrantedTool = null;
+  let deductionOverflowedFrom = null;
+  if (normDeduction) {
+    const rec = grantBonusWithOverflow(normDeduction, 'deduction');
+    deductionBonusGrantedTool = rec?.granted || null;
+    deductionOverflowedFrom = rec?.overflowedFrom || null;
+  }
+
+  // Full Dossier Bonus (`allCluesFound === true` OR `{ foundCount >= totalCount && totalCount >= 5 }`):
+  // Grants +1 charge into the lowest-charged tool < 3 so pinning every chapter clue feels rewarding!
+  const hasFullDossier = mode === 'story' && (
+    allCluesFound === true
+    || (
+      allCluesFound
+      && typeof allCluesFound === 'object'
+      && Number(allCluesFound.totalCount) >= 5
+      && Number(allCluesFound.foundCount) >= Number(allCluesFound.totalCount)
+    )
+  );
+  let fullDossierBonusTool = null;
+  let fullDossierBonusLabel = null;
+  if (hasFullDossier) {
+    const belowCap = TOOL_IDS.filter((tid) => (tools[tid] || 0) < STORY_TOOL_MAX_CAP);
+    if (belowCap.length > 0) {
+      const pick = belowCap.reduce(
+        (best, tid) => ((tools[tid] || 0) < (tools[best] || 0) ? tid : best),
+        belowCap[0],
+      );
+      tools[pick] = Math.min(STORY_TOOL_MAX_CAP, (tools[pick] || 0) + 1);
+      extraBonusCounts[pick] += 1;
+      fullDossierBonusTool = pick;
+      fullDossierBonusLabel = `FULL DOSSIER · +1 ${TOOL_META[pick].label}`;
+    }
+  }
+
+  const bonus = Math.max(0, Number(dailyBonus) || 0);
+  const dailyBonusTools = [];
+  const dailyBonusGrantRecords = [];
+  for (let i = 0; i < bonus; i += 1) {
+    const preferred = i % 2 === 0 ? 'purge' : 'bridge';
+    const rec = grantBonusWithOverflow(preferred, 'dailyBonus');
+    if (rec?.granted) {
+      dailyBonusTools.push(rec.granted);
+      dailyBonusGrantRecords.push({ granted: rec.granted, overflowedFrom: rec.overflowedFrom });
     }
   }
 
@@ -1227,14 +1264,11 @@ export function computeCaseToolDetails(map, {
     purge: Math.min(STORY_TOOL_MAX_CAP, tools.purge),
   };
 
-  // Effective per-tool cap: story bonuses cap at STORY_TOOL_STORY_CAP (2), Daily Drift reaches STORY_TOOL_MAX_CAP (3)
+  // Uniform base cap (1) + transparent earned bonuses, cleanly capped at STORY_TOOL_MAX_CAP (3)
   const toolCaps = {};
-  const extraBonusCounts = {};
   for (const tid of TOOL_IDS) {
-    const storyCapped = Math.min(STORY_TOOL_STORY_CAP, STORY_TOOL_CLUE_CAP + storyBonusCounts[tid]);
-    const rawCap = Math.min(STORY_TOOL_MAX_CAP, storyCapped + dailyBonusCounts[tid]);
+    const rawCap = Math.min(STORY_TOOL_MAX_CAP, STORY_TOOL_CLUE_CAP + extraBonusCounts[tid]);
     toolCaps[tid] = Math.min(STORY_TOOL_MAX_CAP, Math.max(rawCap, finalTools[tid]));
-    extraBonusCounts[tid] = Math.max(0, toolCaps[tid] - STORY_TOOL_CLUE_CAP);
   }
 
   // Map every counted fragment by lowercase label AND lowercase id to its exact 1:1 tool grant
@@ -1271,8 +1305,13 @@ export function computeCaseToolDetails(map, {
     toolCaps,
     fragmentAwardsByKey,
     overflowAwards,
+    bonusOverflows,
     specialtyAward,
     floorApplied,
+    deductionBonusGrantedTool,
+    deductionOverflowedFrom,
+    fullDossierBonusTool,
+    fullDossierBonusLabel,
     dailyBonusTool: dailyBonusGrantedTool,
     dailyBonusGrantedTool,
     dailyBonusLabel,
@@ -1286,10 +1325,13 @@ export function computeCaseToolDetails(map, {
   };
 }
 
+/** Alias for `computeCaseToolDetails` exposing unified 3-charge loadout, caps, overflows & Full Dossier metadata. */
+export const computeChapterToolLoadout = computeCaseToolDetails;
+
 /**
  * Look up the exact 1:1 tool grant for a specific pinned fragment (by label, id, or fragment object).
- * Accepts and forwards `storyEdge`, `storyPrep`, and `deductionBonusTool` so ObservationToast
- * caps ALWAYS match the CaseFileScreen header pills 1:1!
+ * Accepts and forwards `storyEdge`, `storyPrep`, `deductionBonusTool`, `pinnedLabels`, and `allCluesFound`
+ * so ObservationToast caps ALWAYS match the CaseFileScreen header pills 1:1!
  */
 export function getFragmentToolGrant(map, fragLabelOrId, {
   dailyBonus = 0,
@@ -1300,6 +1342,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
   storyPrep = null,
   deductionBonusTool = null,
   pinnedLabels = null,
+  allCluesFound = false,
 } = {}) {
   const details = computeCaseToolDetails(map, {
     dailyBonus,
@@ -1310,6 +1353,7 @@ export function getFragmentToolGrant(map, fragLabelOrId, {
     storyPrep,
     deductionBonusTool,
     pinnedLabels,
+    allCluesFound,
   });
   if (!fragLabelOrId) return null;
 
@@ -1406,6 +1450,7 @@ export function computeToolLoadout(map, {
   storyPrep = null,
   deductionBonusTool = null,
   pinnedLabels = null,
+  allCluesFound = false,
 } = {}) {
   return computeCaseToolDetails(map, {
     dailyBonus,
@@ -1416,6 +1461,7 @@ export function computeToolLoadout(map, {
     storyPrep,
     deductionBonusTool,
     pinnedLabels,
+    allCluesFound,
   }).tools;
 }
 
@@ -2752,6 +2798,25 @@ function normalizeStoryEdge(storyEdge) {
  *  - `storyPrep`: `'bridge' | 'clear' | 'freeze' | 'purge' | null` (Choice 2 tactical prep)
  *  - `deductionBonusTool`: `'bridge' | 'clear' | 'freeze' | 'purge' | null` (Deduce the Lead reward)
  */
+/**
+ * Signature handcrafted 5x5 tactical puzzle for Case 001A (`seedSalt === 0`):
+ *  - Dead-center interior Crimson Breach at (2,2) with 3 open exits (UP, LEFT, RIGHT)
+ *  - Only Pair A is within 2 steps on Turn 0 (`2/LOCK · IN RANGE` at A.b=(1,3)); all 6 landmarks at dist >= 2
+ *  - 0-Tool Purist Mastery EXISTS via exact A -> C -> B lock order (sloppy order loses a landmark!)
+ *  - 1-Tool Par Gold (`parTools = 1`) shines via CLEAR on (2,0) (lets Pair A wall off BOTH top & left
+ *    exits on Lock #1 while grabbing Relay (1,2)!) or FREEZE/CLEAR on (3,2)!
+ */
+const CASE_001A_SIGNATURE_5X5 = {
+  routes: [
+    [{ r: 1, c: 0 }, { r: 1, c: 1 }, { r: 1, c: 2 }, { r: 1, c: 3 }],
+    [{ r: 0, c: 1 }, { r: 0, c: 2 }, { r: 0, c: 3 }, { r: 0, c: 4 }, { r: 1, c: 4 }],
+    [{ r: 3, c: 0 }, { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 }, { r: 4, c: 3 }],
+  ],
+  breach: { r: 2, c: 2 },
+  relayOrder: [{ r: 1, c: 2 }, { r: 4, c: 1 }, { r: 0, c: 3 }],
+  barricades: [{ r: 3, c: 2 }, { r: 2, c: 0 }],
+};
+
 export function buildUnderMapPuzzle({
   map,
   chapter = 1,
@@ -2766,6 +2831,7 @@ export function buildUnderMapPuzzle({
   storyPrep = null,
   deductionBonusTool = null,
   pinnedLabels = null,
+  allCluesFound = false,
 } = {}) {
   const m = normalizeUnderMap(map);
   const unmappedCount = m.relations.filter((rel) => {
@@ -2792,8 +2858,11 @@ export function buildUnderMapPuzzle({
     storyPrep: normalizedStoryPrep,
     deductionBonusTool: normalizedDeductionTool,
     pinnedLabels,
+    allCluesFound,
   });
   const bonusRelayFromClues = Boolean(mode === 'story' && toolDetails.bonusRelayFromClues);
+  const fullDossierBonusTool = mode === 'story' ? (toolDetails.fullDossierBonusTool || null) : null;
+  const fullDossierBonusLabel = mode === 'story' ? (toolDetails.fullDossierBonusLabel || null) : null;
 
   const spec = getBoardSpec({
     chapter,
@@ -2867,16 +2936,27 @@ export function buildUnderMapPuzzle({
         size: spec.size,
       });
 
+  const useSignature001A = (
+    mode === 'story'
+    && spec.size === 5
+    && normalizeCaseKey(caseNumber) === '001A'
+    && seedSalt === 0
+    && selectedPairs.length === 3
+    && effectiveBreachCount === 1
+  );
+
   const preferCrossing = spec.size >= 6 || dailyModifier === 'crossing_night';
   const crossingWeight = dailyModifier === 'crossing_night' ? 2 : 1;
-  const routes = carveDisjointRoutes(
-    spec.size,
-    selectedPairs.length,
-    rng,
-    effectiveBreachCount + 2,
-    effectiveBreachCount,
-    { preferCrossing, crossingWeight },
-  );
+  const routes = useSignature001A
+    ? CASE_001A_SIGNATURE_5X5.routes.map((rt) => rt.map((pt) => ({ r: pt.r, c: pt.c })))
+    : carveDisjointRoutes(
+        spec.size,
+        selectedPairs.length,
+        rng,
+        effectiveBreachCount + 2,
+        effectiveBreachCount,
+        { preferCrossing, crossingWeight },
+      );
   const crossingMetrics = evaluateBridgeCrossingMetrics(routes);
   const hasCrossingOpportunity = Boolean(crossingMetrics.hasOpportunity);
 
@@ -2921,156 +3001,188 @@ export function buildUnderMapPuzzle({
     (pt.r === 0 || pt.r === spec.size - 1) && (pt.c === 0 || pt.c === spec.size - 1)
   );
 
-  // Place Crimson Breaches strictly preferring:
-  //  1) Interior multi-exit cells (1..size-2, NEVER a 2-exit corner when interior exists)
-  //  2) NEVER within BFS distance <= 2 of TWO distinct pairs simultaneously (0-tool Pure Cartography safe!)
-  //  3) When `storyEdge === 'observant' | 'stalled'`, strictly prefer breaches at distance >= 2 from every landmark!
-  //  4) Preferring exactly 1 pair at dist 1..2 (all others >= 3) + no Turn-1 single-pair isolation trap!
   const isDelayedEdge = normalizedStoryEdge === 'observant' || normalizedStoryEdge === 'stalled';
   const breaches = [];
-  const emptyWalls = new Set();
-  const breachCandidates = shuffled(freeCells, rng)
-    .map((cell) => {
-      const fairness = evaluateBreachTurn1Fairness(spec.size, cell, pairs, emptyWalls);
-      const interior = isInteriorCell(cell);
-      const corner = isCornerCell(cell);
-      const singlePairIso = countSinglePairIsolations(spec.size, [cell], pairs, emptyWalls);
-      const posScore = interior ? 280 : (corner ? -280 : 40);
-      const fairnessScore = fairness.closePairCount <= 1
-        ? (fairness.closePairCount === 1 && fairness.zeroToolTurn1Safe ? 340 : 300)
-        : (fairness.zeroToolTurn1Safe ? 60 : -360);
-      const isoScore = singlePairIso === 0 ? 140 : -70 * singlePairIso;
-      const d = fairness.minPairDist;
-      const observantBonus = isDelayedEdge
-        ? (d >= 2 ? 600 : -600)
-        : 0;
-      const distScore = (fairness.closePairCount === 1 && d === 2)
-        ? 36
-        : d === 3
-          ? 30
-          : d >= 4
-            ? 22
-            : (fairness.closePairCount === 1 && d === 1)
-              ? 18
-              : 1;
-      const totalScore = posScore + fairnessScore + isoScore + observantBonus + distScore + rng() * 3;
-      return { ...cell, ...fairness, interior, corner, singlePairIso, totalScore };
-    })
-    .sort((x, y) => y.totalScore - x.totalScore);
-
   const usedSpecial = new Set();
   const breachKeySet = new Set();
-  for (const cand of breachCandidates) {
-    if (breaches.length >= effectiveBreachCount) break;
-    // Keep dual breaches spaced apart
-    if (breaches.some((b) => Math.abs(b.r - cand.r) + Math.abs(b.c - cand.c) < 2)) continue;
-    cells[cand.r][cand.c] = CELL.BREACH;
-    breaches.push({ r: cand.r, c: cand.c });
-    const k = cellKey(cand.r, cand.c);
-    usedSpecial.add(k);
-    breachKeySet.add(k);
-  }
-  // If spacing left us short of effectiveBreachCount, relax spacing so every requested breach spawns
-  if (breaches.length < effectiveBreachCount) {
+  const barricadeWalls = new Set();
+
+  if (useSignature001A) {
+    // Signature 5x5 Case 001A: central Breach (2,2), Relay(s) on interior routes, choke Barricades (3,2) & (2,0)
+    const sb = CASE_001A_SIGNATURE_5X5.breach;
+    cells[sb.r][sb.c] = CELL.BREACH;
+    breaches.push({ r: sb.r, c: sb.c });
+    const bk = cellKey(sb.r, sb.c);
+    usedSpecial.add(bk);
+    breachKeySet.add(bk);
+
+    let placedRelays = 0;
+    for (const rp of CASE_001A_SIGNATURE_5X5.relayOrder) {
+      if (placedRelays >= effectiveRelayCount) break;
+      const rk = cellKey(rp.r, rp.c);
+      if (usedSpecial.has(rk)) continue;
+      cells[rp.r][rp.c] = CELL.RELAY;
+      usedSpecial.add(rk);
+      placedRelays += 1;
+    }
+
+    let placedBars = 0;
+    for (const bp of CASE_001A_SIGNATURE_5X5.barricades) {
+      if (placedBars >= effectiveBarricadeCount) break;
+      const bpk = cellKey(bp.r, bp.c);
+      if (usedSpecial.has(bpk)) continue;
+      cells[bp.r][bp.c] = CELL.BLOCKED;
+      usedSpecial.add(bpk);
+      barricadeWalls.add(bpk);
+      placedBars += 1;
+    }
+  } else {
+    // Place Crimson Breaches strictly preferring:
+    //  1) Interior multi-exit cells (1..size-2, NEVER a 2-exit corner when interior exists)
+    //  2) NEVER within BFS distance <= 2 of TWO distinct pairs simultaneously (0-tool Pure Cartography safe!)
+    //  3) When `storyEdge === 'observant' | 'stalled'`, strictly prefer breaches at distance >= 2 from every landmark!
+    //  4) Preferring exactly 1 pair at dist 1..2 (all others >= 3) + no Turn-1 single-pair isolation trap!
+    const emptyWalls = new Set();
+    const breachCandidates = shuffled(freeCells, rng)
+      .map((cell) => {
+        const fairness = evaluateBreachTurn1Fairness(spec.size, cell, pairs, emptyWalls);
+        const interior = isInteriorCell(cell);
+        const corner = isCornerCell(cell);
+        const singlePairIso = countSinglePairIsolations(spec.size, [cell], pairs, emptyWalls);
+        const posScore = interior ? 280 : (corner ? -280 : 40);
+        const fairnessScore = fairness.closePairCount <= 1
+          ? (fairness.closePairCount === 1 && fairness.zeroToolTurn1Safe ? 340 : 300)
+          : (fairness.zeroToolTurn1Safe ? 60 : -360);
+        const isoScore = singlePairIso === 0 ? 140 : -70 * singlePairIso;
+        const d = fairness.minPairDist;
+        const observantBonus = isDelayedEdge
+          ? (d >= 2 ? 600 : -600)
+          : 0;
+        const distScore = (fairness.closePairCount === 1 && d === 2)
+          ? 36
+          : d === 3
+            ? 30
+            : d >= 4
+              ? 22
+              : (fairness.closePairCount === 1 && d === 1)
+                ? 18
+                : 1;
+        const totalScore = posScore + fairnessScore + isoScore + observantBonus + distScore + rng() * 3;
+        return { ...cell, ...fairness, interior, corner, singlePairIso, totalScore };
+      })
+      .sort((x, y) => y.totalScore - x.totalScore);
+
     for (const cand of breachCandidates) {
       if (breaches.length >= effectiveBreachCount) break;
-      const k = cellKey(cand.r, cand.c);
-      if (usedSpecial.has(k)) continue;
+      // Keep dual breaches spaced apart
+      if (breaches.some((b) => Math.abs(b.r - cand.r) + Math.abs(b.c - cand.c) < 2)) continue;
       cells[cand.r][cand.c] = CELL.BREACH;
       breaches.push({ r: cand.r, c: cand.c });
+      const k = cellKey(cand.r, cand.c);
       usedSpecial.add(k);
       breachKeySet.add(k);
     }
-  }
-
-  // Place Signal Relays on interior route cells (non-anchor) BEFORE barricades so 6x6/7x7
-  // chokepoint barricades can flank Signal Relays & corridors for rewarding CLEAR/BRIDGE plays!
-  let relaysPlaced = 0;
-  const relayCoords = [];
-  const interiorCells = [];
-  pairs.forEach((p) => {
-    for (let i = 1; i < p.solutionRoute.length - 1; i += 1) {
-      const pt = p.solutionRoute[i];
-      if (!anchorSet.has(cellKey(pt.r, pt.c))) {
-        interiorCells.push(pt);
+    // If spacing left us short of effectiveBreachCount, relax spacing so every requested breach spawns
+    if (breaches.length < effectiveBreachCount) {
+      for (const cand of breachCandidates) {
+        if (breaches.length >= effectiveBreachCount) break;
+        const k = cellKey(cand.r, cand.c);
+        if (usedSpecial.has(k)) continue;
+        cells[cand.r][cand.c] = CELL.BREACH;
+        breaches.push({ r: cand.r, c: cand.c });
+        usedSpecial.add(k);
+        breachKeySet.add(k);
       }
     }
-  });
-  const crossingRelayCandidates = (crossingMetrics.crossingCells || []).filter(
-    (pt) => !anchorSet.has(cellKey(pt.r, pt.c)),
-  );
-  const relayCandidateOrder = [
-    ...shuffled(crossingRelayCandidates, rng),
-    ...shuffled(interiorCells, rng),
-  ];
-  for (const pt of relayCandidateOrder) {
-    if (relaysPlaced >= effectiveRelayCount) break;
-    const k = cellKey(pt.r, pt.c);
-    if (usedSpecial.has(k)) continue;
-    cells[pt.r][pt.c] = CELL.RELAY;
-    usedSpecial.add(k);
-    relayCoords.push(pt);
-    relaysPlaced += 1;
-  }
 
-  // Place Barricades strictly on remaining unused cells while guaranteeing:
-  //  1) EVERY placed Crimson Breach retains a live BFS path to at least one unlinked anchor (Turn 0)
-  //  2) EVERY interior breach keeps >= 3 open orthogonal exits (anti-Move-1 trivial containment)
-  //  3) Barricades do NOT introduce new single-pair Turn-1 breach isolation traps!
-  // On 5x5, 6x6, and 7x7 boards, prioritize strategic CLEAR shortcuts: cells lying on a
-  // detoured pair's direct bounding box (+55) or directly flanking a Signal Relay (+45)!
-  const remainingFree = freeCells.filter((cell) => !usedSpecial.has(cellKey(cell.r, cell.c)));
-  const barricadePool = shuffled(remainingFree, rng)
-    .map((cell) => {
-      const adjRelay = relayCoords.some((rc) => Math.abs(rc.r - cell.r) + Math.abs(rc.c - cell.c) === 1);
-      const onDirectPairBox = pairs.some((p) => {
-        const direct = Math.abs(p.a.r - p.b.r) + Math.abs(p.a.c - p.b.c);
-        if ((p.solutionRoute.length - 1) <= direct) return false;
-        const minR = Math.min(p.a.r, p.b.r);
-        const maxR = Math.max(p.a.r, p.b.r);
-        const minC = Math.min(p.a.c, p.b.c);
-        const maxC = Math.max(p.a.c, p.b.c);
-        return cell.r >= minR && cell.r <= maxR && cell.c >= minC && cell.c <= maxC;
+    // Place Signal Relays on interior route cells (non-anchor) BEFORE barricades so 6x6/7x7
+    // chokepoint barricades can flank Signal Relays & corridors for rewarding CLEAR/BRIDGE plays!
+    let relaysPlaced = 0;
+    const relayCoords = [];
+    const interiorCells = [];
+    pairs.forEach((p) => {
+      for (let i = 1; i < p.solutionRoute.length - 1; i += 1) {
+        const pt = p.solutionRoute[i];
+        if (!anchorSet.has(cellKey(pt.r, pt.c))) {
+          interiorCells.push(pt);
+        }
+      }
+    });
+    const crossingRelayCandidates = (crossingMetrics.crossingCells || []).filter(
+      (pt) => !anchorSet.has(cellKey(pt.r, pt.c)),
+    );
+    const relayCandidateOrder = [
+      ...shuffled(crossingRelayCandidates, rng),
+      ...shuffled(interiorCells, rng),
+    ];
+    for (const pt of relayCandidateOrder) {
+      if (relaysPlaced >= effectiveRelayCount) break;
+      const k = cellKey(pt.r, pt.c);
+      if (usedSpecial.has(k)) continue;
+      cells[pt.r][pt.c] = CELL.RELAY;
+      usedSpecial.add(k);
+      relayCoords.push(pt);
+      relaysPlaced += 1;
+    }
+
+    // Place Barricades strictly on remaining unused cells while guaranteeing:
+    //  1) EVERY placed Crimson Breach retains a live BFS path to at least one unlinked anchor (Turn 0)
+    //  2) EVERY interior breach keeps >= 3 open orthogonal exits (anti-Move-1 trivial containment)
+    //  3) Barricades do NOT introduce new single-pair Turn-1 breach isolation traps!
+    // On 5x5, 6x6, and 7x7 boards, prioritize strategic CLEAR shortcuts: cells lying on a
+    // detoured pair's direct bounding box (+55) or directly flanking a Signal Relay (+45)!
+    const remainingFree = freeCells.filter((cell) => !usedSpecial.has(cellKey(cell.r, cell.c)));
+    const barricadePool = shuffled(remainingFree, rng)
+      .map((cell) => {
+        const adjRelay = relayCoords.some((rc) => Math.abs(rc.r - cell.r) + Math.abs(rc.c - cell.c) === 1);
+        const onDirectPairBox = pairs.some((p) => {
+          const direct = Math.abs(p.a.r - p.b.r) + Math.abs(p.a.c - p.b.c);
+          if ((p.solutionRoute.length - 1) <= direct) return false;
+          const minR = Math.min(p.a.r, p.b.r);
+          const maxR = Math.max(p.a.r, p.b.r);
+          const minC = Math.min(p.a.c, p.b.c);
+          const maxC = Math.max(p.a.c, p.b.c);
+          return cell.r >= minR && cell.r <= maxR && cell.c >= minC && cell.c <= maxC;
+        });
+        let adjCorridorCount = 0;
+        for (const d of DIRS) {
+          const nk = cellKey(cell.r + d.dr, cell.c + d.dc);
+          if (solutionSet.has(nk)) adjCorridorCount += 1;
+        }
+        const chokeScore = (onDirectPairBox ? 55 : 0) + (adjRelay ? 45 : 0) + adjCorridorCount * 10 + rng() * 6;
+        return { ...cell, chokeScore };
+      })
+      .sort((x, y) => y.chokeScore - x.chokeScore);
+
+    let baselineIsoCount = countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls);
+    let barricadesPlaced = 0;
+    for (const cell of barricadePool) {
+      if (barricadesPlaced >= effectiveBarricadeCount) break;
+      const k = cellKey(cell.r, cell.c);
+      barricadeWalls.add(k);
+
+      const everyBreachLive = breaches.every((b) => {
+        const path = bfsShortestPath(spec.size, [b], anchorSet, barricadeWalls);
+        return Boolean(path && path.length > 0);
       });
-      let adjCorridorCount = 0;
-      for (const d of DIRS) {
-        const nk = cellKey(cell.r + d.dr, cell.c + d.dc);
-        if (solutionSet.has(nk)) adjCorridorCount += 1;
+      const exitsPreserved = breaches.every((b) => {
+        const openExits = countOpenNeighbors(spec.size, b, barricadeWalls, breachKeySet);
+        return isInteriorCell(b) ? openExits >= 3 : openExits >= 2;
+      });
+      const nextIsoCount = (everyBreachLive && exitsPreserved)
+        ? countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls)
+        : Infinity;
+
+      if (!everyBreachLive || !exitsPreserved || nextIsoCount > baselineIsoCount) {
+        barricadeWalls.delete(k);
+        continue;
       }
-      const chokeScore = (onDirectPairBox ? 55 : 0) + (adjRelay ? 45 : 0) + adjCorridorCount * 10 + rng() * 6;
-      return { ...cell, chokeScore };
-    })
-    .sort((x, y) => y.chokeScore - x.chokeScore);
 
-  const barricadeWalls = new Set();
-  let baselineIsoCount = countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls);
-  let barricadesPlaced = 0;
-  for (const cell of barricadePool) {
-    if (barricadesPlaced >= effectiveBarricadeCount) break;
-    const k = cellKey(cell.r, cell.c);
-    barricadeWalls.add(k);
-
-    const everyBreachLive = breaches.every((b) => {
-      const path = bfsShortestPath(spec.size, [b], anchorSet, barricadeWalls);
-      return Boolean(path && path.length > 0);
-    });
-    const exitsPreserved = breaches.every((b) => {
-      const openExits = countOpenNeighbors(spec.size, b, barricadeWalls, breachKeySet);
-      return isInteriorCell(b) ? openExits >= 3 : openExits >= 2;
-    });
-    const nextIsoCount = (everyBreachLive && exitsPreserved)
-      ? countSinglePairIsolations(spec.size, breaches, pairs, barricadeWalls)
-      : Infinity;
-
-    if (!everyBreachLive || !exitsPreserved || nextIsoCount > baselineIsoCount) {
-      barricadeWalls.delete(k);
-      continue;
+      baselineIsoCount = nextIsoCount;
+      cells[cell.r][cell.c] = CELL.BLOCKED;
+      usedSpecial.add(k);
+      barricadesPlaced += 1;
     }
-
-    baselineIsoCount = nextIsoCount;
-    cells[cell.r][cell.c] = CELL.BLOCKED;
-    usedSpecial.add(k);
-    barricadesPlaced += 1;
   }
 
   const baseTools = toolDetails.tools;
@@ -3143,6 +3255,8 @@ export function buildUnderMapPuzzle({
     storyPrepLabel,
     deductionBonusTool: normalizedDeductionTool,
     deductionBonusLabel,
+    fullDossierBonusTool,
+    fullDossierBonusLabel,
     dailyModifier,
     dailyModifierLabel,
     dailyBonusAppliedLabel: mode === 'story' ? (toolDetails.dailyBonusLabel || null) : null,
@@ -4577,6 +4691,10 @@ export function serializePuzzleState(puzzle) {
     deductionBonusLabel: normDeduction
       ? (puzzle.deductionBonusLabel || `DEDUCTION · +1 ${TOOL_META[normDeduction].label}`)
       : null,
+    fullDossierBonusTool: normalizeToolId(puzzle.fullDossierBonusTool),
+    fullDossierBonusLabel: typeof puzzle.fullDossierBonusLabel === 'string' && puzzle.fullDossierBonusLabel.trim()
+      ? puzzle.fullDossierBonusLabel.trim()
+      : null,
     dailyModifier: normDailyMod,
     dailyModifierLabel: dailyModObj ? (puzzle.dailyModifierLabel || dailyModObj.label) : null,
     dailyBonusAppliedLabel: typeof puzzle.dailyBonusAppliedLabel === 'string' && puzzle.dailyBonusAppliedLabel.trim()
@@ -4774,6 +4892,10 @@ export function restorePuzzleState(saved) {
         ? raw.deductionBonusLabel.trim()
         : `DEDUCTION · +1 ${TOOL_META[restoredDeductionTool].label}`)
       : null,
+    fullDossierBonusTool: normalizeToolId(raw.fullDossierBonusTool),
+    fullDossierBonusLabel: typeof raw.fullDossierBonusLabel === 'string' && raw.fullDossierBonusLabel.trim()
+      ? raw.fullDossierBonusLabel.trim()
+      : null,
     dailyModifier: restoredDailyMod,
     dailyModifierLabel: dailyModObj
       ? (typeof raw.dailyModifierLabel === 'string' && raw.dailyModifierLabel.trim()
@@ -4815,4 +4937,62 @@ export function restorePuzzleState(saved) {
   const forceFinish = raw.status === 'complete' || raw.status === 'scarred';
   return finalizeStatus(baseRestored, { forceFinish });
 }
+
+/**
+ * Return `{ pairId, path: [{ r, c }, ...] }` ONLY when:
+ *  - `puzzle.status === 'playing'` (and not awaiting Last-Chance rescue)
+ *  - ALL Crimson Breaches are 100% sealed (`telegraph.contained === true`, NOT merely frozen/stunned)
+ *  - Exactly `1` unresolved pair remains
+ *  - A valid non-crossing orthogonal path exists between that pair's two landmarks
+ * Otherwise returns `null`. Powers optional `Fast-Seal Final Pair` post-containment cleanup!
+ */
+export function findContainedCleanupPath(puzzle) {
+  if (!puzzle || puzzle.status !== 'playing' || !Array.isArray(puzzle.pairs)) return null;
+  if (puzzle.awaitingRescueDecision) return null;
+
+  const telegraph = puzzle.telegraph || computeRivalTelegraph(puzzle);
+  if (!telegraph || !telegraph.contained) return null;
+
+  const unresolved = puzzle.pairs.filter(
+    (p) => !puzzle.lockedPaths?.[p.pairId] && !puzzle.claimedByRival?.[p.pairId],
+  );
+  if (unresolved.length !== 1) return null;
+
+  const pair = unresolved[0];
+  const { size, cells, lockedPaths = {} } = puzzle;
+
+  const blocked = new Set();
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const t = cells[r][c];
+      if (t === CELL.BLOCKED || t === CELL.BREACH || t === CELL.CRIMSON) {
+        blocked.add(cellKey(r, c));
+      }
+    }
+  }
+  Object.values(lockedPaths).forEach((path) => {
+    if (Array.isArray(path)) {
+      path.forEach((pt) => blocked.add(cellKey(pt.r, pt.c)));
+    }
+  });
+  puzzle.pairs.forEach((p) => {
+    if (p.pairId === pair.pairId) return;
+    blocked.add(cellKey(p.a.r, p.a.c));
+    blocked.add(cellKey(p.b.r, p.b.c));
+  });
+
+  const startKey = cellKey(pair.a.r, pair.a.c);
+  const endKey = cellKey(pair.b.r, pair.b.c);
+  blocked.delete(startKey);
+  blocked.delete(endKey);
+
+  const steps = bfsShortestPath(size, [pair.a], new Set([endKey]), blocked);
+  if (!steps || steps.length === 0) return null;
+
+  return {
+    pairId: pair.pairId,
+    path: [{ r: pair.a.r, c: pair.a.c }, ...steps.map((s) => ({ r: s.to.r, c: s.to.c }))],
+  };
+}
+
 

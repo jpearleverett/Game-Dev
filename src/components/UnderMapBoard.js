@@ -63,6 +63,7 @@ export default function UnderMapBoard({
   lockedPulsePairId = null,
   containedPulse = false,
   toolImpact = null,
+  crimsonSurge = null,
   onStartDrag,
   onDragEnter,
   onEndDrag,
@@ -98,6 +99,10 @@ export default function UnderMapBoard({
   const pulse = useRef(new Animated.Value(0)).current;
   const lockBurst = useRef(new Animated.Value(0)).current;
   const impactAnim = useRef(new Animated.Value(0)).current;
+  const surgeAnim = useRef(new Animated.Value(0)).current;
+  const draftTipPop = useRef(new Animated.Value(1)).current;
+  const draftLen = draft?.path?.length || 0;
+
   useEffect(() => {
     if (reducedMotion) {
       pulse.setValue(0.5);
@@ -132,7 +137,7 @@ export default function UnderMapBoard({
     return () => anim.stop();
   }, [containedPulse, lockBurst, lockedPulsePairId, reducedMotion]);
 
-  // Tactile 700ms (220ms reducedMotion) multi-ring radial burst whenever BRIDGE, CLEAR, FREEZE, or PURGE fires
+  // Tactile 550ms (200ms reducedMotion) multi-ring radial burst whenever BRIDGE, CLEAR, FREEZE, or PURGE fires
   useEffect(() => {
     if (!toolImpact) {
       impactAnim.setValue(0);
@@ -145,13 +150,49 @@ export default function UnderMapBoard({
     impactAnim.setValue(0);
     const anim = Animated.timing(impactAnim, {
       toValue: 1,
-      duration: 700,
+      duration: 550,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
   }, [impactAnim, reducedMotion, toolImpact]);
+
+  // Dramatic 650ms (200ms reducedMotion) Crimson Drift 1->2 Surge pulse on newly claimed tiles
+  useEffect(() => {
+    if (!crimsonSurge) {
+      surgeAnim.setValue(0);
+      return undefined;
+    }
+    if (reducedMotion) {
+      surgeAnim.setValue(0.5);
+      return undefined;
+    }
+    surgeAnim.setValue(0);
+    const anim = Animated.timing(surgeAnim, {
+      toValue: 1,
+      duration: 650,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [crimsonSurge, reducedMotion, surgeAnim]);
+
+  // Brief crisp 160ms tile scale-pop when extending an active trace tip
+  useEffect(() => {
+    if (draftLen < 1 || reducedMotion) {
+      draftTipPop.setValue(1);
+      return undefined;
+    }
+    draftTipPop.setValue(0.84);
+    const anim = Animated.sequence([
+      Animated.timing(draftTipPop, { toValue: 1.15, duration: 75, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(draftTipPop, { toValue: 1, duration: 85, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [draftLen, draftTipPop, reducedMotion]);
 
   const measureBoard = useCallback(() => {
     const node = gridRef.current;
@@ -391,6 +432,8 @@ export default function UnderMapBoard({
   const impactRingOpacity = impactAnim.interpolate({ inputRange: [0, 0.2, 0.72, 1], outputRange: [0.96, 0.9, 0.45, 0] });
   const impactSecondaryScale = impactAnim.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0.3, 1.15, 1.48] });
   const impactSecondaryOpacity = impactAnim.interpolate({ inputRange: [0, 0.15, 0.65, 1], outputRange: [0.95, 0.85, 0.4, 0] });
+  const surgeRingScale = surgeAnim.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1.72] });
+  const surgeRingOpacity = surgeAnim.interpolate({ inputRange: [0, 0.2, 0.75, 1], outputRange: [0.95, 0.88, 0.42, 0] });
   const [boardLayoutReady, setBoardLayoutReady] = useState(false);
 
   const handleLayout = useCallback(() => {
@@ -398,7 +441,7 @@ export default function UnderMapBoard({
     setTimeout(measureBoard, 40);
   }, [measureBoard]);
 
-  const medallionSize = Math.max(28, Math.round(cellSize * 0.68));
+  const medallionSize = Math.max(26, Math.round(cellSize * 0.68) - (size >= 7 ? 2 : 0));
   const iconSize = Math.max(14, Math.round(medallionSize * 0.48));
   const strokeOuter = Math.max(10, cellSize * 0.36);
   const strokeMain = Math.max(4.5, cellSize * 0.155);
@@ -824,26 +867,35 @@ export default function UnderMapBoard({
               });
             })}
 
-            {/* Layer 3 Bridge overpass corner tags (top-right) */}
+            {/* Layer 3 Bridge overpass corner tags (top-left on Bridge+Relay tiles so icons never stack; top-right otherwise) */}
             {Object.keys(bridges).map((bk) => {
               const [br, bc] = bk.split(',').map(Number);
-              const x = bc * cellSize + cellSize - 20;
-              const y = br * cellSize + 3;
+              const alsoRelay = cells?.[br]?.[bc] === CELL.RELAY;
+              const tagW = alsoRelay ? 14 : 17;
+              const x = alsoRelay ? bc * cellSize + 2 : bc * cellSize + cellSize - tagW - 2;
+              const y = br * cellSize + 2;
               return (
                 <View
                   key={`br-tag-${bk}`}
-                  style={[styles.bridgeCornerTag, { left: x, top: y }]}
+                  testID={`bridge-badge-${br}-${bc}`}
+                  style={[
+                    styles.bridgeCornerTag,
+                    alsoRelay && styles.compactCornerTag,
+                    { left: x, top: y },
+                  ]}
                 >
-                  <MaterialCommunityIcons name="bridge" size={11} color="#120E18" />
+                  <MaterialCommunityIcons name="bridge" size={alsoRelay ? 9 : 11} color="#120E18" />
                 </View>
               );
             })}
 
-            {/* Layer 3 Signal Relay corner badges (bottom-left so locked lines never hide the bolt) */}
+            {/* Layer 3 Signal Relay corner badges (bottom-right on Bridge+Relay tiles; bottom-left otherwise) */}
             {relayCells.map((rc) => {
               const relayClaimed = Boolean(claimedRelays[rc.key]);
-              const x = rc.c * cellSize + 3;
-              const y = rc.r * cellSize + cellSize - 20;
+              const alsoBridged = Boolean(bridges[rc.key]);
+              const tagW = alsoBridged ? 14 : 17;
+              const x = alsoBridged ? rc.c * cellSize + cellSize - tagW - 2 : rc.c * cellSize + 2;
+              const y = rc.r * cellSize + cellSize - tagW - 2;
               return (
                 <View
                   key={`rl-tag-${rc.key}`}
@@ -851,10 +903,11 @@ export default function UnderMapBoard({
                   style={[
                     styles.relayCornerTag,
                     relayClaimed && styles.relayCornerTagClaimed,
+                    alsoBridged && styles.compactCornerTag,
                     { left: x, top: y },
                   ]}
                 >
-                  <MaterialCommunityIcons name="lightning-bolt" size={11} color="#0A0B14" />
+                  <MaterialCommunityIcons name="lightning-bolt" size={alsoBridged ? 9 : 11} color="#0A0B14" />
                 </View>
               );
             })}
@@ -874,10 +927,10 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Layer 3 Numbered 1 / 2 Crimson Telegraph Step Badges across ALL active breaches */}
+            {/* Layer 3 Numbered 1 / 2 Crimson Telegraph Step Badges (14x14 pill pinned top:1, left:1 with dark halo) */}
             {uniqueTelegraphSteps.map((st) => {
-              const x = st.to.c * cellSize + 3;
-              const y = st.to.r * cellSize + 3;
+              const x = st.to.c * cellSize + 1;
+              const y = st.to.r * cellSize + 1;
               return (
                 <View
                   key={`tg-num-${st.key}-${st.order}`}
@@ -894,10 +947,10 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Layer 3 Translucent Projected Thaw Arrows while Frozen / Stunned (opacity 0.38) */}
+            {/* Layer 3 Translucent Projected Thaw Arrows while Frozen / Stunned (pinned cleanly top:1, left:1) */}
             {projectedThawSteps.map((st) => {
-              const x = st.c * cellSize + 4;
-              const y = st.r * cellSize + 4;
+              const x = st.c * cellSize + 1;
+              const y = st.r * cellSize + 1;
               return (
                 <View
                   key={`thaw-${st.key}-${st.order}`}
@@ -907,8 +960,8 @@ export default function UnderMapBoard({
                     {
                       left: x,
                       top: y,
-                      width: cellSize - 8,
-                      height: cellSize - 8,
+                      width: cellSize - 2,
+                      height: cellSize - 2,
                     },
                   ]}
                 >
@@ -919,17 +972,79 @@ export default function UnderMapBoard({
               );
             })}
 
-            {/* Tactile 700ms distinct multi-ring radial burst per tool (CLEAR/PURGE/FREEZE/BRIDGE) */}
+            {/* Crisp Active Trace Tip Scale-Pop Ring */}
+            {draft && Array.isArray(draft.path) && draft.path.length >= 1 ? (() => {
+              const tip = draft.path[draft.path.length - 1];
+              const tipPair = pairById[draft.pairId];
+              if (!tip || !tipPair) return null;
+              const popSize = Math.max(18, Math.round(cellSize * 0.42));
+              const cx = (tip.c + 0.5) * cellSize;
+              const cy = (tip.r + 0.5) * cellSize;
+              return (
+                <Animated.View
+                  testID="draft-tip-pop"
+                  style={[
+                    styles.draftTipPopRing,
+                    {
+                      width: popSize,
+                      height: popSize,
+                      borderRadius: popSize / 2,
+                      left: cx - popSize / 2,
+                      top: cy - popSize / 2,
+                      borderColor: tipPair.color,
+                      transform: [{ scale: draftTipPop }],
+                    },
+                  ]}
+                />
+              );
+            })() : null}
+
+            {/* Dramatic 650ms Crimson Drift 1->2 Surge FX on newly claimed tiles */}
+            {crimsonSurge && Array.isArray(crimsonSurge.cells) ? crimsonSurge.cells.map((pt, idx) => {
+              const ringSize = Math.round(cellSize * 0.92);
+              const cx = (pt.c + 0.5) * cellSize;
+              const cy = (pt.r + 0.5) * cellSize;
+              return (
+                <Animated.View
+                  key={`surge-${crimsonSurge.key || 0}-${pt.r}-${pt.c}-${idx}`}
+                  testID={idx === 0 ? 'crimson-surge-fx' : `crimson-surge-fx-${idx}`}
+                  style={[
+                    styles.toolImpactRing,
+                    {
+                      width: ringSize,
+                      height: ringSize,
+                      borderRadius: ringSize / 2,
+                      left: cx - ringSize / 2,
+                      top: cy - ringSize / 2,
+                      borderColor: '#FF4D6D',
+                      backgroundColor: 'rgba(255, 77, 109, 0.34)',
+                      opacity: surgeRingOpacity,
+                      transform: [{ scale: surgeRingScale }],
+                    },
+                  ]}
+                />
+              );
+            }) : null}
+
+            {/* Tactile 550ms unmistakable per-tool multi-ring impact bursts (CLEAR cyan-gold, BRIDGE gold arch, FREEZE frost wave, PURGE emerald-gold halo) */}
             {toolImpact && Array.isArray(toolImpact.cells) ? toolImpact.cells.map((pt, idx) => {
-              const ringSize = Math.round(cellSize * 0.88);
-              const innerSize = Math.round(cellSize * 0.58);
+              const ringSize = Math.round(cellSize * 0.9);
+              const innerSize = Math.round(cellSize * 0.6);
               const cx = (pt.c + 0.5) * cellSize;
               const cy = (pt.r + 0.5) * cellSize;
               const tid = toolImpact.toolId || 'clear';
-              const impactColor = toolImpact.color || COLORS.amberLight;
               const isClear = tid === 'clear';
               const isFreeze = tid === 'freeze';
               const isBridge = tid === 'bridge';
+              const isPurge = tid === 'purge';
+              const outerColor = isPurge
+                ? '#34D399'
+                : isBridge
+                  ? '#F1C572'
+                  : isClear
+                    ? '#67E8F9'
+                    : toolImpact.color || COLORS.underCyan;
+              const innerBorderColor = (isPurge || isClear || isBridge) ? '#F1C572' : '#FFFBF5';
               const iconName = isFreeze
                 ? 'snowflake'
                 : isBridge
@@ -950,8 +1065,8 @@ export default function UnderMapBoard({
                         borderStyle: isBridge ? 'dashed' : 'solid',
                         left: cx - ringSize / 2,
                         top: cy - ringSize / 2,
-                        borderColor: impactColor,
-                        backgroundColor: `${impactColor}2A`,
+                        borderColor: outerColor,
+                        backgroundColor: `${outerColor}30`,
                         opacity: impactRingOpacity,
                         transform: [{ scale: impactRingScale }],
                       },
@@ -967,8 +1082,8 @@ export default function UnderMapBoard({
                         borderRadius: isClear ? 6 : innerSize / 2,
                         left: cx - innerSize / 2,
                         top: cy - innerSize / 2,
-                        borderColor: '#FFFBF5',
-                        backgroundColor: `${impactColor}3D`,
+                        borderColor: innerBorderColor,
+                        backgroundColor: `${outerColor}44`,
                         alignItems: 'center',
                         justifyContent: 'center',
                         opacity: impactSecondaryOpacity,
@@ -1334,30 +1449,39 @@ const styles = StyleSheet.create({
     lineHeight: 11,
     color: '#FFFBF5',
   },
+  compactCornerTag: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+  },
+  draftTipPopRing: {
+    position: 'absolute',
+    borderWidth: 2,
+    backgroundColor: 'rgba(255, 251, 245, 0.14)',
+  },
   telegraphStepTag: {
     position: 'absolute',
-    minWidth: 16,
-    height: 16,
-    borderRadius: 5,
-    paddingHorizontal: 3,
+    width: 14,
+    height: 14,
+    borderRadius: 4,
     backgroundColor: '#C81E45',
-    borderWidth: 1,
-    borderColor: '#0A0B14',
+    borderWidth: 1.5,
+    borderColor: '#0E111B',
     alignItems: 'center',
     justifyContent: 'center',
   },
   telegraphStepTagPivoted: {
     backgroundColor: '#B45309',
-    borderColor: '#FDE68A',
+    borderColor: '#0E111B',
   },
   telegraphStepTagDanger: {
     backgroundColor: '#FF3358',
-    borderColor: '#FFE4E8',
+    borderColor: '#0E111B',
   },
   telegraphStepText: {
     fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    lineHeight: 11,
+    fontSize: 8.5,
+    lineHeight: 10,
     color: '#FFFBF5',
   },
   masteryGlowOverlay: {

@@ -194,6 +194,9 @@ describe('canon and continuity guardrails stay explicit in the system prompt', (
     expect(sys).toMatch(/NEVER leave Scene 2 with zero interactive clues/i);
     expect(sys).toMatch(/Same-day elapsed-time phrasing/i);
     expect(sys).toMatch(/Non-spoiler opening beat & Scene 2 prop focus/i);
+    expect(sys).toMatch(/Draw ONLY physical props inside the current room/i);
+    expect(sys).toMatch(/never attach an unrelated date-stamp truth/i);
+    expect(sys).toMatch(/never repeat a "deduction\.options\[\]\.reaction"/i);
     expect(sys).toMatch(/deduction \(optional\)/i);
     expect(sys).toMatch(/pick the matching indoor locationKey/i);
   });

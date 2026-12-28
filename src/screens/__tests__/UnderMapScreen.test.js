@@ -267,6 +267,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     delete globalThis.__DEAD_LETTERS_DAILY_DATES__;
     delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
     delete globalThis.__DEAD_LETTERS_STORY_TRUTHS__;
+    delete globalThis.__DEAD_LETTERS_CASE_MASTERY__;
     await AsyncStorage.clear();
   });
 
@@ -275,15 +276,17 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     delete globalThis.__DEAD_LETTERS_DAILY_DATES__;
     delete globalThis.__DEAD_LETTERS_DAILY_CONSUMED__;
     delete globalThis.__DEAD_LETTERS_STORY_TRUTHS__;
+    delete globalThis.__DEAD_LETTERS_CASE_MASTERY__;
     act(() => {
       jest.runOnlyPendingTimers();
     });
     jest.useRealTimers();
   });
 
-  test('renders 001A 5x5 grid with relay, numeric 01..05 col headers, numbered telegraph arrows, 2/LOCK badge, and 4 Clue Tools', () => {
+  test('renders 001A 5x5 grid with entrance wrapper, relay, numeric 01..05 col headers, numbered telegraph arrows, 2/LOCK badge, and 4 Clue Tools', () => {
     const { tree, game } = mountUnderMap();
     expect(game.touchUnderMap).toHaveBeenCalledTimes(1);
+    expect(tree.root.findByProps({ testID: 'undermap-entrance-wrap' })).toBeTruthy();
 
     const texts = getAllText(tree);
     expect(texts).toContain('The Under-Map');
@@ -478,7 +481,9 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
 
     expect(tree.root.findByProps({ testID: 'undermap-primer-overlay' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'primer-gold-criteria' })).toBeTruthy();
     const texts = getAllText(tree);
+    expect(texts).toContain('★ GOLD MASTERY: ≤ 1 tool · 0 Claims · 0 Undos');
     expect(texts).toContain('Trace Lines');
     expect(texts).toContain('Crimson Drift');
     expect(
@@ -733,7 +738,7 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
     });
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('undermap_active_story_001A');
     expect(game.recordUnderMapDescent).toHaveBeenCalledWith(
-      expect.objectContaining({ caseNumber: '001A', hadMisstep: false, used: true }),
+      expect.objectContaining({ caseNumber: '001A', goldMastery: false, hadMisstep: true, used: true }),
     );
     expect(navigation.replace).toHaveBeenCalledWith('CaseFile', { caseNumber: '001B' });
   });
@@ -1298,22 +1303,74 @@ describe('UnderMapScreen — Marden Ley-Line Cartography', () => {
       await Promise.resolve();
     });
 
-    // Lock Pair 0 -> breach claims targetPair -> Field Note waits 1000ms so player sees Crimson claim first!
+    // Lock Pair 0 -> breach claims targetPair -> fires Crimson Surge FX & waits 1050ms before Field Note opens!
     tapPath(tree, lockPair.solutionRoute);
+    expect(tree.root.findByProps({ testID: 'crimson-surge-fx' })).toBeTruthy();
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(650);
+      jest.advanceTimersByTime(1000);
     });
     expect(game.markLessonSeen).not.toHaveBeenCalledWith('incursion');
 
     act(() => {
-      jest.advanceTimersByTime(350);
+      jest.advanceTimersByTime(50);
     });
     expect(game.markLessonSeen).toHaveBeenCalledWith('incursion');
     const noteTexts = getAllText(tree);
     expect(noteTexts).toContain('Their Ink on Your Map');
-    expect(noteTexts.some((t) => t.includes('Tap PURGE on any red ✕ landmark to rescue it back'))).toBe(true);
+    expect(
+      noteTexts.some((t) => t.includes('Tap PURGE on any red ✕ landmark to rescue the pair & its truth (saves the run; tap RETRY for ★ Gold Mastery).')),
+    ).toBe(true);
+  });
+
+  test('CLEAR shatters barricade with callout and Fast-Seal Final Pair seals remaining pair cleanly for ★ GOLD MASTERY once rival is contained', () => {
+    const { tree } = mountUnderMap();
+    // Signature 001A 5x5: Lock Pair A -> CLEAR barricade (3,2) -> Lock Pair C containment wall -> Fast-Seal Final Pair!
+    tapPath(tree, [
+      { r: 1, c: 0 },
+      { r: 1, c: 1 },
+      { r: 1, c: 2 },
+      { r: 1, c: 3 },
+    ]);
+    act(() => {
+      tree.root.findByProps({ testID: 'tool-btn-clear' }).props.onPress();
+    });
+    act(() => {
+      findCell(tree, 3, 2).props.onPress();
+    });
+    expect(getAllText(tree)).toContain('✦ BARRICADE SHATTERED');
+
+    // Lock Pair C across cleared (3,2) to cage breach (2,2) 100% cleanly!
+    tapPath(tree, [
+      { r: 3, c: 0 },
+      { r: 4, c: 0 },
+      { r: 4, c: 1 },
+      { r: 4, c: 2 },
+      { r: 3, c: 2 },
+      { r: 3, c: 3 },
+      { r: 2, c: 3 },
+      { r: 2, c: 4 },
+      { r: 3, c: 4 },
+      { r: 4, c: 4 },
+      { r: 4, c: 3 },
+    ]);
+
+    // Rival is now 100% contained with 1 pair (Pair B) remaining -> optional Fast-Seal Final Pair chip appears!
+    const fastSealBtn = tree.root.findByProps({ testID: 'fast-seal-final-btn' });
+    expect(fastSealBtn).toBeTruthy();
+    expect(getAllText(tree)).toContain('Fast-Seal Final Pair');
+
+    act(() => {
+      fastSealBtn.props.onPress();
+    });
+    act(() => {
+      jest.advanceTimersByTime(260);
+    });
+    const summaryTexts = getAllText(tree);
+    expect(summaryTexts).toContain('★ GOLD MASTERY');
+    expect(summaryTexts).toContain('1/1 PAR TOOLS · 0 UNDOS');
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('dead_letters_case_mastery_v1', expect.any(String));
   });
 
   test('persists active mid-board state AND UNDO history across reloads', async () => {

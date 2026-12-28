@@ -475,5 +475,50 @@ describe('branching narrative prose cleaning', () => {
     expect(validationMethods._naturalCluePhrase('Cold Mortar Near Fulton Exchange', { kind: 'place' })).toBe('cold mortar near Fulton Exchange');
     expect(validationMethods._naturalCluePhrase('Sheet Nineteen', { kind: 'symbol' })).toBe('Sheet Nineteen');
     expect(validationMethods._naturalCluePhrase('Margot Perrin', { kind: 'person' })).toBe('Margot Perrin');
+
+    // Leading article grammar: capitalized date-modified common nouns keep "The "
+    const novBond = validationMethods._deriveBondRelation(
+      { label: 'November 28th Future Date', kind: 'phenomenon' },
+      { label: 'Benny', kind: 'person' },
+    );
+    expect(novBond.revelation).toMatch(/\b(?:The|the) November 28th future date\b/);
+
+    // Endpoint grounding & zero verbatim deduction reply duplication
+    const frags = [
+      { label: 'Inkless Paper Embossing', kind: 'symbol', phrase: 'inkless paper embossing' },
+      { label: 'Cold Mortar Seam', kind: 'place', phrase: 'cold mortar seam' },
+      { label: 'Sheet Nineteen', kind: 'symbol', phrase: 'Sheet Nineteen' },
+      { label: 'Fulton Exchange', kind: 'place', phrase: 'Fulton Exchange' },
+    ];
+    const deductionReply = 'Sheet Nineteen was sliced from Fulton Exchange long before midnight.';
+    const groundedRels = validationMethods._ensureConnectableRelations(
+      frags,
+      [
+        {
+          aLabel: 'Inkless Paper Embossing',
+          bLabel: 'Cold Mortar Seam',
+          // Completely unrelated date-stamp truth -> MUST be replaced with grounded truth
+          revelation: 'November 28th future date belongs to a shipping manifest nobody signed.',
+          scope: 'chapter',
+        },
+        {
+          aLabel: 'Sheet Nineteen',
+          bLabel: 'Fulton Exchange',
+          // Duplicates deduction reply verbatim -> MUST be replaced
+          revelation: deductionReply,
+          scope: 'chapter',
+        },
+      ],
+      2,
+      {
+        deduction: { options: [{ id: 'a', label: 'A', correct: true, reaction: deductionReply }] },
+      },
+    );
+    const embossRel = groundedRels.find((r) => r.aLabel === 'Inkless Paper Embossing' || r.bLabel === 'Inkless Paper Embossing');
+    expect(embossRel.revelation).not.toMatch(/shipping manifest/i);
+    expect(embossRel.revelation.toLowerCase()).toMatch(/embossing|mortar/);
+
+    const sheetRel = groundedRels.find((r) => r.aLabel === 'Sheet Nineteen' || r.bLabel === 'Sheet Nineteen');
+    expect(sheetRel.revelation).not.toBe(deductionReply);
   });
 });

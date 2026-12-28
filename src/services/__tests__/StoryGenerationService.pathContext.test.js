@@ -420,6 +420,22 @@ describe('StoryGenerationService path-scoped context', () => {
       'Ray stood outside the padlocked alley door in the rain, checking the brass hinges.\n\nLater inside, Margot Perrin waited by the stairs.',
     );
     expect(nonSpoiler.characters).toEqual(['protagonist']);
+
+    // Off-screen / downstairs sensory props ("jukebox below the floorboards", "downstairs", "from the street below") are stripped
+    const officeBeat = withCoherentLocationDirective(
+      ensureIndoorVisualBeat(
+        {
+          locationKey: 'office',
+          caption: "4:51 PM, RAY'S OFFICE",
+          subject: "Ray examining a black envelope at his desk, muffled jukebox below the floorboards, voices downstairs",
+          action: "tilting the wax seal toward the desk lamp, neon from the street below",
+          lighting: "warm desk lamp",
+        },
+      ),
+    );
+    expect(officeBeat.subject).not.toMatch(/jukebox|floorboards|downstairs/i);
+    expect(officeBeat.action).not.toMatch(/street below/i);
+    expect(officeBeat.lighting).toContain('Draw ONLY physical props inside the current room');
   });
 });
 

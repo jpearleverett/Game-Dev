@@ -440,7 +440,7 @@ export default function SealMicroMap({
             color={solved ? COLORS.amberLight : COLORS.underCyan}
           />
           <Text style={[styles.kicker, solved && styles.kickerSolved]}>
-            {solved ? 'SEAL LOCKED' : 'TRACE THE UNDER\u2011MAP · 3×3'}
+            {solved ? 'SEAL LOCKED' : 'TRACE THE LINE · 3×3'}
           </Text>
         </View>
 
@@ -453,7 +453,7 @@ export default function SealMicroMap({
             hitSlop={8}
             style={({ pressed }) => [styles.skipBtn, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
-            accessibilityLabel="Skip Under-Map trace"
+            accessibilityLabel="Skip seal trace"
           >
             <Text style={styles.skipText}>Skip ›</Text>
           </Pressable>
@@ -462,8 +462,8 @@ export default function SealMicroMap({
 
       <Text style={[styles.instruction, solved && styles.instructionSolved]}>
         {solved
-          ? (blockedCreep ? '✦ CRIMSON DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
-          : 'Crimson Drift claims 2 tiles per lock (1→2). Drag A to A across 1 to wall it off!'}
+          ? (blockedCreep ? '✦ RED DRIFT BLOCKED · SEAL LOCKED' : '✦ SEAL LOCKED · THREAD HELD')
+          : 'Red Drift claims 2 tiles per lock (1→2). Drag or tap A → A across 1 to wall it off!'}
       </Text>
 
       <View

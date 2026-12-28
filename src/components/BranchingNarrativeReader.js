@@ -406,8 +406,11 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
           textDecorationThickness: isUnderMapClue ? '1.5px' : '1px',
           textUnderlineOffset: '3px',
-          paddingInline: '2px',
-          borderRadius: '3px',
+          paddingTop: '6px',
+          paddingBottom: '6px',
+          paddingLeft: '5px',
+          paddingRight: '5px',
+          borderRadius: '4px',
           boxDecorationBreak: 'clone',
           WebkitBoxDecorationBreak: 'clone',
           textShadow: isUnderMapClue && !isRevealed ? `0 0 5px ${ink}44` : 'none',
@@ -885,78 +888,28 @@ export const ObservationToast = React.memo(function ObservationToast({
     : isUnderMapClue
       ? displayMeta.color
       : '#CBD5E1';
+  const dossierMeta = isUnderMapClue && !isTheoryClue && detail.fullDossierBonusTool
+    ? (TOOL_ID_BADGE[String(detail.fullDossierBonusTool).toLowerCase()] || null)
+    : null;
   const toolPillLabel = !isUnderMapClue
     ? 'DETECTIVE NOTE · OPTIONAL'
     : isTheoryClue
       ? 'THEORY EVIDENCE PINNED'
-      : overflowMeta
-        ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
-        : detail.isFirstBonusRelayClue
-          ? 'CLUE 5+ · BONUS RELAY (1/1 MAX)'
-          : detail.bonusRelayFromClues
-            ? 'CLUE PINNED · BONUS RELAY (1/1 MAX)'
-            : (detail.allClueToolsFull || detail.toolMaxed)
-              ? 'CLUE PINNED · ALL 4 TOOLS READY'
-              : baseToolMeta.badgeText;
+      : dossierMeta
+        ? `✦ FULL DOSSIER · +1 ${dossierMeta.tool}`
+        : overflowMeta
+          ? `${baseToolMeta.tool} FULL · +1 ${overflowMeta.tool}`
+          : detail.isFirstBonusRelayClue
+            ? 'CLUE 5+ · BONUS RELAY (1/1 MAX)'
+            : detail.bonusRelayFromClues
+              ? 'CLUE PINNED · BONUS RELAY (1/1 MAX)'
+              : (detail.allClueToolsFull || detail.toolMaxed)
+                ? 'CLUE PINNED · ALL 4 TOOLS READY'
+                : baseToolMeta.badgeText;
   const displayTitle = detail.evidenceCard ? formatClueTitle(detail.evidenceCard) : '';
 
-  // Lightweight compact whisper card for optional detective notes so reading cadence stays effortless
-  if (!isUnderMapClue) {
-    return (
-      <Animated.View
-        pointerEvents="box-none"
-        style={[
-          styles.obsDock,
-          fixedOnWeb && Platform.OS === 'web' && styles.obsDockFixed,
-          {
-            bottom: 0,
-            opacity: animOpacity,
-            transform: [{ translateY: animTranslateY }],
-          },
-        ]}
-      >
-        <View
-          testID="clue-observation-toast"
-          accessibilityRole="alert"
-          style={[
-            styles.obsCard,
-            styles.obsCardNote,
-            styles.obsWhisperCard,
-            { paddingBottom: Math.max(bottomOffset, 12) },
-          ]}
-        >
-          <View style={styles.obsWhisperTopRow}>
-            <View style={styles.obsWhisperMeta}>
-              <MaterialCommunityIcons name="note-text-outline" size={13} color="#CBD5E1" />
-              <Text style={styles.obsWhisperKicker} numberOfLines={1}>
-                {toolPillLabel}
-              </Text>
-              {displayTitle ? (
-                <Text style={styles.obsWhisperTitle} numberOfLines={1}>
-                  · {displayTitle}
-                </Text>
-              ) : null}
-            </View>
-            <Pressable
-              onPress={onDismiss}
-              hitSlop={10}
-              style={({ pressed }) => [styles.obsWhisperCloseBtn, pressed && { opacity: 0.72 }]}
-              accessibilityRole="button"
-              accessibilityLabel="Close clue note"
-            >
-              <MaterialCommunityIcons name="close" size={16} color={COLORS.offWhite} />
-            </Pressable>
-          </View>
-          {detail.note ? (
-            <Text style={styles.obsWhisperNote} numberOfLines={2}>
-              {detail.note}
-            </Text>
-          ) : null}
-        </View>
-      </Animated.View>
-    );
-  }
-
+  // Slim non-blocking whisper card for BOTH clues and optional detective notes
+  // (compact padding, 44x44 close icon, 2-line lore, auto-dismissing on scroll or next tap)
   return (
     <Animated.View
       pointerEvents="box-none"
@@ -975,20 +928,28 @@ export const ObservationToast = React.memo(function ObservationToast({
         accessibilityRole="alert"
         style={[
           styles.obsCard,
-          { paddingBottom: Math.max(bottomOffset, 18), borderColor: `${accent}55` },
+          styles.obsWhisperCard,
+          { paddingBottom: Math.max(bottomOffset, 10) },
+          isUnderMapClue
+            ? { borderColor: `${accent}55` }
+            : styles.obsCardNote,
         ]}
       >
-        <View style={[styles.obsTopRule, { backgroundColor: accent }]} />
+        {isUnderMapClue ? (
+          <View style={[styles.obsTopRule, { backgroundColor: accent }]} />
+        ) : null}
 
-        <View style={styles.obsTopRow}>
+        <View style={styles.obsWhisperTopRow}>
           <View
             style={[
               styles.obsToolPill,
-              { backgroundColor: `${accent}1C`, borderColor: `${accent}55` },
+              isUnderMapClue
+                ? { backgroundColor: `${accent}1C`, borderColor: `${accent}55` }
+                : styles.obsNotePill,
             ]}
           >
             <MaterialCommunityIcons
-              name={displayMeta.icon}
+              name={isUnderMapClue ? (dossierMeta || displayMeta).icon : 'note-text-outline'}
               size={13}
               color={accent}
             />
@@ -999,26 +960,30 @@ export const ObservationToast = React.memo(function ObservationToast({
 
           <Pressable
             onPress={onDismiss}
-            hitSlop={8}
-            style={({ pressed }) => [styles.obsCloseBtn, pressed && { opacity: 0.75 }]}
+            style={({ pressed }) => [styles.obsWhisperCloseBtn, pressed && { opacity: 0.72 }]}
             accessibilityRole="button"
             accessibilityLabel="Close clue note"
           >
-            <Text style={styles.obsCloseText}>Got it</Text>
-            <MaterialCommunityIcons name="close" size={14} color={COLORS.offWhite} />
+            <MaterialCommunityIcons name="close" size={18} color={COLORS.offWhite} />
           </Pressable>
         </View>
 
-        <View style={styles.obsHeadingRow}>
-          {displayTitle ? (
+        {displayTitle ? (
+          <View style={styles.obsHeadingRow}>
             <Text style={styles.obsTitle} numberOfLines={1}>{displayTitle}</Text>
-          ) : null}
-          <Text style={[styles.obsPhrase, { color: accent }]} numberOfLines={1}>
-            “{detail.phrase}”
-          </Text>
-        </View>
+            {isUnderMapClue && detail.phrase ? (
+              <Text style={[styles.obsPhrase, { color: accent }]} numberOfLines={1}>
+                “{detail.phrase}”
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
 
-        {detail.note ? <Text style={styles.obsNote}>{detail.note}</Text> : null}
+        {detail.note ? (
+          <Text style={styles.obsWhisperNote} numberOfLines={2}>
+            {detail.note}
+          </Text>
+        ) : null}
       </View>
     </Animated.View>
   );
@@ -1595,6 +1560,7 @@ export default function BranchingNarrativeReader({
     let allClueToolsFull = false;
     let bonusRelayFromClues = false;
     let isFirstBonusRelayClue = false;
+    let fullDossierBonusTool = null;
     let capForTool = toolClueCap;
 
     if (detail.isFragment) {
@@ -1605,6 +1571,7 @@ export default function BranchingNarrativeReader({
         allClueToolsFull = Boolean(fb.allClueToolsFull);
         bonusRelayFromClues = Boolean(fb.bonusRelayFromClues);
         isFirstBonusRelayClue = Boolean(fb.isFirstBonusRelayClue);
+        fullDossierBonusTool = fb.fullDossierBonusTool || null;
         if (Number.isFinite(Number(fb.capForTool)) && Number(fb.capForTool) > 0) {
           capForTool = Number(fb.capForTool);
         }
@@ -1625,6 +1592,7 @@ export default function BranchingNarrativeReader({
       allClueToolsFull,
       bonusRelayFromClues,
       isFirstBonusRelayClue,
+      fullDossierBonusTool,
       capForTool,
     });
     if (!detail.isRevealed) {
@@ -1811,7 +1779,7 @@ export default function BranchingNarrativeReader({
             {anomalyProgress.found === 0
               ? (isTheoryPart
                 ? '◆ Tap colored phrases to pin theory evidence.'
-                : '◆ Tap colored clues to arm tools for The Under\u2011Map.')
+                : '◆ Tap colored phrases to gather clues & tactical tools')
               : anomalyProgress.found >= anomalyProgress.total
                 ? `✦ All ${anomalyProgress.total} clues pinned in this scene`
                 : `◆ ${anomalyProgress.found} of ${anomalyProgress.total} clues pinned`}
@@ -1827,7 +1795,7 @@ export default function BranchingNarrativeReader({
         dropCap
         colorBlindMode={colorBlindMode}
         highContrast={highContrast}
-        afterParagraphIndex={1}
+        afterParagraphIndex={0}
         afterParagraphElement={
           showScene1MicroMap ? (
             <SealMicroMap
@@ -2351,12 +2319,15 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   obsWhisperCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    flexShrink: 0,
   },
   obsWhisperNote: {
     fontFamily: FONTS.primary,

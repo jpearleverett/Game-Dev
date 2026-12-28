@@ -4,8 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/typography';
 
-const RIBBON_HEIGHT = 40;
-
 function useSafeInsetsOptional() {
   try {
     return useSafeAreaInsets();
@@ -15,17 +13,15 @@ function useSafeInsetsOptional() {
 }
 
 /**
- * Zero-overlap IN-FLOW top achievement banner.
- * Rendered directly above AppNavigator inside App.js's root flex column (NO position: 'absolute').
- * Smoothly animates height 0 -> 40 (plus safe-area top inset when present) with solid #121521 fill
- * and #D4A853 bottom hairline, pointerEvents="none", and crisp 1.8s auto-dismiss so it NEVER covers
- * a single pixel of < DESK, ?, UNDO, RETRY, chapter titles, or prose on any screen.
+ * True floating overlay achievement pill (ZERO flex layout shift!).
+ * Positioned absolutely at top: insets.top + 8, left: 16, right: 16, zIndex: 1000
+ * with pointerEvents="none", smooth native-driver slide+fade, solid #121521 fill,
+ * #D4A853 brass border, and 1.8s auto-dismiss — never pushes headers or prose down.
  */
 export default function AchievementToast({ toast, onDismiss, reducedMotion = false }) {
   const insets = useSafeInsetsOptional();
   const topInset = Math.max(0, Math.min(insets?.top || 0, 48));
-  const targetHeight = RIBBON_HEIGHT + topInset;
-  const heightAnim = useRef(new Animated.Value(reducedMotion ? targetHeight : 0)).current;
+  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : -14)).current;
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -35,22 +31,22 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
     let exitAnim = null;
 
     if (reducedMotion) {
-      heightAnim.setValue(targetHeight);
+      translateY.setValue(0);
       opacity.setValue(1);
     } else {
-      heightAnim.setValue(0);
+      translateY.setValue(-14);
       opacity.setValue(0);
       enterAnim = Animated.parallel([
-        Animated.timing(heightAnim, {
-          toValue: targetHeight,
-          duration: 190,
+        Animated.timing(translateY, {
+          toValue: 0,
+          duration: 200,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }),
         Animated.timing(opacity, {
           toValue: 1,
-          duration: 160,
-          useNativeDriver: false,
+          duration: 180,
+          useNativeDriver: true,
         }),
       ]);
       enterAnim.start();
@@ -63,16 +59,16 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
         return;
       }
       exitAnim = Animated.parallel([
-        Animated.timing(heightAnim, {
-          toValue: 0,
-          duration: 160,
+        Animated.timing(translateY, {
+          toValue: -12,
+          duration: 170,
           easing: Easing.in(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 140,
-          useNativeDriver: false,
+          duration: 150,
+          useNativeDriver: true,
         }),
       ]);
       exitAnim.start(({ finished }) => {
@@ -87,10 +83,10 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       clearTimeout(timer);
       enterAnim?.stop();
       exitAnim?.stop();
-      heightAnim.stopAnimation();
+      translateY.stopAnimation();
       opacity.stopAnimation();
     };
-  }, [toast, onDismiss, opacity, heightAnim, targetHeight, reducedMotion]);
+  }, [toast, onDismiss, opacity, translateY, reducedMotion]);
 
   if (!toast?.achievement) return null;
   const { achievement, count } = toast;
@@ -104,9 +100,9 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
       style={[
         styles.wrap,
         {
-          height: heightAnim,
-          paddingTop: topInset,
+          top: topInset + 8,
           opacity,
+          transform: [{ translateY }],
         },
       ]}
     >
@@ -126,17 +122,26 @@ export default function AchievementToast({ toast, onDismiss, reducedMotion = fal
 
 const styles = StyleSheet.create({
   wrap: {
-    width: '100%',
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 1000,
+    elevation: 50,
+    borderRadius: 12,
     backgroundColor: '#121521',
-    borderBottomWidth: 1,
-    borderBottomColor: '#D4A853',
+    borderWidth: 1,
+    borderColor: '#D4A853',
+    shadowColor: '#000',
+    shadowOpacity: 0.65,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
     overflow: 'hidden',
-    justifyContent: 'center',
   },
   inner: {
-    height: RIBBON_HEIGHT,
+    minHeight: 36,
     width: '100%',
     paddingHorizontal: 14,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -24,6 +24,34 @@ import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 const FIRST_KEYS = ['1A', '1B', '1C'];
 const SECOND_SUFFIXES = ['2A', '2B', '2C'];
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+const CASE_MASTERY_STORAGE_KEY = 'dead_letters_case_mastery_v1';
+
+function extractCampaignCaseMastery(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !record.byCase || typeof record.byCase !== 'object') return {};
+  const recStart = record.startedAt ?? null;
+  const campStart = campaignStartedAt ?? null;
+  if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
+    return {};
+  }
+  return record.byCase;
+}
+
+function readSyncCaseMastery(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCampaignCaseMastery(globalThis?.__DEAD_LETTERS_CASE_MASTERY__, campaignStartedAt);
+    if (Object.keys(fromGlobal).length > 0) return fromGlobal;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(CASE_MASTERY_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCampaignCaseMastery(JSON.parse(raw), campaignStartedAt);
+        if (Object.keys(fromStorage).length > 0) return fromStorage;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return {};
+}
 
 function extractCampaignStoryTruths(record, campaignStartedAt) {
   if (!record || typeof record !== 'object' || !Array.isArray(record.entries)) return [];
@@ -97,24 +125,37 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
   const underMap = storyCampaign.underMap || null;
   const [hydratedTitles, setHydratedTitles] = useState({});
   const [persistedTruths, setPersistedTruths] = useState(() => readSyncStoryTruths(campaignStartedAt));
+  const [caseMasteryByCase, setCaseMasteryByCase] = useState(() => readSyncCaseMastery(campaignStartedAt));
 
   useEffect(() => {
     let cancelled = false;
-    const syncTruths = async () => {
+    const syncTruthsAndMastery = async () => {
       let entries = readSyncStoryTruths(campaignStartedAt);
-      if (entries.length === 0) {
-        try {
-          const raw = await AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY);
-          if (raw) {
-            entries = extractCampaignStoryTruths(JSON.parse(raw), campaignStartedAt);
-          }
-        } catch (_e) { /* ignore */ }
-      }
-      if (!cancelled && entries.length > 0) {
-        setPersistedTruths((prev) => (prev.length === entries.length ? prev : entries));
+      let mastery = readSyncCaseMastery(campaignStartedAt);
+      try {
+        const [rawTruths, rawMastery] = await Promise.all([
+          entries.length === 0 ? AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY) : Promise.resolve(null),
+          Object.keys(mastery).length === 0 ? AsyncStorage.getItem(CASE_MASTERY_STORAGE_KEY) : Promise.resolve(null),
+        ]);
+        if (rawTruths) {
+          entries = extractCampaignStoryTruths(JSON.parse(rawTruths), campaignStartedAt);
+        }
+        if (rawMastery) {
+          mastery = extractCampaignCaseMastery(JSON.parse(rawMastery), campaignStartedAt);
+        }
+      } catch (_e) { /* ignore */ }
+      if (!cancelled) {
+        if (entries.length > 0) {
+          setPersistedTruths((prev) => (prev.length === entries.length ? prev : entries));
+        }
+        if (Object.keys(mastery).length > 0) {
+          setCaseMasteryByCase((prev) => (
+            Object.keys(prev).length === Object.keys(mastery).length ? prev : mastery
+          ));
+        }
       }
     };
-    syncTruths();
+    syncTruthsAndMastery();
     return () => {
       cancelled = true;
     };
@@ -256,6 +297,12 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
               .filter(Boolean),
           );
 
+          const normCn = String(caseData.caseNumber || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+          const persistedMastery = caseMasteryByCase[normCn] || caseMasteryByCase[caseData.caseNumber] || null;
+          const descentRecord = underMap?.descents?.[caseData.caseNumber] || underMap?.descents?.[normCn] || null;
+          const earnedGold = Boolean(persistedMastery?.gold || descentRecord?.goldMastery === true);
+          const earnedPurist = Boolean(persistedMastery?.purist || descentRecord?.puristBonus === true);
+
           const truthsMapped = truthsByCase[caseData.caseNumber] || 0;
           const branchLabel = completedBranch?.secondChoice
             ? `Branch ${completedBranch.secondChoice} explored`
@@ -272,6 +319,8 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
             unlocked,
             solved,
             failed,
+            earnedGold,
+            earnedPurist,
             coverageLabel,
             takenFirstSet,
             takenSecondSuffixSet,
@@ -287,10 +336,35 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
       activeCaseNumber,
       branchingChoices,
       truthsByCase,
+      caseMasteryByCase,
+      underMap?.descents,
       hydratedTitles,
       storyCacheVersion,
     ],
   );
+
+  // Issue 01 · Parts A, B, C roadmap + explored routes counter
+  const roadmapSummary = useMemo(() => {
+    const activeChapterNum = Math.max(1, Number(storyCampaign?.chapter) || 1);
+    const chPad = String(activeChapterNum).padStart(3, '0');
+    const parts = ['A', 'B', 'C'].map((letter) => {
+      const cn = `${chPad}${letter}`;
+      const isDone = completedCaseNumbers.includes(cn);
+      const isOpen = cn === activeCaseNumber || enrichedCases.some((c) => c.caseNumber === cn && c.unlocked);
+      return { letter, caseNumber: cn, isDone, isOpen };
+    });
+    const exploredRoutes = enrichedCases.reduce(
+      (sum, c) => sum + c.takenFirstSet.size + c.takenSecondSuffixSet.size,
+      0,
+    );
+    const totalRoutes = Math.max(6, enrichedCases.length * 6);
+    return {
+      issueLabel: `ISSUE ${String(activeChapterNum).padStart(2, '0')} · PARTS A, B, C`,
+      parts,
+      exploredRoutes,
+      totalRoutes,
+    };
+  }, [storyCampaign?.chapter, completedCaseNumbers, activeCaseNumber, enrichedCases]);
 
   // Async-hydrate any dynamic chapter titles from AsyncStorage if not yet warm in RAM
   useEffect(() => {
@@ -341,6 +415,37 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
           <Text style={styles.subtitle}>Season 1 · The Under-Map of Marden</Text>
         </View>
 
+        <View style={styles.roadmapCard} testID="archive-issue-roadmap">
+          <View style={styles.roadmapTopRow}>
+            <Text style={styles.roadmapTitle}>{roadmapSummary.issueLabel}</Text>
+            <Text style={styles.roadmapRoutes}>
+              {`${roadmapSummary.exploredRoutes} / ${roadmapSummary.totalRoutes} routes explored`}
+            </Text>
+          </View>
+          <View style={styles.roadmapPartsRow}>
+            {roadmapSummary.parts.map((p) => (
+              <View
+                key={p.caseNumber}
+                style={[
+                  styles.roadmapPartPill,
+                  p.isDone && styles.roadmapPartPillDone,
+                  !p.isDone && p.isOpen && styles.roadmapPartPillOpen,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.roadmapPartText,
+                    p.isDone && styles.roadmapPartTextDone,
+                    !p.isDone && p.isOpen && styles.roadmapPartTextOpen,
+                  ]}
+                >
+                  {p.isDone ? `✓ PART ${p.letter}` : p.isOpen ? `◆ PART ${p.letter}` : `PART ${p.letter}`}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
         <ComicPanelCard
           source={COMIC_LOCATIONS.civic_archive}
           issueTag="RECORDS ANNEX · OPEN DOSSIERS"
@@ -356,16 +461,28 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
             <Reveal key={item.id} index={Math.min(idx, 8)} reducedMotion={reducedMotion} distance={12} style={[styles.caseCard, !item.unlocked && styles.caseCardLocked]}>
               <View style={styles.caseHeader}>
                 <Text style={styles.caseNumber}>#{item.caseNumber}</Text>
-                <View style={[
-                  styles.caseStatus,
-                  item.solved && styles.caseStatusSolved,
-                  item.failed && styles.caseStatusFailed,
-                  !item.unlocked && styles.caseStatusLocked,
-                ]}
-                >
-                  <Text style={styles.caseStatusText}>
-                    {item.solved ? 'Closed' : item.failed ? 'Failed' : item.unlocked ? 'Open' : 'Locked'}
-                  </Text>
+                <View style={styles.statusPillGroup}>
+                  {item.solved && item.earnedGold ? (
+                    <View style={styles.goldBadge} testID={`archive-gold-badge-${item.caseNumber}`}>
+                      <Text style={styles.goldBadgeText}>★ GOLD</Text>
+                    </View>
+                  ) : null}
+                  {item.solved && item.earnedPurist ? (
+                    <View style={styles.puristBadge} testID={`archive-purist-badge-${item.caseNumber}`}>
+                      <Text style={styles.puristBadgeText}>✦ PURIST</Text>
+                    </View>
+                  ) : null}
+                  <View style={[
+                    styles.caseStatus,
+                    item.solved && styles.caseStatusSolved,
+                    item.failed && styles.caseStatusFailed,
+                    !item.unlocked && styles.caseStatusLocked,
+                  ]}
+                  >
+                    <Text style={styles.caseStatusText}>
+                      {item.solved ? 'Closed' : item.failed ? 'Failed' : item.unlocked ? 'Open' : 'Locked'}
+                    </Text>
+                  </View>
                 </View>
               </View>
               <Text style={styles.caseTitle}>{item.title}</Text>
@@ -516,6 +633,70 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     letterSpacing: 2,
   },
+  roadmapCard: {
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 168, 87, 0.28)',
+    backgroundColor: 'rgba(18, 15, 22, 0.65)',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  roadmapTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  roadmapTitle: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 1.5,
+    color: COLORS.amberLight,
+  },
+  roadmapRoutes: {
+    fontFamily: FONTS.mono,
+    fontSize: 10.5,
+    letterSpacing: 0.5,
+    color: COLORS.textSecondary,
+  },
+  roadmapPartsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  roadmapPartPill: {
+    flex: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 230, 205, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    alignItems: 'center',
+  },
+  roadmapPartPillDone: {
+    borderColor: 'rgba(125, 206, 160, 0.45)',
+    backgroundColor: 'rgba(125, 206, 160, 0.12)',
+  },
+  roadmapPartPillOpen: {
+    borderColor: 'rgba(212, 168, 87, 0.5)',
+    backgroundColor: 'rgba(212, 168, 87, 0.14)',
+  },
+  roadmapPartText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: COLORS.textMuted,
+  },
+  roadmapPartTextDone: {
+    fontFamily: FONTS.monoBold,
+    color: '#7DCEA0',
+  },
+  roadmapPartTextOpen: {
+    fontFamily: FONTS.monoBold,
+    color: COLORS.amberLight,
+  },
   caseStack: {
     gap: SPACING.md,
   },
@@ -536,6 +717,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  statusPillGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+  },
+  goldBadge: {
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(241, 197, 114, 0.65)',
+    backgroundColor: 'rgba(212, 168, 87, 0.22)',
+  },
+  goldBadgeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.9,
+    color: COLORS.amberLight,
+  },
+  puristBadge: {
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(130, 212, 232, 0.55)',
+    backgroundColor: 'rgba(130, 212, 232, 0.14)',
+  },
+  puristBadgeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 9.5,
+    letterSpacing: 0.9,
+    color: COLORS.underCyan,
   },
   caseNumber: {
     fontFamily: FONTS.primary,

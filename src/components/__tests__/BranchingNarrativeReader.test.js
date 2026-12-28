@@ -329,12 +329,12 @@ describe('BranchingNarrativeReader', () => {
     expect(tree.root.findByProps({ testID: 'micro-spark-arrow' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-spark-step2' })).toBeTruthy();
 
-    // Teaches 2 tiles per lock (1->2) and non-breaking Under-Map live inside SealMicroMap
+    // Teaches 2 tiles per lock (1->2) and explicit Drag or tap controls with zero premature jargon
     const microTexts = tree.root.findByProps({ testID: 'seal-micro-map' }).findAllByType(Text)
       .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
       .join(' ');
-    expect(microTexts).toContain('TRACE THE UNDER\u2011MAP · 3×3');
-    expect(microTexts).toContain('2 tiles per lock (1→2)');
+    expect(microTexts).toContain('TRACE THE LINE · 3×3');
+    expect(microTexts).toContain('Drag or tap A → A across 1');
 
     // Bypassing tile 1 via (0,1)->(1,1)->(1,2)->(2,2) lets Crimson Drift slip through!
     const tapCell = (r, c) => {
@@ -350,12 +350,12 @@ describe('BranchingNarrativeReader', () => {
     expect(tree.root.findByProps({ testID: 'micro-slip-warning' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'micro-crimson-surged' })).toBeTruthy();
 
-    // Auto-resets cleanly after 900ms so player can route across tile 1 to block Crimson Drift
+    // Auto-resets cleanly after 900ms so player can route across tile 1 to block Red Drift
     act(() => {
       jest.advanceTimersByTime(950);
     });
 
-    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Crimson Drift!
+    // Barricades at (0,2) & (1,0) and Spark at (2,0) block; stepping (0,1)->(1,1)->(2,1)->(2,2) blocks Red Drift!
     tapCell(0, 1);
     tapCell(0, 2);
     tapCell(1, 0);
@@ -368,7 +368,7 @@ describe('BranchingNarrativeReader', () => {
       const c = n.props.children;
       return Array.isArray(c) ? c.join('') : String(c ?? '');
     });
-    expect(allTexts.some((t) => t.includes('CRIMSON DRIFT BLOCKED · SEAL LOCKED'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('RED DRIFT BLOCKED · SEAL LOCKED'))).toBe(true);
     expect(onSealMicroMapComplete).toHaveBeenCalledTimes(1);
 
     // Tap Choice 1A -> Scene 2 unfolds with distinct Choice 2 prep badges

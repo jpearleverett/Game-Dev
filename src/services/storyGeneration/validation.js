@@ -164,6 +164,7 @@ class ValidationMethods {
           title: result.title,
           heldFragments: requestUnderMap?.fragments || [],
           branchingNarrative: result.branchingNarrative,
+          deduction: result.deduction,
         });
       }
 
@@ -619,7 +620,15 @@ class ValidationMethods {
    * `"X is what wakes Y"` so every surfaced truth reads like authentic noir.
    */
   _stripMetaChapterTitleFromRevelation(revelation, chapterTitle = '', fa = null, fb = null) {
-    const raw = String(revelation || '').trim();
+    const normalizeLeadingArticle = (str) => {
+      // Never drop "The " before capitalized date/month/place-modified common nouns ("November 28th future date...")
+      return String(str || '').replace(
+        /^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+(future\s+date|date|postmark|entry|letter|note|stamp|ledger|sheet|mark|seal)\b/i,
+        'The $&',
+      );
+    };
+
+    const raw = normalizeLeadingArticle(String(revelation || '').trim());
     if (!raw) return raw;
 
     // Rewrite banned mechanical formula truths ("X is what wakes Y" / "is what sets ... loose")
@@ -652,7 +661,7 @@ class ValidationMethods {
       }
       cleaned = cleaned.replace(bareTitleRe, '').replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
     }
-    return cleaned;
+    return normalizeLeadingArticle(cleaned);
   }
 
   /**
@@ -706,9 +715,49 @@ class ValidationMethods {
   }
 
   /**
+   * Determine if a formatted clue phrase is a standalone proper name/title that takes NO
+   * leading article (e.g. "Margot Perrin", "Fulton Exchange", "Sheet Nineteen", "Pier Four"),
+   * vs a proper-modified common noun that DOES need "the" ("The November 28th future date",
+   * "the Marden salt draft", "the Fulton cellar latch").
+   */
+  _isStandaloneProperEntity(text, kind = null) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    if (/^(?:the|a|an|his|her|their|this|that)\b/i.test(clean)) return true;
+    const STANDALONE_PROPER_RE = /^(?:marden|fulton\s+exchange|tully(?:'s|\u2019s)?(?:\s+bar)?|civic\s+archive|marden\s+civic\s+archive|underbridge\s+market|acheron\s+avenue|pier\s+(?:four|\d+)|city\s+hall|sheet\s+(?:nineteen|\d+)|perrin(?:'s|\u2019s)?\s+penthouse|margot(?:'s|\u2019s)?\s+penthouse|ray(?:'s|\u2019s)?\s+office)$/i;
+    if (STANDALONE_PROPER_RE.test(clean)) return true;
+    // Standalone person name (every word capitalized, e.g. "Margot Perrin", "Benny", "Sal Petrosian")
+    if (kind === 'person' && clean.split(/\s+/).every((w) => /^[A-Z]/.test(w))) return true;
+    // Standalone calendar date only ("November 28th", NOT "November 28th future date")
+    if (/^(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?$/i.test(clean)) return true;
+    return false;
+  }
+
+  /**
+   * Check whether a relation's revelation is actually grounded to its two linked endpoints
+   * (referencing at least one meaningful keyword from fa or fb, or both when neither is generic).
+   */
+  _relationMatchesEndpoints(revelation, fa, fb) {
+    const rev = String(revelation || '').toLowerCase();
+    if (!rev || !fa?.label || !fb?.label) return true;
+    const STOP = new Set(['the', 'and', 'from', 'with', 'into', 'that', 'this', 'near', 'under', 'over', 'below', 'above', 'never', 'once', 'cold', 'warm', 'dark', 'old', 'new']);
+    const keywords = (label) => String(label || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4 && !STOP.has(w));
+    const kwA = keywords(fa.label);
+    const kwB = keywords(fb.label);
+    if (!kwA.length && !kwB.length) return true;
+    const hitA = kwA.length === 0 || kwA.some((w) => rev.includes(w));
+    const hitB = kwB.length === 0 || kwB.some((w) => rev.includes(w));
+    return hitA || hitB;
+  }
+
+  /**
    * CONNECT GUARANTEE: natural, poetic Raymond-Chandler noir truths between two real
-   * scene fragments with lowercase-integrated mid-sentence clue phrasing (zero clunky
-   * boilerplate, zero templated "X is what wakes Y", zero meta titles, zero em dashes).
+   * scene fragments with proper leading articles ("The November 28th future date..."),
+   * lowercase-integrated mid-sentence clue phrasing, zero clunky boilerplate,
+   * zero templated "X is what wakes Y", zero meta titles, zero em dashes.
    */
   _deriveBondRelation(fa, fb) {
     const pairKey = [fa.kind, fb.kind].sort().join('|');
@@ -722,8 +771,8 @@ class ValidationMethods {
     const fmt = (frag, atStart = false) => this._naturalCluePhrase(frag.label, { kind: frag.kind, atStart });
     const withArt = (frag, atStart = false) => {
       const text = fmt(frag, false);
-      const startsProper = frag.kind === 'person' || /^[A-Z]/.test(text) || /^(?:the|a|an|his|her|their)\b/i.test(text);
-      const out = startsProper ? text : `the ${text}`;
+      const omitArt = this._isStandaloneProperEntity(text, frag.kind);
+      const out = omitArt ? text : `the ${text}`;
       return atStart ? out.charAt(0).toUpperCase() + out.slice(1) : out;
     };
 
@@ -748,13 +797,13 @@ class ValidationMethods {
         const per = byKindObj('person');
         const phe = byKindObj('phenomenon');
         revelation = pick([
-          `Wherever ${fmt(per)} steps off the curb, ${withArt(phe)} gathers quietly behind them.`,
-          `${withArt(phe, true)} trails ${fmt(per)} from block to block, as though the night keeps their scent.`,
-          `Whenever ${fmt(per)} turns up after dark, ${withArt(phe)} arrives on the very next draft.`,
+          `Wherever ${withArt(per)} steps off the curb, ${withArt(phe)} gathers quietly behind them.`,
+          `${withArt(phe, true)} trails ${withArt(per)} from block to block, as though the night keeps their scent.`,
+          `Whenever ${withArt(per)} turns up after dark, ${withArt(phe)} arrives on the very next draft.`,
         ]);
         falseReadings = [
-          `${fmt(per, true)} merely walked too close to ${withArt(phe)}.`,
-          `${withArt(phe, true)} is coastal weather with no tie to ${fmt(per)}.`,
+          `${withArt(per, true)} merely walked too close to ${withArt(phe)}.`,
+          `${withArt(phe, true)} is coastal weather with no tie to ${withArt(per)}.`,
         ];
         break;
       }
@@ -762,13 +811,13 @@ class ValidationMethods {
         const per = byKindObj('person');
         const place = byKindObj('place');
         revelation = pick([
-          `${withArt(place, true)} still holds the dust of ${fmt(per)}'s passing, warm beneath the lock.`,
-          `${fmt(per, true)} signed into ${withArt(place)} under ink no city clerk keeps on file.`,
-          `Every track left by ${fmt(per)} bends straight back to ${withArt(place)} before midnight.`,
+          `${withArt(place, true)} still holds the dust of ${withArt(per)}'s passing, warm beneath the lock.`,
+          `${withArt(per, true)} signed into ${withArt(place)} under ink no city clerk keeps on file.`,
+          `Every track left by ${withArt(per)} bends straight back to ${withArt(place)} before midnight.`,
         ]);
         falseReadings = [
-          `${fmt(per, true)} never set foot anywhere near ${withArt(place)}.`,
-          `Seeing ${fmt(per)} linked to ${withArt(place)} is only a clerical mix-up.`,
+          `${withArt(per, true)} never set foot anywhere near ${withArt(place)}.`,
+          `Seeing ${withArt(per)} linked to ${withArt(place)} is only a clerical mix-up.`,
         ];
         break;
       }
@@ -806,6 +855,7 @@ class ValidationMethods {
    * (prioritizing shared-opening fragments) and held Under-Map fragments, with:
    * - 0 phantom/unseen branch-only or boilerplate endpoints
    * - 0 meta chapter-title leaks in revelations
+   * - every revelation grounded to its own two linked endpoints and distinct from deduction replies
    * - strictly unique endpoints across pairs whenever >= 4 distinct fragments exist
    */
   _ensureConnectableRelations(fragments, relations, minCount = 4, options = {}) {
@@ -814,8 +864,25 @@ class ValidationMethods {
     if (frags.length < 2) return rawRels;
 
     const lc = (v) => String(v || '').trim().toLowerCase();
+    const normSentence = (v) => String(v || '').trim().toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const BOILERPLATE_RE = /^(?:field cable|vault index|catalog slip|dossier match)$/i;
     const chapterTitle = options?.title || '';
+    const deductionReactions = new Set(
+      (Array.isArray(options?.deduction?.options) ? options.deduction.options : [])
+        .map((o) => normSentence(o?.reaction))
+        .filter((s) => s.length >= 16),
+    );
+    const finalizeRevelation = (rawRev, fa, fb) => {
+      const cleaned = this._stripMetaChapterTitleFromRevelation(rawRev, chapterTitle, fa, fb);
+      const normCleaned = normSentence(cleaned);
+      const duplicatesDeduction = Boolean(normCleaned && deductionReactions.has(normCleaned));
+      const grounded = this._relationMatchesEndpoints(cleaned, fa, fb);
+      if (duplicatesDeduction || !grounded) {
+        return this._deriveBondRelation(fa, fb).revelation;
+      }
+      return cleaned;
+    };
+
     const heldList = Array.isArray(options?.heldFragments) ? options.heldFragments : [];
     const sceneFragByNorm = new Map(frags.map((f) => [lc(f.label), f]));
     const heldFragByNorm = new Map(heldList.filter((f) => f?.label).map((f) => [lc(f.label), f]));
@@ -854,8 +921,7 @@ class ValidationMethods {
     };
 
     // Pass 1: filter phantom/boilerplate endpoints, strip meta chapter-title leaks,
-    // and enforce strictly unique endpoints across chapter pairs (swapping duplicate
-    // endpoints to unused chapter fragments when available).
+    // verify endpoint grounding & zero deduction duplication, and enforce strictly unique endpoints.
     const seenPairs = new Set();
     const usedEndpoints = new Set();
     const rels = [];
@@ -880,7 +946,7 @@ class ValidationMethods {
           seenPairs.add(pk);
           rels.push({
             ...r,
-            revelation: this._stripMetaChapterTitleFromRevelation(r.revelation, chapterTitle, fa, fb),
+            revelation: finalizeRevelation(r.revelation, fa, fb),
           });
         }
         continue;
@@ -897,7 +963,7 @@ class ValidationMethods {
           usedEndpoints.add(bNorm);
           rels.push({
             ...r,
-            revelation: this._stripMetaChapterTitleFromRevelation(r.revelation, chapterTitle, fa, fb),
+            revelation: finalizeRevelation(r.revelation, fa, fb),
           });
         }
       } else if (aUsed !== bUsed) {

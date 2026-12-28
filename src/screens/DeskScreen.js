@@ -42,7 +42,9 @@ const FLAWLESS_MASTERY_STORAGE_KEY = 'undermap_flawless_mastery_count_v1';
 const DAILY_COMPLETED_DATES_KEY = 'undermap_daily_completed_dates_v1';
 const DAILY_BONUS_CONSUMED_KEY = 'undermap_daily_bonus_consumed_date_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
+const CASE_PERKS_STORAGE_KEY = 'dead_letters_case_perks_v1';
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
+const CASE_MASTERY_STORAGE_KEY = 'dead_letters_case_mastery_v1';
 
 function extractCampaignStoryTruths(record, campaignStartedAt) {
   if (!record || typeof record !== 'object' || !Array.isArray(record.entries)) return [];
@@ -116,40 +118,94 @@ function countMergedStoryTruths(nodes, persistedEntries) {
   return count;
 }
 
-function extractCampaignPinnedCount(record, campaignStartedAt) {
-  if (!record || typeof record !== 'object' || !Array.isArray(record.labels)) return null;
+function extractCaseMasteryGoldCount(record, campaignStartedAt) {
+  if (!record || typeof record !== 'object' || !record.byCase || typeof record.byCase !== 'object') return 0;
   const recStart = record.startedAt ?? null;
   const campStart = campaignStartedAt ?? null;
   if (campStart != null && recStart != null && String(recStart) !== String(campStart)) {
-    return null;
+    return 0;
   }
-  const unique = new Set(
-    record.labels
-      .map((l) => String(l || '').trim().toLowerCase())
-      .filter(Boolean),
-  );
-  return unique.size;
+  return Object.values(record.byCase).filter((entry) => entry && entry.gold === true).length;
+}
+
+function readSyncCaseMasteryGoldCount(campaignStartedAt) {
+  try {
+    const fromGlobal = extractCaseMasteryGoldCount(globalThis?.__DEAD_LETTERS_CASE_MASTERY__, campaignStartedAt);
+    if (fromGlobal > 0) return fromGlobal;
+  } catch (_e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(CASE_MASTERY_STORAGE_KEY);
+      if (raw) {
+        const fromStorage = extractCaseMasteryGoldCount(JSON.parse(raw), campaignStartedAt);
+        if (fromStorage > 0) return fromStorage;
+      }
+    }
+  } catch (_e) { /* ignore */ }
+  return 0;
+}
+
+function isMatchingCampaignStart(recStart, campStart) {
+  if (campStart == null || recStart == null) return true;
+  const a = String(recStart).trim();
+  const b = String(campStart).trim();
+  if (!a || !b || a === 'default' || b === 'default') return true;
+  return a === b;
+}
+
+function extractCumulativePinnedLabels(pinnedRecord, perksStore, campaignStartedAt) {
+  let hasAuthoritativeStore = false;
+  const unique = new Set();
+
+  if (pinnedRecord && typeof pinnedRecord === 'object' && Array.isArray(pinnedRecord.labels)) {
+    if (isMatchingCampaignStart(pinnedRecord.startedAt, campaignStartedAt)) {
+      hasAuthoritativeStore = true;
+      pinnedRecord.labels.forEach((l) => {
+        const clean = String(l || '').trim().toLowerCase();
+        if (clean) unique.add(clean);
+      });
+    }
+  }
+
+  if (perksStore && typeof perksStore === 'object') {
+    Object.values(perksStore).forEach((entry) => {
+      if (!entry || typeof entry !== 'object' || !Array.isArray(entry.pinnedClueLabels)) return;
+      if (!isMatchingCampaignStart(entry.campaignStartedAt ?? entry.startedAt, campaignStartedAt)) return;
+      hasAuthoritativeStore = true;
+      entry.pinnedClueLabels.forEach((l) => {
+        const clean = String(l || '').trim().toLowerCase();
+        if (clean) unique.add(clean);
+      });
+    });
+  }
+
+  return hasAuthoritativeStore ? unique.size : null;
 }
 
 function readSyncPinnedClueCount(campaignStartedAt) {
+  let pinnedRecord = null;
+  let perksStore = null;
   try {
-    const fromGlobal = extractCampaignPinnedCount(globalThis?.__DEAD_LETTERS_PINNED_CLUES__, campaignStartedAt);
-    if (fromGlobal != null) return fromGlobal;
+    if (globalThis?.__DEAD_LETTERS_PINNED_CLUES__) pinnedRecord = globalThis.__DEAD_LETTERS_PINNED_CLUES__;
+    if (globalThis?.__DEAD_LETTERS_CASE_PERKS__) perksStore = globalThis.__DEAD_LETTERS_CASE_PERKS__;
   } catch (_e) {
-    // Ignore unavailable global
+    // Ignore unavailable globals
   }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem(PINNED_CLUES_STORAGE_KEY);
-      if (raw) {
-        const fromStorage = extractCampaignPinnedCount(JSON.parse(raw), campaignStartedAt);
-        if (fromStorage != null) return fromStorage;
+      if (!pinnedRecord) {
+        const rawPinned = window.localStorage.getItem(PINNED_CLUES_STORAGE_KEY);
+        if (rawPinned) pinnedRecord = JSON.parse(rawPinned);
+      }
+      if (!perksStore) {
+        const rawPerks = window.localStorage.getItem(CASE_PERKS_STORAGE_KEY);
+        if (rawPerks) perksStore = JSON.parse(rawPerks);
       }
     }
   } catch (_e) {
     // Ignore restricted/malformed storage
   }
-  return null;
+  return extractCumulativePinnedLabels(pinnedRecord, perksStore, campaignStartedAt);
 }
 
 function readSyncDailyBonusConsumedToday(dateKey) {
@@ -317,7 +373,13 @@ export default function DeskScreen({
     });
     return uniquePairs.size;
   }, [underMap.fragments, underMap.relations]);
-  const flawlessFromStory = bestFlawlessStreak(underMap);
+  // Count ONLY genuine goldMastery descents (NEVER generic hadMisstep/completed clears!)
+  const flawlessFromStory = useMemo(() => {
+    const descents = underMap?.descents && typeof underMap.descents === 'object'
+      ? Object.values(underMap.descents)
+      : [];
+    return descents.filter((d) => d && d.goldMastery === true).length;
+  }, [underMap?.descents]);
   const depth = mapDepth(underMap);
   const depthPct = Math.round(depth.ratio * 100);
   const foilHeat = foilPresence(underMap);
@@ -333,7 +395,10 @@ export default function DeskScreen({
   const [masteryCounts, setMasteryCounts] = useState(() => ({
     hard: readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY),
     pure: readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY),
-    flawless: readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
+    flawless: Math.max(
+      readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
+      readSyncCaseMasteryGoldCount(campaignStartedAt),
+    ),
     dailyCompletedToday: readSyncDailyCompletedToday(todayDateKey),
     dailyBonusConsumedToday: readSyncDailyBonusConsumedToday(todayDateKey),
     pinnedClueCount: readSyncPinnedClueCount(campaignStartedAt),
@@ -345,20 +410,35 @@ export default function DeskScreen({
     const loadMastery = async () => {
       let hard = readSyncMasteryCount(HARD_MASTERY_STORAGE_KEY);
       let pure = readSyncMasteryCount(PURE_MASTERY_STORAGE_KEY);
-      let flawless = readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY);
+      let flawless = Math.max(
+        readSyncMasteryCount(FLAWLESS_MASTERY_STORAGE_KEY),
+        readSyncCaseMasteryGoldCount(campaignStartedAt),
+      );
       let dailyCompletedToday = readSyncDailyCompletedToday(todayDateKey);
       let dailyBonusConsumedToday = readSyncDailyBonusConsumedToday(todayDateKey);
       let pinnedClueCount = readSyncPinnedClueCount(campaignStartedAt);
       let storyTruthEntries = readSyncStoryTruths(campaignStartedAt);
       try {
-        const [rawHard, rawPure, rawFlawless, rawDates, rawConsumed, rawPinned, rawStoryTruths] = await Promise.all([
+        const [
+          rawHard,
+          rawPure,
+          rawFlawless,
+          rawDates,
+          rawConsumed,
+          rawPinned,
+          rawPerks,
+          rawStoryTruths,
+          rawCaseMastery,
+        ] = await Promise.all([
           AsyncStorage.getItem(HARD_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(PURE_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(FLAWLESS_MASTERY_STORAGE_KEY),
           AsyncStorage.getItem(DAILY_COMPLETED_DATES_KEY),
           AsyncStorage.getItem(DAILY_BONUS_CONSUMED_KEY),
           AsyncStorage.getItem(PINNED_CLUES_STORAGE_KEY),
+          AsyncStorage.getItem(CASE_PERKS_STORAGE_KEY),
           AsyncStorage.getItem(STORY_TRUTHS_STORAGE_KEY),
+          AsyncStorage.getItem(CASE_MASTERY_STORAGE_KEY),
         ]);
         const parsedHard = parseInt(rawHard || '0', 10);
         const parsedPure = parseInt(rawPure || '0', 10);
@@ -366,6 +446,10 @@ export default function DeskScreen({
         if (Number.isFinite(parsedHard) && parsedHard > hard) hard = parsedHard;
         if (Number.isFinite(parsedPure) && parsedPure > pure) pure = parsedPure;
         if (Number.isFinite(parsedFlawless) && parsedFlawless > flawless) flawless = parsedFlawless;
+        if (rawCaseMastery) {
+          const parsedGoldFromCase = extractCaseMasteryGoldCount(JSON.parse(rawCaseMastery), campaignStartedAt);
+          if (parsedGoldFromCase > flawless) flawless = parsedGoldFromCase;
+        }
         if (!dailyCompletedToday && rawDates) {
           const parsedDates = JSON.parse(rawDates);
           if (Array.isArray(parsedDates) && parsedDates.some((d) => String(d || '').trim() === todayDateKey)) {
@@ -375,9 +459,15 @@ export default function DeskScreen({
         if (!dailyBonusConsumedToday && String(rawConsumed || '').trim() === todayDateKey) {
           dailyBonusConsumedToday = true;
         }
-        if (pinnedClueCount == null && rawPinned) {
-          const parsedPinned = extractCampaignPinnedCount(JSON.parse(rawPinned), campaignStartedAt);
-          if (parsedPinned != null) pinnedClueCount = parsedPinned;
+        const asyncPinnedRecord = rawPinned ? JSON.parse(rawPinned) : null;
+        const asyncPerksStore = rawPerks ? JSON.parse(rawPerks) : null;
+        const asyncCumulativePinned = extractCumulativePinnedLabels(
+          asyncPinnedRecord,
+          asyncPerksStore,
+          campaignStartedAt,
+        );
+        if (asyncCumulativePinned != null && (pinnedClueCount == null || asyncCumulativePinned > pinnedClueCount)) {
+          pinnedClueCount = asyncCumulativePinned;
         }
         if (storyTruthEntries.length === 0 && rawStoryTruths) {
           const parsedTruths = extractCampaignStoryTruths(JSON.parse(rawStoryTruths), campaignStartedAt);
@@ -415,7 +505,7 @@ export default function DeskScreen({
     [underMap.nodes, masteryCounts.storyTruthEntries],
   );
 
-  // Exact tapped clue count from dead_letters_pinned_clues_v1 when present for active campaign
+  // Cumulative unique tapped clues across active Issue/campaign (never resets on Part B)
   const fragments = masteryCounts.pinnedClueCount != null
     ? masteryCounts.pinnedClueCount
     : fallbackPinnedCount;
@@ -544,7 +634,13 @@ export default function DeskScreen({
 
   const returningRecap = useMemo(() => {
     if (latestConfirmedNode) {
-      const raw = String(latestConfirmedNode.revelation || latestConfirmedNode.label).trim().replace(/[.!?…]+$/, '');
+      const raw = String(latestConfirmedNode.revelation || latestConfirmedNode.label)
+        .trim()
+        .replace(/[.!?…]+$/, '')
+        .replace(
+          /^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+(future\s+date|date|postmark|entry|letter|note|stamp|ledger|sheet|mark|seal)\b/i,
+          'The $&',
+        );
       const clipped = truncateAtWordBoundary(raw, 96);
       const endsEllipsis = clipped.endsWith('…');
       return `Mapped: “${clipped}${endsEllipsis ? '' : '.'}” Follow where the trail breaks next.`;

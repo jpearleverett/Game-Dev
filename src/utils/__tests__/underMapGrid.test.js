@@ -24,11 +24,13 @@ import {
   cancelDraft,
   cellKey,
   computeCaseToolDetails,
+  computeChapterToolLoadout,
   computeDraftPreviewTelegraph,
   computeRivalTelegraph,
   computeToolLoadout,
   detectDeadlock,
   extendDraftTo,
+  findContainedCleanupPath,
   finishScarredBoard,
   formatDriftRevelation,
   formatStoryPairRevelation,
@@ -947,7 +949,7 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(cf.tools).toEqual({ bridge: 1, clear: 1, freeze: 0, purge: 0 });
     expect(um.tools).toEqual(cf.tools); // EXACT 1:1 — zero silent 0->1 grant!
 
-    // 2. Story perks cap at STORY_TOOL_STORY_CAP (2), while Daily Drift banked bonus reaches cap 3 (and overflows if full!)
+    // 2. Clue + Story perks stack cleanly to STORY_TOOL_STORY_CAP (3), and Daily Drift overflows when full!
     m = addFragments(m, [{ label: 'Margot Perrin', kind: FRAGMENT_KIND.PERSON, caseNumber: '001B', chapter: 1 }]);
     m = addFragments(m, [{ label: 'Shifting Silver Ink', kind: FRAGMENT_KIND.PHENOMENON, caseNumber: '001B', chapter: 1 }]);
 
@@ -955,9 +957,9 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       caseNumber: '001B',
       applyFloor: false,
       storyEdge: 'fortified',      // +1 bridge (2), +1 purge (2)
-      storyPrep: 'purge_ready',    // story cap = 2 -> purge stays 2 (taut campaign loadout!)
+      storyPrep: 'purge_ready',    // +1 purge (3 -> FULL!)
     });
-    expect(storyOnly.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 2 });
+    expect(storyOnly.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 3 });
     expect(storyOnly.toolCaps.purge).toBe(STORY_TOOL_STORY_CAP);
 
     const withDaily1 = computeCaseToolDetails(m, {
@@ -965,12 +967,12 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       applyFloor: false,
       storyEdge: 'fortified',
       storyPrep: 'purge_ready',
-      dailyBonus: 1,               // Daily Drift lifts purge cleanly 2 -> 3!
+      dailyBonus: 1,               // preferred 'purge' is FULL (3) -> overflows cleanly to lowest < 3 ('clear' 1 -> 2)!
     });
-    expect(withDaily1.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 3 });
-    expect(withDaily1.toolCaps.purge).toBe(STORY_TOOL_MAX_CAP);
-    expect(withDaily1.dailyBonusGrantedTool).toBe('purge');
-    expect(withDaily1.dailyBonusLabel).toBe('DAILY DRIFT · +1 PURGE');
+    expect(withDaily1.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 3 });
+    expect(withDaily1.toolCaps.clear).toBe(2);
+    expect(withDaily1.dailyBonusGrantedTool).toBe('clear');
+    expect(withDaily1.dailyBonusLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
 
     const withDailyOverflow = computeCaseToolDetails(m, {
       caseNumber: '001B',
@@ -991,13 +993,13 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
       storyPrep: 'purge_ready',
       dailyBonus: 1,
     });
-    expect(puz.tools).toEqual({ bridge: 2, clear: 1, freeze: 1, purge: 3 });
-    expect(puz.dailyBonusGrantedTool).toBe('purge');
-    expect(puz.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 PURGE');
+    expect(puz.tools).toEqual({ bridge: 2, clear: 2, freeze: 1, purge: 3 });
+    expect(puz.dailyBonusGrantedTool).toBe('clear');
+    expect(puz.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
 
     const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(puz)));
-    expect(restored.dailyBonusGrantedTool).toBe('purge');
-    expect(restored.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 PURGE');
+    expect(restored.dailyBonusGrantedTool).toBe('clear');
+    expect(restored.dailyBonusAppliedLabel).toBe('DAILY DRIFT · +1 CLEAR (PURGE FULL)');
   });
 
   test('WAVE 8 ZERO GENERIC STORY TRUTHS & ZERO REPEATED DAILY/PRACTICE TRUTHS across 6x6, 7x7 HARD, Daily, Practice, and consecutive seeds', () => {
@@ -1212,7 +1214,183 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(pickedLabels).toContain('Draft From Mortar');
     expect(pickedLabels).toContain('Wall-Bound Horn Note');
   });
+
+  test('WAVE 10 CAP-3 STACKING, DETERMINISTIC DEDUCTION OVERFLOW & FULL DOSSIER BONUS (allCluesFound)', () => {
+    expect(STORY_TOOL_STORY_CAP).toBe(3);
+    expect(STORY_TOOL_MAX_CAP).toBe(3);
+    expect(computeChapterToolLoadout).toBe(computeCaseToolDetails);
+
+    const map = makeRichMap();
+    // 1. Clue (1 bridge) + storyPrep ('bridge' -> 2) + Sharp Deduction ('bridge' -> 3/3!) never clips at 2!
+    const stacked3 = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      storyPrep: 'bridge',
+      deductionBonusTool: 'bridge',
+    });
+    expect(stacked3.tools.bridge).toBe(3);
+    expect(stacked3.toolCaps.bridge).toBe(3);
+    expect(stacked3.deductionBonusGrantedTool).toBe('bridge');
+    expect(stacked3.deductionOverflowedFrom).toBeNull();
+    expect(stacked3.bonusOverflows).toEqual([]);
+
+    // 2. If BRIDGE is ALREADY at 3 (1 clue + fortified +1 + storyPrep 'bridge' +1), Sharp Deduction '+1 bridge'
+    //    deterministically overflows into the lowest-charged tool < 3 ('clear': 1 -> 2) with explicit metadata!
+    const overflowDed = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      storyEdge: 'fortified',      // bridge 2, purge 2
+      storyPrep: 'bridge',         // bridge 3 (FULL!)
+      deductionBonusTool: 'bridge', // overflows to lowest < 3 ('clear' 1 -> 2)!
+    });
+    expect(overflowDed.tools).toEqual({ bridge: 3, clear: 2, freeze: 1, purge: 2 });
+    expect(overflowDed.deductionBonusGrantedTool).toBe('clear');
+    expect(overflowDed.deductionOverflowedFrom).toBe('bridge');
+    expect(overflowDed.bonusOverflows).toEqual([
+      { source: 'deduction', preferred: 'bridge', granted: 'clear', overflowedFrom: 'bridge' },
+    ]);
+
+    // 3. Full Dossier bonus (`allCluesFound: true` or `{ foundCount: 6, totalCount: 6 }`) grants +1 to lowest < 3
+    //    and persists cleanly across buildUnderMapPuzzle + serialization!
+    const fullDossier = computeChapterToolLoadout(map, {
+      caseNumber: '001A',
+      applyFloor: false,
+      storyEdge: 'bold', // clear 2
+      storyPrep: 'bridge', // bridge 2
+      allCluesFound: { foundCount: 6, totalCount: 6 }, // lowest < 3 is 'freeze' (1) -> 2!
+    });
+    expect(fullDossier.fullDossierBonusTool).toBe('freeze');
+    expect(fullDossier.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 FREEZE');
+    expect(fullDossier.tools.freeze).toBe(2);
+
+    const puz = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      storyEdge: 'bold',
+      storyPrep: 'bridge',
+      allCluesFound: true,
+    });
+    expect(puz.fullDossierBonusTool).toBe('freeze');
+    expect(puz.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 FREEZE');
+    const restored = restorePuzzleState(JSON.stringify(serializePuzzleState(puz)));
+    expect(restored.fullDossierBonusTool).toBe('freeze');
+    expect(restored.fullDossierBonusLabel).toBe('FULL DOSSIER · +1 FREEZE');
+  });
+
+  test('WAVE 10 SIGNATURE CASE 001A 5x5 TACTICAL PUZZLE: 0-tool Purist A->C->B wins, sloppy order loses, 1-tool CLEAR Par Gold shines', () => {
+    const map = makeRichMap();
+    const initial = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+    });
+    expect(initial.size).toBe(5);
+    expect(initial.breaches).toEqual([{ r: 2, c: 2 }]);
+    expect(initial.cells[3][2]).toBe(CELL.BLOCKED);
+    expect(initial.cells[2][0]).toBe(CELL.BLOCKED);
+    expect(initial.cells[1][2]).toBe(CELL.RELAY);
+    expect(initial.telegraph.threatenedPairIds).toEqual([initial.pairs[0].pairId]);
+
+    const traceRoute = (state, route) => {
+      let s = startDraftAt(state, route[0].r, route[0].c);
+      for (let i = 1; i < route.length; i += 1) {
+        s = extendDraftTo(s, route[i].r, route[i].c);
+      }
+      return s;
+    };
+
+    // 1. 0-Tool Purist Solution Proof (smart lock order: Pair A -> Pair C -> Pair B)
+    let purist = traceRoute(initial, initial.pairs[0].solutionRoute); // Lock A -> Crimson surges (2,1)->(3,1)
+    expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
+    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[2].pairId]); // C1=(3,0) is 1 step away!
+    purist = traceRoute(purist, initial.pairs[2].solutionRoute); // Lock C -> Crimson surges (2,3)->(3,3)
+    expect(Object.keys(purist.claimedByRival)).toHaveLength(0);
+    expect(purist.telegraph.threatenedPairIds).toEqual([initial.pairs[1].pairId]); // B2=(3,4) is 1 step away!
+    purist = traceRoute(purist, initial.pairs[1].solutionRoute); // Lock B -> Purist Gold Mastery!
+    expect(purist.status).toBe('mastery');
+    expect(purist.toolsUsed).toBe(0);
+    expect(purist.goldMastery).toBe(true);
+    expect(purist.puristBonus).toBe(true);
+
+    // 2. Anti-Sleepwalk Proof: locking Pair B on Turn 1 immediately loses Pair A!
+    const sloppy1 = traceRoute(initial, initial.pairs[1].solutionRoute);
+    expect(sloppy1.claimedByRival[initial.pairs[0].pairId]).toBe(true);
+    // Locking A -> B (ignoring urgent Pair C after surge!) immediately loses Pair C!
+    const afterA = traceRoute(initial, initial.pairs[0].solutionRoute);
+    const sloppy2 = traceRoute(afterA, initial.pairs[1].solutionRoute);
+    expect(sloppy2.claimedByRival[initial.pairs[2].pairId]).toBe(true);
+
+    // 3. 1-Tool Par Gold (`parTools = 1`) Tactical Shortcut: Lock A (hits Relay (1,2)), then CLEAR central choke
+    //    barricade (3,2) so Pair C walls off the entire pocket around Crimson Drift -> 100% CONTAINED!
+    let clearPlay = traceRoute(initial, initial.pairs[0].solutionRoute);
+    clearPlay = applyToolAt(activateTool(clearPlay, 'clear'), 3, 2);
+    expect(clearPlay.cells[3][2]).toBe(CELL.OPEN);
+    clearPlay = traceRoute(clearPlay, [
+      { r: 3, c: 0 }, { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 },
+      { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 2, c: 3 }, { r: 2, c: 4 },
+      { r: 3, c: 4 }, { r: 4, c: 4 }, { r: 4, c: 3 },
+    ]);
+    expect(clearPlay.telegraph.contained).toBe(true);
+    clearPlay = traceRoute(clearPlay, initial.pairs[1].solutionRoute); // Lock B -> 1/1 Par Gold Mastery!
+    expect(clearPlay.status).toBe('mastery');
+    expect(clearPlay.toolsUsed).toBe(1);
+    expect(clearPlay.goldMastery).toBe(true);
+    expect(clearPlay.puristBonus).toBe(false);
+  });
+
+  test('WAVE 10 findContainedCleanupPath: returns non-crossing path ONLY when all breaches are sealed and 1 pair remains', () => {
+    const map = makeRichMap();
+    const initial = buildUnderMapPuzzle({
+      map,
+      chapter: 1,
+      caseNumber: '001A',
+      mode: 'story',
+      seedSalt: 0,
+    });
+    // Turn 0 (active breach, 3 pairs remaining) -> null
+    expect(findContainedCleanupPath(initial)).toBeNull();
+
+    // Merely frozen (NOT truly sealed/contained!) -> null
+    const frozen = activateTool(initial, 'freeze');
+    expect(findContainedCleanupPath(frozen)).toBeNull();
+
+    const traceRoute = (state, route) => {
+      let s = startDraftAt(state, route[0].r, route[0].c);
+      for (let i = 1; i < route.length; i += 1) {
+        s = extendDraftTo(s, route[i].r, route[i].c);
+      }
+      return s;
+    };
+
+    // Lock A -> still 2 pairs remaining -> null!
+    let s = traceRoute(initial, initial.pairs[0].solutionRoute);
+    expect(findContainedCleanupPath(s)).toBeNull();
+
+    // CLEAR (3,2) + Lock C containment wall -> Breach (2,2) 100% SEALED & 1 pair (B) remains!
+    s = applyToolAt(activateTool(s, 'clear'), 3, 2);
+    s = traceRoute(s, [
+      { r: 3, c: 0 }, { r: 4, c: 0 }, { r: 4, c: 1 }, { r: 4, c: 2 },
+      { r: 3, c: 2 }, { r: 3, c: 3 }, { r: 2, c: 3 }, { r: 2, c: 4 },
+      { r: 3, c: 4 }, { r: 4, c: 4 }, { r: 4, c: 3 },
+    ]);
+    expect(s.telegraph.contained).toBe(true);
+    const cleanup = findContainedCleanupPath(s);
+    expect(cleanup).toBeTruthy();
+    expect(cleanup.pairId).toBe(initial.pairs[1].pairId);
+    expect(cleanup.path[0]).toEqual(initial.pairs[1].a);
+    expect(cleanup.path[cleanup.path.length - 1]).toEqual(initial.pairs[1].b);
+
+    // Tracing the returned cleanup path locks the final pair cleanly into Gold Mastery!
+    const finished = traceRoute(s, cleanup.path);
+    expect(finished.status).toBe('mastery');
+    expect(finished.goldMastery).toBe(true);
+  });
 });
+
 
 
 

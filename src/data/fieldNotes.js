@@ -53,7 +53,7 @@ export const FIELD_NOTES = {
     icon: 'fountain-pen-tip',
     title: 'Their Ink on Your Map',
     body:
-      'When crimson ink reaches an unlinked landmark first, Crimson Drift claims that pair. Tap PURGE on any red ✕ landmark to rescue it back, or tap RETRY for a clean run.',
+      'When crimson ink reaches an unlinked landmark first, Crimson Drift claims that pair. Tap PURGE on any red ✕ landmark to rescue the pair & its truth (saves the run; tap RETRY for ★ Gold Mastery).',
   },
   dailyThread: {
     key: 'dailyThread',

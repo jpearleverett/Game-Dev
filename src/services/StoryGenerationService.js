@@ -217,25 +217,68 @@ const INDOOR_RULES = [
   { key: 'civic_archive', re: /\b(?:civic\s+archive|records\s+annex|records\s+office|archive|microfilm|plat\s+room|reading\s+room|survey\s+drawer|vault|filing)\b/i },
 ];
 
-const COHERENT_LOCATION_DIRECTIVE =
-  'SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Depict ONLY the opening beat immediate location and visible characters (never spoil later rooms or unseen characters, never merge two rooms such as an office desk inside a bar or archive filing cabinets inside a cellar or street).';
+const OFF_SCREEN_PROP_RE = /(?:,\s*)?\b(?:(?:a\s+|the\s+|muffled\s+|faint\s+|distant\s+|hum(?:ming)?\s+of\s+(?:a\s+|the\s+)?)?(?:jukebox|music|bass|voices?|chatter|neon|traffic|rain|footsteps|barroom|tavern|bar)\s+(?:from\s+)?(?:below\s+the\s+floorboards|beneath\s+the\s+floorboards|through\s+the\s+floor(?:boards)?|downstairs|upstairs|next\s+door|from\s+the\s+street\s+below|from\s+the\s+bar\s+below|from\s+below|below)|(?:below\s+the\s+floorboards|beneath\s+the\s+floorboards|from\s+the\s+street\s+below|from\s+the\s+bar\s+below|jukebox\s+below|jukebox\s+downstairs|muffled\s+jukebox|downstairs\s+jukebox|next\s+door|upstairs|downstairs)\b[^.,;]*)/gi;
 
 /**
- * Append the single-coherent-location & non-spoiler directive cleanly to a visualBeat
- * before sending it to Nano Banana 3 image generation (deduped so it never repeats).
+ * Strip downstairs / upstairs / off-screen sensory references ("below the floorboards",
+ * "downstairs", "next door", "from the street below", "jukebox below") from visualBeat
+ * subject/action/lighting so image generation never draws off-screen props inside the room.
+ */
+export function stripOffScreenPropsFromVisualBeat(visualBeat) {
+  if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  const cleanField = (val) => {
+    if (typeof val !== 'string' || !val.trim()) return val;
+    const stripped = val
+      .replace(OFF_SCREEN_PROP_RE, ' ')
+      .replace(/\s*,\s*,+/g, ',')
+      .replace(/\s+([.,;:])/g, '$1')
+      .replace(/^[\s,;]+|[\s,;]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return stripped || val;
+  };
+  const nextSubject = cleanField(visualBeat.subject);
+  const nextAction = cleanField(visualBeat.action);
+  const nextLighting = String(visualBeat.lighting || '').includes('SINGLE COHERENT LOCATION ONLY')
+    ? visualBeat.lighting
+    : cleanField(visualBeat.lighting);
+  if (
+    nextSubject === visualBeat.subject
+    && nextAction === visualBeat.action
+    && nextLighting === visualBeat.lighting
+  ) {
+    return visualBeat;
+  }
+  return {
+    ...visualBeat,
+    ...(visualBeat.subject !== undefined ? { subject: nextSubject } : {}),
+    ...(visualBeat.action !== undefined ? { action: nextAction } : {}),
+    ...(visualBeat.lighting !== undefined ? { lighting: nextLighting } : {}),
+  };
+}
+
+const COHERENT_LOCATION_DIRECTIVE =
+  'SINGLE COHERENT LOCATION ONLY matching the exact caption venue and time of day. Draw ONLY physical props inside the current room; NEVER draw off-screen or downstairs items mentioned in passing (never put an office desk inside a bar, never put a downstairs jukebox inside Ray\'s upstairs office, never put archive filing cabinets inside a cellar or street, and never spoil later rooms or unseen characters).';
+
+/**
+ * Append the single-coherent-location, in-room-only & non-spoiler directive cleanly to
+ * a visualBeat before sending it to Nano Banana 3 image generation (deduped so it never repeats).
  */
 export function withCoherentLocationDirective(visualBeat) {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
-  const lighting = String(visualBeat.lighting || '').trim();
-  if (lighting.includes('SINGLE COHERENT LOCATION ONLY')) return visualBeat;
+  const rawLighting = String(visualBeat.lighting || '').trim();
+  if (rawLighting.includes('SINGLE COHERENT LOCATION ONLY')) return visualBeat;
+  const cleaned = stripOffScreenPropsFromVisualBeat(visualBeat);
+  const lighting = String(cleaned.lighting || '').trim();
   return {
-    ...visualBeat,
+    ...cleaned,
     lighting: lighting ? `${lighting}. ${COHERENT_LOCATION_DIRECTIVE}` : COHERENT_LOCATION_DIRECTIVE,
   };
 }
 
 /**
  * Resolve a visualBeat's locationKey, caption, and visible characters faithfully to the scene's active setting:
+ * - Strips off-screen / downstairs sensory props ("below the floorboards", "jukebox below", etc.).
  * - Trusts explicit caption venues FIRST (TULLY'S, CELLAR, HATCH, FULTON EXCHANGE, STOOP,
  *   STREET, GATE, ALLEY, ARCHIVE, OFFICE) so departure phrases ("stairs down from Ray's office")
  *   NEVER hijack exterior Fulton streets, Tully's Bar, or cellar hatches.
@@ -246,6 +289,7 @@ export function withCoherentLocationDirective(visualBeat) {
  */
 export function ensureIndoorVisualBeat(visualBeat, openingProse = '') {
   if (!visualBeat || typeof visualBeat !== 'object') return visualBeat;
+  visualBeat = stripOffScreenPropsFromVisualBeat(visualBeat);
   const caption = String(visualBeat.caption || '').trim();
   const paragraphs = typeof openingProse === 'string'
     ? openingProse.trim().split(/\n\s*\n/).filter(Boolean)
