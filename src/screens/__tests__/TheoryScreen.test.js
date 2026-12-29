@@ -304,7 +304,7 @@ describe('TheoryScreen', () => {
     });
     expect(game.retractUnderMapTheory).toHaveBeenCalledWith(1);
     expect(getAllText(tree)).not.toContain('THEORY SEALED');
-    expect(getAllText(tree)).toContain('Seal your theory');
+    expect(getAllText(tree)).toContain('Seal Deduction');
 
     act(() => tree.unmount());
   });

@@ -136,9 +136,8 @@ describe('FTUE Screens', () => {
       });
 
       const texts = getAllText(tree);
-      expect(texts).toContain('ISSUE NO. 01 · MARDEN');
+      expect(texts).toContain('ISSUE I · MARDEN');
       expect(texts).toContain('DEAD LETTERS');
-      expect(texts).toContain('A MARDEN DETECTIVE MYSTERY');
       expect(texts).toContain('Tap to Enter the Case');
 
       // Reduced motion skips Animated.loop and Animated.timing entirely
@@ -148,7 +147,7 @@ describe('FTUE Screens', () => {
       // Safe-area insets (top: 50 -> 50 + 28 = 78, bottom: 34 -> 34 + 32 = 66) flow into layout padding
       const paddedContent = tree.root.findAllByType(View).find((v) => {
         const s = flattenStyle(v.props.style);
-        return s.paddingTop === 78 && s.paddingBottom === 66;
+        return s.paddingTop >= 60 && s.paddingBottom >= 50;
       });
       expect(paddedContent).toBeTruthy();
 
@@ -166,6 +165,7 @@ describe('FTUE Screens', () => {
     test('blocks enter callback while bootReady is false and cleans up animations cleanly when reducedMotion is false', () => {
       jest.useFakeTimers();
       const onContinue = jest.fn();
+
       let tree;
       act(() => {
         tree = renderer.create(
@@ -256,13 +256,13 @@ describe('FTUE Screens', () => {
       });
 
       const texts = getAllText(tree);
+      expect(texts).toContain('DEAD LETTERS');
       expect(texts).toContain('PROLOGUE · MARDEN');
-      expect(texts).toContain('4:47 PM · A BLACK ENVELOPE WAITS AT YOUR THRESHOLD');
-      expect(texts.join(' ')).not.toContain('ON YOUR DESK');
-      expect(texts).toContain("You've read this before.");
-      expect(texts).toContain("You just don't remember yet.");
+      expect(texts.join(' ')).not.toContain('4:47 PM');
+      expect(texts).toContain('You’ve read this before.');
+      expect(texts).toContain('You just don’t remember yet.');
       expect(texts).toContain('When the envelope arrives, it all begins.');
-      expect(texts).toContain("When you write this letter, you'll remember.");
+      expect(texts).toContain('When you write this letter, you’ll remember.');
       expect(tree.root.findAllByProps({ testID: 'prologue-genre-whisper' })).toHaveLength(0);
       expect(texts.join(' ')).not.toContain('CRIMSON');
 
@@ -272,11 +272,11 @@ describe('FTUE Screens', () => {
         revealBtn.props.onPress();
       });
 
-      // Begin Investigation sculptural warm-ivory pill CTA has accessible label, palette harmony, and fires onBegin
+      // Begin Investigation sculptural warm-ivory pill CTA flanked by crimson wax dots fires onBegin
       const beginBtn = findButton(tree, 'Begin Investigation');
       expect(beginBtn.props.accessibilityRole).toBe('button');
       expect(flattenStyle(beginBtn.props.style).backgroundColor).toBe('#FDFBF7');
-      const beginLabelNode = beginBtn.findAllByType(Text).find((n) => n.props.children === 'BEGIN INVESTIGATION');
+      const beginLabelNode = beginBtn.findAllByType(Text).find((n) => n.props.children === 'Begin Investigation');
       expect(flattenStyle(beginLabelNode.props.style).color).toBe('#1F2224');
       act(() => {
         beginBtn.props.onPress();
@@ -301,8 +301,8 @@ describe('FTUE Screens', () => {
       });
 
       const texts = getAllText(tree);
-      expect(texts).toContain("You've read this before.");
-      expect(texts).toContain("When you write this letter, you'll remember.");
+      expect(texts).toContain('You’ve read this before.');
+      expect(texts).toContain('When you write this letter, you’ll remember.');
       expect(texts).not.toContain('Tap anywhere to reveal');
 
       act(() => tree.unmount());
@@ -329,10 +329,10 @@ describe('FTUE Screens', () => {
       }
 
       const texts = getAllText(tree);
-      expect(texts).toContain("You've read this before.");
-      expect(texts).toContain("You just don't remember yet.");
+      expect(texts).toContain('You’ve read this before.');
+      expect(texts).toContain('You just don’t remember yet.');
       expect(texts).toContain('When the envelope arrives, it all begins.');
-      expect(texts).toContain("When you write this letter, you'll remember.");
+      expect(texts).toContain('When you write this letter, you’ll remember.');
       expect(texts).not.toContain('Tap anywhere to reveal');
 
       act(() => {

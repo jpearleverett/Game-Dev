@@ -18,6 +18,7 @@ import ComicPanelCard, {
 } from './ComicPanelCard';
 import ComicPanelLightbox from './ComicPanelLightbox';
 import SealMicroMap from './SealMicroMap';
+import { ALABASTER_ASSETS } from '../assets/alabasterAssets';
 import { FONTS, FONT_SIZES } from '../constants/typography';
 import { SPACING, RADIUS } from '../constants/layout';
 import { COLORS } from '../constants/colors';
@@ -303,13 +304,26 @@ export function parseTextWithDetails(text, details) {
     }
   }
 
+  // Editorial restraint: cap inline gold highlights to at most 2 curated phrases per paragraph
+  // (always prioritizing Under-Map fragments over optional detective notes).
+  const capped = filtered.length <= 2
+    ? filtered
+    : [...filtered]
+        .sort((a, b) => ((b.detail?.__fragment ? 1 : 0) - (a.detail?.__fragment ? 1 : 0)) || (a.start - b.start))
+        .slice(0, 2)
+        .sort((a, b) => a.start - b.start);
+
   const segments = [];
   let currentPos = 0;
 
-  for (let i = 0; i < filtered.length; i += 1) {
-    const pos = filtered[i];
-    if (pos.start > currentPos) {
-      let between = text.substring(currentPos, pos.start);
+  for (let i = 0; i < capped.length; i += 1) {
+    const pos = capped[i];
+    const cleanActual = pos.actualPhrase.replace(/[\s.,!?;:]+$/, '').replace(/^\s+/, '');
+    const leadDiff = pos.actualPhrase.indexOf(cleanActual);
+    const cleanStart = leadDiff > 0 ? pos.start + leadDiff : pos.start;
+    const cleanEnd = cleanStart + cleanActual.length;
+    if (cleanStart > currentPos) {
+      let between = text.substring(currentPos, cleanStart);
       // If previous segment was a tappable pill and a sentence-ending period was dropped
       // right before an unambiguous capitalized sentence starter, restore "." cleanly.
       if (
@@ -322,8 +336,8 @@ export function parseTextWithDetails(text, details) {
       }
       segments.push({ type: 'text', content: between });
     }
-    segments.push({ type: 'tappable', content: pos.actualPhrase, detail: pos.detail });
-    currentPos = pos.end;
+    segments.push({ type: 'tappable', content: cleanActual || pos.actualPhrase, detail: pos.detail });
+    currentPos = cleanEnd;
   }
 
   if (currentPos < text.length) {
@@ -340,6 +354,15 @@ export function parseTextWithDetails(text, details) {
   }
 
   return segments;
+}
+
+function toSmartQuotes(str) {
+  if (typeof str !== 'string' || (!str.includes("'") && !str.includes('"'))) return str;
+  return str
+    .replace(/(^|[\s(\[{])"/g, '$1\u201C')
+    .replace(/"/g, '\u201D')
+    .replace(/(^|[\s(\[{])'/g, '$1\u2018')
+    .replace(/'/g, '\u2019');
 }
 
 const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
@@ -365,29 +388,31 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
 
   const isUnderMapClue = Boolean(isFragment);
   const ink = isUnderMapClue
-    ? (isRevealed ? '#B22A2A' : '#B5811F')
-    : (isRevealed ? '#7A828A' : '#525B63');
-  const prefix = isRevealed
-    ? '✓\u00A0'
-    : isUnderMapClue
-      ? (colorBlindMode ? `${KIND_BADGE[kind] || '✦'}\u00A0` : '◆\u00A0')
-      : '';
+    ? (isRevealed ? '#7E2424' : '#1F2224')
+    : '#1F2224';
+  const prefix = isRevealed && isUnderMapClue
+    ? '•\u00A0'
+    : (colorBlindMode && isUnderMapClue ? `${KIND_BADGE[kind] || '•'}\u00A0` : '');
+  const displayPhrase = toSmartQuotes(phrase);
+  const leadMatch = displayPhrase.match(/^\s+/);
+  const trailMatch = displayPhrase.match(/[\s.,!?;:]+$/);
+  const leadWs = leadMatch ? leadMatch[0] : '';
+  const trailWs = trailMatch ? trailMatch[0] : '';
+  const corePhrase = displayPhrase.slice(leadWs.length, displayPhrase.length - trailWs.length) || displayPhrase;
 
   const a11yLabel = isUnderMapClue
     ? `Examine ${kind || 'clue'}: ${phrase}`
     : `Read detective note: ${phrase}`;
   const testId = isUnderMapClue ? `inline-clue-${kind || 'clue'}` : 'inline-note';
   const resolvedBg = highContrast
-    ? (isUnderMapClue ? 'rgba(200, 146, 40, 0.14)' : 'rgba(82, 91, 99, 0.10)')
+    ? (isUnderMapClue ? 'rgba(184, 139, 54, 0.14)' : 'rgba(184, 139, 54, 0.10)')
     : 'transparent';
-  const decorationColor = isUnderMapClue
-    ? (isRevealed ? 'rgba(178, 42, 42, 0.65)' : '#C89228')
-    : 'rgba(82, 91, 99, 0.45)';
+  const decorationColor = isUnderMapClue && isRevealed ? '#9E2424' : '#B58934';
 
-  // Gallery-paper editorial inline ink on Web: crisp brass-gold underlined clickable phrases
-  // shifting to crimson wax ink when pinned (zero split boxes across line breaks).
+  // Exact pack1_alabaster_story inline ink on Web: crisp CSS linear-gradient underline strictly over rendered
+  // inline content — ONE unbroken continuous silky golden underline with ZERO trailing-space overhang on wraps!
   if (Platform.OS === 'web') {
-    return React.createElement(
+    const underlinedEl = React.createElement(
       'span',
       {
         role: 'button',
@@ -410,27 +435,31 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
           cursor: 'pointer',
           color: ink,
           backgroundColor: resolvedBg,
-          fontWeight: isUnderMapClue ? '600' : '500',
-          fontStyle: 'italic',
-          textDecorationLine: 'underline',
-          textDecorationColor: decorationColor,
-          textDecorationStyle: isUnderMapClue ? 'solid' : 'dotted',
-          textDecorationThickness: isUnderMapClue ? '1.5px' : '1px',
-          textUnderlineOffset: '3px',
-          paddingTop: '7px',
-          paddingBottom: '7px',
-          paddingLeft: '1px',
-          paddingRight: '1px',
+          fontWeight: '400',
+          fontStyle: 'normal',
+          textDecoration: 'none',
+          backgroundImage: `linear-gradient(${decorationColor}, ${decorationColor})`,
+          backgroundPosition: '0 calc(100% - 3px)',
+          backgroundSize: '100% 1.5px',
+          backgroundRepeat: 'no-repeat',
+          WebkitBoxDecorationBreak: 'clone',
+          boxDecorationBreak: 'clone',
+          paddingTop: '4px',
+          paddingBottom: '5px',
+          paddingLeft: '0px',
+          paddingRight: '0px',
           borderRadius: 0,
           textShadow: 'none',
         },
       },
       prefix,
-      phrase,
+      corePhrase,
     );
+    if (!leadWs && !trailWs) return underlinedEl;
+    return React.createElement(React.Fragment, null, leadWs, underlinedEl, trailWs);
   }
 
-  return (
+  const nativeUnderlined = (
     <Text
       onPress={handlePress}
       testID={testId}
@@ -438,7 +467,6 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
       accessibilityLabel={a11yLabel}
       style={[
         isUnderMapClue ? styles.inlinePhrase : styles.inlineNotePhrase,
-        styles.inlinePhrasePinned,
         {
           color: ink,
           backgroundColor: resolvedBg,
@@ -447,15 +475,23 @@ const InlineTappablePhrase = React.memo(function InlineTappablePhrase({
       ]}
     >
       {prefix}
-      {phrase}
+      {corePhrase}
+    </Text>
+  );
+  if (!leadWs && !trailWs) return nativeUnderlined;
+  return (
+    <Text>
+      {leadWs}
+      {nativeUnderlined}
+      {trailWs}
     </Text>
   );
 });
 
 const PROSE_SIZE_SCALE = {
-  compact: { fontSize: 16, lineHeight: 26 },
-  standard: { fontSize: 18, lineHeight: 29 },
-  large: { fontSize: 20, lineHeight: 32 },
+  compact: { fontSize: 16.5, lineHeight: 27 },
+  standard: { fontSize: 18.5, lineHeight: 30 },
+  large: { fontSize: 20.5, lineHeight: 33 },
 };
 
 const ProseBeat = React.memo(function ProseBeat({
@@ -463,7 +499,6 @@ const ProseBeat = React.memo(function ProseBeat({
   details,
   revealedDetails,
   onDetailTap,
-  dropCap = false,
   colorBlindMode = false,
   highContrast = false,
   proseTextSize = 'standard',
@@ -482,7 +517,6 @@ const ProseBeat = React.memo(function ProseBeat({
     <View style={styles.proseWrap}>
       {paragraphs.map((para, pIdx) => {
         const segments = parseTextWithDetails(para, details);
-        const showDropCap = dropCap && pIdx === 0;
         return (
           <React.Fragment key={pIdx}>
             <Text
@@ -500,22 +534,7 @@ const ProseBeat = React.memo(function ProseBeat({
             >
               {segments.map((seg, sIdx) => {
                 if (seg.type === 'text') {
-                  if (showDropCap && sIdx === 0 && seg.content.length > 0) {
-                    const ci = seg.content.search(/\S/);
-                    if (ci !== -1) {
-                      const pre = seg.content.slice(0, ci);
-                      const cap = seg.content[ci];
-                      const rest = seg.content.slice(ci + 1);
-                      return (
-                        <Text key={sIdx}>
-                          {pre}
-                          <Text style={styles.dropCap}>{cap}</Text>
-                          {rest}
-                        </Text>
-                      );
-                    }
-                  }
-                  return <Text key={sIdx}>{seg.content}</Text>;
+                  return <Text key={sIdx}>{toSmartQuotes(seg.content)}</Text>;
                 }
                 return (
                   <InlineTappablePhrase
@@ -798,14 +817,11 @@ const DecisionBlock = React.memo(function DecisionBlock({
     );
   }
 
+  const showVisiblePrompt = Boolean(prompt) && decisionStage !== 'first';
+
   return (
-    <View style={styles.decisionWrap}>
-      <View style={styles.decisionRuleRow}>
-        <View style={styles.decisionRule} />
-        <Text style={styles.decisionKicker}>{kicker}</Text>
-        <View style={styles.decisionRule} />
-      </View>
-      {prompt ? <Text style={styles.decisionPrompt}>{prompt}</Text> : null}
+    <View style={styles.decisionWrap} accessibilityLabel={prompt || undefined}>
+      {showVisiblePrompt ? <Text style={styles.decisionPrompt}>{toSmartQuotes(prompt)}</Text> : null}
       <View style={styles.decisionList}>
         {(options || []).map((option, idx) => {
           const badge = resolveChoiceBadge(option, idx, decisionStage, caseNumber);
@@ -840,7 +856,7 @@ const DecisionBlock = React.memo(function DecisionBlock({
             >
               <View style={styles.choiceWaxDot} />
               <View style={styles.choiceTextCol}>
-                <Text style={styles.choiceCardText}>{labelText}</Text>
+                <Text style={styles.choiceCardText}>{toSmartQuotes(labelText)}</Text>
               </View>
               <View style={[styles.choiceWaxDot, styles.choiceWaxDotEnd]} />
             </Pressable>
@@ -1132,6 +1148,23 @@ export default function BranchingNarrativeReader({
   const hasRealEnding = Boolean(
     typeof currentEndingSegment?.response === 'string' && currentEndingSegment.response.trim().length > 0,
   );
+
+  // Above-the-fold editorial opening pagination: renders one concise 4-5 line passage at a time
+  // while firstChoiceMade is unset so hero watercolor + passage + all choice pills fit cleanly on 412x915.
+  const openingRawText = branchingNarrative?.opening?.text || '';
+  const openingParagraphs = useMemo(
+    () => formatReadableParagraphs(openingRawText),
+    [openingRawText],
+  );
+  const [openingPageIdx, setOpeningPageIdx] = useState(0);
+  useEffect(() => {
+    setOpeningPageIdx(0);
+  }, [caseNumber, openingRawText]);
+  const useOpeningPaging = openingParagraphs.length >= 2 && !firstChoiceMade;
+  const safeOpeningIdx = Math.min(Math.max(0, openingPageIdx), Math.max(0, openingParagraphs.length - 1));
+  const displayedOpeningText = useOpeningPaging
+    ? (openingParagraphs[safeOpeningIdx] || openingRawText)
+    : openingRawText;
 
   // Just-in-time panel resolver (persisted cached art -> bundled/memory -> live Nano Banana 3)
   // Module-level resolvedInkingKeys + inkingStartedAt ensure clue taps, scrolls, re-renders,
@@ -1900,24 +1933,35 @@ export default function BranchingNarrativeReader({
       ) : null}
 
       {/* BEAT 1: OPENING PANEL + PROSE */}
-      <ComicPanelCard
-        source={openingPanel.source}
-        caption={openingBeat.caption}
-        issueTag={`${chapterIssueTag} · SCENE I`}
-        sceneText={branchingNarrative.opening?.text || ''}
-        locationHint={openingBeat.locationKey}
-        sceneIndex={0}
-        isFallbackArt={openingIsFallback}
-        isLivePanel={Boolean(openingPanel.isLive || openingPanel.isBundled)}
-        anomalyLevel={openingBeat.anomalyLevel}
-        isInking={false}
-        reducedMotion={reducedMotion}
-        fullBleed
-        showInspectHint={false}
-        aspectRatio={4 / 3}
-        onPress={() => openPanelLightbox(openingPanel, `${chapterIssueTag} · SCENE I`, openingSmartArt)}
-        accessibilityLabel={`Inspect ${chapterIssueTag} opening illustration`}
-      />
+      {(() => {
+        const isCase001A = String(caseNumber || '').replace(/[-\s]/g, '').toUpperCase() === '001A';
+        const resolvedOpeningSource = isCase001A ? ALABASTER_ASSETS.story_opening_airy : openingPanel.source;
+        return (
+          <ComicPanelCard
+            source={resolvedOpeningSource}
+            transparentFeather={isCase001A}
+            caption={null}
+            issueTag={`${chapterIssueTag} · SCENE I`}
+            sceneText={branchingNarrative.opening?.text || ''}
+            locationHint={openingBeat.locationKey}
+            sceneIndex={0}
+            isFallbackArt={isCase001A ? false : openingIsFallback}
+            isLivePanel={Boolean(isCase001A || openingPanel.isLive || openingPanel.isBundled)}
+            anomalyLevel={openingBeat.anomalyLevel}
+            isInking={false}
+            reducedMotion={reducedMotion}
+            fullBleed
+            showInspectHint={false}
+            aspectRatio={1.24}
+            onPress={() => openPanelLightbox(
+              isCase001A ? { ...openingPanel, source: ALABASTER_ASSETS.story_opening_airy } : openingPanel,
+              `${chapterIssueTag} · SCENE I`,
+              openingSmartArt,
+            )}
+            accessibilityLabel={`Inspect ${chapterIssueTag} opening illustration`}
+          />
+        );
+      })()}
 
       <View
         onLayout={(e) => {
@@ -1928,7 +1972,7 @@ export default function BranchingNarrativeReader({
         }}
       >
         <ProseBeat
-          text={branchingNarrative.opening?.text}
+          text={displayedOpeningText}
           details={branchingNarrative.opening?.details}
           revealedDetails={effectiveRevealedDetails}
           onDetailTap={handleDetailTap}
@@ -1986,7 +2030,7 @@ export default function BranchingNarrativeReader({
           <BeatFadeIn key={`mid-${firstChoiceMade}`} reducedMotion={reducedMotion}>
             <ComicPanelCard
               source={middlePanel.source}
-              caption={middleBeat.caption}
+              caption={null}
               issueTag={`${chapterIssueTag} · SCENE II`}
               sceneText={currentMiddleSegment.response || ''}
               locationHint={middleBeat.locationKey}
@@ -1999,7 +2043,7 @@ export default function BranchingNarrativeReader({
               reducedMotion={reducedMotion}
               fullBleed
               showInspectHint={false}
-              aspectRatio={4 / 3}
+              aspectRatio={1.08}
               onPress={() => openPanelLightbox(middlePanel, `${chapterIssueTag} · SCENE II`, middleSmartArt)}
               accessibilityLabel={`Inspect ${chapterIssueTag} scene two illustration`}
             />
@@ -2064,7 +2108,7 @@ export default function BranchingNarrativeReader({
             <BeatFadeIn key={`end-${secondChoiceMade}`} reducedMotion={reducedMotion}>
               <ComicPanelCard
                 source={endingPanel.source}
-                caption={endingBeat.caption}
+                caption={null}
                 issueTag={`${chapterIssueTag} · SCENE III`}
                 sceneText={currentEndingSegment.response || ''}
                 locationHint={endingBeat.locationKey}
@@ -2077,7 +2121,7 @@ export default function BranchingNarrativeReader({
                 reducedMotion={reducedMotion}
                 fullBleed
                 showInspectHint={false}
-                aspectRatio={4 / 3}
+                aspectRatio={1.08}
                 onPress={() => openPanelLightbox(endingPanel, `${chapterIssueTag} · SCENE III`, endingSmartArt)}
                 accessibilityLabel={`Inspect ${chapterIssueTag} closing illustration`}
               />
@@ -2242,42 +2286,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   proseWrap: {
-    paddingHorizontal: 24,
-    paddingTop: 20,
-    paddingBottom: 22,
-    gap: 15,
+    paddingHorizontal: 26,
+    paddingTop: 14,
+    paddingBottom: 24,
+    gap: 14,
   },
   proseParagraph: {
     fontFamily: FONTS.secondary,
     fontSize: 18,
-    lineHeight: 29,
-    color: '#1F2224',
+    lineHeight: 28,
+    color: '#1C1916',
   },
   proseParagraphHighContrast: {
     color: '#0D0E10',
     fontSize: 19,
-    lineHeight: 32,
+    lineHeight: 30,
   },
   dropCap: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 25,
-    lineHeight: 29,
-    color: '#B5811F',
+    fontFamily: FONTS.secondary,
+    fontSize: 18,
+    lineHeight: 28,
+    color: '#1F2224',
   },
   inlinePhrase: {
-    fontWeight: '600',
+    fontWeight: '400',
     textDecorationLine: 'underline',
     paddingVertical: 4,
     overflow: 'visible',
   },
   inlineNotePhrase: {
-    fontWeight: '500',
+    fontWeight: '400',
     textDecorationLine: 'underline',
     paddingVertical: 4,
     overflow: 'visible',
   },
   inlinePhrasePinned: {
-    fontStyle: 'italic',
+    fontStyle: 'normal',
   },
   inlineSlotWrap: {
     marginHorizontal: -20,
@@ -2285,53 +2329,53 @@ const styles = StyleSheet.create({
   },
   decisionWrap: {
     paddingHorizontal: 24,
-    paddingTop: 8,
+    paddingTop: 2,
     paddingBottom: 26,
   },
   decisionRuleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   decisionRule: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(31, 34, 36, 0.12)',
+    backgroundColor: 'rgba(31, 34, 36, 0.08)',
   },
   decisionKicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 2.6,
-    color: '#525B63',
+    fontFamily: FONTS.primary,
+    fontSize: 10.5,
+    letterSpacing: 2.4,
+    color: '#7A8085',
   },
   decisionPrompt: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 21,
-    lineHeight: 28,
-    color: '#1F2224',
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
+    fontSize: 15,
+    lineHeight: 20,
+    color: '#7A7167',
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: 10,
   },
   decisionList: {
-    gap: 11,
+    gap: 13,
   },
   choiceCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    minHeight: 58,
+    minHeight: 54,
     paddingVertical: 15,
     paddingHorizontal: 18,
-    borderRadius: 16,
+    borderRadius: 14,
     backgroundColor: '#FDFBF7',
     borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
+    borderColor: 'rgba(31, 34, 36, 0.06)',
     shadowColor: '#1F2224',
-    shadowOpacity: 0.10,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
   choiceCardPressed: {
     backgroundColor: '#F3EDE1',
@@ -2343,23 +2387,23 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.99 }],
   },
   choiceWaxDot: {
-    width: 8,
-    height: 8,
+    width: 7.5,
+    height: 7.5,
     borderRadius: 4,
     backgroundColor: '#B22A2A',
     flexShrink: 0,
   },
   choiceWaxDotEnd: {
-    opacity: 0.45,
+    opacity: 1,
   },
   choiceTextCol: {
     flex: 1,
     gap: 2,
   },
   choiceCardText: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 16.5,
-    lineHeight: 23,
+    fontFamily: FONTS.secondary,
+    fontSize: 17.5,
+    lineHeight: 24,
     color: '#1F2224',
   },
   chosenWrap: {

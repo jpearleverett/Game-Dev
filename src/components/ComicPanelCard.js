@@ -307,6 +307,7 @@ export default function ComicPanelCard({
   compact = false,
   fullBleed = false,
   showInspectHint = false,
+  transparentFeather = false,
   onPress = null,
   style = null,
   imageHeight = null,
@@ -425,19 +426,16 @@ export default function ComicPanelCard({
 
   const frameStyle = [
     fullBleed ? styles.outerFrameBleed : styles.outerFrame,
-    !fullBleed && {
-      borderColor: theme.border,
-      shadowColor: theme.shadow,
-    },
     compact && !fullBleed && styles.outerFrameCompact,
     !onPress && style,
   ];
 
-  const viewportStyle = imageHeight
-    ? [fullBleed ? styles.viewportBleed : styles.viewport, { height: imageHeight, borderColor: theme.innerBorder }]
-    : [fullBleed ? styles.viewportBleed : styles.viewport, { aspectRatio, borderColor: theme.innerBorder }];
-
-  const showTopRow = !compact && Boolean(!fullBleed && issueTag);
+  const viewportBase = fullBleed ? styles.viewportBleed : styles.viewport;
+  const viewportStyle = [
+    viewportBase,
+    imageHeight ? { height: imageHeight } : { aspectRatio },
+    transparentFeather && { backgroundColor: 'transparent' },
+  ];
 
   const content = (
     <View style={frameStyle}>
@@ -447,9 +445,9 @@ export default function ComicPanelCard({
             source={activeSource}
             style={[
               StyleSheet.absoluteFill,
-              Platform.OS === 'web' && { objectPosition: '50% 18%' },
+              Platform.OS === 'web' && { objectPosition: '50% 50%' },
             ]}
-            contentFit="cover"
+            contentFit="contain"
             contentPosition={{ top: '18%', left: '50%' }}
             transition={reducedMotion ? 0 : 380}
             cachePolicy="memory-disk"
@@ -457,35 +455,39 @@ export default function ComicPanelCard({
           />
         ) : (
           <LinearGradient
-            colors={['#1D1814', '#100D0A', '#070504']}
+            colors={['#EDE6D8', '#F7F3EA', '#EDE6D8']}
             style={StyleSheet.absoluteFill}
           />
         )}
 
-        {/* Subtle pulp newsprint edge vignette */}
-        <LinearGradient
-          colors={[
-            'rgba(8, 6, 5, 0.28)',
-            'rgba(8, 6, 5, 0.0)',
-            'rgba(8, 6, 5, 0.0)',
-            'rgba(8, 6, 5, 0.72)',
-          ]}
-          locations={[0, 0.2, 0.65, 1]}
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
-
-        {!compact && !fullBleed && <HalftoneCorner color={theme.dotColor} position="tl" />}
-        {!compact && !fullBleed && <HalftoneCorner color={theme.dotColor} position="br" />}
-
-        {showTopRow ? (
-          <View style={styles.topHeaderRow} pointerEvents="none">
-            <View style={[styles.issueTag, { borderColor: theme.border }]}>
-              <Text style={styles.issueTagText} numberOfLines={1} ellipsizeMode="tail">
-                {issueTag}
-              </Text>
-            </View>
-          </View>
+        {/* Seamless #F7F3EA cotton-paper feathering around outer edges (skipped for true-alpha feathered PNGs) */}
+        {!transparentFeather ? (
+          <>
+            <LinearGradient
+              colors={['#F7F3EA', 'rgba(247, 243, 234, 0)']}
+              style={styles.featherTop}
+              pointerEvents="none"
+            />
+            <LinearGradient
+              colors={['rgba(247, 243, 234, 0)', '#F7F3EA']}
+              style={styles.featherBottom}
+              pointerEvents="none"
+            />
+            <LinearGradient
+              colors={['#F7F3EA', 'rgba(247, 243, 234, 0)']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.featherLeft}
+              pointerEvents="none"
+            />
+            <LinearGradient
+              colors={['rgba(247, 243, 234, 0)', '#F7F3EA']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.featherRight}
+              pointerEvents="none"
+            />
+          </>
         ) : null}
 
         {effectiveInking && !compact ? (
@@ -493,8 +495,8 @@ export default function ComicPanelCard({
             pointerEvents="none"
             style={[
               styles.inkingCornerPill,
-              caption ? styles.inkingCornerPillAboveCaption : styles.inkingCornerPillBottom,
-              { opacity: pulse, borderColor: `${theme.badgeAccent}88` },
+              styles.inkingCornerPillBottom,
+              { opacity: pulse, borderColor: `${theme.badgeAccent}66` },
             ]}
           >
             <View style={[styles.inkingDot, { backgroundColor: theme.badgeAccent }]} />
@@ -503,16 +505,13 @@ export default function ComicPanelCard({
             </Text>
           </Animated.View>
         ) : null}
-
-        {caption && !compact ? (
-          <View style={fullBleed ? styles.captionBarBleed : styles.captionBar}>
-            <View style={[styles.captionRule, { backgroundColor: theme.badgeAccent }]} />
-            <Text style={styles.captionText} numberOfLines={2}>
-              {caption}
-            </Text>
-          </View>
-        ) : null}
       </View>
+
+      {caption && !compact ? (
+        <Text style={styles.whisperCaption} numberOfLines={2}>
+          {caption}
+        </Text>
+      ) : null}
     </View>
   );
 
@@ -532,90 +531,60 @@ export default function ComicPanelCard({
 
 const styles = StyleSheet.create({
   outerFrame: {
-    backgroundColor: '#FDFBF7',
-    padding: 6,
-    borderWidth: 1,
-    borderRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    elevation: 5,
+    backgroundColor: 'transparent',
+    width: '96%',
+    alignSelf: 'center',
   },
   outerFrameBleed: {
-    marginHorizontal: 18,
-    backgroundColor: '#FDFBF7',
-    padding: 6,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    shadowColor: '#1F2224',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    elevation: 5,
+    backgroundColor: 'transparent',
+    width: '96%',
+    alignSelf: 'center',
   },
   outerFrameCompact: {
-    padding: 4,
-    borderWidth: 1,
-    borderRadius: 12,
+    width: '96%',
+    alignSelf: 'center',
   },
   viewport: {
     width: '100%',
+    maxHeight: 350,
     overflow: 'hidden',
-    backgroundColor: '#E7E0D2',
-    borderWidth: 1,
-    borderRadius: 11,
+    backgroundColor: '#F7F3EA',
     position: 'relative',
   },
   viewportBleed: {
     width: '100%',
+    maxHeight: 350,
     overflow: 'hidden',
-    backgroundColor: '#E7E0D2',
-    borderRadius: 13,
+    backgroundColor: '#F7F3EA',
     position: 'relative',
   },
-  halftoneWrap: {
+  featherTop: {
     position: 'absolute',
-    width: 36,
-    height: 36,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 14,
   },
-  halftoneTL: {
-    top: 2,
-    left: 2,
-  },
-  halftoneBR: {
-    bottom: 2,
-    right: 2,
-    transform: [{ rotate: '180deg' }],
-  },
-  topHeaderRow: {
+  featherBottom: {
     position: 'absolute',
-    top: 10,
-    left: 10,
-    right: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 16,
   },
-  topRowSpacer: {
-    flex: 1,
+  featherLeft: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 10,
   },
-  issueTag: {
-    flexShrink: 1,
-    minWidth: 0,
-    backgroundColor: 'rgba(253, 251, 247, 0.90)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderRadius: 999,
-  },
-  issueTagText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 1.1,
-    color: '#1F2224',
-    textTransform: 'uppercase',
+  featherRight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 10,
   },
   inkingCornerPill: {
     position: 'absolute',
@@ -632,9 +601,6 @@ const styles = StyleSheet.create({
   inkingCornerPillBottom: {
     bottom: 10,
   },
-  inkingCornerPillAboveCaption: {
-    bottom: 58,
-  },
   inkingDot: {
     width: 6,
     height: 6,
@@ -645,72 +611,14 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     letterSpacing: 1,
   },
-  inspectHint: {
-    flexShrink: 0,
-    backgroundColor: 'rgba(253, 251, 247, 0.88)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.10)',
-  },
-  zoomChip: {
-    flexShrink: 0,
-    backgroundColor: 'rgba(253, 251, 247, 0.88)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.10)',
-  },
-  inspectHintText: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    letterSpacing: 1,
-    color: '#1F2224',
-  },
-  captionBar: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(253, 251, 247, 0.94)',
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
+  whisperCaption: {
+    marginTop: 6,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  captionBarBleed: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(253, 251, 247, 0.94)',
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  captionRule: {
-    width: 3,
-    alignSelf: 'stretch',
-    borderRadius: 1.5,
-  },
-  captionText: {
-    flex: 1,
     fontFamily: FONTS.secondaryItalic || FONTS.secondary,
     fontSize: 13,
-    lineHeight: 18,
-    letterSpacing: 0.2,
-    color: '#1F2224',
+    lineHeight: 19,
+    color: '#696F75',
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.92,

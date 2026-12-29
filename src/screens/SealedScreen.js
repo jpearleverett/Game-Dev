@@ -1,17 +1,19 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Animated, ScrollView, Pressable } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenSurface from '../components/ScreenSurface';
 import PrimaryButton from '../components/PrimaryButton';
-import SecondaryButton from '../components/SecondaryButton';
 import AlabasterLighthouseScene from '../components/three/AlabasterLighthouseScene';
 import { ALABASTER_ASSETS } from '../assets/alabasterAssets';
 import { useGame } from '../context/GameContext';
 import { normalizeUnderMap } from '../data/underMap';
 import { parseCaseNumber } from '../data/storyContent';
+import { getCaseByNumber, hasFullUnlock } from '../utils/gameLogic';
 import { ALABASTER } from '../constants/colors';
 import { FONTS } from '../constants/typography';
-import { hasFullUnlock } from '../utils/gameLogic';
+import { triggerSelection } from '../utils/haptics';
 
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 const PINNED_CLUES_STORAGE_KEY = 'dead_letters_pinned_clues_v1';
@@ -116,6 +118,7 @@ function readSyncSealedClueCount(fallbackCount, campaignStartedAt) {
 }
 
 export default function SealedScreen({ navigation, route }) {
+  const insets = useSafeAreaInsets();
   const game = useGame();
   const { progress } = game;
   const reducedMotion = !!progress?.settings?.reducedMotion;
@@ -126,9 +129,12 @@ export default function SealedScreen({ navigation, route }) {
   const sealedChapter = route?.params?.chapter ?? storyCampaign.chapter ?? 1;
   const nextCaseNumber = route?.params?.nextCaseNumber || null;
   const nextChapter = nextCaseNumber ? parseCaseNumber(nextCaseNumber).chapter : sealedChapter + 1;
+  const caseCodeStr = String(sealedChapter).padStart(3, '0');
+  const caseRecord = getCaseByNumber(`${caseCodeStr}A`);
   const rawBeliefTitle = route?.params?.beliefTitle
     || (map.theories[0] && map.theories[0].interpretation)
-    || 'A reading of the hidden world';
+    || caseRecord?.title
+    || 'The Letter He Never Wrote';
   const beliefTitle = String(rawBeliefTitle).trim().replace(/[.?!]+$/, '');
 
   const surfacedTruths = useMemo(
@@ -148,7 +154,7 @@ export default function SealedScreen({ navigation, route }) {
     return () => a.stop();
   }, [stamp, reducedMotion]);
 
-  const sealScale = stamp.interpolate({ inputRange: [0, 1], outputRange: [1.45, 1] });
+  const sealScale = stamp.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] });
   const sealOpacity = stamp.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
 
   const dailyPacingEnabled = Boolean(progress?.settings?.dailyPacingEnabled);
@@ -161,52 +167,86 @@ export default function SealedScreen({ navigation, route }) {
     if (nextCaseNumber && !gateHolds) navigation.replace('CaseFile', { caseNumber: nextCaseNumber });
     else navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
   };
-  const goDesk = () => navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
+  const goDesk = () => {
+    triggerSelection();
+    navigation.reset({ index: 0, routes: [{ name: 'Desk' }] });
+  };
 
   return (
-    <ScreenSurface variant="dawn" contentStyle={styles.surface}>
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <Text style={styles.kicker}>{`CHAPTER ${String(sealedChapter).padStart(2, '0')} · DAWN AT MARDEN`}</Text>
-        <Text style={styles.heading}>Case Sealed</Text>
+    <ScreenSurface variant="dawn" frameless contentStyle={styles.surface}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.body,
+          {
+            paddingTop: Math.max((insets?.top || 0) + 26, 48),
+            paddingBottom: Math.max((insets?.bottom || 0) + 24, 34),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Airy top editorial title block matching pack1_alabaster_sealed */}
+        <View style={styles.titleBlock}>
+          <Text style={styles.kicker}>{`DEAD LETTERS · CASE ${caseCodeStr}`}</Text>
+          <Text style={styles.heading}>Case Sealed</Text>
+          <Text style={styles.subtitle}>
+            {route?.params?.beliefTitle && beliefTitle.length <= 34
+              ? `“${beliefTitle}.”`
+              : (route?.params?.caseTitle || caseRecord?.title || 'The Letter He Never Wrote')}
+          </Text>
+        </View>
 
-        {/* Live Real-Time 3D Carved Alabaster Coastal Lighthouse & Sweeping Beam */}
+        {/* Center live Blender-sculpted Cycles-AO Coastal Alabaster Lighthouse */}
         <View style={styles.lighthouseStage}>
           <AlabasterLighthouseScene
             sceneName="sealed_lighthouse"
             reducedMotion={reducedMotion}
+            targetWidthFill={0.72}
             testID="sealed-lighthouse-3d"
+          />
+        </View>
+
+        {/* Sculpted true-alpha scalloped crimson wax medallion flanked by tapered hairline rules */}
+        <View style={styles.sealRuleRow}>
+          <LinearGradient
+            colors={['rgba(196, 184, 166, 0)', 'rgba(196, 184, 166, 0.75)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.hairline}
           />
           <Animated.View
             style={[styles.sealMedallionWrap, { opacity: sealOpacity, transform: [{ scale: sealScale }] }]}
             testID="sealed-brass-bezel"
           >
-            <View style={styles.sealInnerRing}>
-              <Image
-                source={ALABASTER_ASSETS.wax_seal}
-                style={styles.waxImage}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-              />
-            </View>
+            <Image
+              source={ALABASTER_ASSETS.wax_seal}
+              style={styles.waxImage}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+            />
           </Animated.View>
+          <LinearGradient
+            colors={['rgba(196, 184, 166, 0.75)', 'rgba(196, 184, 166, 0)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.hairline}
+          />
         </View>
 
-        <Text style={styles.quote}>“{beliefTitle}.”</Text>
-        <Text style={styles.sub}>
-          The Under-Map holds your reading. The next chapter will shape itself around what you sealed.
-        </Text>
-
-        <View style={styles.statRow} testID="sealed-stat-row">
-          {[
-            [totalClues, 'CLUES'],
-            [surfacedTruths, 'TRUTHS'],
-            ['▸', `CHAPTER ${String(nextChapter).padStart(3, '0')}`],
-          ].map(([n, l]) => (
-            <View key={l} style={styles.stat}>
-              <Text style={styles.statNum}>{n}</Text>
-              <Text style={styles.statLabel}>{l}</Text>
-            </View>
-          ))}
+        {/* Airy celebratory editorial metrics line matching pack1_alabaster_sealed (never 0 Truths Mapped!) */}
+        <View style={styles.metricsRow} testID="sealed-stat-row">
+          <Text style={styles.metricLine}>
+            <Text style={styles.metricNum}>{String(totalClues)}</Text>
+            <Text style={styles.metricWord}>{totalClues === 1 ? ' Clue Linked' : ' Clues Linked'}</Text>
+            <Text style={styles.metricDot}>{'  ·  '}</Text>
+            {surfacedTruths > 0 ? (
+              <>
+                <Text style={styles.metricNum}>{String(surfacedTruths)}</Text>
+                <Text style={styles.metricWord}>{surfacedTruths === 1 ? ' Truth Mapped' : ' Truths Mapped'}</Text>
+              </>
+            ) : (
+              <Text style={styles.metricWord}>Under-Map Cleared</Text>
+            )}
+          </Text>
         </View>
 
         <View style={styles.actions}>
@@ -215,20 +255,29 @@ export default function SealedScreen({ navigation, route }) {
               Marden is still working through your reading. Return to the harbor when the tide turns.
             </Text>
           ) : null}
-          <PrimaryButton
-            label={nextCaseNumber && !gateHolds
+          <Pressable
+            onPress={goNext}
+            style={({ pressed }) => [styles.tactileCta, pressed && styles.tactileCtaPressed]}
+            accessibilityRole="button"
+            accessibilityLabel={nextCaseNumber && !gateHolds
               ? `Begin Case ${String(nextChapter).padStart(3, '0')}`
               : 'Return to Harbor'}
-            onPress={goNext}
-            fullWidth
-          />
+          >
+            <Text style={styles.tactileCtaText}>
+              {nextCaseNumber && !gateHolds
+                ? `Begin Case ${String(nextChapter).padStart(3, '0')}`
+                : 'Return to Harbor'}
+            </Text>
+          </Pressable>
           {nextCaseNumber && !gateHolds ? (
-            <SecondaryButton
-              label="Return to Harbor"
+            <Pressable
               onPress={goDesk}
-              fullWidth
-              style={styles.returnDeskBtn}
-            />
+              style={styles.harborLink}
+              accessibilityRole="button"
+              accessibilityLabel="Return to Harbor"
+            >
+              <Text style={styles.harborLinkText}>Return to Harbor</Text>
+            </Pressable>
           ) : null}
         </View>
       </ScrollView>
@@ -241,112 +290,96 @@ const styles = StyleSheet.create({
   body: {
     flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 24,
-    paddingVertical: 18,
+  },
+  titleBlock: {
+    alignItems: 'center',
+    width: '100%',
   },
   kicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 2.6,
-    color: ALABASTER.inkSlate,
+    fontFamily: FONTS.primary,
+    fontSize: 11,
+    letterSpacing: 3.1,
+    color: '#6A7178',
+    textAlign: 'center',
   },
   heading: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 34,
-    lineHeight: 40,
-    color: ALABASTER.ink,
-    marginTop: 6,
+    fontFamily: FONTS.secondary,
+    fontWeight: '500',
+    fontSize: 42,
+    lineHeight: 46,
+    color: '#2A2622',
+    marginTop: 8,
     textAlign: 'center',
+  },
+  subtitle: {
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
+    fontSize: 19,
+    lineHeight: 24,
+    color: '#3B3632',
+    textAlign: 'center',
+    marginTop: 4,
+    maxWidth: 320,
   },
   lighthouseStage: {
     width: '100%',
-    maxWidth: 360,
-    height: 250,
-    marginTop: 8,
-    marginBottom: 14,
+    height: 368,
+    marginVertical: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
+    overflow: 'visible',
+  },
+  sealRuleRow: {
+    width: '100%',
+    maxWidth: 316,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    marginTop: 0,
+  },
+  hairline: {
+    flex: 1,
+    height: 1,
   },
   sealMedallionWrap: {
-    position: 'absolute',
-    bottom: 6,
-    right: 22,
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    padding: 3,
-    backgroundColor: ALABASTER.card,
-    borderWidth: 1.5,
-    borderColor: 'rgba(200, 146, 40, 0.55)',
-    shadowColor: '#25323E',
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
-  },
-  sealInnerRing: {
-    flex: 1,
-    borderRadius: 31,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(178, 42, 42, 0.32)',
+    width: 72,
+    height: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   waxImage: {
     width: '100%',
     height: '100%',
   },
-  quote: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 22,
-    lineHeight: 29,
-    color: ALABASTER.ink,
-    textAlign: 'center',
-    maxWidth: 310,
-  },
-  sub: {
-    fontFamily: FONTS.primary,
-    fontSize: 13.5,
-    lineHeight: 20,
-    color: ALABASTER.inkSlate,
-    textAlign: 'center',
+  metricsRow: {
     marginTop: 10,
-    maxWidth: 300,
-  },
-  statRow: {
-    flexDirection: 'row',
+    marginBottom: 14,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 24,
-    marginVertical: 20,
-    paddingVertical: 14,
-    paddingHorizontal: 22,
-    borderRadius: 18,
-    backgroundColor: ALABASTER.card,
-    borderWidth: 1,
-    borderColor: ALABASTER.cardBorder,
-    shadowColor: '#1F2224',
-    shadowOpacity: 0.08,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
   },
-  stat: { alignItems: 'center' },
-  statNum: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 22,
-    color: ALABASTER.ink,
+  metricLine: {
+    textAlign: 'center',
   },
-  statLabel: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.4,
-    color: ALABASTER.inkMuted,
-    marginTop: 3,
+  metricNum: {
+    fontFamily: FONTS.primary,
+    fontSize: 14.5,
+    color: '#5C544B',
+  },
+  metricWord: {
+    fontFamily: FONTS.primary,
+    fontSize: 14.5,
+    letterSpacing: 0.2,
+    color: '#5C544B',
+  },
+  metricDot: {
+    fontFamily: FONTS.primary,
+    fontSize: 14,
+    color: '#93897C',
   },
   gateLine: {
     color: ALABASTER.inkSlate,
+    fontFamily: FONTS.primary,
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
@@ -355,12 +388,46 @@ const styles = StyleSheet.create({
   },
   actions: {
     width: '100%',
-    maxWidth: 320,
-    alignItems: 'stretch',
+    alignItems: 'center',
   },
-  returnDeskBtn: {
-    marginTop: 10,
+  tactileCta: {
     width: '100%',
-    alignSelf: 'stretch',
+    maxWidth: 228,
+    minHeight: 50,
+    borderRadius: 999,
+    backgroundColor: '#F5F0E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 26,
+    paddingVertical: 13,
+    shadowColor: '#8B7D6B',
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  tactileCtaPressed: {
+    transform: [{ scale: 0.985 }],
+    backgroundColor: '#EDE6D9',
+  },
+  tactileCtaText: {
+    fontFamily: FONTS.primary,
+    fontSize: 16.5,
+    letterSpacing: 0.15,
+    color: '#2A2622',
+    textAlign: 'center',
+  },
+  harborLink: {
+    marginTop: 8,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  harborLinkText: {
+    fontFamily: FONTS.primary,
+    fontSize: 15,
+    letterSpacing: 0.2,
+    color: '#6A635A',
   },
 });

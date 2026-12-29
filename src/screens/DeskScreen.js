@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Line, Circle } from 'react-native-svg';
+import Svg, { Line, Circle, Path } from 'react-native-svg';
 
 import PressableScale from '../components/PressableScale';
 import Stagger from '../components/motion/Stagger';
@@ -921,14 +921,14 @@ export default function DeskScreen({
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   const startingRef = useRef(false);
-  const [stageLayout, setStageLayout] = useState({ width: 380, height: 340 });
+  const [screenLayout, setScreenLayout] = useState({ width: 412, height: 915 });
   const [projectedAnchors, setProjectedAnchors] = useState(null);
 
   useEffect(() => {
     setStartError(null);
   }, [caseNumber]);
 
-  // Also sync asyncCachedTitle immediately whenever a pre-generated chapter lands in storyCacheVersion
+  // Sync asyncCachedTitle immediately whenever a pre-generated chapter lands in storyCacheVersion
   useEffect(() => {
     if (!isDynamicChapter(caseNumber)) return;
     const synced = validTitle(getStoryEntry(caseNumber, pathKey, previousBranchingPath)?.title);
@@ -972,7 +972,7 @@ export default function DeskScreen({
     || matchedActiveTitle
     || validTitle(getCaseByNumber(caseNumber)?.title)
     || validTitle(activeCase?.title)
-    || 'Untitled Case File';
+    || 'The Harbor';
   const casebookAction = onOpenArchive || onOpenCodex || onOpenChapterSelect || onOpenStoryCampaign;
 
   // Serene Daily Map completion / streak hint on the 3D callout pin
@@ -990,23 +990,12 @@ export default function DeskScreen({
   const casePinLabel = activeStoryResume
     ? `CASE ${String(storyChapter).padStart(3, '0')} · RESUME MAP`
     : campaignDone
-      ? 'SEASON COMPLETE'
-      : completedCaseNumbers.length > 0 || caseRead
-        ? `CASE ${String(storyChapter).padStart(3, '0')} · CONTINUE`
-        : `CASE ${String(storyChapter).padStart(3, '0')} · OPEN`;
-
-  // Sync header clock to active chapter's in-story timestamp (falls back to 2:14 AM only on fresh start)
-  const deskClockTime = useMemo(() => {
-    const fromEntry = extractClockTimeFromEntry(cachedStoryEntry)
-      || extractClockTimeFromEntry(activeCase)
-      || extractClockTimeFromEntry(getCaseByNumber(caseNumber));
-    if (fromEntry) return fromEntry;
-    const hasProgress = completedCaseNumbers.length > 0 || fragments > 0 || truths > 0 || caseRead;
-    if (!hasProgress) return '2:14 AM';
-    if (upperLetter === 'C') return '5:49 PM';
-    if (upperLetter === 'B') return '5:04 PM';
-    return '4:47 PM';
-  }, [cachedStoryEntry, activeCase, caseNumber, completedCaseNumbers.length, fragments, truths, caseRead, upperLetter]);
+      ? 'REVISIT THE ENDING'
+      : storyLocked
+        ? `CASE ${String(storyChapter).padStart(3, '0')} · SEALED`
+        : completedCaseNumbers.length > 0 || caseRead
+          ? `CASE ${String(storyChapter).padStart(3, '0')} · CONTINUE`
+          : `CASE ${String(storyChapter).padStart(3, '0')} · OPEN`;
 
   const handlePrimaryPress = () => {
     if (activeStoryResume) {
@@ -1042,265 +1031,258 @@ export default function DeskScreen({
     setProjectedAnchors(anchors);
   }, []);
 
-  const stageW = Math.max(280, stageLayout.width || 380);
-  const stageH = Math.max(260, stageLayout.height || 340);
-
-  // Subtle leader endpoints from live 3D monuments to the 3 whisper-clean edge callout pins
+  const screenW = Math.max(320, screenLayout.width || 412);
+  const screenH = Math.max(600, screenLayout.height || 915);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  // Pixel-exact projected landmarks directly from diorama_hub.png (strictly off crimson wax seal & parapet!)
   const casePt = projectedAnchors?.caseAnchor?.visible
-    ? { x: clamp(projectedAnchors.caseAnchor.x, 40, stageW - 40), y: clamp(projectedAnchors.caseAnchor.y, 40, stageH - 40) }
-    : { x: stageW * 0.42, y: stageH * 0.28 };
+    ? { x: clamp(projectedAnchors.caseAnchor.x, screenW * 0.44, screenW * 0.58), y: clamp(projectedAnchors.caseAnchor.y, screenH * 0.44, screenH * 0.62) }
+    : { x: Math.round(screenW * 0.505), y: Math.round(screenH * 0.505) };
   const dailyPt = projectedAnchors?.dailyAnchor?.visible
-    ? { x: clamp(projectedAnchors.dailyAnchor.x, 40, stageW - 40), y: clamp(projectedAnchors.dailyAnchor.y, 40, stageH - 40) }
-    : { x: stageW * 0.64, y: stageH * 0.56 };
+    ? { x: clamp(projectedAnchors.dailyAnchor.x, screenW * 0.20, screenW * 0.35), y: clamp(projectedAnchors.dailyAnchor.y, screenH * 0.46, screenH * 0.64) }
+    : { x: Math.round(screenW * 0.305), y: Math.round(screenH * 0.52) };
   const archivePt = projectedAnchors?.archiveAnchor?.visible
-    ? { x: clamp(projectedAnchors.archiveAnchor.x, 40, stageW - 40), y: clamp(projectedAnchors.archiveAnchor.y, 40, stageH - 40) }
-    : { x: stageW * 0.34, y: stageH * 0.68 };
+    ? { x: clamp(projectedAnchors.archiveAnchor.x, screenW * 0.62, screenW * 0.74), y: clamp(projectedAnchors.archiveAnchor.y, screenH * 0.44, screenH * 0.64) }
+    : { x: Math.round(screenW * 0.635), y: Math.round(screenH * 0.512) };
+
+  // Strict 100% OPEN-SKY ZONES with generous sky breathing room around slim 25px callout pills:
+  const casePinY = Math.round(screenH * 0.258);
+  const casePinLeft = Math.round(clamp(casePt.x - 15.5, screenW * 0.36, screenW - 196));
+  const caseStemX = casePinLeft + 15.5;
+
+  const dailyPinY = Math.round(screenH * 0.375);
+  const dailyPinRight = Math.round(clamp(screenW - (dailyPt.x + 15.5), screenW * 0.65, screenW - 118));
+  const dailyStemX = screenW - dailyPinRight - 15.5;
+
+  const archivePinY = Math.round(screenH * 0.340);
+  const archivePinLeft = Math.round(clamp(archivePt.x - 15.5, screenW * 0.60, screenW - 108));
+  const archiveStemX = archivePinLeft + 15.5;
 
   const romanIssue = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][Math.max(0, Math.min(11, storyChapter - 1))] || String(storyChapter);
-  const topInset = Math.max(insets?.top || 0, 12);
+  const headerSubLabel = dossierTitle && dossierTitle !== 'Untitled Case File'
+    ? dossierTitle.toUpperCase()
+    : 'THE HARBOR';
+  const topInset = Math.max(insets?.top || 0, 14);
   const bottomInset = Math.max(insets?.bottom || 0, 16);
 
   return (
-    <View style={styles.root}>
-      {/* Coastal Twilight Mist Backdrop */}
-      <AtmosphereLayer variant="mist" rain reducedMotion={reducedMotion} />
+    <View
+      style={styles.root}
+      onLayout={(ev) => {
+        const { width, height } = ev?.nativeEvent?.layout || {};
+        if (width > 0 && height > 0) {
+          setScreenLayout((prev) => (prev.width === Math.round(width) && prev.height === Math.round(height)
+            ? prev
+            : { width: Math.round(width), height: Math.round(height) }));
+        }
+      }}
+    >
+      {/* Pure cool slate-blue to pale coastal mist sky matching pack1_alabaster_hub (ZERO beige band) */}
+      <AtmosphereLayer variant="hub" reducedMotion={reducedMotion} />
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.container,
-          { paddingTop: topInset + 8, paddingBottom: bottomInset + 16 },
-        ]}
-        showsVerticalScrollIndicator={false}
+      {/* 100% Full-Screen Hybrid Live Three.js Atmospheric Stage + Studio-Sculpted Marble Watchtower Hub */}
+      <View style={StyleSheet.absoluteFill}>
+        <AlabasterHubScene
+          variant="hub"
+          sceneName="desk_hub"
+          reducedMotion={reducedMotion}
+          interactive
+          showClouds={false}
+          onAnchorsProjected={handleAnchorsProjected}
+          testID="desk-alabaster-3d"
+        />
+      </View>
+
+      {/* Crisp straight vertical 1px hairline leader stems dropping dead-center from each ring dot */}
+      <Svg
+        pointerEvents="none"
+        width={screenW}
+        height={screenH}
+        style={StyleSheet.absoluteFill}
       >
-        {/* 1. Airy Top Editorial Masthead */}
-        <View style={styles.mastheadHeader}>
-          <View style={styles.clockRow}>
-            <Text style={styles.clockTag} numberOfLines={1} testID="desk-clock-tag">
-              {`MARDEN · ${deskClockTime}`}
-            </Text>
-          </View>
-          <Text style={styles.issueKicker}>{`ISSUE ${romanIssue} · MARDEN`}</Text>
+        <Line
+          x1={caseStemX}
+          y1={casePinY + 25}
+          x2={caseStemX}
+          y2={casePt.y}
+          stroke="rgba(255, 255, 255, 0.68)"
+          strokeWidth="1"
+        />
+        <Circle cx={caseStemX} cy={casePt.y} r="2.5" fill="#FFFFFF" />
+
+        <Line
+          x1={dailyStemX}
+          y1={dailyPinY + 25}
+          x2={dailyStemX}
+          y2={dailyPt.y}
+          stroke="rgba(255, 255, 255, 0.68)"
+          strokeWidth="1"
+        />
+        <Circle cx={dailyStemX} cy={dailyPt.y} r="2.5" fill="#FFFFFF" />
+
+        <Line
+          x1={archiveStemX}
+          y1={archivePinY + 25}
+          x2={archiveStemX}
+          y2={archivePt.y}
+          stroke="rgba(255, 255, 255, 0.68)"
+          strokeWidth="1"
+        />
+        <Circle cx={archiveStemX} cy={archivePt.y} r="2.5" fill="#FFFFFF" />
+      </Svg>
+
+      {/* Floating Sleek Frosted-Glass Callout Pills 100% in unobstructed dark slate sky */}
+      <Pressable
+        onPress={handlePrimaryPress}
+        disabled={starting}
+        style={[styles.glassPin, { top: casePinY, left: casePinLeft }]}
+        accessibilityRole="button"
+        accessibilityLabel={starting ? 'Opening the file' : primaryLabel}
+        testID={activeStoryResume ? 'desk-resume-undermap-btn' : 'desk-primary-cta'}
+      >
+        <View style={styles.ringDotOuter}>
+          <View style={styles.ringDotInner} />
+        </View>
+        <Text style={styles.glassPinText} numberOfLines={1}>
+          {starting ? 'OPENING…' : casePinLabel}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        onPress={onDailyStirPress}
+        style={[styles.glassPin, { top: dailyPinY, right: dailyPinRight }]}
+        accessibilityRole="button"
+        accessibilityLabel="Open Daily Map"
+        testID="desk-daily-map-card"
+      >
+        <Text style={styles.glassPinText} numberOfLines={1}>{dailyPinLabel}</Text>
+        <View style={styles.ringDotOuter}>
+          <View style={styles.ringDotInner} />
+        </View>
+      </Pressable>
+
+      <Pressable
+        onPress={tap(casebookAction)}
+        style={[styles.glassPin, { top: archivePinY, left: archivePinLeft }]}
+        accessibilityRole="button"
+        accessibilityLabel="Open Casebook"
+        testID="desk-footer-casebook"
+      >
+        <View style={styles.ringDotOuter}>
+          <View style={styles.ringDotInner} />
+        </View>
+        <Text style={styles.glassPinText} numberOfLines={1}>ARCHIVE</Text>
+      </Pressable>
+
+      {/* Floating Airy Editorial Masthead & Bottom Corner 28x28 Gossamer 1.25px Hairline Icons */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.overlayFrame,
+          { paddingTop: topInset + 32, paddingBottom: bottomInset + 16 },
+        ]}
+      >
+        <View style={styles.mastheadHeader} pointerEvents="none">
+          <Text style={styles.issueKicker} numberOfLines={1} testID="desk-issue-kicker">
+            {`ISSUE ${romanIssue} · ${headerSubLabel}`}
+          </Text>
           <Text style={styles.mastheadTitle}>DEAD LETTERS</Text>
         </View>
 
-        {/* 2. Center Live Interactive 3D Carved Alabaster Watchtower Island + 3 Tethered Mist Pins */}
-        <View
-          style={styles.islandStage}
-          onLayout={(ev) => {
-            const { width, height } = ev?.nativeEvent?.layout || {};
-            if (width > 0 && height > 0) {
-              setStageLayout((prev) => (prev.width === Math.round(width) && prev.height === Math.round(height)
-                ? prev
-                : { width: Math.round(width), height: Math.round(height) }));
-            }
-          }}
-        >
-          <AlabasterHubScene
-            sceneName="desk_hub"
-            reducedMotion={reducedMotion}
-            interactive
-            autoRotateSpeed={0.07}
-            cameraDistance={13.0}
-            cameraY={7.1}
-            lookAtY={1.1}
-            onAnchorsProjected={handleAnchorsProjected}
-            testID="desk-alabaster-3d"
-          />
-
-          {/* Thin architectural hairline leader lines connecting monuments to whisper pins */}
-          <Svg
-            pointerEvents="none"
-            width={stageW}
-            height={stageH}
-            style={StyleSheet.absoluteFill}
-          >
-            <Line
-              x1={casePt.x}
-              y1={casePt.y}
-              x2={92}
-              y2={20}
-              stroke="rgba(250, 247, 240, 0.44)"
-              strokeWidth="1"
-            />
-            <Circle cx={casePt.x} cy={casePt.y} r="3" fill={ALABASTER.wax} stroke={ALABASTER.mistIvory} strokeWidth="1" />
-
-            <Line
-              x1={dailyPt.x}
-              y1={dailyPt.y}
-              x2={stageW - 68}
-              y2={stageH * 0.64}
-              stroke="rgba(250, 247, 240, 0.44)"
-              strokeWidth="1"
-            />
-            <Circle cx={dailyPt.x} cy={dailyPt.y} r="3" fill={ALABASTER.cyan} stroke={ALABASTER.mistIvory} strokeWidth="1" />
-
-            <Line
-              x1={archivePt.x}
-              y1={archivePt.y}
-              x2={64}
-              y2={stageH - 22}
-              stroke="rgba(250, 247, 240, 0.44)"
-              strokeWidth="1"
-            />
-            <Circle cx={archivePt.x} cy={archivePt.y} r="3" fill={ALABASTER.amber} stroke={ALABASTER.mistIvory} strokeWidth="1" />
-          </Svg>
-
-          {/* Pin 1: Watchtower -> Active Case (clean open sky above roof apex) */}
-          <Pressable
-            onPress={handlePrimaryPress}
-            style={[styles.mistPin, styles.pinTopLeft]}
-            accessibilityRole="button"
-            accessibilityLabel={casePinLabel}
-            testID="desk-pin-case"
-          >
-            <View style={[styles.pinDot, { backgroundColor: ALABASTER.wax }]} />
-            <Text style={styles.mistPinText} numberOfLines={1}>{casePinLabel}</Text>
-          </Pressable>
-
-          {/* Pin 2: Sea-Glass Reflecting Pool -> Daily Map (clean lower-right open sky) */}
-          <Pressable
-            onPress={onDailyStirPress}
-            style={[styles.mistPin, styles.pinMidRight, { top: Math.round(stageH * 0.64) - 18 }]}
-            accessibilityRole="button"
-            accessibilityLabel="Open Daily Map"
-            testID="desk-daily-map-card"
-          >
-            <View style={[styles.pinDot, { backgroundColor: ALABASTER.cyan }]} />
-            <Text style={styles.mistPinText} numberOfLines={1}>{dailyPinLabel}</Text>
-          </Pressable>
-
-          {/* Pin 3: Crimson Obelisk -> Archive / Casebook */}
-          <Pressable
-            onPress={tap(casebookAction)}
-            style={[styles.mistPin, styles.pinBottomLeft]}
-            accessibilityRole="button"
-            accessibilityLabel="Open Casebook"
-            testID="desk-footer-casebook"
-          >
-            <View style={[styles.pinDot, { backgroundColor: ALABASTER.amber }]} />
-            <Text style={styles.mistPinText} numberOfLines={1}>ARCHIVE</Text>
-          </Pressable>
-        </View>
-
-        {/* 3. Subtle Single-Line Active Case Caption & Sculptural Floating Warm-Ivory Primary Pill */}
-        <Stagger reducedMotion={reducedMotion} step={45} style={styles.lowerStack}>
-          <View style={styles.caseCaptionWrap} testID="desk-case-dossier-card">
-            <View style={styles.caseMetaLine}>
-              <Text style={styles.caseCodeText}>{`CASE ${String(storyChapter).padStart(3, '0')}`}</Text>
-              <Text style={styles.caseDotSep}>·</Text>
-              <Text style={styles.casePartText}>
-                {campaignDone
-                  ? 'SEASON COMPLETE'
-                  : solved
-                    ? `PART ${upperLetter} · CLOSED`
-                    : storyLocked
-                      ? `PART ${upperLetter} · SEALED`
-                      : `PART ${upperLetter} · OPEN`}
-              </Text>
-            </View>
-
-            <Text style={styles.dossierTitle} numberOfLines={1}>
-              {dossierTitle}
-            </Text>
-            <Text style={styles.dossierHook} numberOfLines={2}>
-              {teaser}
-            </Text>
-
-            <PressableScale
-              onPress={handlePrimaryPress}
-              disabled={starting}
-              reducedMotion={reducedMotion}
-              style={[styles.ivoryCta, starting && { opacity: 0.7 }]}
-              haptic={false}
-              accessibilityRole="button"
-              accessibilityLabel={starting ? 'Opening the file' : primaryLabel}
-              testID={activeStoryResume ? 'desk-resume-undermap-btn' : 'desk-primary-cta'}
-            >
-              <View style={styles.ivoryTopLip} pointerEvents="none" />
-              <View style={styles.ivoryWaxDot} />
-              <Text style={styles.ivoryCtaText}>
-                {starting ? 'Opening the file…' : primaryLabel}
-              </Text>
-              <MaterialCommunityIcons
-                name={starting ? 'dots-horizontal' : 'chevron-right'}
-                size={19}
-                color={ALABASTER.ink}
-              />
-            </PressableScale>
-
-            {startError ? (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{startError}</Text>
-                <Pressable
-                  onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
-                  style={styles.retryBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry opening case file"
-                >
-                  <Text style={styles.retryBtnText}>RETRY</Text>
-                </Pressable>
-              </View>
-            ) : null}
-
-            {storyLocked && countdown ? (
-              <Text style={styles.lockNote}>
-                {latestTheory?.interpretation
-                  ? `The city answers in ${countdown}`
-                  : `Next chapter unlocks in ${countdown}`}
-              </Text>
-            ) : null}
-            {storyLocked && !fullUnlockOwned && onBribe ? (
+        <View pointerEvents="box-none" style={styles.bottomSection}>
+          {startError ? (
+            <View style={styles.noticeWrap}>
+              <Text style={styles.errorText}>{startError}</Text>
               <Pressable
-                onPress={tap(onBribe)}
-                style={styles.bribeTouch}
+                onPress={() => { triggerSelection(); runPrimary(onPrimary); }}
+                style={styles.retryBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Bribe the clerk to rush it for 99 cents"
+                accessibilityLabel="Retry opening case file"
               >
-                <Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text>
+                <Text style={styles.retryBtnText}>RETRY</Text>
               </Pressable>
-            ) : null}
-          </View>
+            </View>
+          ) : storyLocked ? (
+            <View style={styles.noticeWrap}>
+              {countdown ? (
+                <Text style={styles.lockNote}>
+                  {latestTheory?.interpretation
+                    ? `The city answers in ${countdown}`
+                    : `Next chapter unlocks in ${countdown}`}
+                </Text>
+              ) : null}
+              {!fullUnlockOwned && onBribe ? (
+                <Pressable
+                  onPress={tap(onBribe)}
+                  style={styles.bribeTouch}
+                  accessibilityRole="button"
+                  accessibilityLabel="Bribe the clerk to rush it for 99 cents"
+                >
+                  <Text style={styles.bribeNote}>Bribe the clerk to rush it ($0.99)</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
 
-          {/* 4. Minimal Bottom Corner Utility Icons (Audio/Manual & Settings) + Native-Only Build Badge */}
-          <View style={styles.cornerBar}>
+          <View style={styles.cornerBar} pointerEvents="box-none">
             <Pressable
-              onPress={tap(onOpenMenu || casebookAction)}
-              style={styles.cornerBtn}
+              onPress={tap(onOpenMenu || onOpenSettings)}
+              style={styles.cornerIconBtn}
               accessibilityRole="button"
-              accessibilityLabel={onOpenMenu ? 'Audio and Field Manual' : 'Open Casebook'}
+              accessibilityLabel="Audio and Field Manual"
               testID="desk-footer-audio"
             >
-              <MaterialCommunityIcons
-                name={onOpenMenu ? 'volume-high' : 'book-open-page-variant-outline'}
-                size={17}
-                color={ALABASTER.mistIvory}
-              />
-              <Text style={styles.cornerBtnText}>{onOpenMenu ? 'Audio' : 'Casebook'}</Text>
+              <Svg width={28} height={28} viewBox="0 0 24 24" fill="none">
+                <Path
+                  d="M4.2 9.4H8.0L12.8 5.2V18.8L8.0 14.6H4.2V9.4Z"
+                  stroke="#5A6978"
+                  strokeWidth="1.25"
+                  strokeLinejoin="round"
+                />
+                <Path
+                  d="M15.8 9.0C17.0 10.1 17.5 11.0 17.5 12C17.5 13.0 17.0 13.9 15.8 15.0"
+                  stroke="#5A6978"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                />
+                <Path
+                  d="M18.3 6.8C20.0 8.3 20.8 10.1 20.8 12C20.8 13.9 20.0 15.7 18.3 17.2"
+                  stroke="#5A6978"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                />
+              </Svg>
             </Pressable>
 
-            <Text style={styles.orbitHint}>Drag to orbit</Text>
+            {nativeBuildBadge ? (
+              <Text testID="desk-native-build-badge" style={styles.buildBadge}>
+                {nativeBuildBadge}
+              </Text>
+            ) : (
+              <View />
+            )}
 
             <Pressable
               onPress={tap(onOpenSettings)}
-              style={styles.cornerBtn}
+              style={styles.cornerIconBtn}
               accessibilityRole="button"
               accessibilityLabel="Settings"
               testID="desk-footer-settings"
             >
-              <MaterialCommunityIcons name="cog-outline" size={17} color={ALABASTER.mistIvory} />
-              <Text style={styles.cornerBtnText}>Settings</Text>
+              <Svg width={28} height={28} viewBox="0 0 24 24" fill="none">
+                <Circle cx="12" cy="12" r="3.2" stroke="#5A6978" strokeWidth="1.25" />
+                <Path
+                  d="M19.4 13.5C19.5 13 19.6 12.5 19.6 12C19.6 11.5 19.5 11 19.4 10.5L21 9.2L19.4 6.5L17.5 7.2C16.8 6.6 16 6.1 15.1 5.8L14.7 3.8H11.3L10.9 5.8C10 6.1 9.2 6.6 8.5 7.2L6.6 6.5L5 9.2L6.6 10.5C6.5 11 6.4 11.5 6.4 12C6.4 12.5 6.5 13 6.6 13.5L5 14.8L6.6 17.5L8.5 16.8C9.2 17.4 10 17.9 10.9 18.2L11.3 20.2H14.7L15.1 18.2C16 17.9 16.8 17.4 17.5 16.8L19.4 17.5L21 14.8L19.4 13.5Z"
+                  stroke="#5A6978"
+                  strokeWidth="1.25"
+                  strokeLinejoin="round"
+                />
+              </Svg>
             </Pressable>
           </View>
-
-          {nativeBuildBadge ? (
-            <Text testID="desk-native-build-badge" style={styles.buildBadge}>
-              {nativeBuildBadge}
-            </Text>
-          ) : null}
-        </Stagger>
-      </ScrollView>
+        </View>
+      </View>
     </View>
   );
 }
@@ -1308,197 +1290,82 @@ export default function DeskScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: ALABASTER.mistTop,
+    backgroundColor: '#32475C',
   },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    flexGrow: 1,
+  overlayFrame: {
+    ...StyleSheet.absoluteFill,
     justifyContent: 'space-between',
   },
   mastheadHeader: {
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 4,
-  },
-  clockRow: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  clockTag: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    letterSpacing: 2.2,
-    color: ALABASTER.mistIvorySoft,
+    paddingHorizontal: 22,
+    gap: 8,
   },
   issueKicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 3,
-    color: 'rgba(250, 247, 240, 0.84)',
-    marginBottom: 3,
+    fontFamily: FONTS.primary,
+    fontSize: 11.5,
+    letterSpacing: 3.4,
+    color: 'rgba(240, 244, 248, 0.82)',
+    textAlign: 'center',
   },
   mastheadTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 32,
-    letterSpacing: 3.6,
-    color: ALABASTER.mistIvory,
+    fontFamily: FONTS.secondary,
+    fontSize: 40,
+    letterSpacing: 4.8,
+    color: '#F5F1E8',
     textAlign: 'center',
-    textShadowColor: 'rgba(32, 46, 58, 0.3)',
+    textShadowColor: 'rgba(28, 42, 54, 0.2)',
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 10,
     overflow: 'visible',
   },
-  islandStage: {
-    position: 'relative',
-    width: '100%',
-    height: 348,
-    marginVertical: 2,
-  },
-  mistPin: {
+  glassPin: {
     position: 'absolute',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 36,
-    borderRadius: 999,
-    backgroundColor: ALABASTER.mistGlassStrong,
-    borderWidth: 1,
-    borderColor: ALABASTER.mistGlassBorder,
-    shadowColor: '#25323E',
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  pinTopLeft: {
-    top: 2,
-    left: 14,
-  },
-  pinMidRight: {
-    right: 14,
-  },
-  pinBottomLeft: {
-    bottom: 4,
-    left: 14,
-  },
-  pinDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  mistPinText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.3,
-    color: ALABASTER.mistIvory,
-  },
-  lowerStack: {
-    paddingHorizontal: 22,
-    gap: 12,
-  },
-  caseCaptionWrap: {
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderRadius: 22,
-    backgroundColor: 'rgba(250, 247, 240, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(253, 251, 247, 0.28)',
-  },
-  caseMetaLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
-  },
-  caseCodeText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 1.8,
-    color: ALABASTER.mistIvory,
-  },
-  caseDotSep: {
-    color: ALABASTER.mistIvorySoft,
-    fontSize: 11,
-  },
-  casePartText: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    color: ALABASTER.mistIvorySoft,
-  },
-  dossierTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 22,
-    lineHeight: 27,
-    color: ALABASTER.mistIvory,
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  dossierHook: {
-    fontFamily: FONTS.primary,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: 'rgba(250, 247, 240, 0.86)',
-    textAlign: 'center',
-    marginBottom: 14,
-    maxWidth: 310,
-  },
-  ivoryCta: {
-    width: '100%',
-    minHeight: 50,
+    paddingHorizontal: 10,
+    height: 25,
     borderRadius: 999,
-    paddingHorizontal: 22,
-    paddingVertical: 13,
-    backgroundColor: ALABASTER.card,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.82)',
-    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 0.75,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+    zIndex: 5,
+  },
+  ringDotOuter: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 9,
-    shadowColor: '#25323E',
-    shadowOpacity: 0.22,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 7,
-    overflow: 'hidden',
   },
-  ivoryTopLip: {
-    position: 'absolute',
-    top: 0,
-    left: 24,
-    right: 24,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+  ringDotInner: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#FFFFFF',
   },
-  ivoryWaxDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: ALABASTER.wax,
+  glassPinText: {
+    fontFamily: FONTS.primary,
+    fontSize: 10.5,
+    letterSpacing: 0.9,
+    color: '#FAF7F0',
   },
-  ivoryCtaText: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 16,
-    letterSpacing: 0.3,
-    color: ALABASTER.ink,
-  },
-  errorBox: {
-    marginTop: 12,
+  bottomSection: {
     width: '100%',
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(253, 251, 247, 0.92)',
+  },
+  noticeWrap: {
+    marginHorizontal: 26,
+    marginBottom: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 16,
+    backgroundColor: 'rgba(253, 251, 247, 0.9)',
     borderWidth: 1,
-    borderColor: 'rgba(178, 42, 42, 0.36)',
-    gap: 8,
+    borderColor: 'rgba(31, 34, 36, 0.1)',
+    alignItems: 'center',
+    gap: 6,
   },
   errorText: {
     fontFamily: FONTS.primary,
@@ -1508,7 +1375,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   retryBtn: {
-    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderRadius: 999,
@@ -1521,56 +1387,37 @@ const styles = StyleSheet.create({
     color: ALABASTER.card,
   },
   lockNote: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    letterSpacing: 0.8,
-    color: ALABASTER.mistIvory,
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    color: ALABASTER.ink,
     textAlign: 'center',
-    marginTop: 10,
   },
   bribeTouch: {
-    marginTop: 6,
-    paddingVertical: 4,
-    alignItems: 'center',
+    paddingVertical: 2,
   },
   bribeNote: {
     fontFamily: FONTS.primary,
     fontSize: 12.5,
-    color: ALABASTER.amber,
+    color: ALABASTER.wax,
     textDecorationLine: 'underline',
   },
   cornerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 2,
+    paddingHorizontal: 18,
   },
-  cornerBtn: {
-    minHeight: 44,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
+  cornerIconBtn: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
-    gap: 6,
-  },
-  cornerBtnText: {
-    fontFamily: FONTS.primary,
-    fontSize: 13,
-    letterSpacing: 0.3,
-    color: ALABASTER.mistIvory,
-  },
-  orbitHint: {
-    fontFamily: FONTS.mono,
-    fontSize: 9.5,
-    letterSpacing: 1.6,
-    color: 'rgba(250, 247, 240, 0.62)',
-    textTransform: 'uppercase',
+    justifyContent: 'center',
   },
   buildBadge: {
     fontFamily: FONTS.mono,
     fontSize: 10,
     letterSpacing: 1.1,
-    color: 'rgba(250, 247, 240, 0.68)',
+    color: 'rgba(62, 76, 88, 0.72)',
     textAlign: 'center',
-    marginTop: 2,
   },
 });

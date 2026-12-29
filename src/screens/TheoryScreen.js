@@ -110,98 +110,130 @@ function ThresholdHold({ active, reducedMotion }) {
   );
 }
 
+const BOOKPLATE_SLOTS = [
+  {
+    key: 'envelope',
+    image: ALABASTER_ASSETS.clue_envelope,
+    fallbackLabel: 'Black Envelope',
+    re: /\b(envelope|wax|seal|letter|missive|postmark|stamp|parcel)\b/i,
+    isEnvelope: true,
+    curateTitle: (hay) => (/\b(wax|seal)\b/i.test(hay) && !/\benvelope\b/i.test(hay) ? 'Cold Wax Seal' : 'Black Envelope'),
+  },
+  {
+    key: 'lantern',
+    image: ALABASTER_ASSETS.clue_lantern,
+    fallbackLabel: 'Harbor Lantern',
+    re: /\b(lantern|lamp|light|brass|beacon|flame|bulb|amber|candle)\b/i,
+    isEnvelope: false,
+    curateTitle: (hay) => (/\b(brass|lamp)\b/i.test(hay) && !/\blantern\b/i.test(hay) ? 'Brass Lamp' : 'Harbor Lantern'),
+  },
+  {
+    key: 'ledger',
+    image: ALABASTER_ASSETS.clue_ledger,
+    fallbackLabel: 'Ship Ledger',
+    re: /\b(ledger|ink|book|archive|sheet|handwriting|page|folio|journal|note|register)\b/i,
+    isEnvelope: false,
+    curateTitle: (hay) => (/\b(silver|ink)\b/i.test(hay) && !/\bledger\b/i.test(hay) ? 'Silver Ink' : 'Ship Ledger'),
+  },
+];
+
+function formatThesisSentence(raw) {
+  const s = String(raw || '').replace(/'/g, '\u2019').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return /[.!?…]$/.test(s) ? s : `${s}.`;
+}
+
 function EvidenceThreadDiagram({ fragments, active, sealed }) {
   const items = useMemo(() => {
-    const src = Array.isArray(fragments) && fragments.length > 0
-      ? fragments.slice(0, 3)
-      : [
-          { id: 'def-0', label: 'The Cold Wax', kind: FRAGMENT_KIND.SYMBOL },
-          { id: 'def-1', label: 'The Harbor Fog', kind: FRAGMENT_KIND.PLACE },
-          { id: 'def-2', label: 'The Ledger Ink', kind: FRAGMENT_KIND.PHENOMENON },
-        ];
-    return src.map((f, i) => ({
-      id: f.id || `v-${i}`,
-      label: f.label || 'Case Clue',
-      roman: ROMAN_NUMERALS[i] || String(i + 1),
-      image: getClueVignette(f.kind, i),
-    }));
+    const src = Array.isArray(fragments) ? fragments.slice(0, 8) : [];
+    const usedFragIds = new Set();
+    return BOOKPLATE_SLOTS.map((slot, i) => {
+      const match = src.find((f) => {
+        const fid = f?.id || f?.label || '';
+        if (!fid || usedFragIds.has(fid)) return false;
+        const hay = `${f?.label || ''} ${f?.detail || ''} ${f?.phrase || ''}`;
+        return slot.re.test(hay);
+      });
+      if (match) usedFragIds.add(match.id || match.label);
+      const hay = match ? `${match.label || ''} ${match.detail || ''} ${match.phrase || ''}` : '';
+      const label = match ? slot.curateTitle(hay) : slot.fallbackLabel;
+      return {
+        id: match?.id || `bookplate-${slot.key}`,
+        label,
+        roman: ROMAN_NUMERALS[i] || String(i + 1),
+        image: slot.image,
+        isEnvelope: slot.isEnvelope,
+      };
+    });
   }, [fragments]);
 
-  const threadColor = sealed ? '#B22A2A' : '#D9A12B';
-  const threadGlow = sealed ? 'rgba(178, 42, 42, 0.22)' : 'rgba(217, 161, 43, 0.26)';
+  const threadColor = sealed ? '#9E2424' : '#C99A3B';
+  const threadHighlight = sealed ? '#D06060' : '#E8C670';
+  const threadShadow = sealed ? 'rgba(92, 18, 18, 0.24)' : 'rgba(110, 82, 34, 0.24)';
+
+  const renderCard = (item, extraStyle) => (
+    <View key={item.id} style={[styles.vignetteCard, extraStyle]}>
+      <View style={[styles.vignetteMat, item.isEnvelope && styles.vignetteMatEnvelope]}>
+        <Image
+          source={item.image}
+          style={[styles.vignetteContainImg, item.isEnvelope && styles.vignetteEnvelopeScale]}
+          contentFit="contain"
+          transition={180}
+        />
+      </View>
+      <Text style={styles.vignetteLabel} numberOfLines={1} ellipsizeMode="tail">
+        {item.label}
+      </Text>
+      <Text style={styles.romanUnder}>{item.roman}</Text>
+    </View>
+  );
 
   return (
     <View style={styles.vignetteStage} testID="theory-evidence-vignettes">
-      <View style={styles.vignetteRow}>
-        {items.map((item) => (
-          <View key={item.id} style={styles.vignetteCard}>
-            <View style={styles.vignetteImgWrap}>
-              <Image
-                source={item.image}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                transition={180}
-              />
-              <View style={styles.romanPill}>
-                <Text style={styles.romanText}>{item.roman}</Text>
-              </View>
-            </View>
-            <Text style={styles.vignetteLabel} numberOfLines={2}>
-              {item.label}
-            </Text>
-          </View>
-        ))}
+      {/* Top staggered pair: identical warm-ivory specimen cards */}
+      <View style={styles.vignetteTopPair}>
+        {renderCard(items[0], styles.vignetteCardLeft)}
+        {renderCard(items[1], styles.vignetteCardRight)}
       </View>
 
-      {/* Luminous liquid-gold curved SVG threads converging at a sculpted crimson wax pin */}
-      <View style={styles.threadSvgWrap} pointerEvents="none">
-        <Svg width="100%" height={46} viewBox="0 0 300 46" preserveAspectRatio="none">
+      {/* Long graceful continuous S-curved golden silk cord strictly BELOW Card III & wax seal (zIndex 5) */}
+      <View style={styles.threadBridgeWrap} pointerEvents="none">
+        <Svg width="100%" height={78} viewBox="0 0 320 78" preserveAspectRatio="none">
           <SvgPath
-            d="M 48 2 C 48 28, 130 22, 150 36"
-            stroke={threadGlow}
-            strokeWidth={6}
+            d="M 228 4.5 C 234 40, 148 30, 160 74.5"
+            stroke={threadShadow}
+            strokeWidth={3.4}
             fill="none"
             strokeLinecap="round"
           />
           <SvgPath
-            d="M 150 2 C 150 18, 150 24, 150 36"
-            stroke={threadGlow}
-            strokeWidth={6}
-            fill="none"
-            strokeLinecap="round"
-          />
-          <SvgPath
-            d="M 252 2 C 252 28, 170 22, 150 36"
-            stroke={threadGlow}
-            strokeWidth={6}
-            fill="none"
-            strokeLinecap="round"
-          />
-          <SvgPath
-            d="M 48 2 C 48 28, 130 22, 150 36"
+            d="M 228 3 C 234 38.5, 148 28.5, 160 73"
             stroke={threadColor}
-            strokeWidth={active ? 2.4 : 1.8}
+            strokeWidth={2.2}
             fill="none"
             strokeLinecap="round"
           />
           <SvgPath
-            d="M 150 2 C 150 18, 150 24, 150 36"
-            stroke={threadColor}
-            strokeWidth={active ? 2.4 : 1.8}
+            d="M 228 2.4 C 234 37.9, 148 27.9, 160 72.4"
+            stroke={threadHighlight}
+            strokeWidth={0.7}
+            strokeOpacity={0.85}
             fill="none"
             strokeLinecap="round"
           />
-          <SvgPath
-            d="M 252 2 C 252 28, 170 22, 150 36"
-            stroke={threadColor}
-            strokeWidth={active ? 2.4 : 1.8}
-            fill="none"
-            strokeLinecap="round"
-          />
-          <SvgCircle cx={150} cy={36} r={8.5} fill="rgba(178, 42, 42, 0.22)" />
-          <SvgCircle cx={150} cy={36} r={5.5} fill="#B22A2A" />
-          <SvgCircle cx={148.5} cy={34.5} r={1.6} fill="rgba(255, 240, 232, 0.65)" />
         </Svg>
+      </View>
+
+      {/* Bottom centered Card III (zIndex 15) with borderless zero-box-shadow scalloped crimson wax seal strictly ON TOP (zIndex 30) */}
+      <View style={styles.vignetteBottomWrap}>
+        {renderCard(items[2], styles.vignetteCardBottom)}
+        <View style={styles.waxPinMedallion} pointerEvents="none">
+          <Image
+            source={ALABASTER_ASSETS.wax_seal}
+            style={StyleSheet.absoluteFill}
+            contentFit="contain"
+          />
+        </View>
       </View>
     </View>
   );
@@ -441,31 +473,35 @@ export default function TheoryScreen({ navigation, route }) {
 
   const sealTheory = useCallback(() => {
     if (sealed) return;
-    if (beliefs.length && !chosenBelief) {
+    const activeBelief = chosenBelief || beliefs[0] || null;
+    if (beliefs.length && !activeBelief) {
       triggerMedium();
       setGenError('Choose what you believe before you seal it.');
       return;
     }
+    if (activeBelief?.key && activeBelief.key !== beliefKey) {
+      setBeliefKey(activeBelief.key);
+    }
     const fragmentIds = map.fragments.map((f) => f.id);
-    const interpretation = chosenBelief?.title || chosenBelief?.focus || '';
+    const interpretation = activeBelief?.title || activeBelief?.focus || '';
     if (!interpretation) {
       setGenError("The chapter's readings did not come through. Go back and re-enter the climax to try again.");
       return;
     }
     const rejected = beliefs
-      .filter((b) => b && b.key !== chosenBelief?.key)
+      .filter((b) => b && b.key !== activeBelief?.key)
       .map((b) => b.title || b.focus || '')
       .filter(Boolean);
-    const sealedMap = chosenBelief ? buildTheoryMapForBelief(chosenBelief) : map;
+    const sealedMap = activeBelief ? buildTheoryMapForBelief(activeBelief) : map;
     sealedMapRef.current = sealedMap;
 
     selectDecisionBeforePuzzle?.(
-      chosenBelief?.key || 'A',
-      { title: chosenBelief?.title, focus: chosenBelief?.focus },
+      activeBelief?.key || 'A',
+      { title: activeBelief?.title, focus: activeBelief?.focus },
       caseNumber,
       { underMap: sealedMap },
     );
-    recordUnderMapTheory?.({ chapter, fragmentIds, interpretation, rejected, grounded: chosenBelief?.grounded ?? null });
+    recordUnderMapTheory?.({ chapter, fragmentIds, interpretation, rejected, grounded: activeBelief?.grounded ?? null });
 
     setGenError(null);
     triggerSuccess();
@@ -557,250 +593,315 @@ export default function TheoryScreen({ navigation, route }) {
   const sealScale = sealAnim.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
   const sealOpacity = sealAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
 
+  const featuredBelief = chosenBelief || beliefs[0] || null;
+  const activeIdx = Math.max(0, beliefs.findIndex((b) => b.key === (featuredBelief?.key || beliefKey)));
+  const cycleBelief = useCallback(() => {
+    if (sealed || beliefs.length < 2) return;
+    const nextIdx = (activeIdx + 1) % beliefs.length;
+    setBeliefKey(beliefs[nextIdx].key);
+    setGenError(null);
+  }, [sealed, beliefs, activeIdx]);
+
   return (
     <ScreenSurface variant="paper">
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
-          <Text style={styles.kicker}>THE THEORY{chapter ? ` · CHAPTER ${chapter}` : ''}</Text>
+          <View style={styles.headerTitleGroup}>
+            <Pressable
+              onPress={() => navigation.goBack()}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              style={({ pressed }) => [styles.headerBackBtn, pressed && { opacity: 0.55 }]}
+            >
+              <Svg width={20} height={16} viewBox="0 0 22 18">
+                <SvgPath
+                  d="M19 9H3M9.5 3L3 9L9.5 15"
+                  stroke="#2C3038"
+                  strokeWidth={1.35}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </Svg>
+            </Pressable>
+            <Text style={styles.title} numberOfLines={1}>Connect the Evidence</Text>
+          </View>
           <View style={styles.progressDotsRow} accessibilityLabel="Investigation progress">
             <View style={[styles.progressDot, styles.progressDotLit]} />
             <View style={[styles.progressDot, styles.progressDotLit]} />
-            <View style={[styles.progressDot, sealed ? styles.progressDotWax : styles.progressDotLit]} />
+            <View style={[styles.progressDot, styles.progressDotLit]} />
+            <View style={[styles.progressDot, sealed ? styles.progressDotLit : styles.progressDotOutline]} />
           </View>
         </View>
-        <Text style={styles.title}>Connect the Evidence</Text>
-        <Text style={styles.lede}>
-          {isFinale
-            ? 'Your final reading closes the case.'
-            : 'Weigh what surfaced beneath Marden. The next chapter bears out what you seal.'}
-        </Text>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <EvidenceThreadDiagram
-          fragments={map.fragments}
-          active={Boolean(chosenBelief)}
-          sealed={sealed}
-        />
+        {/* Serene above-the-fold showpiece matching pack1_alabaster_theory_1798483014644.jpg */}
+        <View style={styles.heroShowcase}>
+          <EvidenceThreadDiagram
+            fragments={map.fragments}
+            active={Boolean(featuredBelief)}
+            sealed={sealed}
+          />
 
-        {lastResolved ? (
-          <View style={[styles.resolvedCard, lastResolved.correct ? styles.resolvedTrue : styles.resolvedFalse]}>
-            <View style={styles.resolvedHeader}>
-              <MaterialCommunityIcons
-                name={lastResolved.correct ? 'check-decagram-outline' : 'alert-decagram-outline'}
-                size={16}
-                color={lastResolved.correct ? '#B5811F' : '#B22A2A'}
-              />
-              <Text style={styles.resolvedKicker}>{lastResolved.correct ? 'YOUR LAST READING HELD TRUE' : 'YOUR LAST READING WAS SUBVERTED'}</Text>
+          {featuredBelief?.title ? (
+            <Pressable
+              onPress={cycleBelief}
+              disabled={sealed || beliefs.length < 2}
+              accessibilityRole={beliefs.length > 1 && !sealed ? 'button' : undefined}
+              accessibilityHint={beliefs.length > 1 && !sealed ? 'Tap to cycle theories' : undefined}
+              style={({ pressed }) => [styles.deductionPressWrap, pressed && beliefs.length > 1 && !sealed && { opacity: 0.72 }]}
+            >
+              <Text style={styles.deductionStatement}>
+                {formatThesisSentence(featuredBelief.title)}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {genError ? <Text style={styles.error}>{genError}</Text> : null}
+
+          {sealed ? (
+            <Animated.View style={[styles.sealedCard, { opacity: sealOpacity, transform: [{ scale: sealScale }] }]}>
+              <View style={styles.sealedWaxWrap}>
+                <Image
+                  source={ALABASTER_ASSETS.wax_seal}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="contain"
+                />
+              </View>
+              <Text style={styles.sealedKicker}>THEORY SEALED</Text>
+              {featuredBelief?.title ? <Text style={styles.sealedBelief}>“{featuredBelief.title}”</Text> : null}
+              <Text style={styles.sealedText}>
+                {isFinale
+                  ? 'Your final reading is sealed. Cross the threshold and Marden delivers its closing reckoning.'
+                  : 'You have committed your reading. Cross the threshold and the next chapter will answer it.'}
+              </Text>
+            </Animated.View>
+          ) : null}
+        </View>
+
+        {/* Below-the-fold detailed reading list & evidence notes (well below sticky CTA — zero peek or clipping!) */}
+        <View style={styles.belowFoldSection}>
+          {lastResolved ? (
+            <View style={[styles.resolvedCard, lastResolved.correct ? styles.resolvedTrue : styles.resolvedFalse]}>
+              <View style={styles.resolvedHeader}>
+                <MaterialCommunityIcons
+                  name={lastResolved.correct ? 'check-decagram-outline' : 'alert-decagram-outline'}
+                  size={16}
+                  color={lastResolved.correct ? '#B5811F' : '#B22A2A'}
+                />
+                <Text style={styles.resolvedKicker}>{lastResolved.correct ? 'YOUR LAST READING HELD TRUE' : 'YOUR LAST READING WAS SUBVERTED'}</Text>
+              </View>
+              {lastResolved.interpretation ? <Text style={styles.resolvedBelief}>“{lastResolved.interpretation}”</Text> : null}
             </View>
-            {lastResolved.interpretation ? <Text style={styles.resolvedBelief}>“{lastResolved.interpretation}”</Text> : null}
-          </View>
-        ) : null}
+          ) : null}
 
-        {cl.resolved > 0 ? (
-          <View style={styles.clarityRow}>
-            <MaterialCommunityIcons name="eye-outline" size={14} color="#B5811F" />
-            <Text style={styles.clarityText}>
-              Clarity: {cl.correct} of {cl.resolved} readings held true · {clarityLabel}
+          {cl.resolved > 0 ? (
+            <View style={styles.clarityRow}>
+              <MaterialCommunityIcons name="eye-outline" size={14} color="#B5811F" />
+              <Text style={styles.clarityText}>
+                Clarity: {cl.correct} of {cl.resolved} readings held true · {clarityLabel}
+              </Text>
+            </View>
+          ) : null}
+
+          {beliefs.length > 0 && beliefIntro ? (
+            <Text style={styles.beliefIntro}>{beliefIntro}</Text>
+          ) : null}
+          {beliefs.length === 0 && metaPending ? (
+            <Text style={styles.sectionHint}>Reading the chapter…</Text>
+          ) : beliefs.length === 0 ? (
+            <Text style={styles.error}>
+              The chapter's competing readings did not come through. Nothing is sealed yet.
+              Go back and re-enter the climax to try again; sealing an empty reading would
+              write a placeholder into your Codex and into the next chapter.
             </Text>
-          </View>
-        ) : null}
-
-        <Text style={styles.sectionLabel}>CHOOSE YOUR READING</Text>
-        {beliefs.length > 0 && beliefIntro ? (
-          <Text style={styles.beliefIntro}>{beliefIntro}</Text>
-        ) : null}
-        {beliefs.length === 0 && metaPending ? (
-          <Text style={styles.sectionHint}>Reading the chapter…</Text>
-        ) : beliefs.length === 0 ? (
-          <Text style={styles.error}>
-            The chapter's competing readings did not come through. Nothing is sealed yet.
-            Go back and re-enter the climax to try again; sealing an empty reading would
-            write a placeholder into your Codex and into the next chapter.
-          </Text>
-        ) : (
-          <View style={styles.beliefList}>
-            {beliefs.map((b, bi) => {
-              const active = b.key === beliefKey;
-              const tone = toneFor(bi);
-              const body = b.focus || b.consequence;
-              const evList = Array.isArray(b.evidence) ? b.evidence.slice(0, 2) : [];
-              const supportedCount = evList.filter((ev) => evidenceSurfaced(ev)).length;
-              return (
-                <Reveal key={b.key} index={bi} reducedMotion={reducedMotion} distance={10}>
-                  <PressableScale
-                    reducedMotion={reducedMotion}
-                    onPress={() => { if (!sealed) { setBeliefKey(b.key); setGenError(null); } }}
-                    disabled={sealed}
-                    style={[
-                      styles.beliefCard,
-                      active && styles.beliefCardActive,
-                      active && { borderColor: tone },
-                      sealed && !active && { opacity: 0.42 },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={b.title || 'A reading of the hidden world'}
-                  >
-                    <View style={styles.beliefTop}>
-                      <BeliefGlyph tone={tone} on={active} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.beliefTitle}>{b.title || 'A reading of the hidden world'}</Text>
-                        <View style={styles.beliefMetaRow}>
+          ) : (
+            <View style={styles.beliefList}>
+              {beliefs.map((b, bi) => {
+                const active = b.key === beliefKey;
+                const tone = toneFor(bi);
+                const body = b.focus || b.consequence;
+                const evList = Array.isArray(b.evidence) ? b.evidence.slice(0, 2) : [];
+                const supportedCount = evList.filter((ev) => evidenceSurfaced(ev)).length;
+                return (
+                  <Reveal key={b.key} index={bi} reducedMotion={reducedMotion} distance={10}>
+                    <PressableScale
+                      reducedMotion={reducedMotion}
+                      onPress={() => { if (!sealed) { setBeliefKey(b.key); setGenError(null); } }}
+                      disabled={sealed}
+                      style={[
+                        styles.beliefCard,
+                        active && styles.beliefCardActive,
+                        active && { borderColor: tone },
+                        sealed && !active && { opacity: 0.42 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={b.title || 'A reading of the hidden world'}
+                    >
+                      <View style={styles.beliefTop}>
+                        <BeliefGlyph tone={tone} on={active} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.beliefTitle}>
+                            {String(b.title || 'A reading of the hidden world').replace(/'/g, '\u2019')}
+                          </Text>
                           {evList.length > 0 ? (
-                            <View
-                              style={[
-                                styles.supportPill,
-                                supportedCount > 0 ? styles.supportPillActive : styles.supportPillDim,
-                              ]}
-                              testID={`theory-support-pill-${b.key}`}
-                            >
-                              <Text
+                            <View style={styles.beliefMetaRow}>
+                              <View
                                 style={[
-                                  styles.supportPillText,
-                                  supportedCount > 0 && styles.supportPillTextActive,
+                                  styles.supportPill,
+                                  supportedCount > 0 ? styles.supportPillActive : styles.supportPillDim,
                                 ]}
+                                testID={`theory-support-pill-${b.key}`}
                               >
-                                {`◆ ${supportedCount}/${evList.length} SUPPORTED`}
-                              </Text>
+                                <Text
+                                  style={[
+                                    styles.supportPillText,
+                                    supportedCount > 0 && styles.supportPillTextActive,
+                                  ]}
+                                >
+                                  {`◆ ${supportedCount}/${evList.length} SUPPORTED`}
+                                </Text>
+                              </View>
                             </View>
                           ) : null}
-                          {!active ? <Text style={styles.beliefHint}>TAP TO WEIGH</Text> : null}
                         </View>
+                        <MaterialCommunityIcons
+                          name={active ? 'radiobox-marked' : 'radiobox-blank'}
+                          size={20}
+                          color={active ? '#9E2424' : '#7A828A'}
+                          testID={`theory-radio-${b.key}`}
+                        />
                       </View>
-                      <MaterialCommunityIcons
-                        name={active ? 'radiobox-marked' : 'radiobox-blank'}
-                        size={20}
-                        color={active ? '#B22A2A' : '#7A828A'}
-                        testID={`theory-radio-${b.key}`}
-                      />
-                    </View>
-                    {active && body ? (
-                      <Text style={styles.beliefBody}>{body}</Text>
-                    ) : null}
-                    {active && Array.isArray(b.evidence) && b.evidence.length ? (
-                      <View style={styles.evidenceWrap}>
-                        <Text style={styles.evidenceKicker}>WHAT THIS READING LEANS ON</Text>
-                        {b.evidence.slice(0, 2).map((ev, ei) => {
-                          const surfaced = evidenceSurfaced(ev);
-                          return (
-                            <View key={ei} style={styles.evidenceRow}>
-                              <Text style={[styles.evidenceMark, surfaced ? styles.evidenceMarkOn : styles.evidenceMarkOff]}>
-                                {surfaced ? '◆' : '◇'}
-                              </Text>
-                              <Text style={[styles.evidenceText, !surfaced && styles.evidenceTextOff]}>
-                                {ev}
-                                {surfaced ? '' : ' (not yet surfaced)'}
-                              </Text>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    ) : null}
-                  </PressableScale>
-                </Reveal>
-              );
-            })}
-          </View>
-        )}
-
-        {genError ? <Text style={styles.error}>{genError}</Text> : null}
-
-        {sealed ? (
-          <Animated.View style={[styles.sealedCard, { opacity: sealOpacity, transform: [{ scale: sealScale }] }]}>
-            <View style={styles.sealedWaxWrap}>
-              <Image
-                source={ALABASTER_ASSETS.wax_seal}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-              />
+                      {active && body ? (
+                        <Text style={styles.beliefBody}>{String(body).replace(/'/g, '\u2019')}</Text>
+                      ) : null}
+                      {active && Array.isArray(b.evidence) && b.evidence.length ? (
+                        <View style={styles.evidenceWrap}>
+                          <Text style={styles.evidenceKicker}>WHAT THIS READING LEANS ON</Text>
+                          {b.evidence.slice(0, 2).map((ev, ei) => {
+                            const surfaced = evidenceSurfaced(ev);
+                            return (
+                              <View key={ei} style={styles.evidenceRow}>
+                                <Text style={[styles.evidenceMark, surfaced ? styles.evidenceMarkOn : styles.evidenceMarkOff]}>
+                                  {surfaced ? '◆' : '◇'}
+                                </Text>
+                                <Text style={[styles.evidenceText, !surfaced && styles.evidenceTextOff]}>
+                                  {ev}
+                                  {surfaced ? '' : ' (not yet surfaced)'}
+                                </Text>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </PressableScale>
+                  </Reveal>
+                );
+              })}
             </View>
-            <Text style={styles.sealedKicker}>THEORY SEALED</Text>
-            {chosenBelief?.title ? <Text style={styles.sealedBelief}>“{chosenBelief.title}”</Text> : null}
-            <Text style={styles.sealedText}>
-              {isFinale
-                ? 'Your final reading is sealed. Cross the threshold and Marden delivers its closing reckoning.'
-                : 'You have committed your reading. Cross the threshold and the next chapter will answer it.'}
-            </Text>
-          </Animated.View>
-        ) : null}
+          )}
 
-        {surfacedNodes.length > 0 ? (
-          <>
-            <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>WHAT THE MAP REVEALED</Text>
-            <View style={styles.nodeList}>
-              {surfacedNodes.slice(0, 3).map((n) => (
-                <View key={n.id} style={styles.nodeRow}>
-                  <MaterialCommunityIcons name="map-marker-star" size={15} color="#B5811F" />
-                  <Text style={styles.nodeText}>{n.revelation}</Text>
-                </View>
-              ))}
-              {surfacedNodes.length > 3 ? (
-                <Text style={styles.nodeMore}>+{surfacedNodes.length - 3} more truth{surfacedNodes.length - 3 === 1 ? '' : 's'} uncovered</Text>
-              ) : null}
-            </View>
-          </>
-        ) : null}
-
-        <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>YOUR EVIDENCE</Text>
-        {map.fragments.length === 0 ? (
-          <Text style={styles.muted}>No clues pinned yet. You can still commit a reading above.</Text>
-        ) : (
-          <View style={styles.fragWrap}>
-            {map.fragments.map((f) => {
-              const m = metaFor(f.kind);
-              const open = expanded.has(f.id);
-              return (
-                <Pressable
-                  key={f.id}
-                  onPress={() => toggleExpand(f.id)}
-                  style={[styles.frag, { borderLeftColor: m.color }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={f.label}
-                  accessibilityHint="Tap to read the full clue"
-                >
-                  <View style={styles.fragTop}>
-                    <MaterialCommunityIcons name={m.icon} size={14} color={m.color} />
-                    {isMotif(f) ? (
-                      <View style={[styles.motifBadge, { marginLeft: 'auto' }]}>
-                        <MaterialCommunityIcons name="refresh" size={10} color="#B5811F" />
-                        <Text style={styles.motifText}>×{f.seen}</Text>
-                      </View>
-                    ) : null}
+          {surfacedNodes.length > 0 ? (
+            <>
+              <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>WHAT THE MAP REVEALED</Text>
+              <View style={styles.nodeList}>
+                {surfacedNodes.slice(0, 3).map((n) => (
+                  <View key={n.id} style={styles.nodeRow}>
+                    <MaterialCommunityIcons name="map-marker-star" size={15} color="#B5811F" />
+                    <Text style={styles.nodeText}>{n.revelation}</Text>
                   </View>
-                  <Text style={styles.fragLabel}>{f.label}</Text>
-                  {f.detail ? <Text style={styles.fragDetail} numberOfLines={open ? undefined : 2}>{f.detail}</Text> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+                ))}
+                {surfacedNodes.length > 3 ? (
+                  <Text style={styles.nodeMore}>+{surfacedNodes.length - 3} more truth{surfacedNodes.length - 3 === 1 ? '' : 's'} uncovered</Text>
+                ) : null}
+              </View>
+            </>
+          ) : null}
+
+          <Text style={[styles.sectionLabel, { marginTop: SPACING.lg }]}>YOUR EVIDENCE</Text>
+          {map.fragments.length === 0 ? (
+            <Text style={styles.muted}>No clues pinned yet. You can still commit a reading above.</Text>
+          ) : (
+            <View style={styles.fragWrap}>
+              {map.fragments.map((f) => {
+                const m = metaFor(f.kind);
+                const open = expanded.has(f.id);
+                return (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => toggleExpand(f.id)}
+                    style={[styles.frag, { borderLeftColor: m.color }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={f.label}
+                    accessibilityHint="Tap to read the full clue"
+                  >
+                    <View style={styles.fragTop}>
+                      <MaterialCommunityIcons name={m.icon} size={14} color={m.color} />
+                      {isMotif(f) ? (
+                        <View style={[styles.motifBadge, { marginLeft: 'auto' }]}>
+                          <MaterialCommunityIcons name="refresh" size={10} color="#B5811F" />
+                          <Text style={styles.motifText}>×{f.seen}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.fragLabel}>{f.label}</Text>
+                    {f.detail ? <Text style={styles.fragDetail} numberOfLines={open ? undefined : 2}>{f.detail}</Text> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
       </ScrollView>
 
+      {/* Crisp active-looking elevated warm alabaster pill with full-color sculpted crimson wax seal */}
       <View style={styles.footer}>
-        <SecondaryButton
-          label={sealed ? 'Reconsider' : 'Back'}
-          size="compact"
-          style={styles.footerSecondary}
-          onPress={sealed ? handleReconsider : () => navigation.goBack()}
-          icon={<MaterialCommunityIcons name={sealed ? 'lock-open-variant-outline' : 'arrow-left'} size={16} color="#525B63" />}
-        />
         {!sealed ? (
-          <PrimaryButton
-            label="Seal your theory"
-            style={styles.footerPrimary}
+          <Pressable
             onPress={sealTheory}
-            disabled={beliefs.length === 0 || !chosenBelief}
-            icon={<MaterialCommunityIcons name="seal" size={18} color="#B22A2A" />}
-          />
+            disabled={beliefs.length === 0}
+            accessibilityRole="button"
+            accessibilityLabel="Seal your theory"
+            style={({ pressed }) => [
+              styles.alabasterSealBtn,
+              beliefs.length === 0 && styles.alabasterSealBtnDisabled,
+              pressed && styles.alabasterSealBtnPressed,
+            ]}
+          >
+            <Image source={ALABASTER_ASSETS.wax_seal} style={styles.btnWaxSealImg} contentFit="contain" />
+            <Text style={styles.alabasterSealBtnText}>Seal Deduction</Text>
+          </Pressable>
         ) : (
-          <PrimaryButton
-            label={continuing ? 'Crossing…' : genError ? 'Retry' : 'Cross the threshold'}
-            style={styles.footerPrimary}
-            onPress={crossThreshold}
-            disabled={continuing}
-            icon={<MaterialCommunityIcons name="door-open" size={18} color="#B22A2A" />}
-          />
+          <View style={styles.footerSealedStack}>
+            <Pressable
+              onPress={crossThreshold}
+              disabled={continuing}
+              accessibilityRole="button"
+              accessibilityLabel={continuing ? 'Crossing…' : genError ? 'Retry' : 'Cross the threshold'}
+              style={({ pressed }) => [
+                styles.alabasterSealBtn,
+                continuing && styles.alabasterSealBtnDisabled,
+                pressed && styles.alabasterSealBtnPressed,
+              ]}
+            >
+              <Image source={ALABASTER_ASSETS.wax_seal} style={styles.btnWaxSealImg} contentFit="contain" />
+              <Text style={styles.alabasterSealBtnText}>
+                {continuing ? 'Crossing…' : genError ? 'Retry' : 'Cross the threshold'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleReconsider}
+              hitSlop={{ top: 8, bottom: 8, left: 14, right: 14 }}
+              accessibilityRole="button"
+              accessibilityLabel="Reconsider"
+              style={({ pressed }) => [styles.reconsiderLink, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={styles.reconsiderText}>Reconsider</Text>
+            </Pressable>
+          </View>
         )}
       </View>
 
@@ -817,99 +918,195 @@ export default function TheoryScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  header: { marginBottom: SPACING.sm },
-  headerTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  kicker: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 2.6, color: '#525B63' },
-  progressDotsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  progressDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: 'rgba(31, 34, 36, 0.16)' },
-  progressDotLit: { backgroundColor: '#C89228' },
-  progressDotWax: { backgroundColor: '#B22A2A' },
+  header: { paddingTop: 10, paddingBottom: 6, marginBottom: 10 },
+  headerTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerTitleGroup: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, minWidth: 0 },
+  headerBackBtn: { width: 32, height: 34, alignItems: 'flex-start', justifyContent: 'center' },
+  progressDotsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  progressDot: { width: 8.5, height: 8.5, borderRadius: 4.25 },
+  progressDotLit: { backgroundColor: '#2E3338' },
+  progressDotOutline: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#2E3338' },
   title: {
+    flexShrink: 1,
     overflow: 'visible',
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 30,
-    lineHeight: 35,
-    color: '#1F2224',
-    marginTop: 6,
+    fontFamily: FONTS.secondary,
+    fontSize: 23.5,
+    lineHeight: 30,
+    color: '#24282C',
   },
-  lede: { fontFamily: FONTS.primary, fontSize: 14, color: '#525B63', marginTop: 4, lineHeight: 21 },
   scroll: { flex: 1 },
-  body: { paddingVertical: SPACING.sm, paddingBottom: SPACING.xl },
-
-  // Watercolor evidence vignettes + liquid-gold SVG connector thread
-  vignetteStage: {
-    marginBottom: 8,
+  body: { paddingTop: 4, paddingBottom: SPACING.xxl },
+  heroShowcase: {
+    paddingTop: 26,
+    paddingBottom: 16,
+    alignItems: 'center',
   },
-  vignetteRow: {
+  belowFoldSection: {
+    marginTop: 240,
+    paddingTop: 12,
+  },
+
+  // Exact pack1_alabaster_theory soft warm-ivory specimen cards + graceful sweeping golden silk S-cord + zero-box crimson wax seal
+  vignetteStage: {
+    width: '100%',
+    marginTop: 4,
+    marginBottom: 38,
+  },
+  vignetteTopPair: {
     flexDirection: 'row',
-    gap: 10,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingHorizontal: 10,
+    zIndex: 10,
   },
   vignetteCard: {
-    flex: 1,
-    backgroundColor: '#FDFBF7',
-    borderRadius: 14,
-    padding: 6,
+    width: '42%',
+    backgroundColor: '#FAF7F0',
+    borderRadius: 11,
+    padding: 9,
+    paddingTop: 11,
+    paddingBottom: 10,
     borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
+    borderColor: 'rgba(130, 114, 92, 0.09)',
     shadowColor: '#1F2224',
     shadowOpacity: 0.09,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 3,
-    gap: 5,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+    alignItems: 'center',
   },
-  vignetteImgWrap: {
+  vignetteCardLeft: {
+    marginTop: 0,
+  },
+  vignetteCardRight: {
+    marginTop: 18,
+  },
+  vignetteMat: {
     width: '100%',
-    aspectRatio: 1,
-    borderRadius: 10,
+    height: 124,
+    borderRadius: 6,
+    backgroundColor: '#F4EFE4',
+    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
     overflow: 'hidden',
-    backgroundColor: '#E7E0D2',
-    position: 'relative',
   },
-  romanPill: {
-    position: 'absolute',
-    top: 5,
-    left: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(253, 251, 247, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.10)',
+  vignetteMatEnvelope: {
+    padding: 4,
   },
-  romanText: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 10,
-    color: '#1F2224',
+  vignetteContainImg: {
+    width: '100%',
+    height: '100%',
+  },
+  vignetteEnvelopeScale: {
+    transform: [{ scale: 1.24 }],
   },
   vignetteLabel: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 11.5,
-    lineHeight: 15,
-    color: '#1F2224',
+    fontFamily: FONTS.secondary,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: '#1F1D1A',
     textAlign: 'center',
-    paddingHorizontal: 2,
-    paddingBottom: 2,
   },
-  threadSvgWrap: {
-    width: '100%',
-    height: 46,
+  romanUnder: {
+    fontFamily: FONTS.secondary,
+    fontSize: 11.5,
+    color: '#7A8085',
     marginTop: 2,
+    textAlign: 'center',
+  },
+  threadBridgeWrap: {
+    width: '100%',
+    height: 78,
+    marginTop: -4,
+    marginBottom: -10,
+    zIndex: 5,
+  },
+  vignetteBottomWrap: {
+    alignItems: 'center',
+    position: 'relative',
+    paddingTop: 2,
+    zIndex: 15,
+  },
+  vignetteCardBottom: {
+    width: '42%',
+  },
+  waxPinMedallion: {
+    position: 'absolute',
+    top: -14,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'transparent',
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    elevation: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 30,
+  },
+  deductionPressWrap: {
+    paddingHorizontal: 18,
+    paddingVertical: 6,
+  },
+  deductionStatement: {
+    fontFamily: FONTS.secondary,
+    fontSize: 23,
+    lineHeight: 33,
+    letterSpacing: 0.15,
+    color: '#1B1815',
+    textAlign: 'center',
+  },
+  alabasterSealBtn: {
+    minWidth: 244,
+    minHeight: 54,
+    borderRadius: 999,
+    backgroundColor: '#F9F6F0',
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.06)',
+    paddingHorizontal: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.13,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  alabasterSealBtnPressed: {
+    backgroundColor: '#EFEAE0',
+    transform: [{ translateY: 1 }],
+  },
+  alabasterSealBtnDisabled: {
+    opacity: 0.45,
+  },
+  btnWaxSealImg: {
+    width: 26,
+    height: 26,
+  },
+  alabasterSealBtnText: {
+    fontFamily: FONTS.secondary,
+    fontSize: 18.5,
+    color: '#1F1D1A',
+    letterSpacing: 0.2,
   },
 
-  sectionLabel: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 2.6, color: '#525B63', marginBottom: SPACING.sm },
+  sectionLabel: { fontFamily: FONTS.primary, fontSize: 11, letterSpacing: 2.2, color: '#696F75', marginBottom: SPACING.sm },
   sectionHint: { fontFamily: FONTS.primary, fontSize: 13, color: '#7A828A', marginTop: -SPACING.xs, marginBottom: SPACING.sm, lineHeight: 19 },
   beliefIntro: {
     fontFamily: FONTS.secondaryItalic || FONTS.secondary,
     fontSize: 15,
     color: '#525B63',
     lineHeight: 22,
-    marginTop: -SPACING.xs,
     marginBottom: SPACING.sm,
+    textAlign: 'center',
   },
   nodeMore: { fontFamily: FONTS.mono, fontSize: 10.5, letterSpacing: 0.4, color: '#7A828A', marginTop: 2, marginLeft: 22 },
   resolvedCard: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     padding: 15,
     gap: 5,
@@ -948,23 +1145,23 @@ const styles = StyleSheet.create({
   beliefList: { gap: 12 },
   beliefCard: {
     backgroundColor: '#FDFBF7',
-    borderRadius: 18,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(31, 34, 36, 0.08)',
     padding: 17,
     gap: SPACING.xs,
     shadowColor: '#1F2224',
-    shadowOpacity: 0.10,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    shadowOpacity: 0.09,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
   },
   beliefCardActive: {
     backgroundColor: '#FFFDF8',
     borderWidth: 1.5,
   },
   beliefTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  beliefTitle: { fontFamily: FONTS.secondaryBold, fontSize: 17.5, lineHeight: 22, color: '#1F2224' },
+  beliefTitle: { fontFamily: FONTS.secondary, fontSize: 17.5, lineHeight: 23, color: '#1F2224' },
   beliefMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 },
   supportPill: { paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, borderWidth: 1 },
   supportPillActive: { backgroundColor: 'rgba(200, 146, 40, 0.14)', borderColor: 'rgba(200, 146, 40, 0.50)' },
@@ -1012,7 +1209,7 @@ const styles = StyleSheet.create({
     width: '47%',
     flexGrow: 1,
     backgroundColor: '#FDFBF7',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderLeftWidth: 3,
     borderColor: 'rgba(31, 34, 36, 0.08)',
@@ -1027,19 +1224,20 @@ const styles = StyleSheet.create({
   fragTop: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   motifBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 5, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(200, 146, 40, 0.14)' },
   motifText: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 0.4, color: '#9E6E14' },
-  fragLabel: { fontFamily: FONTS.secondaryBold, fontSize: 14, color: '#1F2224' },
+  fragLabel: { fontFamily: FONTS.secondary, fontSize: 14.5, color: '#1F2224' },
   fragDetail: { fontFamily: FONTS.primary, fontSize: 12.5, color: '#525B63', lineHeight: 18 },
   muted: { fontFamily: FONTS.primary, fontSize: 14, color: '#7A828A', lineHeight: 21 },
-  error: { fontFamily: FONTS.primary, fontSize: 13, color: '#B22A2A', marginTop: SPACING.md, textAlign: 'center' },
+  error: { fontFamily: FONTS.primary, fontSize: 13, color: '#9E2424', marginTop: SPACING.md, textAlign: 'center' },
   sealedCard: {
-    marginTop: SPACING.lg,
+    marginTop: SPACING.md,
+    width: '100%',
     alignItems: 'center',
     gap: 8,
     backgroundColor: '#FDFBF7',
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(178, 42, 42, 0.25)',
-    padding: 20,
+    borderColor: 'rgba(158, 36, 36, 0.22)',
+    padding: 18,
     shadowColor: '#1F2224',
     shadowOpacity: 0.10,
     shadowRadius: 16,
@@ -1049,23 +1247,29 @@ const styles = StyleSheet.create({
   sealedWaxWrap: {
     width: 48,
     height: 48,
-    borderRadius: 24,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(178, 42, 42, 0.35)',
   },
-  sealedKicker: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 2.8, color: '#B22A2A' },
+  sealedKicker: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 2.8, color: '#9E2424' },
   sealedBelief: { fontFamily: FONTS.secondaryItalic || FONTS.secondary, fontSize: 16.5, color: '#1F2224', textAlign: 'center' },
   sealedText: { fontFamily: FONTS.primary, fontSize: 14, color: '#525B63', lineHeight: 21, textAlign: 'center' },
   footer: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(31, 34, 36, 0.08)',
+    justifyContent: 'center',
+    paddingTop: 10,
+    paddingBottom: 56,
   },
-  footerSecondary: { flexShrink: 0 },
-  footerPrimary: { flex: 1, minWidth: 0 },
+  footerSealedStack: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 8,
+  },
+  reconsiderLink: {
+    minHeight: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  reconsiderText: {
+    fontFamily: FONTS.secondary,
+    fontSize: 14.5,
+    color: '#696F75',
+  },
 });

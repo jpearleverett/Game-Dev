@@ -1359,8 +1359,8 @@ describe('underMapGrid — Marden Ley-Line Cartography engine', () => {
     expect(initial.activeTools).toEqual([]);
     expect(initial.spreadPerLock).toBe(0);
     expect(initial.tools).toEqual({ bridge: 0, clear: 0, freeze: 0, purge: 0 });
-    expect(initial.cells[1][2]).toBe(CELL.BLOCKED);
-    expect(initial.cells[3][3]).toBe(CELL.BLOCKED);
+    expect(initial.cells[1][1]).toBe(CELL.BLOCKED);
+    expect(initial.cells[2][0]).toBe(CELL.BLOCKED);
     expect(initial.telegraph.contained).toBe(false);
     expect(initial.telegraph.steps).toEqual([]);
     expect(initial.guideHint).toBe('Drag from one matching symbol to its twin without crossing paths.');

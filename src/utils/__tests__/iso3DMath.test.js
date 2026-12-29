@@ -182,4 +182,223 @@ describe('iso3DMath — Wave 21 Alabaster & Rain 3D board math', () => {
     expect(intersectBoardPlane({ ray: { origin: { x: 0, y: 4, z: 0 }, direction: { x: 0, y: 1, z: 0 } } })).toBeNull();
     expect(intersectBoardPlane(null)).toBeNull();
   });
+
+  test('WAVE 25 PBR DataTextures (alabasterTextures.js): luminous sunlit cream travertine (zero muddy dark brown!), silky wave water, broad visible mist/shadow & strict border alpha === 0', () => {
+    const { getAlabasterTextures } = require('../../components/three/alabasterTextures');
+    const t1 = getAlabasterTextures(THREE);
+    const t2 = getAlabasterTextures(THREE);
+    expect(t2).toBe(t1); // Strictly cached!
+
+    const requiredKeys = [
+      'travertineAlbedo',
+      'travertineNormal',
+      'travertineRoughness',
+      'tileTopAlbedo',
+      'tileTopNormal',
+      'seaGlassWaterAlbedo',
+      'seaGlassWaterNormal',
+      'mistShadowAlpha',
+      'mistCloudAlpha',
+      'glowHaloAlpha',
+      'goldenBeamAlpha',
+    ];
+    requiredKeys.forEach((k) => {
+      expect(t1[k]).toBeInstanceOf(THREE.DataTexture);
+      expect(t1[k].image.data.length).toBeGreaterThan(0);
+    });
+
+    expect(t1.travertineAlbedo.image.width).toBe(256);
+    expect(t1.travertineNormal.image.width).toBe(256);
+    expect(t1.tileTopAlbedo.image.width).toBe(256);
+    expect(t1.seaGlassWaterAlbedo.image.width).toBe(256);
+
+    // Monolithic seamless floor pavement: tileTopAlbedo matches travertineAlbedo identically (ZERO checkerboard gutter!)
+    expect(t1.tileTopAlbedo.image.data[0]).toBe(t1.travertineAlbedo.image.data[0]);
+    expect(t1.tileTopAlbedo.image.data[1]).toBe(t1.travertineAlbedo.image.data[1]);
+    expect(t1.tileTopAlbedo.image.data[2]).toBe(t1.travertineAlbedo.image.data[2]);
+
+    // Strict Zero-Edge RGBA Guarantee: EVERY border pixel (x=0, w-1, y=0, h-1) MUST have alpha === 0!
+    for (const alphaKey of ['mistShadowAlpha', 'mistCloudAlpha', 'glowHaloAlpha', 'goldenBeamAlpha']) {
+      const tex = t1[alphaKey];
+      expect(tex.format).toBe(THREE.RGBAFormat);
+      expect(tex.premultipliedAlpha).toBe(false);
+      const { data, width, height } = tex.image;
+      let maxBorderAlpha = 0;
+      for (let x = 0; x < width; x += 1) {
+        const aTop = data[(0 * width + x) * 4 + 3];
+        const aBot = data[((height - 1) * width + x) * 4 + 3];
+        if (aTop > maxBorderAlpha) maxBorderAlpha = aTop;
+        if (aBot > maxBorderAlpha) maxBorderAlpha = aBot;
+      }
+      for (let y = 0; y < height; y += 1) {
+        const aLeft = data[(y * width + 0) * 4 + 3];
+        const aRight = data[(y * width + (width - 1)) * 4 + 3];
+        if (aLeft > maxBorderAlpha) maxBorderAlpha = aLeft;
+        if (aRight > maxBorderAlpha) maxBorderAlpha = aRight;
+      }
+      expect(maxBorderAlpha).toBe(0);
+
+      const centerAlpha = data[((height >> 1) * width + (width >> 1)) * 4 + 3];
+      expect(centerAlpha).toBeGreaterThan(140);
+    }
+
+    // Broad visible floating shadow & lush clouds at mid-radius (r = 0.25 from center!)
+    const sImg = t1.mistShadowAlpha.image;
+    const midShadowAlpha = sImg.data[((sImg.height >> 1) * sImg.width + Math.floor(sImg.width * 0.72)) * 4 + 3];
+    expect(midShadowAlpha).toBeGreaterThan(40);
+
+    // Photorealistic veined Italian cream travertine: sunlit warm cream (R > B) with real natural marble contrast!
+    const travData = t1.travertineAlbedo.image.data;
+    let minTravR = 255;
+    let maxTravR = 0;
+    let rSum = 0;
+    let bSum = 0;
+    for (let i = 0; i < travData.length; i += 4) {
+      if (travData[i] < minTravR) minTravR = travData[i];
+      if (travData[i] > maxTravR) maxTravR = travData[i];
+      rSum += travData[i];
+      bSum += travData[i + 2];
+    }
+    expect(maxTravR).toBeGreaterThanOrEqual(235);
+    expect(maxTravR - minTravR).toBeGreaterThanOrEqual(40);
+    expect(rSum / (travData.length / 4) - bSum / (travData.length / 4)).toBeGreaterThanOrEqual(12);
+
+    t1.disposeAll();
+  });
+
+  test('WAVE 27 Blender Cycles Multi-Bounce RGB GI Citadel Kit decodes cleanly with cool-lavender crevice AO, baroque wax stele, 3-shard crystal cluster, temple tower/cantilever & unoccluded obsidianPool chasm', () => {
+    const { buildBakedGroup, disposeBakedGroup } = require('../../components/three/meshLoader');
+    const { SPLASH_DIORAMA_MESH } = require('../../assets/models/splashDioramaMesh');
+    const { HUB_DIORAMA_MESH } = require('../../assets/models/hubDioramaMesh');
+    const { LIGHTHOUSE_DIORAMA_MESH } = require('../../assets/models/lighthouseDioramaMesh');
+    const { UNDERMAP_KIT_MESHES } = require('../../assets/models/underMapKitMeshes');
+
+    const matMap = {
+      alabaster: new THREE.MeshStandardMaterial({ color: 0xFFFBF0, vertexColors: true }),
+      tileTop: new THREE.MeshStandardMaterial({ color: 0xFFFBF0, vertexColors: true }),
+      shadedStone: new THREE.MeshStandardMaterial({ color: 0xA89884, vertexColors: true }),
+      darkSlateRim: new THREE.MeshStandardMaterial({ color: 0x4E555E, vertexColors: true }),
+      obsidianPool: new THREE.MeshStandardMaterial({ color: 0x05080D, roughness: 0.05 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xD4A84B, vertexColors: true }),
+      lanternGlow: new THREE.MeshStandardMaterial({ color: 0xFFE9A8, emissive: 0xF2C249 }),
+      crimsonWax: new THREE.MeshStandardMaterial({ color: 0xCE2B2B, vertexColors: false }),
+      crystalShell: new THREE.MeshStandardMaterial({ color: 0x5CF6F0, transparent: true, opacity: 0.78 }),
+      crystalCore: new THREE.MeshStandardMaterial({ color: 0xE4FFFE, emissive: 0x80FFF9 }),
+      riftGlow: new THREE.MeshStandardMaterial({ color: 0xE6301C, emissive: 0xE6301C }),
+      waterSurface: new THREE.MeshStandardMaterial({ color: 0x6BB6BA, transparent: true, opacity: 0.62 }),
+    };
+
+    const verifyModel = (modelData, requireGIContrast = true) => {
+      expect(modelData.parts.length).toBeGreaterThan(0);
+      modelData.parts.forEach((p) => {
+        expect(typeof p.vc).toBe('string');
+        expect(p.vc.length).toBeGreaterThan(0);
+      });
+
+      const grp = buildBakedGroup(THREE, modelData, matMap);
+      expect(grp.children.length).toBeGreaterThan(0);
+      let minC = Infinity;
+      let maxC = -Infinity;
+      let minChannel = Infinity;
+      let nonFinite = 0;
+      let totalVerts = 0;
+
+      grp.children.forEach((mesh) => {
+        const pos = mesh.geometry.getAttribute('position');
+        const norm = mesh.geometry.getAttribute('normal');
+        const uv = mesh.geometry.getAttribute('uv');
+        const col = mesh.geometry.getAttribute('color');
+        const idx = mesh.geometry.getIndex();
+        expect(pos.count).toBeGreaterThan(0);
+        expect(norm.count).toBe(pos.count);
+        expect(uv.count).toBe(pos.count);
+        expect(col.count).toBe(pos.count);
+        expect(idx.count).toBeGreaterThan(0);
+        expect(idx.count % 3).toBe(0);
+        totalVerts += pos.count;
+
+        for (let i = 0; i < pos.array.length; i += 1) {
+          if (!Number.isFinite(pos.array[i])) nonFinite += 1;
+        }
+        for (let i = 0; i < col.count; i += 1) {
+          const r = col.getX(i);
+          const g = col.getY(i);
+          const b = col.getZ(i);
+          const lo = Math.min(r, g, b);
+          if (lo < minChannel) minChannel = lo;
+          if (r < minC) minC = r;
+          if (r > maxC) maxC = r;
+        }
+      });
+
+      expect(nonFinite).toBe(0);
+      expect(minChannel).toBeGreaterThanOrEqual(0.30);
+      expect(totalVerts).toBeGreaterThan(12);
+      if (requireGIContrast) {
+        expect(minC).toBeLessThan(0.92);
+        expect(maxC).toBeGreaterThan(0.92);
+      }
+      disposeBakedGroup(grp);
+    };
+
+    verifyModel(SPLASH_DIORAMA_MESH, true);
+    verifyModel(HUB_DIORAMA_MESH, true);
+    verifyModel(LIGHTHOUSE_DIORAMA_MESH, true);
+
+    const expectedKitKeys = [
+      'tilePlinth',
+      'tilePlinthTall',
+      'tierStairs',
+      'wallFortress',
+      'perimeterTempleWall',
+      'perimeterTempleTower',
+      'perimeterCantileverBridge',
+      'frontChannelLedge',
+      'perimeterTowerCorner',
+      'perimeterGrandStair',
+      'perimeterStairWall',
+      'perimeterStairCorner',
+      'perimeterArchWall',
+      'perimeterParapetWall',
+      'totemLantern',
+      'totemCrystal',
+      'totemWaxObelisk',
+      'totemMoonSpire',
+      'totemSundial',
+      'aqueductBridge',
+      'breachBasin',
+      'relayMedallion',
+    ];
+    expectedKitKeys.forEach((k) => {
+      expect(UNDERMAP_KIT_MESHES[k]).toBeTruthy();
+      verifyModel(UNDERMAP_KIT_MESHES[k], k !== 'tilePlinth' && k !== 'tilePlinthTall');
+    });
+
+    // Dual-layer refractive gem-cut quartz crystal cluster exports BOTH crystalShell & crystalCore!
+    const crystalMats = UNDERMAP_KIT_MESHES.totemCrystal.parts.map((p) => p.material);
+    expect(crystalMats).toContain('crystalShell');
+    expect(crystalMats).toContain('crystalCore');
+
+    // Unoccluded obsidianPool inside breachBasin sits cleanly ABOVE y = 0.02 (zero islandBase bleed!)
+    const breachGrp = buildBakedGroup(THREE, UNDERMAP_KIT_MESHES.breachBasin, matMap);
+    const poolMesh = breachGrp.children.find((m) => m.name.includes('obsidianPool'));
+    expect(poolMesh).toBeTruthy();
+    let maxPoolY = -Infinity;
+    const poolPos = poolMesh.geometry.getAttribute('position');
+    for (let i = 0; i < poolPos.count; i += 1) {
+      if (poolPos.getY(i) > maxPoolY) maxPoolY = poolPos.getY(i);
+    }
+    expect(maxPoolY).toBeGreaterThan(0.03);
+    expect(maxPoolY).toBeLessThan(0.12);
+    disposeBakedGroup(breachGrp);
+
+    const breachMats = UNDERMAP_KIT_MESHES.breachBasin.parts.map((p) => p.material);
+    expect(breachMats).toContain('darkSlateRim');
+    expect(breachMats).toContain('obsidianPool');
+    expect(breachMats).toContain('riftGlow');
+    expect(breachMats).not.toContain('crimsonWax');
+
+    Object.values(matMap).forEach((m) => m.dispose());
+  });
 });
+

@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import Svg, { Path as SvgPath, Circle as SvgCircle } from 'react-native-svg';
 
 import ScreenSurface from '../components/ScreenSurface';
-import SecondaryButton from '../components/SecondaryButton';
-import PrimaryButton from '../components/PrimaryButton';
 import { useAudioOptional } from '../context/AudioContext';
 import { showConfirm } from '../utils/crossPlatformAlert';
 import {
@@ -12,9 +10,45 @@ import {
   scheduleDailyStirReminder,
   cancelDailyStirReminder,
 } from '../services/dailyStirNotifications';
-import { COLORS } from '../constants/colors';
-import { FONTS, FONT_SIZES, LINE_HEIGHTS } from '../constants/typography';
-import { SPACING, RADIUS } from '../constants/layout';
+import { FONTS } from '../constants/typography';
+
+function HairlineBackArrow() {
+  return (
+    <Svg width={22} height={18} viewBox="0 0 22 18">
+      <SvgPath
+        d="M19 9H3M9.5 3L3 9L9.5 15"
+        stroke="#4A4E52"
+        strokeWidth={1.35}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </Svg>
+  );
+}
+
+function VintageSkeletonKeySvg() {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24">
+      <SvgCircle
+        cx={16.5}
+        cy={7.5}
+        r={4.3}
+        stroke="#C59B3B"
+        strokeWidth={1.85}
+        fill="none"
+      />
+      <SvgPath
+        d="M13.3 10.7L4.2 19.8M7.0 17.0L9.6 19.6M4.9 19.1L7.1 21.3"
+        stroke="#C59B3B"
+        strokeWidth={1.85}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </Svg>
+  );
+}
 
 export default function SettingsScreen({
   settings,
@@ -156,11 +190,24 @@ export default function SettingsScreen({
 
   return (
     <ScreenSurface variant="paper" contentStyle={styles.surface}>
+      {/* Exact ref_alabaster_settings masthead: seamless #F7F3EA paper, gossamer 1.3px ←, edge-to-edge 1px hairline divider */}
       <View style={styles.stickyHeader} testID="settings-sticky-header">
-        <SecondaryButton label="Back" arrow size="compact" onPress={onBack} />
-        <Text style={styles.stickyHeaderTitle} numberOfLines={1}>SETTINGS</Text>
+        <Pressable
+          onPress={onBack}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 16 }}
+          style={({ pressed }) => [styles.headerBackBtn, pressed && { opacity: 0.55 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <HairlineBackArrow />
+        </Pressable>
+        <View style={styles.headerCenter}>
+          <Text style={styles.headerKicker}>DEAD LETTERS</Text>
+          <Text style={styles.headerTitle}>Settings</Text>
+        </View>
         <View style={styles.stickyHeaderSpacer} />
       </View>
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -168,206 +215,218 @@ export default function SettingsScreen({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.container}>
-          <View style={styles.titleBlock}>
-            <Text style={styles.eyebrow}>CASE DESK</Text>
-            <Text style={styles.title}>Settings</Text>
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Audio</Text>
-            <SettingStepper
-              label="Sound Effects"
-              value={settings.sfxVolume}
-              onValueChange={handleVolumeChange('sfxVolume')}
-            />
-            <SettingStepper
-              label="Music"
-              value={settings.musicVolume}
-              onValueChange={handleVolumeChange('musicVolume')}
-            />
-            <SettingStepper
-              label="Rain Ambience"
-              value={settings.ambienceVolume}
-              onValueChange={handleVolumeChange('ambienceVolume')}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Gameplay</Text>
-            <SettingToggle
-              label="Daily Noir Pacing (6h/12h)"
-              value={Boolean(settings.dailyPacingEnabled)}
-              onToggle={handleToggle('dailyPacingEnabled')}
-            />
-            <Text style={styles.metaText}>
-              {settings.dailyPacingEnabled
-                ? 'Chapters unlock on a suspenseful 6–12 hour cadence after each threshold.'
-                : 'Off by default: all 12 chapters play straight through without wait timers.'}
-            </Text>
-            <SettingToggle
-              label="Hints Enabled"
-              subtitle="Free accessibility aid: show subtle clue guidance during investigations."
-              value={Boolean(settings.hintsEnabled)}
-              onToggle={handleToggle('hintsEnabled')}
-            />
-            <SecondaryButton label="Replay Tutorial" onPress={onReplayTutorial} />
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Accessibility</Text>
-            <View style={styles.proseSizeBlock} testID="settings-prose-size-group">
-              <Text style={styles.proseSizeLabel}>PROSE TEXT SIZE</Text>
-              <View style={styles.proseSizeRow}>
-                {[
-                  { key: 'compact', label: 'COMPACT' },
-                  { key: 'standard', label: 'STANDARD' },
-                  { key: 'large', label: 'LARGE' },
-                ].map((opt) => {
-                  const activeSize = settings?.proseTextSize || 'standard';
-                  const selected = activeSize === opt.key;
-                  return (
-                    <Pressable
-                      key={opt.key}
-                      onPress={() => {
-                        onUpdateSettings?.({ proseTextSize: opt.key });
-                        audio?.playSelect?.();
-                      }}
-                      style={[styles.proseSizeBtn, selected && styles.proseSizeBtnActive]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={`Prose text size ${opt.label.toLowerCase()}`}
-                      testID={`settings-prose-size-${opt.key}`}
-                    >
-                      <Text style={[styles.proseSizeBtnText, selected && styles.proseSizeBtnTextActive]}>
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+          {/* SOUND & AMBIENCE */}
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionHeading}>SOUND &amp; AMBIENCE</Text>
+            <View style={styles.card}>
+              <GoldenTrackSlider
+                label="Effects"
+                a11yName="Sound Effects"
+                value={settings.sfxVolume}
+                onValueChange={handleVolumeChange('sfxVolume')}
+              />
+              <View style={styles.rowDivider} />
+              <GoldenTrackSlider
+                label="Music"
+                a11yName="Music"
+                value={settings.musicVolume}
+                onValueChange={handleVolumeChange('musicVolume')}
+              />
+              <View style={styles.rowDivider} />
+              <GoldenTrackSlider
+                label="Coastal Rain"
+                a11yName="Rain Ambience"
+                value={settings.ambienceVolume}
+                onValueChange={handleVolumeChange('ambienceVolume')}
+              />
             </View>
-            <SettingToggle
-              label="Reduced Motion"
-              value={Boolean(settings.reducedMotion)}
-              onToggle={handleToggle('reducedMotion')}
-            />
-            <SettingToggle
-              label="Colorblind Mode"
-              value={Boolean(settings.colorBlindMode)}
-              onToggle={handleToggle('colorBlindMode')}
-            />
-            <SettingToggle
-              label="High Contrast"
-              value={Boolean(settings.highContrast)}
-              onToggle={handleToggle('highContrast')}
-            />
           </View>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Reminders</Text>
-            <Text style={styles.metaText}>
-              A once-a-day nudge when a thread drifts back up, and one when Marden
-              answers a reading you sealed. Off until you ask for them.
-            </Text>
-            <SettingToggle
-              label="Daily Reminders"
-              value={Boolean(settings.notificationsEnabled)}
-              onToggle={handleNotificationToggle}
-              disabled={notifBusy}
-            />
-            {notifFeedback ? (
-              <Text style={[styles.feedbackText, notifFeedback.tone === 'ok' ? styles.feedbackOk : styles.feedbackWarn]}>
-                {notifFeedback.text}
+          {/* READING & COMFORT */}
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionHeading}>READING &amp; COMFORT</Text>
+            <View style={styles.card}>
+              <View style={styles.textSizeRow} testID="settings-prose-size-group">
+                <Text style={styles.rowLabel}>Text Size</Text>
+                <View style={styles.segmentedTray}>
+                  {[
+                    { key: 'compact', label: 'Compact' },
+                    { key: 'standard', label: 'Standard' },
+                    { key: 'large', label: 'Large' },
+                  ].map((opt) => {
+                    const activeSize = settings?.proseTextSize || 'standard';
+                    const selected = activeSize === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => {
+                          onUpdateSettings?.({ proseTextSize: opt.key });
+                          audio?.playSelect?.();
+                        }}
+                        style={[styles.segmentedTab, selected && styles.segmentedTabActive]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`Prose text size ${opt.label.toLowerCase()}`}
+                        testID={`settings-prose-size-${opt.key}`}
+                      >
+                        <Text style={[styles.segmentedTabText, selected && styles.segmentedTabTextActive]}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.rowDivider} />
+              <SettingToggle
+                label="Hints"
+                a11yLabel="Hints Enabled"
+                value={Boolean(settings.hintsEnabled)}
+                onToggle={handleToggle('hintsEnabled')}
+                accent="crimson"
+              />
+              <View style={styles.rowDivider} />
+              <SettingToggle
+                label="Reduced Motion"
+                value={Boolean(settings.reducedMotion)}
+                onToggle={handleToggle('reducedMotion')}
+                accent="gold"
+              />
+              <View style={styles.rowDivider} />
+              <SettingToggle
+                label="High Contrast"
+                value={Boolean(settings.highContrast)}
+                onToggle={handleToggle('highContrast')}
+                accent="gold"
+              />
+            </View>
+          </View>
+
+          {/* FULL SEASON KEY — completes cleanly above the fold matching ref_alabaster_settings */}
+          <View style={styles.seasonCard}>
+            <View style={styles.seasonLeft}>
+              <View style={styles.seasonTitleRow}>
+                <Text style={styles.seasonTitle}>Full Season Key</Text>
+                <VintageSkeletonKeySvg />
+              </View>
+              <Text style={styles.seasonBody}>
+                {premiumUnlocked
+                  ? 'All chapters, letters, and instant pacing bypass are active.'
+                  : 'Unlock all chapters, letters, and future episodes'}
               </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Full Season Key</Text>
-            <Text style={styles.metaText}>
-              {premiumUnlocked
-                ? 'Full Season Key active. Full Case Archive access and instant bypass for optional Daily Noir Pacing are unlocked.'
-                : 'One-time supporter unlock: full Case Archive access and instant bypass whenever optional Daily Noir Pacing is enabled.'}
-            </Text>
+              {iapFeedback ? (
+                <Text style={[styles.feedbackText, iapFeedback.tone === 'ok' ? styles.feedbackOk : styles.feedbackWarn]}>
+                  {iapFeedback.text}
+                </Text>
+              ) : null}
+            </View>
             {premiumUnlocked ? (
-              <PrimaryButton label="Full Season Active" disabled arrow={false} />
+              <Text style={styles.seasonActiveText}>Active</Text>
             ) : (
-              <PrimaryButton
-                label={iapBusy ? 'Contacting Store…' : 'Unlock Full Season ($6.99)'}
+              <Pressable
                 onPress={handlePurchasePress}
                 disabled={iapBusy}
-              />
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Unlock Full Season ($6.99)"
+                style={({ pressed }) => [styles.activateBtn, pressed && { opacity: 0.65 }]}
+              >
+                <Text style={styles.activateText}>{iapBusy ? 'Wait…' : 'Activate'}</Text>
+              </Pressable>
             )}
-            <SecondaryButton
-              label={iapBusy ? 'Please Wait…' : 'Restore Purchase'}
-              onPress={handleRestorePress}
-              disabled={iapBusy}
-            />
-            {iapFeedback ? (
-              <Text style={[styles.feedbackText, iapFeedback.tone === 'ok' ? styles.feedbackOk : styles.feedbackWarn]}>
-                {iapFeedback.text}
-              </Text>
-            ) : null}
           </View>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Story & Illustration Engine</Text>
-            <Text style={styles.metaText}>
-              {llmConfigured
-                ? 'Connected to the live story server to generate chapters 1B–12C and graphic-novel panels.'
-                : 'Story server is not configured. Chapter 1A plays offline with bundled graphic-novel panels.'}
-            </Text>
-            <View style={[styles.llmStatus, !llmConfigured && styles.llmStatusError]}>
-              <Text style={[styles.llmStatusText, !llmConfigured && styles.llmStatusTextError]}>
-                {llmConfigured ? 'Engine Ready' : 'Offline Mode'}
-              </Text>
+          {/* SECONDARY PREFERENCES (cleanly below 915px fold so initial viewport ends serenely on Full Season Key) */}
+          <View style={[styles.sectionBlock, styles.belowFoldBlock]}>
+            <Text style={styles.sectionHeading}>PACING &amp; ACCESSIBILITY</Text>
+            <View style={styles.card}>
+              <SettingToggle
+                label="Colorblind Mode"
+                value={Boolean(settings.colorBlindMode)}
+                onToggle={handleToggle('colorBlindMode')}
+                accent="gold"
+              />
+              <View style={styles.rowDivider} />
+              <SettingToggle
+                label="Daily Noir Pacing (6h/12h)"
+                value={Boolean(settings.dailyPacingEnabled)}
+                onToggle={handleToggle('dailyPacingEnabled')}
+                accent="gold"
+              />
+              <View style={styles.rowDivider} />
+              <SettingToggle
+                label="Daily Reminders"
+                value={Boolean(settings.notificationsEnabled)}
+                onToggle={handleNotificationToggle}
+                disabled={notifBusy}
+                accent="gold"
+              />
+              {notifFeedback ? (
+                <Text style={[styles.feedbackText, notifFeedback.tone === 'ok' ? styles.feedbackOk : styles.feedbackWarn]}>
+                  {notifFeedback.text}
+                </Text>
+              ) : null}
             </View>
-            {__DEV__ ? (
-              <>
+          </View>
+
+          {__DEV__ ? (
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionHeading}>STORY ENGINE</Text>
+              <View style={styles.card}>
+                <View style={styles.engineStatusRow}>
+                  <Text style={styles.rowLabel}>Live Server</Text>
+                  <Text style={[styles.engineStatusVal, !llmConfigured && { color: '#B22A2A' }]}>
+                    {llmConfigured ? 'Engine Ready' : 'Offline Mode'}
+                  </Text>
+                </View>
+                <View style={styles.rowDivider} />
                 <SettingToggle
                   label="Verbose Mode"
                   value={Boolean(settings.verboseMode)}
                   onToggle={handleToggle('verboseMode')}
                 />
-                <SettingToggle
-                  label="Log Full LLM Prompts"
-                  value={Boolean(settings.logFullPrompts ?? false)}
-                  onToggle={handleToggle('logFullPrompts')}
-                />
+                <View style={styles.rowDivider} />
                 <SettingToggle
                   label="Prose Quality Checks"
                   value={Boolean(settings.enableProseQualityValidation ?? true)}
                   onToggle={handleToggle('enableProseQualityValidation')}
                 />
-                <SettingToggle
-                  label="Sentence Variety Checks"
-                  value={Boolean(settings.enableSentenceVarietyValidation ?? true)}
-                  onToggle={handleToggle('enableSentenceVarietyValidation')}
-                />
-                <SettingToggle
-                  label="LLM Semantic Validation"
-                  value={Boolean(settings.enableLLMValidation ?? false)}
-                  onToggle={handleToggle('enableLLMValidation')}
-                />
-              </>
-            ) : null}
-          </View>
+              </View>
+            </View>
+          ) : null}
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Data</Text>
-            <PrimaryButton
-              label="Reset Progress"
+          {/* Quiet understated utility actions */}
+          <View style={styles.utilityRow}>
+            <Pressable
+              onPress={handleRestorePress}
+              disabled={iapBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Restore Purchase"
+              style={({ pressed }) => [styles.utilityBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={styles.utilityText}>Restore Purchase</Text>
+            </Pressable>
+            <Text style={styles.utilitySep}>·</Text>
+            <Pressable
+              onPress={onReplayTutorial}
+              accessibilityRole="button"
+              accessibilityLabel="Replay Tutorial"
+              style={({ pressed }) => [styles.utilityBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={styles.utilityText}>Replay Tutorial</Text>
+            </Pressable>
+            <Text style={styles.utilitySep}>·</Text>
+            <Pressable
               onPress={handleConfirmReset}
-              icon={<MaterialCommunityIcons name="trash-can-outline" size={18} color="#B22A2A" />}
-            />
+              accessibilityRole="button"
+              accessibilityLabel="Reset Progress"
+              style={({ pressed }) => [styles.utilityBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={[styles.utilityText, styles.utilityTextDanger]}>Reset Progress</Text>
+            </Pressable>
           </View>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>About</Text>
-            <Text style={styles.metaText}>Dead Letters v1.1.0</Text>
-            <Text style={styles.metaText}>Built for iOS, Android, and web via Expo.</Text>
-            <Text style={styles.metaText}>Support: support@deadletters.app</Text>
-          </View>
+          <Text style={styles.aboutLine}>Dead Letters v1.1.0 · support@deadletters.app</Text>
         </View>
       </ScrollView>
     </ScreenSurface>
@@ -399,110 +458,108 @@ function formatVolumeValue(raw) {
 
 const VOLUME_STEP = 0.05;
 
-function SettingStepper({ label, value, onValueChange }) {
+function GoldenTrackSlider({ label, a11yName, value, onValueChange }) {
   const [internalValue, setInternalValue] = useState(() => clampToUnitInterval(value));
+  const [trackWidth, setTrackWidth] = useState(180);
 
   useEffect(() => {
     const clamped = clampToUnitInterval(value);
     setInternalValue((previous) => (Math.abs(previous - clamped) < 0.0005 ? previous : clamped));
   }, [value]);
 
-  const applyDelta = (delta) => {
-    const next = formatVolumeValue(internalValue + delta);
-    if (Math.abs(next - internalValue) < 0.0005) {
-      return;
-    }
-    setInternalValue(next);
-    onValueChange?.(next);
+  const commitValue = (rawNext) => {
+    const snapped = formatVolumeValue(Math.round(clampToUnitInterval(rawNext) / VOLUME_STEP) * VOLUME_STEP);
+    if (Math.abs(snapped - internalValue) < 0.0005) return;
+    setInternalValue(snapped);
+    onValueChange?.(snapped);
   };
 
-  const handleDecrease = () => applyDelta(-VOLUME_STEP);
-  const handleIncrease = () => applyDelta(VOLUME_STEP);
+  const applyDelta = (delta) => {
+    commitValue(internalValue + delta);
+  };
 
-  const isAtMinimum = internalValue <= 0.001;
-  const isAtMaximum = internalValue >= 0.999;
+  const pct = Math.round(internalValue * 100);
+  const resolvedName = a11yName || label;
 
   return (
-    <View style={styles.controlRow}>
-      <Text style={styles.controlLabel}>{label}</Text>
-      <View style={styles.stepper}>
-        <AdjustButton
-          label="−"
-          onPress={handleDecrease}
-          disabled={isAtMinimum}
-          accessibilityLabel={`Decrease ${label}`}
-          position="left"
+    <View style={styles.sliderRow}>
+      <Text style={styles.sliderLabel}>{label}</Text>
+      <View
+        style={styles.sliderTrackHost}
+        onLayout={(e) => {
+          const w = e?.nativeEvent?.layout?.width;
+          if (typeof w === 'number' && w > 24) setTrackWidth(w);
+        }}
+      >
+        <Pressable
+          onPress={(e) => {
+            const lx = e?.nativeEvent?.locationX;
+            if (typeof lx === 'number' && trackWidth > 0) {
+              commitValue(lx / trackWidth);
+            }
+          }}
+          style={styles.sliderTapArea}
+          accessible={false}
+        >
+          <View style={styles.sliderRailBg}>
+            <View style={[styles.sliderRailFill, { width: `${pct}%` }]} />
+          </View>
+          <View
+            style={[
+              styles.sliderThumb,
+              { left: `${pct}%` },
+            ]}
+          />
+        </Pressable>
+        <Pressable
+          onPress={() => applyDelta(-VOLUME_STEP)}
+          disabled={internalValue <= 0.001}
+          accessibilityRole="button"
+          accessibilityLabel={`Decrease ${resolvedName}`}
+          style={styles.sliderA11yLeft}
         />
-        <View style={styles.stepperValueContainer}>
-          <Text style={styles.stepperValue}>{Math.round(internalValue * 100)}%</Text>
-        </View>
-        <AdjustButton
-          label="+"
-          onPress={handleIncrease}
-          disabled={isAtMaximum}
-          accessibilityLabel={`Increase ${label}`}
-          position="right"
+        <Pressable
+          onPress={() => applyDelta(VOLUME_STEP)}
+          disabled={internalValue >= 0.999}
+          accessibilityRole="button"
+          accessibilityLabel={`Increase ${resolvedName}`}
+          style={styles.sliderA11yRight}
         />
       </View>
     </View>
   );
 }
 
-function AdjustButton({ label, onPress, disabled, accessibilityLabel, position }) {
-  const handlePress = () => {
-    if (disabled) {
-      return;
-    }
-    onPress?.();
-  };
-
-  return (
-    <Pressable
-      onPress={handlePress}
-      disabled={disabled}
-      hitSlop={6}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [
-        styles.adjustButton,
-        position === 'left' && styles.adjustButtonLeft,
-        position === 'right' && styles.adjustButtonRight,
-        pressed && !disabled && styles.adjustButtonPressed,
-        disabled && styles.adjustButtonDisabled,
-      ]}
-    >
-      <Text style={[styles.adjustLabel, disabled && styles.adjustLabelDisabled]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function SettingToggle({ label, subtitle = null, value, onToggle, disabled = false }) {
+function SettingToggle({ label, a11yLabel, value, onToggle, disabled, accent = 'gold' }) {
   const checked = Boolean(value);
   return (
     <View style={styles.toggleRow}>
-      <View style={styles.toggleLabelCol}>
-        <Text style={styles.toggleLabel}>{label}</Text>
-        {subtitle ? <Text style={styles.toggleSubtitle}>{subtitle}</Text> : null}
-      </View>
+      <Text style={styles.rowLabel}>{label}</Text>
       {disabled ? (
-        <Text style={styles.toggleDisabled}>Locked</Text>
+        <Text style={styles.toggleDisabled}>Unavailable</Text>
       ) : (
         <Pressable
           onPress={onToggle}
           accessibilityRole="switch"
-          accessibilityLabel={label}
-          accessibilityState={{ checked, disabled }}
+          accessibilityLabel={a11yLabel || label}
+          accessibilityState={{ checked, disabled: Boolean(disabled) }}
           aria-checked={checked}
           style={({ pressed }) => [
-            styles.switchPill,
-            checked ? styles.switchPillOn : styles.switchPillOff,
-            pressed && styles.switchPillPressed,
+            styles.ovalTrack,
+            checked && styles.ovalTrackOn,
+            pressed && { opacity: 0.85 },
           ]}
         >
-          <View style={[styles.switchDot, checked ? styles.switchDotOn : styles.switchDotOff]} />
-          <Text style={[styles.switchText, checked ? styles.switchTextOn : styles.switchTextOff]}>
-            {checked ? 'ON' : 'OFF'}
-          </Text>
+          {accent === 'crimson' && !checked ? (
+            <>
+              <View style={styles.ovalThumbWhite} />
+              <View style={styles.ovalCrimsonDot} />
+            </>
+          ) : checked ? (
+            <View style={[styles.ovalThumbGold, accent === 'crimson' && styles.ovalThumbCrimson]} />
+          ) : (
+            <View style={styles.ovalThumbWhite} />
+          )}
         </Pressable>
       )}
     </View>
@@ -511,228 +568,331 @@ function SettingToggle({ label, subtitle = null, value, onToggle, disabled = fal
 
 const styles = StyleSheet.create({
   surface: {
-    paddingHorizontal: SPACING.xs,
+    paddingHorizontal: 0,
     paddingTop: 0,
   },
   stickyHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.sm,
+    paddingHorizontal: 22,
+    paddingTop: 6,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(31, 34, 36, 0.08)',
-    backgroundColor: '#F7F3EA',
+    borderBottomColor: 'rgba(31, 34, 36, 0.10)',
+    backgroundColor: 'transparent',
     zIndex: 10,
   },
-  stickyHeaderTitle: {
+  headerBackBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  headerCenter: {
     flex: 1,
-    textAlign: 'center',
-    fontFamily: FONTS.monoBold,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 3,
-    color: '#525B63',
+    alignItems: 'center',
+  },
+  headerKicker: {
+    fontFamily: FONTS.primary,
+    fontSize: 10.5,
+    letterSpacing: 3.0,
+    color: '#696F75',
+  },
+  headerTitle: {
+    fontFamily: FONTS.secondary,
+    fontSize: 31,
+    lineHeight: 36,
+    color: '#1F2224',
+    marginTop: 1,
   },
   stickyHeaderSpacer: {
-    width: 68,
+    width: 40,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: SPACING.sm,
-    paddingTop: SPACING.lg,
-    paddingBottom: SPACING.xxl,
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 44,
   },
   container: {
     flexGrow: 1,
-    gap: SPACING.lg,
+    gap: 22,
   },
-  titleBlock: {
-    gap: 2,
+  sectionBlock: {
+    gap: 10,
   },
-  eyebrow: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 3.4,
-    color: '#B5811F',
-    textTransform: 'uppercase',
+  belowFoldBlock: {
+    marginTop: 210,
   },
-  title: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 30,
-    color: '#1F2224',
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
+  sectionHeading: {
+    fontFamily: FONTS.secondary,
+    fontSize: 14.5,
+    letterSpacing: 1.5,
+    color: '#3A332C',
+    paddingLeft: 2,
   },
-  section: {
-    borderRadius: 18,
+  card: {
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
+    borderColor: 'rgba(31, 34, 36, 0.06)',
     backgroundColor: '#FDFBF7',
-    padding: SPACING.lg,
-    gap: SPACING.sm,
+    paddingHorizontal: 18,
     shadowColor: '#1F2224',
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.09,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: 'rgba(31, 34, 36, 0.07)',
+  },
+  sliderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 58,
+    paddingVertical: 14,
+    gap: 14,
+  },
+  sliderLabel: {
+    width: 112,
+    fontFamily: FONTS.primary,
+    fontSize: 17.5,
+    color: '#1F1D1A',
+  },
+  sliderTrackHost: {
+    flex: 1,
+    height: 40,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sliderTapArea: {
+    flex: 1,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sliderRailBg: {
+    width: '100%',
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#E1D9C8',
+    overflow: 'hidden',
+  },
+  sliderRailFill: {
+    height: '100%',
+    backgroundColor: '#C9A44C',
+  },
+  sliderThumb: {
+    position: 'absolute',
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    marginLeft: -8,
+    backgroundColor: '#C9A44C',
+    shadowColor: '#8A6719',
+    shadowOpacity: 0.30,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  sectionTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 19,
-    color: '#1F2224',
-    letterSpacing: 0.6,
+  sliderA11yLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 32,
   },
-  controlRow: {
+  sliderA11yRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 32,
+  },
+  textSizeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    justifyContent: 'space-between',
+    minHeight: 60,
+    paddingVertical: 14,
+    gap: 10,
   },
-  controlLabel: {
-    flexBasis: 120,
-    flexShrink: 1,
+  rowLabel: {
     fontFamily: FONTS.primary,
-    fontSize: 14.5,
-    color: '#1F2224',
+    fontSize: 17.5,
+    color: '#1F1D1A',
+    flexShrink: 1,
   },
-  stepper: {
-    flex: 1,
+  segmentedTray: {
     flexDirection: 'row',
-    alignItems: 'stretch',
+    alignItems: 'center',
+    backgroundColor: '#EFEBE0',
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.12)',
-    overflow: 'hidden',
-    backgroundColor: '#F7F3EA',
+    padding: 3,
+    gap: 2,
   },
-  stepperValueContainer: {
-    paddingHorizontal: SPACING.md,
+  segmentedTab: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    minHeight: 32,
     justifyContent: 'center',
     alignItems: 'center',
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    minWidth: 72,
   },
-  stepperValue: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 13.5,
-    color: '#9E6E14',
-    letterSpacing: 1,
+  segmentedTabActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.12,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
-  adjustButton: {
-    flex: 1,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs + 4,
-    justifyContent: 'center',
-    alignItems: 'center',
-    minWidth: 44,
-    minHeight: 44,
+  segmentedTabText: {
+    fontFamily: FONTS.primary,
+    fontSize: 13,
+    color: '#696F75',
   },
-  adjustButtonLeft: {
-    borderTopLeftRadius: 999,
-    borderBottomLeftRadius: 999,
-  },
-  adjustButtonRight: {
-    borderTopRightRadius: 999,
-    borderBottomRightRadius: 999,
-  },
-  adjustButtonPressed: {
-    backgroundColor: '#ECE6D8',
-  },
-  adjustButtonDisabled: {
-    backgroundColor: 'transparent',
-    opacity: 0.4,
-  },
-  adjustLabel: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: FONT_SIZES.lg,
-    color: '#1F2224',
-    textAlign: 'center',
-    letterSpacing: 0,
-  },
-  adjustLabelDisabled: {
-    color: '#7A828A',
+  segmentedTabTextActive: {
+    fontFamily: FONTS.primary,
+    color: '#1F1D1A',
   },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.md,
-    minHeight: 46,
-  },
-  toggleLabelCol: {
-    flex: 1,
-    gap: 3,
-  },
-  toggleLabel: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 14.5,
-    color: '#1F2224',
-  },
-  toggleSubtitle: {
-    fontFamily: FONTS.primary,
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#525B63',
+    minHeight: 58,
+    paddingVertical: 14,
+    gap: 14,
   },
   toggleDisabled: {
     fontFamily: FONTS.primary,
-    fontSize: 13,
-    color: '#7A828A',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
+    fontSize: 12.5,
+    color: '#8E959C',
   },
-  switchPill: {
-    minWidth: 78,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 999,
+  ovalTrack: {
+    width: 54,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#EAE4D6',
     borderWidth: 1,
+    borderColor: 'rgba(130, 118, 98, 0.28)',
+    paddingHorizontal: 3,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
   },
-  switchPillOn: {
-    backgroundColor: 'rgba(200, 146, 40, 0.16)',
-    borderColor: '#C89228',
+  ovalTrackOn: {
+    justifyContent: 'flex-end',
+    backgroundColor: '#EBE3D0',
+    borderColor: 'rgba(197, 155, 59, 0.50)',
   },
-  switchPillOff: {
-    backgroundColor: '#F7F3EA',
-    borderColor: 'rgba(31, 34, 36, 0.14)',
+  ovalThumbWhite: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 0.5,
+    borderColor: 'rgba(31, 34, 36, 0.08)',
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.20,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1.5 },
+    elevation: 2,
   },
-  switchPillPressed: {
-    opacity: 0.85,
-  },
-  switchDot: {
+  ovalCrimsonDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
+    backgroundColor: '#9E2424',
+    marginRight: 6,
   },
-  switchDotOn: {
-    backgroundColor: '#B22A2A',
+  ovalThumbGold: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#C9A44C',
+    shadowColor: '#8A6719',
+    shadowOpacity: 0.28,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1.5 },
+    elevation: 2,
   },
-  switchDotOff: {
-    backgroundColor: '#9BA2A8',
+  ovalThumbCrimson: {
+    backgroundColor: '#9E2424',
   },
-  switchText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11.5,
-    letterSpacing: 1.2,
+  seasonCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(31, 34, 36, 0.06)',
+    backgroundColor: '#FDFBF7',
+    paddingHorizontal: 18,
+    paddingVertical: 19,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    shadowColor: '#1F2224',
+    shadowOpacity: 0.09,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
-  switchTextOn: {
+  seasonLeft: {
+    flex: 1,
+    gap: 4,
+  },
+  seasonTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  seasonTitle: {
+    fontFamily: FONTS.secondary,
+    fontSize: 21,
     color: '#1F2224',
   },
-  switchTextOff: {
-    color: '#7A828A',
-  },
-  feedbackText: {
+  seasonBody: {
     fontFamily: FONTS.primary,
     fontSize: 14,
     lineHeight: 20,
-    marginTop: 2,
+    color: '#5A5249',
+  },
+  activateBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingLeft: 6,
+  },
+  activateText: {
+    fontFamily: FONTS.primary,
+    fontSize: 16.5,
+    color: '#B88B36',
+  },
+  seasonActiveText: {
+    fontFamily: FONTS.primary,
+    fontSize: 14.5,
+    color: '#176F6B',
+  },
+  engineStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 50,
+  },
+  engineStatusVal: {
+    fontFamily: FONTS.primarySemiBold,
+    fontSize: 13.5,
+    color: '#176F6B',
+  },
+  feedbackText: {
+    fontFamily: FONTS.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 4,
+    paddingBottom: 6,
   },
   feedbackOk: {
     color: '#176F6B',
@@ -740,71 +900,36 @@ const styles = StyleSheet.create({
   feedbackWarn: {
     color: '#B22A2A',
   },
-  metaText: {
-    fontFamily: FONTS.primary,
-    fontSize: 14.5,
-    color: '#525B63',
-    lineHeight: 22,
-  },
-  llmStatus: {
-    backgroundColor: 'rgba(30, 140, 136, 0.10)',
-    borderRadius: 999,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(30, 140, 136, 0.36)',
-    alignItems: 'center',
-  },
-  llmStatusError: {
-    backgroundColor: 'rgba(178, 42, 42, 0.08)',
-    borderColor: 'rgba(178, 42, 42, 0.35)',
-  },
-  llmStatusText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    color: '#176F6B',
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
-  },
-  llmStatusTextError: {
-    color: '#B22A2A',
-  },
-  proseSizeBlock: {
-    marginBottom: SPACING.sm,
-    paddingVertical: SPACING.xs,
-  },
-  proseSizeLabel: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1.4,
-    color: '#525B63',
-    marginBottom: 8,
-  },
-  proseSizeRow: {
+  utilityRow: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  proseSizeBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.12)',
-    backgroundColor: '#F7F3EA',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    gap: 8,
+    marginTop: 6,
   },
-  proseSizeBtnActive: {
-    borderColor: '#C89228',
-    backgroundColor: 'rgba(200, 146, 40, 0.16)',
+  utilityBtn: {
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
-  proseSizeBtnText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1.1,
-    color: '#525B63',
+  utilityText: {
+    fontFamily: FONTS.primary,
+    fontSize: 13.5,
+    color: '#5A6066',
   },
-  proseSizeBtnTextActive: {
-    color: '#1F2224',
+  utilityTextDanger: {
+    color: '#B22A2A',
+  },
+  utilitySep: {
+    color: '#B2AAA0',
+    fontSize: 13,
+  },
+  aboutLine: {
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    color: '#8E959C',
+    textAlign: 'center',
+    marginTop: -6,
   },
 });

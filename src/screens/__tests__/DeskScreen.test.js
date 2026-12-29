@@ -34,6 +34,7 @@ jest.mock('react-native-svg', () => {
     Svg: Stub,
     Line: Stub,
     Circle: Stub,
+    Path: Stub,
   };
 });
 
@@ -159,18 +160,18 @@ describe('DeskScreen', () => {
     jest.clearAllMocks();
   });
 
-  test('renders active dossier 001A "The Letter He Never Wrote" as OPEN with 3D Alabaster Hub and draws daily stir on mount', () => {
+  test('renders active dossier 001A in pack1_alabaster_hub layout with 3D Alabaster Hub, frosted pins, and draws daily stir on mount', () => {
     const { tree, handlers } = mountDesk();
     const texts = getAllText(tree);
 
     expect(tree.root.findByProps({ testID: 'desk-alabaster-3d' })).toBeTruthy();
-    expect(texts).toContain('CASE 001');
-    expect(texts).toContain('PART A · OPEN');
-    expect(texts).toContain('The Letter He Never Wrote');
-    expect(texts).toContain('Open Case');
+    expect(texts).toContain('ISSUE I · THE LETTER HE NEVER WROTE');
+    expect(texts).toContain('DEAD LETTERS');
+    expect(texts).toContain('CASE 001 · OPEN');
     expect(texts).toContain('DAILY MAP');
     expect(texts).toContain('ARCHIVE');
-    expect(texts).toContain('Settings');
+    expect(tree.root.findByProps({ testID: 'desk-footer-settings' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'desk-footer-audio' })).toBeTruthy();
     expect(handlers.onDrawDailyStir).toHaveBeenCalledTimes(1);
 
     act(() => tree.unmount());
@@ -187,10 +188,8 @@ describe('DeskScreen', () => {
     const { tree } = mountDesk({ progress });
     const texts = getAllText(tree);
 
-    expect(texts).toContain('PART A · OPEN');
-    expect(texts).not.toContain('PART A · CLOSED');
-    expect(texts).toContain('Open Case');
-    expect(texts).not.toContain('Review the case');
+    expect(texts).toContain('CASE 001 · OPEN');
+    expect(texts).not.toContain('CASE 001 · CLOSED');
 
     act(() => tree.unmount());
   });
@@ -211,7 +210,7 @@ describe('DeskScreen', () => {
     const lockedTexts = getAllText(locked.tree);
     expect(lockedTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(true);
     expect(lockedTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(true);
-    expect(lockedTexts).toContain('Pick up the trail');
+    expect(lockedTexts).toContain('CASE 001 · SEALED');
     act(() => locked.tree.unmount());
 
     // Unlocked via premiumUnlocked
@@ -227,7 +226,7 @@ describe('DeskScreen', () => {
     const premTexts = getAllText(prem.tree);
     expect(premTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(false);
     expect(premTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(false);
-    expect(premTexts).toContain('Open Case');
+    expect(premTexts).toContain('CASE 001 · OPEN');
     act(() => prem.tree.unmount());
 
     // Unlocked via storyCampaign.fullUnlock
@@ -243,11 +242,11 @@ describe('DeskScreen', () => {
     const campTexts = getAllText(camp.tree);
     expect(campTexts.some((t) => t.includes('Next chapter unlocks in'))).toBe(false);
     expect(campTexts.some((t) => t.includes('Bribe the clerk to rush it'))).toBe(false);
-    expect(campTexts).toContain('Open Case');
+    expect(campTexts).toContain('CASE 001 · OPEN');
     act(() => camp.tree.unmount());
   });
 
-  test('tapping Daily Map opens Under-Map, Casebook opens Archive/Codex, and Settings opens Settings', () => {
+  test('tapping Daily Map opens Under-Map, Archive opens Archive/Codex, and Settings opens Settings', () => {
     const { tree, handlers } = mountDesk();
 
     const dailyMapCard = tree.root.findByProps({ testID: 'desk-daily-map-card' });
@@ -270,7 +269,7 @@ describe('DeskScreen', () => {
 
     act(() => tree.unmount());
 
-    // Fallback: when onOpenArchive is absent, Casebook opens Codex
+    // Fallback: when onOpenArchive is absent, Archive pin opens Codex
     const fallback = mountDesk({ onOpenArchive: undefined });
     const fallbackCasebookBtn = fallback.tree.root.findByProps({ testID: 'desk-footer-casebook' });
     act(() => {
@@ -280,7 +279,7 @@ describe('DeskScreen', () => {
     act(() => fallback.tree.unmount());
   });
 
-  test('post-game COMPLETE state renders "Revisit the ending" and invokes onViewEnding', async () => {
+  test('post-game COMPLETE state renders "REVISIT THE ENDING" and invokes onViewEnding', async () => {
     const completedProgress = makeProgress({
       storyCampaign: {
         chapter: 12,
@@ -296,10 +295,9 @@ describe('DeskScreen', () => {
     });
     const texts = getAllText(tree);
 
-    expect(texts).toContain('SEASON COMPLETE');
-    expect(texts).toContain('Revisit the ending');
+    expect(texts).toContain('REVISIT THE ENDING');
 
-    const cta = findPressableWithText(tree, 'Revisit the ending');
+    const cta = tree.root.findByProps({ testID: 'desk-primary-cta' });
     expect(cta).toBeTruthy();
     await act(async () => {
       await cta.props.onPress();
@@ -317,7 +315,7 @@ describe('DeskScreen', () => {
       .mockResolvedValueOnce({ ok: true });
 
     const { tree } = mountDesk({ onStartCase });
-    const primaryBtn = findPressableWithText(tree, 'Open Case');
+    const primaryBtn = tree.root.findByProps({ testID: 'desk-primary-cta' });
     expect(primaryBtn).toBeTruthy();
 
     await act(async () => {

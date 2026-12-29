@@ -9,12 +9,12 @@ import { useAudioOptional } from '../context/AudioContext';
 
 const VARIANTS = {
   primary: {
-    // Sculptural raised warm-ivory pill on gallery paper or coastal mist
-    idle: ['#FDFBF7', '#F4EFE5'],
-    pressed: ['#EFE9DD', '#E5DDD0'],
-    disabled: ['#ECE7DE', '#E4DED4'],
-    border: 'rgba(31, 34, 36, 0.11)',
-    shadow: 'rgba(31, 34, 36, 0.16)',
+    // Sculptural raised warm-ivory pill matching ref_alabaster_splash & pack1_alabaster_sealed
+    idle: ['#F7F3EA', '#EFEAE0'],
+    pressed: ['#ECE6DA', '#E3DCD0'],
+    disabled: ['#EAE5DC', '#E3DED5'],
+    border: 'rgba(255, 255, 255, 0.78)',
+    shadow: 'rgba(34, 44, 54, 0.20)',
     text: ALABASTER.ink,
     textDisabled: 'rgba(31, 34, 36, 0.42)',
     glyph: ALABASTER.ink,
@@ -42,7 +42,7 @@ export default function PrimaryButton({
   disabled = false,
   icon,
   arrow = true,
-  waxDot = true,
+  waxDot = false,
   tone = 'primary',
   fullWidth = false,
   testID,
@@ -81,12 +81,12 @@ export default function PrimaryButton({
 
   const responsiveStyles = useMemo(() => {
     const paddingVertical = sizeClass === 'xsmall' ? 12 : sizeClass === 'small' ? 13 : 14;
-    const paddingHorizontal = sizeClass === 'xsmall' ? 18 : 24;
+    const paddingHorizontal = sizeClass === 'xsmall' ? 18 : 26;
     const baseFontSize = sizeClass === 'xsmall'
       ? 14
       : isLongLabel
         ? 14.5
-        : 15.5;
+        : 16;
     return {
       gradient: {
         paddingVertical,
@@ -198,10 +198,10 @@ export default function PrimaryButton({
 const styles = StyleSheet.create({
   wrapper: {
     borderRadius: 999,
-    shadowOpacity: 0.22,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 5,
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 6,
     alignSelf: 'stretch',
     flexShrink: 1,
     minWidth: 0,
@@ -210,8 +210,8 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   wrapperPressed: {
-    transform: [{ scale: 0.985 }],
-    shadowOpacity: 0.12,
+    transform: [{ scale: 0.986 }],
+    shadowOpacity: 0.14,
   },
   wrapperDisabled: {
     opacity: 0.72,
@@ -228,10 +228,10 @@ const styles = StyleSheet.create({
   topLip: {
     position: 'absolute',
     top: 0,
-    left: 20,
-    right: 20,
+    left: 22,
+    right: 22,
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
   content: {
     flexDirection: 'row',
@@ -245,8 +245,8 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   label: {
-    fontFamily: FONTS.secondaryBold,
-    letterSpacing: 0.3,
+    fontFamily: FONTS.primary,
+    letterSpacing: 0.25,
     textAlign: 'center',
   },
   iconWrapper: {
@@ -254,10 +254,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   icon: {
-    fontFamily: FONTS.primaryBold,
+    fontFamily: FONTS.primary,
   },
   arrow: {
-    fontFamily: FONTS.primaryBold,
+    fontFamily: FONTS.primary,
     marginLeft: 2,
   },
 });

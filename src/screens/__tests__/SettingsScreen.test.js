@@ -10,6 +10,19 @@ jest.mock('expo-linear-gradient', () => {
   };
 });
 
+jest.mock('react-native-svg', () => {
+  const ReactLib = require('react');
+  const { View: RNView } = require('react-native');
+  const Stub = (props) => ReactLib.createElement(RNView, props);
+  return {
+    __esModule: true,
+    default: Stub,
+    Svg: Stub,
+    Path: Stub,
+    Circle: Stub,
+  };
+});
+
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 24, bottom: 16, left: 0, right: 0 }),
 }));

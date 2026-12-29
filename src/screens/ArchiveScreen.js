@@ -1,16 +1,12 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { Image } from 'expo-image';
+import Svg, { Path as SvgPath } from 'react-native-svg';
 
 import ScreenSurface from '../components/ScreenSurface';
-import SecondaryButton from '../components/SecondaryButton';
-import ComicPanelCard from '../components/ComicPanelCard';
-import { COMIC_SCREENS } from '../assets/comicAssets';
-import Reveal from '../components/motion/Reveal';
-import { COLORS } from '../constants/colors';
-import { FONTS, FONT_SIZES } from '../constants/typography';
-import { SPACING, RADIUS } from '../constants/layout';
+import { ALABASTER_ASSETS } from '../assets/alabasterAssets';
+import { FONTS } from '../constants/typography';
 import {
   getStoryEntry,
   getStoryEntryAsync,
@@ -22,168 +18,140 @@ import {
 import { formatCaseOutlierThemes } from '../utils/themeDisplay';
 
 const FIRST_KEYS = ['1A', '1B', '1C'];
-const FIRST_BRANCH_MODIFIERS = {
-  '1A': '+1 RELAY',
-  '1B': '+1 CLEAR',
-  '1C': 'DELAY 1L',
-};
 const SECOND_SUFFIXES = ['2A', '2B', '2C'];
 const STORY_TRUTHS_STORAGE_KEY = 'dead_letters_story_truths_v1';
 const CASE_MASTERY_STORAGE_KEY = 'dead_letters_case_mastery_v1';
 
-const ArchiveCaseCard = React.memo(function ArchiveCaseCard({ item, onSelectCase }) {
+const ROMAN_LIST = [
+  'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
+  'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX',
+];
+function toRoman(num) {
+  const n = Math.max(1, Number(num) || 1);
+  return ROMAN_LIST[n - 1] || String(n);
+}
+
+const ArchiveCaseCard = React.memo(function ArchiveCaseCard({ item, index, onSelectCase }) {
+  const romanLabel = toRoman(index + 1);
+  const railNodes = useMemo(() => ([
+    ...FIRST_KEYS.map((k) => ({ key: k, taken: item.takenFirstSet.has(k) })),
+    ...SECOND_SUFFIXES.map((k) => ({ key: k, taken: item.takenSecondSuffixSet.has(k) })),
+  ]), [item.takenFirstSet, item.takenSecondSuffixSet]);
+
+  // Continuous prefix progress: completed nodes ALWAYS light 0..completedNodes-1
+  // with gold connecting segment ONLY between completed nodes (never an isolated gold dot!).
+  const rawTakenCount = railNodes.filter((n) => n.taken).length;
+  const completedNodes = item.solved
+    ? Math.max(3, rawTakenCount)
+    : rawTakenCount;
+  const clampedCompleted = Math.min(railNodes.length, Math.max(0, completedNodes));
+  const goldSpanPct = clampedCompleted <= 1
+    ? 0
+    : Math.min(100, Math.round(((clampedCompleted - 1) / (railNodes.length - 1)) * 100));
+  const showWaxSeal = Boolean(item.solved || clampedCompleted > 0);
+
   return (
-    <View style={[styles.caseCard, !item.unlocked && styles.caseCardLocked]}>
-      <View style={styles.cardCornerOverlay} pointerEvents="none">
-        <View style={[styles.cardCornerTick, styles.cardCornerTR]} />
-        <View style={[styles.cardCornerTick, styles.cardCornerBR]} />
-      </View>
-      <View style={styles.caseHeader}>
-        <Text style={styles.caseNumber}>#{item.caseNumber}</Text>
-        <View style={styles.statusPillGroup}>
-          {item.solved && item.earnedGold ? (
-            <View style={styles.goldBadge} testID={`archive-gold-badge-${item.caseNumber}`}>
-              <Text style={styles.goldBadgeText}>★ GOLD</Text>
-            </View>
-          ) : null}
-          {item.solved && item.earnedPurist ? (
-            <View style={styles.puristBadge} testID={`archive-purist-badge-${item.caseNumber}`}>
-              <Text style={styles.puristBadgeText}>✦ PURIST</Text>
-            </View>
-          ) : null}
-          <View
-            style={[
-              styles.caseStatus,
-              item.solved && styles.caseStatusSolved,
-              item.failed && styles.caseStatusFailed,
-              !item.unlocked && styles.caseStatusLocked,
-            ]}
-          >
-            <Text style={styles.caseStatusText}>
-              {item.solved ? 'Closed' : item.failed ? 'Failed' : item.unlocked ? 'Open' : 'Locked'}
-            </Text>
-          </View>
-        </View>
-      </View>
-      <Text style={styles.caseTitle}>{item.title}</Text>
-      {item.themeLine ? (
-        <Text style={styles.caseThemes}>{item.themeLine}</Text>
-      ) : null}
-      {item.unlocked ? (
-        <View style={styles.coverageBadge} testID={`archive-coverage-${item.caseNumber}`}>
-          <MaterialCommunityIcons name="source-branch" size={13} color="#9E6E14" />
-          <Text style={styles.coverageText}>{item.coverageLabel}</Text>
-        </View>
-      ) : null}
-      {item.unlocked && item.hasAlternateBranch ? (
-        <Pressable
-          style={styles.replayBranchCtaProminent}
-          onPress={() => onSelectCase?.(item.id, { replayFromStart: true })}
-          accessibilityRole="button"
-          accessibilityLabel={`Replay alternate branch for ${item.title}`}
-          testID={`archive-replay-${item.caseNumber}`}
-        >
-          <MaterialCommunityIcons name="replay" size={16} color="#1F2224" />
-          <Text style={styles.replayBranchCtaProminentText}>REPLAY ALTERNATE BRANCH</Text>
-        </Pressable>
-      ) : null}
-      {item.unlocked ? (
-        <View style={styles.branchTreeBox} testID={`archive-branch-tree-${item.caseNumber}`}>
-          <View style={styles.branchRow}>
-            <Text style={styles.branchTierLabel}>CHOICE 1</Text>
-            <View style={styles.branchPillGroup}>
-              {FIRST_KEYS.map((k) => {
-                const taken = item.takenFirstSet.has(k);
-                if (!taken) {
-                  return (
-                    <Pressable
-                      key={k}
-                      style={[styles.branchPill, styles.branchPillOpenInteractive]}
-                      onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
-                      testID={`archive-open-branch-${item.caseNumber}-${k}`}
-                    >
-                      <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
-                    </Pressable>
-                  );
-                }
-                return (
-                  <View
-                    key={k}
-                    style={[styles.branchPill, styles.branchPillTaken]}
-                  >
-                    <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
-                      {`✓ ${k}`}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-          <View style={styles.branchRow}>
-            <Text style={styles.branchTierLabel}>CHOICE 2</Text>
-            <View style={styles.branchPillGroup}>
-              {SECOND_SUFFIXES.map((k) => {
-                const taken = item.takenSecondSuffixSet.has(k);
-                if (!taken) {
-                  return (
-                    <Pressable
-                      key={k}
-                      style={[styles.branchPill, styles.branchPillOpenInteractive]}
-                      onPress={() => onSelectCase?.(item.id, { replayFromStart: true, targetBranch: k })}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Replay ${item.title} to explore choice ${k}`}
-                      testID={`archive-open-branch-${item.caseNumber}-${k}`}
-                    >
-                      <Text style={styles.branchPillTextOpen}>{`↻ ${k} · OPEN`}</Text>
-                    </Pressable>
-                  );
-                }
-                return (
-                  <View
-                    key={k}
-                    style={[styles.branchPill, styles.branchPillTaken]}
-                  >
-                    <Text style={[styles.branchPillText, styles.branchPillTextTaken]}>
-                      {`✓ ${k}`}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-          <View style={styles.branchPreviewTagRow} testID={`archive-branch-preview-tags-${item.caseNumber}`}>
-            <View style={styles.branchPreviewTag}>
-              <Text style={styles.branchPreviewTagText}>ALT WITNESSES</Text>
-            </View>
-            <View style={styles.branchPreviewTag}>
-              <Text style={styles.branchPreviewTagText}>DIFF STARTING PERKS</Text>
-            </View>
-            <View style={styles.branchPreviewTag}>
-              <Text style={styles.branchPreviewTagText}>MAIN SAVE SAFE</Text>
-            </View>
-          </View>
-          <Text style={styles.branchDiffHint} testID={`archive-branch-hint-${item.caseNumber}`}>
-            {`${Math.max(0, 6 - (item.takenFirstSet.size + item.takenSecondSuffixSet.size))} open branch choices unlock alternate scenes, witnesses, and starting perks`}
-          </Text>
-        </View>
-      ) : null}
-      {item.unlocked ? (
-        <View style={styles.actionRow}>
-          <SecondaryButton
-            label={item.solved || item.failed ? 'Review Case' : 'Investigate'}
-            icon={item.solved
-              ? <MaterialCommunityIcons name="check" size={18} color={COLORS.textSecondary} />
-              : item.failed
-                ? <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
-                : <MaterialCommunityIcons name="magnify" size={18} color={COLORS.textSecondary} />
-            }
-            onPress={() => onSelectCase?.(item.id)}
+    <Pressable
+      onPress={() => item.unlocked && onSelectCase?.(item.id)}
+      disabled={!item.unlocked}
+      accessibilityRole="button"
+      accessibilityLabel={`${romanLabel}. ${item.title}`}
+      style={({ pressed }) => [
+        styles.monographCard,
+        !item.unlocked && styles.monographCardLocked,
+        pressed && item.unlocked && styles.monographCardPressed,
+      ]}
+    >
+      {/* Inline crimson wax seal seated directly after the bold 21px serif title */}
+      <View style={styles.monographTitleRow}>
+        <Text style={styles.monographTitle} numberOfLines={2}>
+          {`${romanLabel}. ${item.title}`}
+        </Text>
+        {item.unlocked && showWaxSeal ? (
+          <Image
+            source={ALABASTER_ASSETS.wax_seal}
+            style={styles.monographWaxImg}
+            contentFit="contain"
           />
+        ) : null}
+      </View>
+
+      {/* Continuous 1px hairline track running behind 6 prefix-aligned branch progress dots */}
+      {item.unlocked ? (
+        <View style={styles.dotRailWrap} testID={`archive-branch-tree-${item.caseNumber}`}>
+          <View style={styles.railTrackBase} pointerEvents="none">
+            <View style={[styles.railTrackGold, { width: `${goldSpanPct}%` }]} />
+          </View>
+          <View style={styles.railDotsLayer}>
+            {railNodes.map((node, idx) => {
+              const lit = idx < clampedCompleted;
+              const dotEl = (
+                <View
+                  style={[
+                    styles.railDot,
+                    lit ? styles.railDotLit : styles.railDotDim,
+                  ]}
+                />
+              );
+              if (!node.taken) {
+                return (
+                  <Pressable
+                    key={node.key}
+                    onPress={(e) => {
+                      e?.stopPropagation?.();
+                      onSelectCase?.(item.id, { replayFromStart: true, targetBranch: node.key });
+                    }}
+                    hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Replay ${item.title} to explore choice ${node.key}`}
+                    testID={`archive-open-branch-${item.caseNumber}-${node.key}`}
+                    style={styles.railDotHit}
+                  >
+                    {dotEl}
+                  </Pressable>
+                );
+              }
+              return (
+                <View key={node.key} style={styles.railDotHit}>
+                  {dotEl}
+                </View>
+              );
+            })}
+          </View>
         </View>
       ) : null}
-    </View>
+
+      {/* Quiet serif Replay Branch + crisp 15x15 thin-stroke SVG right arrow */}
+      {item.unlocked ? (
+        <View style={styles.monographFooterRow} testID={`archive-coverage-${item.caseNumber}`}>
+          <Pressable
+            onPress={(e) => {
+              e?.stopPropagation?.();
+              onSelectCase?.(item.id, { replayFromStart: true });
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 14 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Replay alternate branch for ${item.title}`}
+            testID={`archive-replay-${item.caseNumber}`}
+            style={({ pressed }) => [styles.replayLinkBtn, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={styles.replayLinkText}>Replay Branch</Text>
+            <Svg width={15} height={15} viewBox="0 0 16 16" style={styles.replayArrowSvg}>
+              <SvgPath
+                d="M2 8h11M9 4l4 4-4 4"
+                stroke="#6E655B"
+                strokeWidth={1.25}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </Svg>
+          </Pressable>
+        </View>
+      ) : (
+        <Text style={styles.lockedWhisper}>Unopened dossier</Text>
+      )}
+    </Pressable>
   );
 });
 
@@ -563,81 +531,54 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
 
   return (
     <ScreenSurface variant="paper" contentStyle={styles.surface}>
-      <View style={styles.stickyHeader} testID="archive-sticky-header">
-        <SecondaryButton label="Back" arrow size="compact" onPress={onBack} />
-        <Text style={styles.stickyHeaderTitle} numberOfLines={1}>CASE ARCHIVE</Text>
-        <View style={styles.stickyHeaderSpacer} />
+      {/* Exact ref_alabaster_archive seamless header: gossamer 1.3px SVG ← + Archive directly on #F7F3EA */}
+      <View style={styles.topHeader} testID="archive-sticky-header">
+        <Pressable
+          onPress={onBack}
+          hitSlop={{ top: 10, bottom: 10, left: 8, right: 16 }}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [styles.backLinkRow, pressed && { opacity: 0.55 }]}
+        >
+          <Svg width={20} height={16} viewBox="0 0 22 18">
+            <SvgPath
+              d="M19 9H3M9.5 3L3 9L9.5 15"
+              stroke="#5A6066"
+              strokeWidth={1.35}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
+          <Text style={styles.backLinkText}>Archive</Text>
+        </Pressable>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>MARDEN RECORDS ANNEX</Text>
-          <Text style={styles.title}>CASE ARCHIVE</Text>
-          <Text style={styles.subtitle}>Season 1 · The Under-Map of Marden</Text>
+          <Text style={styles.title}>Case Archive</Text>
+          <Text style={styles.subtitle}>Season I · The Harbor of Marden</Text>
         </View>
 
-        <View style={styles.roadmapCard} testID="archive-issue-roadmap">
-          <View style={styles.roadmapTopRow}>
-            <Text style={styles.roadmapTitle}>{roadmapSummary.issueLabel}</Text>
-            <Text style={styles.roadmapRoutes}>
-              {`${roadmapSummary.exploredRoutes} / ${roadmapSummary.totalRoutes} routes explored`}
-            </Text>
-          </View>
-          <View style={styles.roadmapPartsRow}>
-            {roadmapSummary.parts.map((p) => (
-              <View
-                key={p.caseNumber}
-                style={[
-                  styles.roadmapPartPill,
-                  p.isDone && styles.roadmapPartPillDone,
-                  !p.isDone && p.isOpen && styles.roadmapPartPillOpen,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.roadmapPartText,
-                    p.isDone && styles.roadmapPartTextDone,
-                    !p.isDone && p.isOpen && styles.roadmapPartTextOpen,
-                  ]}
-                >
-                  {p.isDone ? `✓ PART ${p.letter}` : p.isOpen ? `◆ PART ${p.letter}` : `PART ${p.letter}`}
-                </Text>
-              </View>
-            ))}
-          </View>
-          <Text style={styles.roadmapReassurance} testID="archive-replay-reassurance">
-            {`Replay any branch freely · your main Issue ${String(Math.max(1, Number(storyCampaign?.chapter) || 1)).padStart(2, '0')} progress stays safe`}
-          </Text>
+        {/* Enlarged true-alpha crimson-ribbon ledger watercolor floating seamlessly on #F7F3EA */}
+        <View style={styles.ledgerSpotStage} pointerEvents="none">
+          <Image
+            source={ALABASTER_ASSETS.archive_ledger}
+            style={styles.ledgerSpotImg}
+            contentFit="contain"
+            transition={reducedMotion ? 0 : 220}
+          />
         </View>
-
-        <ComicPanelCard
-          source={COMIC_SCREENS.sealed_dossier}
-          issueTag="RECORDS ANNEX · OPEN DOSSIERS"
-          anomalyLevel="subtle"
-          aspectRatio={4 / 3}
-          fullBleed
-          compact
-          reducedMotion={reducedMotion}
-        />
 
         <View style={styles.caseStack}>
-          {enrichedCases.map((item) => (
+          {enrichedCases.map((item, idx) => (
             <ArchiveCaseCard
               key={item.id}
               item={item}
+              index={idx}
               onSelectCase={onSelectCase}
             />
           ))}
-        </View>
-
-        <View style={styles.futureBlock}>
-          <Text style={styles.futureTitle}>12-Chapter Living Chronicle</Text>
-          <Text style={styles.futureMeta}>
-            {completedCaseNumbers.length} of 36 subchapters filed in this playthrough
-          </Text>
-          <Text style={styles.futureCopy}>
-            Each new chapter takes shape from the underlined clues Ray Coyle pins and the beliefs you seal at every threshold.
-          </Text>
         </View>
       </ScrollView>
     </ScreenSurface>
@@ -646,445 +587,168 @@ export default function ArchiveScreen({ cases = [], progress, onSelectCase, onBa
 
 const styles = StyleSheet.create({
   surface: {
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: 0,
     paddingTop: 0,
   },
-  stickyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(31, 34, 36, 0.08)',
-    backgroundColor: '#F7F3EA',
+  topHeader: {
+    paddingHorizontal: 24,
+    paddingTop: 8,
+    paddingBottom: 4,
+    backgroundColor: 'transparent',
     zIndex: 10,
   },
-  stickyHeaderTitle: {
-    flex: 1,
-    textAlign: 'center',
-    fontFamily: FONTS.monoBold,
-    fontSize: FONT_SIZES.xs,
-    letterSpacing: 3,
-    color: '#525B63',
+  backLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    alignSelf: 'flex-start',
+    minHeight: 40,
   },
-  stickyHeaderSpacer: {
-    width: 68,
+  backLinkText: {
+    fontFamily: FONTS.secondary,
+    fontSize: 16.5,
+    color: '#5A6066',
   },
   scroll: {
     flex: 1,
   },
   container: {
     flexGrow: 1,
-    paddingHorizontal: SPACING.sm,
-    paddingTop: SPACING.lg,
-    paddingBottom: SPACING.xxl,
-    gap: SPACING.lg,
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: 44,
+    gap: 16,
   },
-  titleBlock: { gap: 4 },
-  eyebrow: { fontFamily: FONTS.monoBold, fontSize: 10, letterSpacing: 3.2, color: '#B5811F', textTransform: 'uppercase' },
+  titleBlock: {
+    gap: 4,
+  },
   title: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 30,
+    fontFamily: FONTS.secondary,
+    fontSize: 34,
+    lineHeight: 40,
     color: '#1F2224',
-    letterSpacing: 2.2,
-    textTransform: 'uppercase',
   },
   subtitle: {
-    fontFamily: FONTS.mono,
-    fontSize: 11.5,
-    color: '#525B63',
-    letterSpacing: 1.4,
+    fontFamily: FONTS.secondary,
+    fontSize: 15.5,
+    lineHeight: 22,
+    color: '#696F75',
   },
-  roadmapCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    backgroundColor: '#FDFBF7',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 14,
-    gap: 10,
-    shadowColor: '#1F2224',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 3,
-  },
-  roadmapTopRow: {
-    flexDirection: 'row',
+  ledgerSpotStage: {
+    width: '100%',
+    height: 256,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    flexWrap: 'wrap',
+    justifyContent: 'center',
+    marginVertical: 4,
   },
-  roadmapTitle: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10.5,
-    letterSpacing: 1.5,
-    color: '#B5811F',
-  },
-  roadmapRoutes: {
-    fontFamily: FONTS.mono,
-    fontSize: 10.5,
-    letterSpacing: 0.5,
-    color: '#525B63',
-  },
-  roadmapPartsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  roadmapPartPill: {
-    flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.10)',
-    backgroundColor: '#F7F3EA',
-    alignItems: 'center',
-  },
-  roadmapPartPillDone: {
-    borderColor: 'rgba(30, 140, 136, 0.40)',
-    backgroundColor: 'rgba(30, 140, 136, 0.10)',
-  },
-  roadmapPartPillOpen: {
-    borderColor: 'rgba(200, 146, 40, 0.50)',
-    backgroundColor: 'rgba(200, 146, 40, 0.14)',
-  },
-  roadmapPartText: {
-    fontFamily: FONTS.mono,
-    fontSize: 10,
-    letterSpacing: 0.9,
-    color: '#7A828A',
-  },
-  roadmapPartTextDone: {
-    fontFamily: FONTS.monoBold,
-    color: '#176F6B',
-  },
-  roadmapPartTextOpen: {
-    fontFamily: FONTS.monoBold,
-    color: '#9E6E14',
-  },
-  roadmapReassurance: {
-    fontFamily: FONTS.primary,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#525B63',
-    textAlign: 'center',
+  ledgerSpotImg: {
+    width: '78%',
+    height: '100%',
   },
   caseStack: {
-    gap: SPACING.md,
+    gap: 16,
   },
-  caseCard: {
-    position: 'relative',
-    borderRadius: 18,
+  monographCard: {
+    borderRadius: 10,
     borderWidth: 1,
-    borderLeftWidth: 3.5,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    borderLeftColor: '#C89228',
+    borderColor: 'rgba(31, 34, 36, 0.06)',
     backgroundColor: '#FDFBF7',
-    padding: SPACING.lg,
-    gap: SPACING.sm,
-    overflow: 'hidden',
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    gap: 14,
     shadowColor: '#1F2224',
     shadowOpacity: 0.09,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
     elevation: 4,
   },
-  cardCornerOverlay: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    bottom: 6,
-    width: 14,
+  monographCardLocked: {
+    opacity: 0.56,
   },
-  cardCornerTick: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    borderColor: 'rgba(200, 146, 40, 0.36)',
+  monographCardPressed: {
+    backgroundColor: '#F5EFE3',
   },
-  cardCornerTR: { top: 0, right: 0, borderTopWidth: 1.5, borderRightWidth: 1.5 },
-  cardCornerBR: { bottom: 0, right: 0, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
-  branchPreviewTagRow: {
+  monographTitleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 2,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 10,
   },
-  branchPreviewTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(200, 146, 40, 0.32)',
-    backgroundColor: 'rgba(200, 146, 40, 0.10)',
+  monographTitle: {
+    flexShrink: 1,
+    fontFamily: FONTS.secondary,
+    fontSize: 21,
+    lineHeight: 27,
+    color: '#1F1D1A',
   },
-  branchPreviewTagText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9,
-    letterSpacing: 0.7,
-    color: '#9E6E14',
+  monographWaxImg: {
+    width: 26,
+    height: 26,
+    flexShrink: 0,
   },
-  branchDiffHint: {
-    fontFamily: FONTS.primary,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#525B63',
-    marginTop: 2,
+  dotRailWrap: {
+    height: 24,
+    justifyContent: 'center',
+    position: 'relative',
   },
-  caseCardLocked: {
-    opacity: 0.58,
+  railTrackBase: {
+    position: 'absolute',
+    left: 4,
+    right: 4,
+    height: 1,
+    backgroundColor: '#E2DACB',
+    overflow: 'hidden',
   },
-  caseHeader: {
+  railTrackGold: {
+    height: 1.5,
+    backgroundColor: '#C89A3E',
+  },
+  railDotsLayer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
   },
-  statusPillGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-  },
-  goldBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(200, 146, 40, 0.55)',
-    backgroundColor: 'rgba(200, 146, 40, 0.14)',
-  },
-  goldBadgeText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 0.9,
-    color: '#9E6E14',
-  },
-  puristBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(30, 140, 136, 0.45)',
-    backgroundColor: 'rgba(30, 140, 136, 0.10)',
-  },
-  puristBadgeText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 0.9,
-    color: '#176F6B',
-  },
-  caseNumber: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12.5,
-    color: '#525B63',
-    letterSpacing: 1.6,
-  },
-  caseStatus: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.10)',
-    backgroundColor: '#F7F3EA',
-  },
-  caseStatusSolved: {
-    borderColor: 'rgba(200, 146, 40, 0.42)',
-    backgroundColor: 'rgba(200, 146, 40, 0.12)',
-  },
-  caseStatusFailed: {
-    borderColor: 'rgba(178, 42, 42, 0.40)',
-    backgroundColor: 'rgba(178, 42, 42, 0.10)',
-  },
-  caseStatusLocked: {
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    backgroundColor: '#EFEBE1',
-  },
-  caseStatusText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    color: '#1F2224',
-    letterSpacing: 1.2,
-  },
-  caseTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 20,
-    color: '#1F2224',
-    letterSpacing: 0.4,
-  },
-  caseThemes: {
-    fontFamily: FONTS.primary,
-    fontSize: 13.5,
-    color: '#525B63',
-    letterSpacing: 0.4,
-  },
-  coverageBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(200, 146, 40, 0.35)',
-    backgroundColor: 'rgba(200, 146, 40, 0.10)',
-  },
-  coverageText: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    letterSpacing: 0.5,
-    color: '#9E6E14',
-  },
-  replayBranchCtaProminent: {
-    flexDirection: 'row',
+  railDotHit: {
+    width: 14,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+  },
+  railDot: {
     borderRadius: 999,
-    backgroundColor: '#F7F3EA',
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.14)',
   },
-  replayBranchCtaProminentText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    color: '#1F2224',
+  railDotLit: {
+    width: 8,
+    height: 8,
+    backgroundColor: '#C89A3E',
   },
-  branchTreeBox: {
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    backgroundColor: '#F7F3EA',
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
+  railDotDim: {
+    width: 5,
+    height: 5,
+    backgroundColor: '#DFD7C8',
   },
-  branchRow: {
+  monographFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'flex-start',
   },
-  branchTierLabel: {
-    width: 60,
-    fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 1,
-    color: '#525B63',
-  },
-  branchPillGroup: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  branchPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  branchPillTaken: {
-    minHeight: 38,
-    backgroundColor: 'rgba(200, 146, 40, 0.14)',
-    borderColor: 'rgba(200, 146, 40, 0.55)',
-  },
-  branchPillOpen: {
-    backgroundColor: '#FDFBF7',
-    borderColor: 'rgba(31, 34, 36, 0.10)',
-  },
-  branchPillOpenInteractive: {
-    minHeight: 38,
-    paddingHorizontal: 10,
-    backgroundColor: '#FDFBF7',
-    borderColor: 'rgba(30, 140, 136, 0.45)',
-  },
-  branchPillTextOpen: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.7,
-    color: '#176F6B',
-  },
-  branchPillText: {
-    fontFamily: FONTS.mono,
-    fontSize: 9.5,
-    letterSpacing: 0.6,
-    color: '#7A828A',
-  },
-  branchPillTextTaken: {
-    fontFamily: FONTS.monoBold,
-    color: '#9E6E14',
-  },
-  actionRow: {
-    gap: 8,
-    marginTop: 4,
-  },
-  replayBranchBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(200, 146, 40, 0.45)',
-    backgroundColor: 'rgba(200, 146, 40, 0.10)',
+  replayLinkBtn: {
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    gap: 7,
   },
-  replayBranchText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    letterSpacing: 1.3,
-    color: '#9E6E14',
+  replayLinkText: {
+    fontFamily: FONTS.secondary,
+    fontSize: 15,
+    color: '#6E655B',
   },
-  lockedCopy: {
-    fontFamily: FONTS.primary,
-    fontSize: FONT_SIZES.xs,
-    color: '#7A828A',
-    letterSpacing: 1.2,
+  replayArrowSvg: {
+    marginTop: 1,
   },
-  futureBlock: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderLeftWidth: 3.5,
-    borderColor: 'rgba(31, 34, 36, 0.08)',
-    borderLeftColor: '#B22A2A',
-    backgroundColor: '#FDFBF7',
-    padding: SPACING.lg,
-    gap: SPACING.sm,
-    shadowColor: '#1F2224',
-    shadowOpacity: 0.07,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 2,
-  },
-  futureTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 19,
-    color: '#1F2224',
-    letterSpacing: 0.4,
-  },
-  futureMeta: {
-    fontFamily: FONTS.mono,
-    fontSize: 11.5,
-    color: '#B5811F',
-    letterSpacing: 0.8,
-  },
-  futureCopy: {
-    fontFamily: FONTS.primary,
+  lockedWhisper: {
+    fontFamily: FONTS.secondaryItalic || FONTS.secondary,
     fontSize: 14,
-    color: '#525B63',
-    lineHeight: 21,
+    color: '#8E959C',
   },
 });

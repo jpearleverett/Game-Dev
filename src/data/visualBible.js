@@ -32,14 +32,13 @@ export const ANOMALY_LEVELS = [
 ];
 
 export const COMIC_STYLE_LOCK = [
-  'Pulp Noir Ink graphic novel illustration in the hand-inked tradition of Will Eisner and David Mazzucchelli, set in timeless rain-soaked contemporary-noir Marden.',
-  'Hand-inked India ink linework with bold expressive brushwork, rich crosshatching, deep matte charcoal shadows, aged warm newsprint highlights, and rain-slick wet asphalt reflections.',
-  'Warm sodium-amber streetlamps and moody dim tungsten interiors contrasted against overcast rain-blue nocturnal shadows. Keep props, vehicles, and clothing grounded in timeless contemporary noir rather than 1940s costume drama (never add random fedoras or period-piece vintage cars unless specifically requested by the scene).',
-  'CRITICAL FRAMING RULE: Pure full-bleed borderless illustration filling the entire frame edge to edge. NO comic borders, NO white margins, NO speech bubbles, NO caption boxes, NO typography, NO readable letters, NO words, NO numbers, NO watermarks anywhere in the image.',
+  'Alabaster & Rain architectural watercolor and gouache illustration in the refined graphic-novel tradition of Monument Valley and Florence, set in misty coastal Marden.',
+  'Soft hand-painted architectural ink lines, translucent misty slate-blue and coastal grey-teal washes, warm travertine alabaster stone highlights, quiet amber lamp pools, and delicate paper grain floating on pure warm cotton gallery paper (#F7F3EA).',
+  'CRITICAL FRAMING RULE: Pure borderless watercolor spot illustration whose soft painterly edges feather cleanly and seamlessly into pure warm cotton paper (#F7F3EA) around all four outer edges. NO hard rectangular borders, NO panel frames, NO comic borders, NO dark vignettes, NO speech bubbles, NO caption boxes, NO typography, NO readable letters, NO words, NO numbers, NO watermarks anywhere in the image.',
 ].join(' ');
 
 export const ANTI_LAYOUT_CLONE_RULE =
-  'Match ONLY the ink brushwork, hatching, shadows, and color palette of the style reference — NEVER copy its composition, street layout, figures, or vehicles. Match character likenesses and attire strictly from the attached character reference sheets.';
+  'Match ONLY the delicate watercolor washes, fine architectural inkwork, coastal mist lighting, and warm cotton paper (#F7F3EA) feathering of the style reference; NEVER copy its composition, street layout, figures, or vehicles. Match character likenesses and attire strictly from the attached character reference sheets.';
 
 export const VISUAL_CAST = {
   protagonist: {
@@ -55,7 +54,7 @@ export const VISUAL_CAST = {
   other_reader: {
     id: 'other_reader',
     name: 'The Other Reader',
-    description: 'The Other Reader, an uncanny mirrored figure in a dark rain-slick coat whose face stays hidden behind wet glass, deep shadow, or a turned collar, traced by thin hairline crimson and electric cyan fractures in the reflection.',
+    description: 'The Other Reader, an uncanny mirrored figure in a dark rain-slick coat whose face stays hidden behind wet glass, deep shadow, or a turned collar, traced by thin hairline crimson and sea-glass cyan fractures in the reflection.',
   },
   tully: {
     id: 'tully',
@@ -68,45 +67,45 @@ export const LOCATION_ANCHORS = {
   office: {
     key: 'office',
     label: "Ray's Office",
-    setting: "A cramped third-floor private investigator's office overlooking rainy harbor cranes: rain streaming down a tall timber-framed window, a worn wooden desk with a green-shaded banker's lamp pooling warm amber light over battered steel filing cabinets, thumbtacked faded city zoning maps, and a battered typewriter.",
+    setting: "A quiet attic private investigator's study overlooking rainy coastal rooftops: rain streaming down a timber-framed skylight window, a warm oak desk with a glowing brass desk lamp pooling soft honey light over a black crimson-sealed envelope.",
   },
   tullys_bar: {
     key: 'tullys_bar',
     label: "Tully's Bar",
-    setting: "A dimly lit working-class harbor dive bar with scuffed mahogany counter, glowing vintage jukebox casting warm amber-red pools, wet coats hung by the door, condensation on the front window, and rain-washed street outside.",
+    setting: "A quiet coastal harbor tavern painted in slate-blue shadows and warm honey-amber lamp washes: scuffed timber counter, rain-beaded harbor window, damp wool coats hung by the door, coastal fog outside.",
   },
   civic_archive: {
     key: 'civic_archive',
     label: 'Marden Civic Archive',
-    setting: 'A cavern of municipal records: towering steel flat-file map drawers, green-shaded brass reading lamps over long oak tables, linen-backed zoning plats unrolled beneath tall rain-streaked arched windows.',
+    setting: 'A serene stone hall of municipal records painted in misty slate and warm alabaster: tall arched rain-streaked windows, brass reading lamps over long oak tables, unrolled linen zoning plats.',
   },
   underbridge_market: {
     key: 'underbridge_market',
     label: 'Underbridge Market',
-    setting: 'A wet night market huddled beneath towering riveted steel elevated freight tracks: tarpaulins sluicing ropes of rain, strung bare tungsten bulbs swinging over stalls of strange secondhand goods, puddles glowing sodium-amber on cracked concrete.',
+    setting: 'A wet coastal market tucked beneath arched limestone viaduct spans: slate rain, warm hanging brass lanterns glowing over secondhand stalls, pale mist pooling across wet cobblestones.',
   },
   fulton_exchange: {
     key: 'fulton_exchange',
     label: 'Fulton Exchange',
-    setting: 'An abandoned 1952 brick-and-limestone municipal exchange building at a dead end past the coastal canneries: tall soaped-over windows, rusted iron padlock on heavy recessed doors, wet cobblestones, harbor fog pressing close.',
+    setting: 'An abandoned 1952 limestone-and-alabaster exchange hall past the misty harbor wharves: tall rain-streaked arched windows, weathered iron padlock on recessed stone doors, wet cobblestones, soft harbor fog.',
   },
   perrin_penthouse: {
     key: 'perrin_penthouse',
     label: "Perrin's Penthouse",
-    setting: 'A stark minimalist high-rise glass-and-steel penthouse high above rain-smeared harbor lights: floor-to-ceiling windows beaded with sideways rain, dark slate floors, long reflections, austere and built for watching rather than living.',
+    setting: 'A minimalist glass-and-alabaster terrace room high above misty harbor rooftops: floor-to-ceiling windows beaded with coastal rain, pale stone floors, soft overcast twilight.',
   },
   threshold_rain: {
     key: 'threshold_rain',
     label: 'Marden Street Threshold',
-    setting: 'A rain-drenched coastal industrial street corner or recessed service stairwell in Marden at night: sodium streetlight halos in mist, glistening brick walls, wet concrete steps descending into shadow, impossible reflections in the puddles.',
+    setting: 'A rain-washed coastal alabaster street corner and stepped stone archway in Marden at twilight: warm hanging brass lantern halos in mist, wet stone steps descending into quiet fog, subtle reflections in rain puddles.',
   },
 };
 
 export const ANOMALY_BLEED_MODIFIERS = {
-  none: 'Pure grounded pulp noir palette: warm amber streetlamps, dim tungsten glow, cool wet slate shadows, deep India ink blacks. No supernatural glow.',
-  subtle: 'Grounded pulp noir palette with a single restrained uncanny detail: an understated cold luminous silver-cyan (#67E8F9) shimmer catching one focal object (silver ink, cold wax seal, wet etched stone, or a mismatched reflection).',
-  bleed: 'Pulp noir ink palette penetrated by an eerie supernatural Under-Map bleed: delicate luminous cyan (#67E8F9) and twilight violet (#A78BFA) architectural ghost-lines and double-exposed phantom streets bleeding quietly along wet reflections, mortar seams, and puddles.',
-  fracture: 'Dramatic pulp noir ink shattered by a stark supernatural Under-Map fracture: sharp electric cyan (#67E8F9) spectral geometry crossed by thin crimson (#C4565C) cracks across wet glass, doorways, or reflections as the hidden city presses through.',
+  none: 'Pure grounded Alabaster & Rain watercolor palette: misty coastal slate-blue washes, warm travertine stone, soft honey lamp glow, muted charcoal ink, feathering cleanly into warm #F7F3EA cotton paper. No supernatural glow.',
+  subtle: 'Grounded Alabaster & Rain watercolor palette with a single restrained uncanny detail: an understated sea-glass cyan (#44E2D9) or liquid-gold (#D9A12B) shimmer catching one focal object (silver ink, cold crimson wax seal, wet etched stone, or a quiet reflection).',
+  bleed: 'Alabaster & Rain watercolor palette penetrated by a serene uncanny Under-Map bleed: delicate luminous liquid-gold (#D9A12B) and sea-glass cyan (#44E2D9) architectural survey threads bleeding quietly along wet reflections, stone seams, and puddles.',
+  fracture: 'Alabaster & Rain watercolor crossed by a sharp uncanny Under-Map fracture: luminous sea-glass cyan (#44E2D9) geometric lines intersected by hairline crimson wax (#B22A2A) cracks across wet glass, archways, or reflections as the hidden city presses through.',
 };
 
 const CAMERA_DIRECTIVES = {

@@ -3279,29 +3279,27 @@ function normalizeStoryEdge(storyEdge) {
  *  - `deductionBonusTool`: `'bridge' | 'clear' | 'freeze' | 'purge' | null` (Deduce the Lead reward)
  */
 /**
- * Signature handcrafted Tier 1 5x5 pure connect-the-pipes puzzle for Case 001A (`seedSalt === 0`):
- *  - ZERO breaches, ZERO Signal Relays, ZERO tools — pure, tactile Flow-Free pipe satisfaction!
- *  - 2 carved stone walls: (1,2) directly between Pair A's gold sockets, and (3,3) shaping Pair C's lower hook.
- *  - Pair A (5 tiles): U-bends cleanly beneath Wall (1,2): (1,1) -> (2,1) -> (2,2) -> (2,3) -> (1,3)
- *  - Pair B (8 tiles): wraps cleanly around A's west flank: (0,2) -> (0,1) -> (0,0) -> (1,0) -> (2,0) -> (3,0) -> (3,1) -> (3,2)
- *  - Pair C (7 tiles): sweeps down east flank & hooks under Wall (3,3): (0,4) -> (1,4) -> (2,4) -> (3,4) -> (4,4) -> (4,3) -> (4,2)
- *  - 22/25 tiles engaged (88% fill), 100% planar disjoint solvable with rewarding spatial routing!
+ * Signature handcrafted Tier 1 5x5 full-island multi-tiered Monument Valley puzzle for Case 001A (`seedSalt === 0`):
+ *  - ZERO breaches, ZERO Signal Relays, ZERO tools: pure, tactile Flow-Free pipe satisfaction across v7 terraces.
+ *  - 2 carved stone piers built directly into the central retaining wall pier (1,1) and West bell-tower pier (2,0).
+ *  - Pair 0 (Gold Lanterns, 7 tiles): North bastion (0,0) -> cascades down sheer wall -> front-left court (3,1).
+ *  - Pair 1 (Aqua Crystals, 5 tiles): East bastion terrace (1,4) -> cascades down right wall -> front-south terrace (4,3).
+ *  - Pair 2 (Crimson Wax Shrines, 9 tiles): Upper-right terrace (0,3) -> sweeps around front court -> West bastion (3,0).
+ *  - 23/25 tiles engaged (92% fill), 100% planar disjoint solvable with rewarding multi-tier spatial routing.
  */
 const CASE_001A_SIGNATURE_5X5 = {
   routes: [
-    [{ r: 1, c: 1 }, { r: 2, c: 1 }, { r: 2, c: 2 }, { r: 2, c: 3 }, { r: 1, c: 3 }],
-    [
-      { r: 0, c: 2 }, { r: 0, c: 1 }, { r: 0, c: 0 }, { r: 1, c: 0 },
-      { r: 2, c: 0 }, { r: 3, c: 0 }, { r: 3, c: 1 }, { r: 3, c: 2 },
-    ],
-    [
-      { r: 0, c: 4 }, { r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 },
-      { r: 4, c: 4 }, { r: 4, c: 3 }, { r: 4, c: 2 },
-    ],
+    // Pair 0 (Gold Lanterns): North upper bastion (0,0) -> cascades down sheer wall -> front-left sunken court (3,1)
+    [{ r: 0, c: 0 }, { r: 0, c: 1 }, { r: 0, c: 2 }, { r: 1, c: 2 }, { r: 2, c: 2 }, { r: 2, c: 1 }, { r: 3, c: 1 }],
+    // Pair 1 (Aqua Crystals): East bastion terrace (1,4) -> cascades down right wall -> front-south terrace (4,3)
+    [{ r: 1, c: 4 }, { r: 2, c: 4 }, { r: 3, c: 4 }, { r: 4, c: 4 }, { r: 4, c: 3 }],
+    // Pair 2 (Crimson Wax Shrines): Upper-right terrace (0,3) -> sweeps cleanly around front court -> West bastion (3,0)
+    [{ r: 0, c: 3 }, { r: 1, c: 3 }, { r: 2, c: 3 }, { r: 3, c: 3 }, { r: 3, c: 2 }, { r: 4, c: 2 }, { r: 4, c: 1 }, { r: 4, c: 0 }, { r: 3, c: 0 }],
   ],
   breach: null,
   relayOrder: [],
-  barricades: [{ r: 1, c: 2 }, { r: 3, c: 3 }],
+  // Built directly into the central retaining wall pier (1,1) & West bell-tower bridge pier (2,0) of v7!
+  barricades: [{ r: 1, c: 1 }, { r: 2, c: 0 }],
 };
 
 export function buildUnderMapPuzzle({
@@ -3493,6 +3491,86 @@ export function buildUnderMapPuzzle({
         );
     const crossingMetrics = evaluateBridgeCrossingMetrics(routes);
     const hasCrossingOpportunity = Boolean(crossingMetrics.hasOpportunity);
+
+    // On 7x7 Hard boards, avoid assigning a tight crossing U-hop (manhattan <= 3) to Pair 1 (Aqua Crystals)
+    // or Pair 2 (Crimson Wax Obelisks) by preferring Pair 3/4 for the short U-hop when a wider route exists!
+    if (!useSignature001A && spec.size >= 7 && routes.length >= 4) {
+      const r1 = routes[1];
+      const r1Dist = Math.abs(r1[0].r - r1[r1.length - 1].r) + Math.abs(r1[0].c - r1[r1.length - 1].c);
+      if (r1Dist <= 3) {
+        let bestSwapIdx = -1;
+        let bestSwapScore = -Infinity;
+        for (const k of [3, 4, 2]) {
+          if (k >= routes.length) continue;
+          const rk = routes[k];
+          const a = rk[0];
+          const b = rk[rk.length - 1];
+          const dr = Math.abs(a.r - b.r);
+          const dc = Math.abs(a.c - b.c);
+          const md = dr + dc;
+          if (md <= 3) continue;
+          const distinctFlank = (a.r <= 2 && (b.c <= 1 || b.r >= 3)) || (b.r <= 2 && (a.c <= 1 || a.r >= 3));
+          const spanOk = dr >= 3 || dc >= 3;
+          const slotPref = k >= 3 ? 400 : 0;
+          const sc = slotPref + (distinctFlank ? 200 : 0) + (spanOk ? 100 : 0) + md * 10;
+          if (sc > bestSwapScore) {
+            bestSwapScore = sc;
+            bestSwapIdx = k;
+          }
+        }
+        if (bestSwapIdx !== -1) {
+          const tmp = routes[1];
+          routes[1] = routes[bestSwapIdx];
+          routes[bestSwapIdx] = tmp;
+        }
+      }
+
+      // Also ensure Pair 0 (Gold Lanterns) receives an unobstructed foreground corridor (0 other-pair
+      // anchors at (r+1,c) or (r,c+1) of its interior steps) when a clean swap with Pair 3/4 exists!
+      const allAnchors = new Set();
+      for (const rt of routes) {
+        allAnchors.add(cellKey(rt[0].r, rt[0].c));
+        allAnchors.add(cellKey(rt[rt.length - 1].r, rt[rt.length - 1].c));
+      }
+      const countFgOccluders = (rt) => {
+        const own = new Set([cellKey(rt[0].r, rt[0].c), cellKey(rt[rt.length - 1].r, rt[rt.length - 1].c)]);
+        const occ = new Set();
+        for (let i = 1; i < rt.length - 1; i += 1) {
+          const s = rt[i];
+          const k1 = s.r + 1 < spec.size ? cellKey(s.r + 1, s.c) : null;
+          const k2 = s.c + 1 < spec.size ? cellKey(s.r, s.c + 1) : null;
+          if (k1 && allAnchors.has(k1) && !own.has(k1)) occ.add(k1);
+          if (k2 && allAnchors.has(k2) && !own.has(k2)) occ.add(k2);
+        }
+        return occ.size;
+      };
+      const r0Occ = countFgOccluders(routes[0]);
+      if (r0Occ > 0) {
+        const r0Dist = Math.abs(routes[0][0].r - routes[0][routes[0].length - 1].r)
+          + Math.abs(routes[0][0].c - routes[0][routes[0].length - 1].c);
+        const swapSlots = r0Dist >= 4 ? [4, 3, 2] : [4, 3];
+        let bestZeroIdx = -1;
+        let bestZeroScore = -Infinity;
+        for (const k of swapSlots) {
+          if (k >= routes.length) continue;
+          const rk = routes[k];
+          const occ = countFgOccluders(rk);
+          const md = Math.abs(rk[0].r - rk[rk.length - 1].r) + Math.abs(rk[0].c - rk[rk.length - 1].c);
+          if (occ < r0Occ && md >= 3) {
+            const sc = (occ === 0 ? 260 : 80) + (k >= 3 ? 40 : 0) + md * 10 - rk.length * 3;
+            if (sc > bestZeroScore) {
+              bestZeroScore = sc;
+              bestZeroIdx = k;
+            }
+          }
+        }
+        if (bestZeroIdx !== -1) {
+          const tmp = routes[0];
+          routes[0] = routes[bestZeroIdx];
+          routes[bestZeroIdx] = tmp;
+        }
+      }
+    }
 
     // Strictly assign alphabetical glyphs (A, B, C, D, E) in final board order
     const pairs = selectedPairs.map((pair, idx) => {
@@ -3718,7 +3796,22 @@ export function buildUnderMapPuzzle({
           const nk = cellKey(cell.r + d.dr, cell.c + d.dc);
           if (solutionSet.has(nk)) adjCorridorCount += 1;
         }
-        const chokeScore = (onDirectPairBox ? 55 : 0) + (adjRelay ? 45 : 0) + adjCorridorCount * 10 + attemptRng() * 6;
+        let localDensityPenalty = 0;
+        if (spec.size >= 7) {
+          let localStatic = 0;
+          for (let dr = -1; dr <= 1; dr += 1) {
+            for (let dc = -1; dc <= 1; dc += 1) {
+              const nr = cell.r + dr;
+              const nc = cell.c + dc;
+              if (nr < 0 || nr >= spec.size || nc < 0 || nc >= spec.size) continue;
+              const nk = cellKey(nr, nc);
+              if (anchorSet.has(nk) || usedSpecial.has(nk)) localStatic += 1;
+            }
+          }
+          localDensityPenalty = localStatic >= 3 ? localStatic * 40 : localStatic * 14;
+        }
+        const relayWeight = spec.size >= 7 ? 0 : (adjRelay ? 45 : 0);
+        const chokeScore = (onDirectPairBox ? 55 : 0) + relayWeight + adjCorridorCount * 10 - localDensityPenalty + attemptRng() * 6;
         return { ...cell, chokeScore };
       })
       .sort((x, y) => y.chokeScore - x.chokeScore);
@@ -3789,14 +3882,344 @@ export function buildUnderMapPuzzle({
     };
   };
 
+  // Deterministic Wave 36 Anti-Clump Gallery Choreography evaluator for 7x7 Hard boards (`spec.size >= 7`):
+  // Runs strictly AFTER hard gameplay guarantees (`wellSeparated`, `!turn1AllContained`, `crossingSatisfied`)
+  // so gameplay fairness is never compromised while eliminating prop clusters, illuminating the back-center
+  // alcove with an Aqua Crystal, and reserving clean Chebyshev-1 breathing room for the central aqueduct Bridge.
+  const computeVisualBalanceScore = (layout, size) => {
+    if (size < 7) return { score: 0, isGalleryBalanced: false };
+    const last = size - 1;
+    const mid = Math.floor(size / 2); // 3 on 7x7
+    let score = 0;
+
+    // 1. Strict Anti-Clump Density across ALL static props (anchors, barricades, relays, breaches)
+    const propGrid = Array.from({ length: size }, () => Array(size).fill(false));
+    const anchorCoords = [];
+    for (const ak of layout.anchorSet) {
+      const [ar, ac] = ak.split(',').map(Number);
+      if (Number.isFinite(ar) && Number.isFinite(ac)) {
+        propGrid[ar][ac] = true;
+        anchorCoords.push({ r: ar, c: ac });
+      }
+    }
+    const propCoords = [];
+    for (const bk of layout.barricadeWalls) {
+      const [br, bc] = bk.split(',').map(Number);
+      if (Number.isFinite(br) && Number.isFinite(bc)) {
+        propGrid[br][bc] = true;
+        propCoords.push({ r: br, c: bc });
+      }
+    }
+    for (const rc of (layout.relays || [])) {
+      propGrid[rc.r][rc.c] = true;
+      propCoords.push({ r: rc.r, c: rc.c });
+    }
+    for (const b of layout.breaches) {
+      propGrid[b.r][b.c] = true;
+    }
+
+    // Penalize any 2x2 window holding >= 3 static props (-220) or all 4 (-500)
+    let dense2x2Count = 0;
+    for (let r = 0; r < size - 1; r += 1) {
+      for (let c = 0; c < size - 1; c += 1) {
+        const cnt = (propGrid[r][c] ? 1 : 0)
+          + (propGrid[r][c + 1] ? 1 : 0)
+          + (propGrid[r + 1][c] ? 1 : 0)
+          + (propGrid[r + 1][c + 1] ? 1 : 0);
+        if (cnt === 4) {
+          score -= 500;
+          dense2x2Count += 1;
+        } else if (cnt === 3) {
+          score -= 220;
+          dense2x2Count += 1;
+        }
+      }
+    }
+    if (dense2x2Count === 0) score += 160;
+
+    // Sliding 3x3 anti-clump cap across EVERY 3x3 window on the 7x7 board (anchors + barricades + relays + breaches)
+    let maxPropsIn3x3 = 0;
+    for (let r0 = 0; r0 <= size - 3; r0 += 1) {
+      for (let c0 = 0; c0 <= size - 3; c0 += 1) {
+        let cnt = 0;
+        for (let dr = 0; dr < 3; dr += 1) {
+          for (let dc = 0; dc < 3; dc += 1) {
+            if (propGrid[r0 + dr][c0 + dc]) cnt += 1;
+          }
+        }
+        if (cnt > maxPropsIn3x3) maxPropsIn3x3 = cnt;
+        if (cnt >= 6) score -= 420;
+        else if (cnt === 5) score -= 260;
+      }
+    }
+    if (maxPropsIn3x3 <= 4) score += 180;
+
+    // Penalize ANY two distinct anchors sitting orthogonally adjacent (manhattan === 1) strongly!
+    let adjAnchorPairs = 0;
+    for (let i = 0; i < anchorCoords.length; i += 1) {
+      for (let j = i + 1; j < anchorCoords.length; j += 1) {
+        const md = Math.abs(anchorCoords[i].r - anchorCoords[j].r)
+          + Math.abs(anchorCoords[i].c - anchorCoords[j].c);
+        if (md === 1) adjAnchorPairs += 1;
+      }
+    }
+    score -= adjAnchorPairs * 260;
+    if (adjAnchorPairs === 0) score += 140;
+
+    // Penalize any 3x3 corner holding >= 4 anchors
+    const cornerBoxes = [
+      { r0: 0, r1: 2, c0: 0, c1: 2 },
+      { r0: 0, r1: 2, c0: size - 3, c1: last },
+      { r0: size - 3, r1: last, c0: 0, c1: 2 },
+      { r0: size - 3, r1: last, c0: size - 3, c1: last },
+    ];
+    let crowded3x3Corners = 0;
+    for (const box of cornerBoxes) {
+      let aCnt = 0;
+      for (const a of anchorCoords) {
+        if (a.r >= box.r0 && a.r <= box.r1 && a.c >= box.c0 && a.c <= box.c1) {
+          aCnt += 1;
+        }
+      }
+      if (aCnt >= 4) {
+        crowded3x3Corners += 1;
+        score -= 140 * (aCnt - 3);
+      }
+    }
+
+    // 2. Prevent same-edge clumped pairs, keep back vertical corner seam (0,0)/(0,1)/(1,0) unpinched,
+    //    and separate Pair 1 (Aqua Crystals) cleanly across distinct flanks!
+    let sameEdgeCloseCount = 0;
+    let closePairCount = 0;
+    for (const p of layout.pairs) {
+      const shareOuterEdge = (
+        (p.a.r === 0 && p.b.r === 0)
+        || (p.a.r === last && p.b.r === last)
+        || (p.a.c === 0 && p.b.c === 0)
+        || (p.a.c === last && p.b.c === last)
+      );
+      const dist = Math.abs(p.a.r - p.b.r) + Math.abs(p.a.c - p.b.c);
+      if (shareOuterEdge && dist <= 3) sameEdgeCloseCount += 1;
+      if (dist <= 2) closePairCount += 1;
+    }
+    score += sameEdgeCloseCount === 0 ? 160 : -160 * sameEdgeCloseCount;
+    score += closePairCount === 0 ? 45 : -65 * closePairCount;
+
+    // Pull monuments off the back vertical corner wall seam: (0,0), (0,1), (1,0)
+    let backCornerSeamAnchors = 0;
+    for (const a of anchorCoords) {
+      if ((a.r === 0 && a.c === 0) || (a.r === 0 && a.c === 1) || (a.r === 1 && a.c === 0)) {
+        backCornerSeamAnchors += 1;
+      }
+    }
+    score += backCornerSeamAnchors === 0 ? 180 : -320 * backCornerSeamAnchors;
+
+    // Separate Pair 1 (Aqua Crystals) across distinct flanks (+240), heavily penalize dist <= 3 (-300)!
+    let aquaDistinctFlanks = false;
+    let aquaTooClose = false;
+    const pair1 = layout.pairs[1];
+    if (pair1) {
+      const dr = Math.abs(pair1.a.r - pair1.b.r);
+      const dc = Math.abs(pair1.a.c - pair1.b.c);
+      const p1Dist = dr + dc;
+      aquaTooClose = p1Dist <= 3;
+      const wideAxis = dr >= 3 || dc >= 3;
+      const upperAndFlank = (
+        (pair1.a.r <= 2 && (pair1.b.c <= 1 || pair1.b.r >= 3))
+        || (pair1.b.r <= 2 && (pair1.a.c <= 1 || pair1.a.r >= 3))
+      );
+      aquaDistinctFlanks = wideAxis && upperAndFlank && !aquaTooClose;
+      if (aquaTooClose) score -= 300;
+      else if (aquaDistinctFlanks) score += 240;
+    }
+
+    // 3. Balanced left/right, top/bottom, and quadrant spread of barricades + signal relays,
+    //    plus even separation between all barricades (`minDist >= 2`, +120 bonus)!
+    const barricadeCoords = [];
+    for (const bk of layout.barricadeWalls) {
+      const [br, bc] = bk.split(',').map(Number);
+      if (Number.isFinite(br) && Number.isFinite(bc)) barricadeCoords.push({ r: br, c: bc });
+    }
+    let adjBarricadePairs = 0;
+    for (let i = 0; i < barricadeCoords.length; i += 1) {
+      for (let j = i + 1; j < barricadeCoords.length; j += 1) {
+        const bd = Math.abs(barricadeCoords[i].r - barricadeCoords[j].r)
+          + Math.abs(barricadeCoords[i].c - barricadeCoords[j].c);
+        if (bd < 2) adjBarricadePairs += 1;
+      }
+    }
+    const barricadesWellSpaced = adjBarricadePairs === 0;
+    score += barricadesWellSpaced ? 120 : -120 * adjBarricadePairs;
+
+    const quads = [0, 0, 0, 0];
+    let leftCol = 0;
+    let rightCol = 0;
+    let topRow = 0;
+    let bottomRow = 0;
+    for (const pt of propCoords) {
+      const qIdx = (pt.r >= mid ? 2 : 0) + (pt.c >= mid ? 1 : 0);
+      quads[qIdx] += 1;
+      if (pt.c < mid) leftCol += 1;
+      else if (pt.c > mid) rightCol += 1;
+      if (pt.r < mid) topRow += 1;
+      else if (pt.r > mid) bottomRow += 1;
+    }
+    let maxQuadProps = 0;
+    let crowdPenalty = 0;
+    for (const qCount of quads) {
+      if (qCount > maxQuadProps) maxQuadProps = qCount;
+      if (qCount > 2) crowdPenalty += (qCount - 2) * 75;
+    }
+    if (leftCol > 3) crowdPenalty += (leftCol - 3) * 65;
+    if (rightCol > 3) crowdPenalty += (rightCol - 3) * 65;
+    score -= crowdPenalty;
+    if (crowdPenalty === 0 && leftCol >= 1 && rightCol >= 1 && topRow >= 1 && bottomRow >= 1) {
+      score += 100;
+    }
+
+    // 4. Strict 1-tile clearance between EVERY Breach and EVERY Anchor (+200 if all >= 2, -260 per adj anchor!)
+    //    + Heroic unobstructed central Bridge cell (`r: 2..4, c: 2..4`) directly NW of an interior Breach!
+    let breachAdjAnchors = 0;
+    let allBreachesClear = true;
+    for (const b of layout.breaches) {
+      let minDist = Infinity;
+      for (const a of anchorCoords) {
+        const md = Math.abs(b.r - a.r) + Math.abs(b.c - a.c);
+        if (md < minDist) minDist = md;
+        if (md === 1) breachAdjAnchors += 1;
+      }
+      if (minDist < 2) allBreachesClear = false;
+    }
+    score += allBreachesClear ? 200 : -260 * breachAdjAnchors;
+
+    const routeSet = new Set();
+    for (const p of layout.pairs) {
+      for (const pt of p.solutionRoute) {
+        routeSet.add(cellKey(pt.r, pt.c));
+      }
+    }
+    let bestBridgeQuality = 0;
+    for (const b of layout.breaches) {
+      const isAnyInterior = b.r >= 1 && b.r <= last - 1 && b.c >= 1 && b.c <= last - 1;
+      if (!isAnyInterior) continue;
+      const nwCands = [
+        { r: b.r - 1, c: b.c },
+        { r: b.r, c: b.c - 1 },
+      ];
+      for (const cand of nwCands) {
+        if (cand.r < 0 || cand.c < 0 || cand.r > last || cand.c > last) continue;
+        const ck = cellKey(cand.r, cand.c);
+        if (layout.cells[cand.r][cand.c] !== CELL.OPEN) continue;
+        if (layout.anchorSet.has(ck) || layout.barricadeWalls.has(ck)) continue;
+        // Strict Chebyshev distance 1 clearance: ZERO anchors orthogonally OR diagonally adjacent to bCell!
+        let hasChebyshev1Anchor = false;
+        for (const a of anchorCoords) {
+          if (Math.max(Math.abs(a.r - cand.r), Math.abs(a.c - cand.c)) <= 1) {
+            hasChebyshev1Anchor = true;
+            break;
+          }
+        }
+        if (hasChebyshev1Anchor) continue;
+        const isCentralBridge = cand.r >= 2 && cand.r <= 4 && cand.c >= 2 && cand.c <= 4;
+        const onRoute = routeSet.has(ck);
+        const q = (isCentralBridge ? 340 : 220) + (onRoute ? 45 : 0);
+        if (q > bestBridgeQuality) bestBridgeQuality = q;
+      }
+    }
+    score += bestBridgeQuality;
+
+    // 5. Ensure NO Pair 0/1/2 anchor sits within Manhattan distance <= 2 of BOTH breaches
+    let anchorNearBothBreaches = false;
+    if (layout.breaches.length >= 2) {
+      const b0 = layout.breaches[0];
+      const b1 = layout.breaches[1];
+      for (let pi = 0; pi < Math.min(3, layout.pairs.length); pi += 1) {
+        const pr = layout.pairs[pi];
+        for (const ep of [pr.a, pr.b]) {
+          const d0 = Math.abs(ep.r - b0.r) + Math.abs(ep.c - b0.c);
+          const d1 = Math.abs(ep.r - b1.r) + Math.abs(ep.c - b1.c);
+          if (d0 <= 2 && d1 <= 2) {
+            anchorNearBothBreaches = true;
+            score -= 160;
+          }
+        }
+      }
+    }
+    if (!anchorNearBothBreaches) score += 60;
+
+    // 6. Unobstructed foreground corridor bonus for First Pair (`pairs[0].solutionRoute`):
+    //    Check interior steps (1 .. len-2) for other-pair anchors sitting directly in front visually ((r+1,c) or (r,c+1))
+    const p0 = layout.pairs[0];
+    let p0ForegroundOccluders = 0;
+    if (p0 && p0.solutionRoute && p0.solutionRoute.length >= 3) {
+      const p0OwnKeys = new Set([cellKey(p0.a.r, p0.a.c), cellKey(p0.b.r, p0.b.c)]);
+      const occludingSet = new Set();
+      let jammedSteps = 0;
+      for (let i = 1; i < p0.solutionRoute.length - 1; i += 1) {
+        const step = p0.solutionRoute[i];
+        const fgDown = step.r + 1 < size ? cellKey(step.r + 1, step.c) : null;
+        const fgRight = step.c + 1 < size ? cellKey(step.r, step.c + 1) : null;
+        if (fgDown && layout.anchorSet.has(fgDown) && !p0OwnKeys.has(fgDown)) {
+          occludingSet.add(fgDown);
+        }
+        if (fgRight && layout.anchorSet.has(fgRight) && !p0OwnKeys.has(fgRight)) {
+          occludingSet.add(fgRight);
+        }
+        let adjStatic = 0;
+        for (const d of DIRS) {
+          const nr = step.r + d.dr;
+          const nc = step.c + d.dc;
+          if (nr >= 0 && nr < size && nc >= 0 && nc < size && propGrid[nr][nc]) {
+            adjStatic += 1;
+          }
+        }
+        if (adjStatic >= 3) jammedSteps += 1;
+      }
+      p0ForegroundOccluders = occludingSet.size;
+      if (p0ForegroundOccluders === 0) score += 120;
+      else score -= p0ForegroundOccluders * 90;
+      if (jammedSteps === 0) score += 45;
+      else score -= jammedSteps * 30;
+    }
+
+    const anchorQuads = new Set();
+    for (const a of anchorCoords) {
+      anchorQuads.add((a.r >= mid ? 2 : 0) + (a.c >= mid ? 1 : 0));
+    }
+    score += anchorQuads.size * 12;
+
+    const isGalleryBalanced = (
+      sameEdgeCloseCount === 0
+      && maxPropsIn3x3 <= 4
+      && p0ForegroundOccluders === 0
+      && backCornerSeamAnchors === 0
+      && dense2x2Count <= (requireStrongCrossing ? 1 : 0)
+      && adjAnchorPairs === 0
+      && crowded3x3Corners === 0
+      && aquaDistinctFlanks
+      && allBreachesClear
+      && barricadesWellSpaced
+      && bestBridgeQuality >= 280
+      && !anchorNearBothBreaches
+      && maxQuadProps <= 2
+      && leftCol >= 1
+      && rightCol >= 1
+    );
+    return { score, isGalleryBalanced };
+  };
+
   // On 6x6 and 7x7 boards, retry deterministic sub-seeds so every generated board enforces:
   //  - dual-breach quadrant/half separation (Tier 4)
   //  - zero Turn-1 single-pair full containment
-  //  - on CROSSING NIGHT (`extraCrossings === true`), a genuine high-value interleaved BRIDGE shortcut (`maxSavings >= 4`)!
+  //  - on CROSSING NIGHT (`extraCrossings === true`), a genuine high-value interleaved BRIDGE shortcut (`maxSavings >= 4`)
+  //  - on 7x7 Hard (`spec.size >= 7`), Wave 36 anti-clump gallery choreography across up to 28 attempts!
   const requireStrongCrossing = Boolean(progressionTier >= 3 && (dailyMod?.extraCrossings || dailyModifier === 'crossing_night'));
-  const maxLayoutAttempts = (!useSignature001A && spec.size >= 6)
-    ? (requireStrongCrossing ? 14 : 10)
-    : 1;
+  const useGallerySelection = !useSignature001A && spec.size >= 7;
+  const maxLayoutAttempts = useGallerySelection
+    ? 28
+    : ((!useSignature001A && spec.size >= 6)
+        ? (requireStrongCrossing ? 14 : 10)
+        : 1);
   let chosenLayout = null;
   let bestLayoutScore = -Infinity;
   for (let attempt = 0; attempt < maxLayoutAttempts; attempt += 1) {
@@ -3804,14 +4227,24 @@ export function buildUnderMapPuzzle({
     const layout = assembleBoardLayout(attemptRng);
     const crossingSatisfied = !requireStrongCrossing
       || (layout.hasCrossingOpportunity && (layout.crossingMaxSavings || 0) >= 4);
-    if (layout.wellSeparated && !layout.turn1AllContained && crossingSatisfied) {
+    const hardGameplayOk = layout.wellSeparated && !layout.turn1AllContained && crossingSatisfied;
+    if (hardGameplayOk && !useGallerySelection) {
       chosenLayout = layout;
       break;
     }
-    const layoutScore = (layout.wellSeparated ? 100 : 0)
+    const visualBalance = useGallerySelection
+      ? computeVisualBalanceScore(layout, spec.size)
+      : { score: 0, isGalleryBalanced: false };
+    if (hardGameplayOk && visualBalance.isGalleryBalanced) {
+      chosenLayout = layout;
+      break;
+    }
+    const layoutScore = (hardGameplayOk ? 10000 : 0)
+      + (layout.wellSeparated ? 100 : 0)
       + (!layout.turn1AllContained ? 200 : 0)
       + (requireStrongCrossing ? (layout.crossingMaxSavings || 0) * 28 : 0)
-      + (layout.hasCrossingOpportunity ? (requireStrongCrossing ? 90 : 20) : 0);
+      + (layout.hasCrossingOpportunity ? (requireStrongCrossing ? 90 : 20) : 0)
+      + visualBalance.score;
     if (layoutScore > bestLayoutScore) {
       bestLayoutScore = layoutScore;
       chosenLayout = layout;

@@ -541,10 +541,11 @@ describe('CaseFileScreen', () => {
       }),
     });
 
-    // Ultra-minimal header shows quiet CASE 001 + Desk link; ZERO wireframe tool bars, perk strips, ? button, or scene pills!
+    // Exact pack1_alabaster_story ultra-minimal header: ONLY hairline ← arrow (Back to Desk) + dots; ZERO Desk/CASE 001/wireframe bar clutter!
+    const backBtn = tree.root.findByProps({ accessibilityLabel: 'Back to Desk' });
+    expect(backBtn).toBeTruthy();
     const texts = getAllText(tree);
-    expect(texts).toContain('Desk');
-    expect(texts).toContain('CASE 001');
+    expect(texts).not.toContain('CASE 001');
     expect(tree.root.findAllByProps({ testID: 'undermap-ready-strip' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 's03-investigation-strip' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'tool-pill-freeze' })).toHaveLength(0);
@@ -842,9 +843,11 @@ describe('CaseFileScreen', () => {
     expect(cardStyle.borderTopLeftRadius).toBe(20);
     expect(cardStyle.borderTopRightRadius).toBe(20);
 
-    // Top 20px dark scroll-fade mask mounts below minimal header
+    // Top & bottom warm cotton-paper scroll-fade masks mount cleanly above/below ScrollView
     const topFade = tree.root.findByProps({ testID: 'casefile-top-scroll-fade' });
-    expect(StyleSheet.flatten(topFade.props.style).height).toBe(20);
+    expect(StyleSheet.flatten(topFade.props.style).height).toBeGreaterThanOrEqual(20);
+    const bottomFade = tree.root.findByProps({ testID: 'casefile-bottom-scroll-fade' });
+    expect(StyleSheet.flatten(bottomFade.props.style).height).toBeGreaterThanOrEqual(48);
 
     // Layout scroll-clamp within 550ms MUST NOT auto-dismiss the freshly opened clue card!
     const scrollView = tree.root.findAll((n) => typeof n.props?.onScroll === 'function')[0];

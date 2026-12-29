@@ -249,26 +249,8 @@ export default function NarrativePager({
           },
         ]}
       >
-        {/* Noir/Detective paper texture background */}
-        <ImageBackground
-          source={CASE_FILE_BG}
-          resizeMode="cover"
-          style={styles.pageBackground}
-          imageStyle={{ borderRadius: blockRadius }}
-        >
-          {/* Light overlay to brighten the paper texture */}
-          <View
-            style={[styles.lightenOverlay, { borderRadius: blockRadius }]}
-            pointerEvents="none"
-          />
-          {/* Subtle gradient for text readability at bottom */}
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.2)']}
-            style={[styles.gradientOverlay, { borderRadius: blockRadius }]}
-            pointerEvents="none"
-          />
-
-          {/* Content with heavy noir padding */}
+        <View style={[styles.pageBackground, { borderRadius: blockRadius }]}>
+          {/* Content with airy gallery paper margins */}
           <ScrollView
             style={{ flex: 1, zIndex: 11 }}
             nestedScrollEnabled
@@ -312,7 +294,7 @@ export default function NarrativePager({
               <Pressable
                 style={({ pressed }) => [
                   styles.choiceButton,
-                  { borderRadius: blockRadius, marginTop: scaleSpacing(SPACING.md) },
+                  { borderRadius: 999, marginTop: scaleSpacing(SPACING.md) },
                   pressed && styles.choiceButtonPressed,
                 ]}
                 onPress={onRevealDecision}
@@ -348,7 +330,7 @@ export default function NarrativePager({
               {`PAGE ${String(index + 1).padStart(2, "0")}`}
             </Text>
           </View>
-        </ImageBackground>
+        </View>
       </View>
     );
   }, [
@@ -465,25 +447,20 @@ const styles = StyleSheet.create({
   },
   page: {
     overflow: "hidden",
+    backgroundColor: "#FDFBF7",
     borderWidth: 1,
-    borderColor: "rgba(40, 30, 20, 0.6)",
-    shadowColor: "#000",
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    shadowOffset: { width: 4, height: 6 },
-    elevation: 6,
+    borderColor: "rgba(31, 34, 36, 0.08)",
+    shadowColor: "#1F2224",
+    shadowOpacity: 0.10,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
   pageBackground: {
     flex: 1,
     width: "100%",
     height: "100%",
-  },
-  lightenOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  gradientOverlay: {
-    ...StyleSheet.absoluteFill,
+    backgroundColor: "#FDFBF7",
   },
   tapZone: {
     position: "absolute",
@@ -494,95 +471,77 @@ const styles = StyleSheet.create({
   },
   tapZoneLeft: { left: 0 },
   tapZoneRight: { right: 0 },
-  // Noir "Dirty Typewriter" label style
   noirLabel: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontSize: 12,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
-    opacity: 0.7,
-    fontWeight: 'bold',
+    fontFamily: FONTS.primary,
+    fontSize: 11,
+    color: "#7A8085",
+    letterSpacing: 2.2,
   },
-  // Noir "Dirty Typewriter" text style
   noirText: {
-    fontFamily: NOIR_TYPOGRAPHY.fontFamily,
-    fontSize: NOIR_TYPOGRAPHY.fontSize,
-    lineHeight: NOIR_TYPOGRAPHY.lineHeight,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
+    fontFamily: FONTS.secondary,
+    fontSize: 18,
+    lineHeight: 29,
+    color: "#1F2224",
   },
   pageStamp: {
     position: "absolute",
     bottom: 16,
     alignSelf: "center",
-    opacity: 0.5,
+    opacity: 0.6,
   },
   noirPageStampText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    fontFamily: FONTS.primary,
     fontSize: 11,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
-    fontWeight: 'bold',
-    letterSpacing: 1.5,
+    color: "#7A8085",
+    letterSpacing: 1.8,
   },
   arrow: {
     position: "absolute",
     top: "50%",
-    backgroundColor: "#1a120b",
+    backgroundColor: "#FDFBF7",
     justifyContent: "center",
     alignItems: "center",
     zIndex: 20,
-    shadowColor: "#000",
-    shadowOpacity: 0.5,
-    shadowRadius: 8,
+    shadowColor: "#1F2224",
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    elevation: 4,
     borderWidth: 1,
-    borderColor: "#3a2515",
+    borderColor: "rgba(31, 34, 36, 0.10)",
   },
   arrowLeft: { left: 4 },
   arrowRight: { right: 4 },
   arrowDisabled: { opacity: 0 },
   arrowLabel: {
-    color: "#f8d8a8",
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: 'bold',
+    color: "#1F2224",
+    fontFamily: FONTS.secondary,
     marginBottom: 2,
   },
   choiceButton: {
-    backgroundColor: "#8a2a22",
+    backgroundColor: "#FDFBF7",
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: "#5a1a15",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    elevation: 8,
+    paddingHorizontal: 24,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(31, 34, 36, 0.12)",
+    shadowColor: "#1F2224",
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 4,
     alignSelf: 'center',
   },
   choiceButtonPressed: {
     opacity: 0.9,
-    transform: [{ scale: 0.96 }],
+    transform: [{ scale: 0.98 }],
   },
   choiceButtonText: {
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: 'bold',
-    color: "#f8d8a8",
-    fontSize: NOIR_TYPOGRAPHY.fontSize,
-    textShadowColor: 'rgba(0, 0, 0, 0.4)',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 2,
+    fontFamily: FONTS.secondary,
+    color: "#1F2224",
+    fontSize: 16.5,
   },
   nextPageCueContainer: {
     alignItems: 'flex-end',
@@ -590,11 +549,8 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   nextPageCue: {
-    fontFamily: FONTS.monoItalic,
+    fontFamily: FONTS.secondary,
     fontSize: 18,
-    color: NOIR_TYPOGRAPHY.color,
-    textShadowColor: NOIR_TYPOGRAPHY.textShadowColor,
-    textShadowOffset: NOIR_TYPOGRAPHY.textShadowOffset,
-    textShadowRadius: NOIR_TYPOGRAPHY.textShadowRadius,
+    color: "#B88B36",
   },
 });

@@ -9,8 +9,9 @@
  * - Dispatches pointer events with a pre-configured `THREE.Raycaster` (`setFromCamera` already set).
  * - Gracefully renders `fallback || <View />` whenever WebGL is unavailable (e.g. Jest / headless).
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 
 let CACHED_THREE = null;
 try {
@@ -114,6 +115,7 @@ export default function ThreeStageView({
   sceneName = 'stage',
   reducedMotion = false,
   enableGyro = true,
+  paused = false,
   onSetup,
   onFrame,
   onPointerDown,
@@ -122,6 +124,10 @@ export default function ThreeStageView({
   testID,
   fallback = null,
 }) {
+  const navigation = useContext(NavigationContext);
+  const [navFocused, setNavFocused] = useState(() => (
+    typeof navigation?.isFocused === 'function' ? navigation.isFocused() : true
+  ));
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [webglFailed, setWebglFailed] = useState(false);
 
@@ -139,7 +145,29 @@ export default function ThreeStageView({
     cleanup: null,
     frames: 0,
     active: false,
+    tickFn: null,
   });
+
+  const isPausedRef = useRef(Boolean(paused) || !navFocused);
+  isPausedRef.current = Boolean(paused) || !navFocused;
+
+  useEffect(() => {
+    if (!navigation || typeof navigation.addListener !== 'function') return undefined;
+    const unsubFocus = navigation.addListener('focus', () => setNavFocused(true));
+    const unsubBlur = navigation.addListener('blur', () => setNavFocused(false));
+    return () => {
+      try { unsubFocus?.(); } catch (_e) { /* ignore */ }
+      try { unsubBlur?.(); } catch (_e) { /* ignore */ }
+    };
+  }, [navigation]);
+
+  // Resume RAF immediately when screen regains focus or unpauses
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!isPausedRef.current && eng.active && eng.rafId == null && typeof eng.tickFn === 'function') {
+      eng.rafId = requestAnimationFrame(eng.tickFn);
+    }
+  }, [paused, navFocused]);
 
   // Keep latest callbacks in refs so RAF loop & pointer handlers never tear down the WebGL context.
   const callbacksRef = useRef({ onSetup, onFrame, onPointerDown, onPointerMove, onPointerUp });
@@ -153,9 +181,9 @@ export default function ThreeStageView({
   const gyroCurrentRef = useRef({ x: 0, y: 0 });
   const pointerActiveRef = useRef(false);
 
-  // Subscribe to expo-sensors DeviceMotion on native when gyro is enabled
+  // Subscribe to expo-sensors DeviceMotion on native when gyro is enabled and screen is focused
   useEffect(() => {
-    if (Platform.OS === 'web' || !enableGyro || reducedMotion) {
+    if (Platform.OS === 'web' || !enableGyro || reducedMotion || paused || !navFocused) {
       gyroTargetRef.current = { x: 0, y: 0 };
       return undefined;
     }
@@ -191,7 +219,7 @@ export default function ThreeStageView({
         sub?.remove?.();
       } catch (_e) { /* ignore */ }
     };
-  }, [enableGyro, reducedMotion]);
+  }, [enableGyro, reducedMotion, paused, navFocused]);
 
   const stopEngine = useCallback(() => {
     const eng = engineRef.current;
@@ -211,6 +239,7 @@ export default function ThreeStageView({
       } catch (_e) { /* ignore */ }
     }
     eng.active = false;
+    eng.tickFn = null;
     eng.renderer = null;
     eng.scene = null;
     eng.camera = null;
@@ -275,7 +304,9 @@ export default function ThreeStageView({
     record3DStatus(sceneName, { active: true, engine: 'three', frames: 0, width: w, height: h });
 
     const tick = () => {
+      eng.rafId = null;
       if (!eng.active || !eng.renderer || !eng.scene || !eng.camera) return;
+      if (isPausedRef.current) return;
       const now = Date.now();
       const delta = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
       const elapsed = (now - startTime) / 1000;
@@ -320,10 +351,15 @@ export default function ThreeStageView({
         record3DStatus(sceneName, { active: true, engine: 'three', frames: eng.frames, width: eng.width, height: eng.height });
       }
 
-      eng.rafId = requestAnimationFrame(tick);
+      if (!isPausedRef.current) {
+        eng.rafId = requestAnimationFrame(tick);
+      }
     };
 
-    eng.rafId = requestAnimationFrame(tick);
+    eng.tickFn = tick;
+    if (!isPausedRef.current) {
+      eng.rafId = requestAnimationFrame(tick);
+    }
   }, [sceneName]);
 
   // Web <canvas> initialization & resize management
@@ -375,6 +411,16 @@ export default function ThreeStageView({
     renderer.setSize(size.width, size.height, false);
     if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
+    if ('toneMapping' in renderer && THREE.ACESFilmicToneMapping !== undefined) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+    }
+    if (renderer.shadowMap) {
+      renderer.shadowMap.enabled = true;
+      if (THREE.PCFSoftShadowMap !== undefined) {
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      }
     }
     renderer.setClearColor(0x000000, 0);
 
@@ -462,6 +508,16 @@ export default function ThreeStageView({
     renderer.setSize(gl.drawingBufferWidth || w, gl.drawingBufferHeight || h, false);
     if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
+    if ('toneMapping' in renderer && THREE.ACESFilmicToneMapping !== undefined) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+    }
+    if (renderer.shadowMap) {
+      renderer.shadowMap.enabled = true;
+      if (THREE.PCFSoftShadowMap !== undefined) {
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      }
     }
     renderer.setClearColor(0x000000, 0);
 

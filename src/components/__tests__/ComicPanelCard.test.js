@@ -66,7 +66,7 @@ describe('ComicPanelCard', () => {
     });
 
     const texts = textContents(tree);
-    expect(texts).toContain('ISSUE 01 · CASE 01A · SCENE I');
+    expect(texts).not.toContain('ISSUE 01 · CASE 01A · SCENE I');
     expect(texts).not.toContain('TAP TO INSPECT');
     expect(texts).not.toContain('⤢ ZOOM');
     expect(tree.root.findByProps({ accessibilityRole: 'button' })).toBeTruthy();
@@ -90,13 +90,6 @@ describe('ComicPanelCard', () => {
     );
     const captionStyle = StyleSheet.flatten(captionNode.props.style);
     expect(captionStyle.fontStyle).toBeUndefined();
-
-    // Top header badges live inside a single flex row container (not overlapping absolutes)
-    const rowViews = tree.root.findAllByType(View).filter((v) => {
-      const flat = StyleSheet.flatten(v.props.style);
-      return flat?.flexDirection === 'row' && flat?.justifyContent === 'space-between' && flat?.position === 'absolute';
-    });
-    expect(rowViews.length).toBe(1);
 
     act(() => tree.unmount());
   });
@@ -141,7 +134,6 @@ describe('ComicPanelCard', () => {
     });
 
     const texts = textContents(tree);
-    expect(texts).toContain('ISSUE 02 · SCENE II');
     expect(texts).toContain('INKING PANEL...');
 
     act(() => tree.unmount());

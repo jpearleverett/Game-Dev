@@ -119,7 +119,7 @@ describe('visualBible & ComicPanelService', () => {
       expect(VISUAL_CAST.protagonist.description).toMatch(/olive-brown\/khaki trench coat/i);
       expect(VISUAL_CAST.protagonist.description).toMatch(/never wearing a fedora/i);
       expect(VISUAL_CAST.antagonist.description).toMatch(/low chignon\/bun/i);
-      expect(COMIC_STYLE_LOCK).toMatch(/timeless rain-soaked contemporary-noir Marden/i);
+      expect(COMIC_STYLE_LOCK).toMatch(/Alabaster & Rain architectural watercolor and gouache/i);
       expect(ANTI_LAYOUT_CLONE_RULE).toMatch(/NEVER copy its composition/i);
     });
 
@@ -182,7 +182,7 @@ describe('visualBible & ComicPanelService', () => {
       });
 
       const calmPrompt = buildComicPanelPrompt(beat, { chapter: 2, foilPresence: 0 });
-      expect(calmPrompt).toContain('Will Eisner and David Mazzucchelli');
+      expect(calmPrompt).toContain('Monument Valley and Florence');
       expect(calmPrompt).toContain('NEVER copy its composition');
       expect(calmPrompt).toContain('Ray Coyle');
       expect(calmPrompt).toContain('THE OTHER READER RULE');

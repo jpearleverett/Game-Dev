@@ -270,7 +270,7 @@ describe('BranchingNarrativeReader', () => {
       (t) => String(t.props.accessibilityLabel || '').includes('The Silver Staircase'),
     );
     expect(examineTexts.length).toBeGreaterThanOrEqual(1);
-    expect(examineTexts[0].props.children.join('')).toContain('✓\u00A0');
+    expect(examineTexts[0].props.children.join('')).toContain('•\u00A0');
     expect(onAnomalyProgress).toHaveBeenCalledWith(
       expect.objectContaining({ found: 1, total: 1 }),
     );
@@ -311,13 +311,14 @@ describe('BranchingNarrativeReader', () => {
     ];
     const tree = mount({ caseNumber: '001A', branchingNarrative: base, onSealMicroMapComplete, onFirstChoice, onJumpToUncollectedClue });
 
-    // Magazine-grade editorial inline clues: luminous italic underlined ink with ZERO boxy fills & non-breaking diamond
+    // Exact pack1_alabaster_story inline clues: upright charcoal serif with delicate #B88B36 brass underline and ZERO ◆ diamond clutter
     const clueSpan = tree.root.findByProps({ testID: 'inline-clue-symbol' });
     const clueStyle = StyleSheet.flatten(clueSpan.props.style);
-    expect(clueSpan.props.children[0]).toBe('◆\u00A0');
+    expect(clueSpan.props.children[0]).toBe('');
     expect(clueStyle.textDecorationLine).toBe('underline');
+    expect(clueStyle.textDecorationColor).toBe('#B58934');
     expect(clueStyle.backgroundColor).toBe('transparent');
-    expect(clueStyle.fontStyle).toBe('italic');
+    expect(clueStyle.fontStyle).toBeUndefined();
     expect(clueStyle.minHeight).toBeUndefined();
     expect(clueStyle.borderBottomWidth).toBeUndefined();
 
@@ -341,7 +342,7 @@ describe('BranchingNarrativeReader', () => {
     expect(onFirstChoice).toHaveBeenCalledWith('1A', 'methodical');
     const midTexts = tree.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
     expect(midTexts).toContain('YOU CHOSE');
-    expect(midTexts).toContain('THE TURN');
+    expect(midTexts).toContain('And then?');
     expect(midTexts).not.toContain('PREP · +1 BRIDGE');
     unmountClean(tree);
   });
@@ -426,7 +427,7 @@ describe('BranchingNarrativeReader', () => {
     });
     const texts = resumed.root.findAllByType(Text).map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
     expect(texts.some((t) => t.includes('YOU CHOSE'))).toBe(true);
-    expect(texts).toContain('THE TURN');
+    expect(texts).toContain('And then?');
     unmountClean(resumed);
   });
 

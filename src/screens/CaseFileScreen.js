@@ -20,6 +20,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { NavigationContext } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import Svg, { Path as SvgPath } from "react-native-svg";
 
 import SecondaryButton from "../components/SecondaryButton";
 import PrimaryButton from "../components/PrimaryButton";
@@ -793,6 +794,15 @@ export default function CaseFileScreen({
     };
   }, [activeCase?.caseNumber, reducedMotion, chapterFadeAnim, chapterSlideAnim]);
 
+  const [showTopFade, setShowTopFade] = useState(false);
+  const [showBottomFade, setShowBottomFade] = useState(false);
+
+  const syncScrollFades = useCallback((y, contentH, viewH) => {
+    setShowTopFade(y > 6);
+    const hasBelow = contentH > 0 && viewH > 0 && contentH > viewH + 24 && (contentH - (y + viewH)) > 20;
+    setShowBottomFade(hasBelow);
+  }, []);
+
   const handleScroll = useCallback((event) => {
     const ne = event?.nativeEvent;
     const y = ne?.contentOffset?.y;
@@ -804,6 +814,7 @@ export default function CaseFileScreen({
     }
     if (typeof y === 'number' && Number.isFinite(y)) {
       scrollYRef.current = y;
+      syncScrollFades(y, scrollMetricsRef.current.contentHeight, scrollMetricsRef.current.viewportHeight);
       // Smoothly compact the 4-tool bar into a 34px single-row strip when deep in prose (scrollY > 120)
       setIsCompactHeader((prev) => {
         if (!prev && y > 120) return true;
@@ -2858,11 +2869,11 @@ export default function CaseFileScreen({
     return isStoryMode ? `CASE ${chNum}` : (caseDisplayCode || 'CASE FILE');
   }, [chapter, isStoryMode, caseDisplayCode]);
   const clueDotTotal = Math.max(anomalyProgress.total || 0, 0);
-  const clueDotFilled = Math.min(anomalyProgress.found || 0, clueDotTotal);
+  const clueDotFilled = Math.min(Math.max(1, anomalyProgress.found || 0), clueDotTotal);
 
   return (
     <View style={styles.root}>
-      {/* Ultra-minimal 46px warm gallery-paper reading header — ZERO dark header bars! */}
+      {/* Exact pack1_alabaster_story ultra-clean header: gossamer 1.3px hairline ← left + crisp circular dots right */}
       <View
         onLayout={(e) => {
           const h = e?.nativeEvent?.layout?.height;
@@ -2870,23 +2881,30 @@ export default function CaseFileScreen({
             headerHeightRef.current = h;
           }
         }}
-        style={[styles.topBar, { paddingTop: topInset + 6 }]}
+        style={[styles.topBar, { paddingTop: topInset + 10 }]}
       >
         <Pressable
           onPress={onBack}
-          style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.65 }]}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 14 }}
+          style={({ pressed }) => [styles.topBackBtn, pressed && { opacity: 0.55 }]}
           accessibilityRole="button"
-          accessibilityLabel={isStoryMode ? "Desk" : "Back"}
+          accessibilityLabel={isStoryMode ? "Back to Desk" : "Back"}
         >
-          <MaterialCommunityIcons name="chevron-left" size={20} color="#1F2224" />
-          <Text style={styles.topBackText}>{isStoryMode ? "Desk" : "Back"}</Text>
+          <Svg width={22} height={18} viewBox="0 0 22 18">
+            <SvgPath
+              d="M19 9H3M9.5 3L3 9L9.5 15"
+              stroke="#2C3038"
+              strokeWidth={1.35}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
         </Pressable>
-
-        <Text style={styles.topIssueLabel} numberOfLines={1}>{cleanCaseLabel}</Text>
 
         {clueDotTotal > 0 ? (
           <View
-            style={[styles.clueDotsRow, clueDotTotal > 6 && { gap: 4.5 }]}
+            style={[styles.clueDotsRow, clueDotTotal > 6 && { gap: 5 }]}
             testID="clue-progress-dots"
             accessibilityLabel={`${anomalyProgress.found} of ${anomalyProgress.total} clues noted`}
           >
@@ -2922,8 +2940,9 @@ export default function CaseFileScreen({
         <LinearGradient
           testID="casefile-top-scroll-fade"
           pointerEvents="none"
-          colors={['rgba(247, 243, 234, 0.94)', 'rgba(247, 243, 234, 0)']}
-          style={styles.topScrollFade}
+          colors={['#F7F3EA', '#F7F3EA', 'rgba(247, 243, 234, 0)']}
+          locations={[0, 0.48, 1]}
+          style={[styles.topScrollFade, !showTopFade && { opacity: 0 }]}
         />
 
       <ScrollView
@@ -2931,9 +2950,22 @@ export default function CaseFileScreen({
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(bottomInset + 180, activeObservation ? bottomInset + 210 : 180) },
+          { paddingTop: 6, paddingBottom: activeObservation ? Math.max(bottomInset + 210, 210) : Math.max(bottomInset + 28, 36) },
         ]}
         showsVerticalScrollIndicator={false}
+        onLayout={(e) => {
+          const vh = e?.nativeEvent?.layout?.height;
+          if (typeof vh === 'number' && vh > 0) {
+            scrollMetricsRef.current.viewportHeight = vh;
+            syncScrollFades(scrollYRef.current, scrollMetricsRef.current.contentHeight, vh);
+          }
+        }}
+        onContentSizeChange={(_w, ch) => {
+          if (typeof ch === 'number' && ch > 0) {
+            scrollMetricsRef.current.contentHeight = ch;
+            syncScrollFades(scrollYRef.current, ch, scrollMetricsRef.current.viewportHeight);
+          }
+        }}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
@@ -2943,12 +2975,12 @@ export default function CaseFileScreen({
           accessible={false}
           style={styles.scrollTapCatcher}
         >
-        {/* Clean warm graphic-novel title masthead */}
-        <View style={styles.masthead}>
-          <Text style={styles.mastheadKicker}>{caseDisplayCode}</Text>
-          <Text style={styles.mastheadTitle}>{activeCase?.title || 'Untitled Case File'}</Text>
-          <View style={styles.mastheadRule} />
-        </View>
+        {/* Only show legacy title masthead when non-branching; Story beats flow directly into borderless watercolor */}
+        {activeCase?.title && !hasBranchingNarrative ? (
+          <View style={styles.masthead}>
+            <Text style={styles.mastheadTitle}>{activeCase.title}</Text>
+          </View>
+        ) : null}
 
         {/* Advisory prompt for legacy C subchapters */}
         {showDecisionPrompt && (
@@ -3307,6 +3339,13 @@ export default function CaseFileScreen({
         </View>
         </Pressable>
       </ScrollView>
+      <LinearGradient
+        testID="casefile-bottom-scroll-fade"
+        pointerEvents="none"
+        colors={['rgba(247, 243, 234, 0)', '#F7F3EA', '#F7F3EA']}
+        locations={[0, 0.55, 1]}
+        style={[styles.bottomScrollFade, !showBottomFade && { opacity: 0 }]}
+      />
       </Animated.View>
 
       {/* Tactile warm vellum marginalia card docked above bottom safe area */}
@@ -3339,8 +3378,16 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 20,
-    zIndex: 8,
+    height: 62,
+    zIndex: 14,
+  },
+  bottomScrollFade: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 56,
+    zIndex: 14,
   },
   scrollTapCatcher: {
     flex: 1,
@@ -3721,18 +3768,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
+    paddingHorizontal: 22,
+    paddingBottom: 8,
     backgroundColor: '#F7F3EA',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(31, 34, 36, 0.08)',
-    zIndex: 10,
+    zIndex: 35,
+    elevation: 6,
   },
   clueDotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 6,
+    gap: 9,
     minWidth: 64,
   },
   clueDot: {
@@ -3741,12 +3787,11 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   clueDotLit: {
-    backgroundColor: '#C89228',
+    backgroundColor: '#2E3338',
   },
   clueDotDim: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: 'rgba(31, 34, 36, 0.22)',
+    backgroundColor: '#8E959C',
+    opacity: 0.65,
   },
   underMapStrip: {
     position: 'relative',
@@ -4055,9 +4100,9 @@ const styles = StyleSheet.create({
   },
   masthead: {
     paddingHorizontal: 24,
-    paddingTop: 20,
-    paddingBottom: 18,
-    gap: 6,
+    paddingTop: 4,
+    paddingBottom: 8,
+    alignItems: 'center',
   },
   mastheadMetaRow: {
     flexDirection: 'row',
@@ -4067,10 +4112,10 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   mastheadKicker: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
+    fontFamily: FONTS.primary,
+    fontSize: 10.5,
     letterSpacing: 2.4,
-    color: '#525B63',
+    color: '#7A8085',
   },
   sceneProgressPill: {
     paddingHorizontal: 8,
@@ -4087,10 +4132,11 @@ const styles = StyleSheet.create({
     color: '#525B63',
   },
   mastheadTitle: {
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 30,
-    lineHeight: 35,
-    color: '#1F2224',
+    fontFamily: FONTS.secondary,
+    fontSize: 22,
+    lineHeight: 28,
+    color: '#2E3338',
+    textAlign: 'center',
   },
   mastheadRule: {
     width: 44,

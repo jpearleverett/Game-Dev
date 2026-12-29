@@ -162,22 +162,18 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(tree.root.findAllByProps({ testID: 'hud-gold-pill' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'skip-remaining-btn' })).toHaveLength(0);
 
-    // Alabaster 3D controls: pair-progress dots, 90-deg rotate button, and Undo button a11y always says "Undo last move"
-    expect(tree.root.findByProps({ testID: 'pair-progress-dots' })).toBeTruthy();
-    const rotateBtn = tree.root.findByProps({ testID: 'header-rotate-btn' });
-    expect(rotateBtn.props.accessibilityRole).toBe('button');
-    act(() => {
-      rotateBtn.props.onPress();
-    });
+    // Pure Story 5x5 chrome matching pack1_alabaster_board: Undo top-right (always "Undo last move"), ZERO bottom caption clutter
+    expect(tree.root.findAllByProps({ testID: 'pair-progress-dots' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'header-rotate-btn' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'undermap-legend-btn' })).toHaveLength(0);
     const undoBtn = tree.root.findByProps({ testID: 'header-undo-btn' });
     expect(undoBtn.props.accessibilityLabel).toBe('Undo last move');
 
-    // First-move Pair A invite halo & calm contextual whisper
+    // First-move Pair A invite halo & masthead title
     expect(tree.root.findByProps({ testID: 'tier1-invite-halo' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'board-cartography-underlay' })).toBeTruthy();
     const texts = getAllText(tree);
     expect(texts).toContain('The Under-Map');
-    expect(texts).toContain('Drag from one matching symbol to its twin without crossing paths.');
 
     // Solve all 3 Tier 1 pairs cleanly
     const expected = buildUnderMapPuzzle({
@@ -191,7 +187,6 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(expected.breaches).toEqual([]);
 
     tapPath(tree, expected.pairs[0].solutionRoute);
-    expect(getAllText(tree)).toContain('1 of 3 paths linked');
     expect(triggerMedium).toHaveBeenCalled();
     expect(audio.playReveal).toHaveBeenCalled();
     expect(AsyncStorage.setItem).toHaveBeenCalledWith(
@@ -231,9 +226,16 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(setAchievementToastSuppressed).toHaveBeenLastCalledWith(false);
   });
 
-  test('Tier 2 (001B) introduces slow 1-tile red ink + ONLY one tactile Freeze pill with exact live count sync', () => {
+  test('Tier 2 (001B) introduces slow 1-tile red ink, 90-deg rotate, tier-2 Field Guide, and ONLY one Freeze pill with exact live count sync', () => {
     const { tree } = mountUnderMap({
       routeParams: { asPuzzle: true, caseNumber: '001B', caseId: 'case_001_b' },
+    });
+
+    // Rotate 90-deg button works cleanly
+    const rotateBtn = tree.root.findByProps({ testID: 'header-rotate-btn' });
+    expect(rotateBtn.props.accessibilityRole).toBe('button');
+    act(() => {
+      rotateBtn.props.onPress();
     });
 
     expect(tree.root.findByProps({ testID: 'undermap-tool-tray' })).toBeTruthy();
@@ -244,7 +246,7 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(tree.root.findAllByProps({ testID: 'tool-btn-clear' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'tool-btn-purge' })).toHaveLength(0);
 
-    expect(getAllText(tree)).toContain('Red ink spreads 1 tile after each pipe. Block its path, or tap Freeze.');
+    expect(getAllText(tree).some((t) => t.includes('paths remaining'))).toBe(true);
 
     act(() => {
       freezeBtn.props.onPress();
@@ -269,7 +271,7 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(stdBtn.props.accessibilityState).toEqual({ selected: true });
     expect(hardBtn.props.accessibilityState).toEqual({ selected: false });
     expect(tree.root.findByProps({ testID: 'breach-speed-pill' })).toBeTruthy();
-    expect(getAllText(tree)).toContain('2 tiles / turn');
+    expect(getAllText(tree)).toContain('2 TILES / TURN');
 
     // Tier 3 Standard: Freeze & Bridge ONLY (Bridge cleanly capped at 2!)
     expect(tree.root.findByProps({ testID: 'tool-btn-freeze' })).toBeTruthy();
@@ -296,21 +298,21 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
     expect(getAllText(tree)).toContain('Signal Relay');
   });
 
-  test('? Field Guide shows ONLY active mechanics for the current tier (zero Tier 3/4 spoilers on Tier 1)', () => {
+  test('? Field Guide shows ONLY active mechanics for the current tier (zero Tier 3/4 spoilers on Tier 2)', () => {
     const { tree } = mountUnderMap({
-      routeParams: { asPuzzle: true, caseNumber: '001A', caseId: 'case_001_a' },
+      routeParams: { asPuzzle: true, caseNumber: '001B', caseId: 'case_001_b' },
     });
 
     act(() => {
       tree.root.findByProps({ testID: 'undermap-legend-btn' }).props.onPress();
     });
-    const t1Texts = getAllText(tree);
-    expect(t1Texts).toContain('Connect Matching Symbols');
-    expect(t1Texts).toContain('Alabaster Towers');
-    expect(t1Texts).not.toContain('Red Ink & Freeze');
-    expect(t1Texts).not.toContain('Arched Bridge');
-    expect(t1Texts).not.toContain('Clear & Purge');
-    expect(t1Texts).not.toContain('Signal Relay');
+    const t2Texts = getAllText(tree);
+    expect(t2Texts).toContain('Connect Matching Symbols');
+    expect(t2Texts).toContain('Alabaster Towers');
+    expect(t2Texts).toContain('Red Ink & Freeze');
+    expect(t2Texts).not.toContain('Arched Bridge');
+    expect(t2Texts).not.toContain('Clear & Purge');
+    expect(t2Texts).not.toContain('Signal Relay');
   });
 
   test('Crimson landmark claim fires playFailure + error haptic (never success haptic), and Return to Desk commits completion', async () => {
@@ -420,7 +422,6 @@ describe('UnderMapScreen — Wave 20 Tactile 4-Tier Progressive Pipe Board', () 
       tree.root.findByProps({ testID: 'header-retry-btn' }).props.onPress();
     });
     expect(tree.root.findAllByProps({ testID: 'undermap-deadlock-card' })).toHaveLength(0);
-    expect(triggerLight).not.toThrow;
-    expect(triggerSelection).toHaveBeenCalled();
+    expect(triggerMedium).toHaveBeenCalled();
   });
 });

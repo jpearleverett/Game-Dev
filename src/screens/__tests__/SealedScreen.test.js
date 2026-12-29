@@ -136,18 +136,18 @@ describe('SealedScreen', () => {
   test('renders sealed chapter summary with 3D lighthouse, counts only confirmed truths, and allows crossing when unlocked', () => {
     const { tree, navigation } = mountSealed();
     const texts = getAllText(tree);
+    const joined = texts.join(' ');
 
     expect(tree.root.findByProps({ testID: 'sealed-lighthouse-3d' })).toBeTruthy();
     expect(tree.root.findByProps({ testID: 'sealed-brass-bezel' })).toBeTruthy();
     expect(texts).toContain('Case Sealed');
-    expect(texts).toContain('CHAPTER 01 · DAWN AT MARDEN');
+    expect(texts).toContain('DEAD LETTERS · CASE 001');
     expect(texts).toContain('“The city remembers its debts.”');
-    // 2 clues, 1 confirmed truth (excludes blurred & foilClaimed), Chapter 002
-    expect(texts).toContain('2');
-    expect(texts).toContain('CLUES');
-    expect(texts).toContain('1');
-    expect(texts).toContain('TRUTHS');
-    expect(texts).toContain('CHAPTER 002');
+    // 2 clues, 1 confirmed truth (excludes blurred & foilClaimed)
+    expect(joined).toContain('2');
+    expect(joined).toContain('Clues Linked');
+    expect(joined).toContain('1');
+    expect(joined).toContain('Truth Mapped');
     expect(texts).toContain('Begin Case 002');
 
     const crossBtn = findButton(tree, 'Begin Case 002');

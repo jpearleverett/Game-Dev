@@ -1,375 +1,242 @@
 /**
- * AlabasterHubScene - Real-time Three.js carved warm-alabaster Watchtower &
- * Sea-Glass Reflecting Courtyard Island ("Alabaster & Rain", Monument Valley aesthetic).
+ * AlabasterHubScene - Hybrid Live Three.js 3D Atmospheric Stage + Studio-Sculpted
+ * True-Alpha Italian Travertine Monument Valley Diorama ("Alabaster & Rain", Wave 27).
  *
- * Powers both SplashScreen (gently auto-orbiting diorama) and DeskScreen
- * (interactive horizontal drag-to-orbit + gyro parallax + live 3D->2D projected callout pins).
+ * - Splash (`variant="splash"`): ZERO detached grey oval shadow; layers 3 painterly
+ *   true-alpha `cloud_mist_cool.png` wisps (behind flanks, gently kissing the lower stone
+ *   rim, and drifting softly across the lower third behind the CTA pill) over live Three.js!
+ * - Desk Hub (`variant="hub"`): Whisper-soft airy pale sky-slate floating shadow (`opacity: 0.13`),
+ *   pixel-accurate landmarks strictly off the crimson wax seal & rampart parapet!
  */
-import React, { useCallback, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
 import ThreeStageView from './ThreeStageView';
-import { dampValue, projectWorldToScreen } from '../../utils/iso3DMath';
+import { getAlabasterTextures } from './alabasterTextures';
+import { ALABASTER_ASSETS } from '../../assets/alabasterAssets';
+
+const DIORAMA_SPEC = {
+  splash: {
+    source: ALABASTER_ASSETS.diorama_splash,
+    aspect: 778 / 791,
+    widthRatio: 0.72,
+    topRatio: 0.285,
+    lantern: { u: 0.388, v: 0.235 },
+    anchors: {
+      dailyAnchor: { u: 0.24, v: 0.56 },
+      caseAnchor: { u: 0.46, v: 0.50 },
+      archiveAnchor: { u: 0.76, v: 0.52 },
+    },
+  },
+  hub: {
+    source: ALABASTER_ASSETS.diorama_hub,
+    aspect: 800 / 785,
+    widthRatio: 0.74,
+    topRatio: 0.355,
+    lantern: { u: 0.402, v: 0.212 },
+    anchors: {
+      // Strictly on open terrace stonework - zero white dot covering red wax seal or parapet!
+      dailyAnchor: { u: 0.245, v: 0.505 },
+      caseAnchor: { u: 0.505, v: 0.465 },
+      archiveAnchor: { u: 0.675, v: 0.485 },
+    },
+  },
+};
+
+function computeDioramaFrame(stageW, stageH, spec) {
+  const safeW = Math.max(280, stageW || 412);
+  const safeH = Math.max(360, stageH || 915);
+  const maxImgW = safeW * spec.widthRatio;
+  const maxImgH = safeH * 0.44;
+  const imgW = Math.min(maxImgW, maxImgH * spec.aspect);
+  const imgH = imgW / spec.aspect;
+  const left = (safeW - imgW) / 2;
+  const top = Math.min(safeH - imgH - 64, Math.max(96, safeH * spec.topRatio));
+  return { left, top, imgW, imgH };
+}
+
+function projectSpecAnchors(stageW, stageH, spec, dx = 0, dy = 0) {
+  const { left, top, imgW, imgH } = computeDioramaFrame(stageW, stageH, spec);
+  const mapPt = ({ u, v }) => ({
+    x: left + imgW * u + dx,
+    y: top + imgH * v + dy,
+    visible: true,
+  });
+  return {
+    caseAnchor: mapPt(spec.anchors.caseAnchor),
+    dailyAnchor: mapPt(spec.anchors.dailyAnchor),
+    archiveAnchor: mapPt(spec.anchors.archiveAnchor),
+  };
+}
 
 export default function AlabasterHubScene({
   style,
+  variant = 'hub',
   sceneName = 'alabaster_hub',
   reducedMotion = false,
   interactive = true,
-  autoRotateSpeed = 0.12,
+  showClouds = false,
   enableGyro = true,
-  cameraDistance = 11.8,
-  cameraY = 6.55,
-  lookAtY = 1.0,
   onAnchorsProjected,
   testID = 'alabaster-hub-3d',
 }) {
-  const dragRef = useRef({ active: false, lastX: 0, targetAzimuth: Math.PI / 4, currentAzimuth: Math.PI / 4 });
+  const spec = variant === 'splash' ? DIORAMA_SPEC.splash : DIORAMA_SPEC.hub;
+  const isSplash = variant === 'splash' || showClouds;
+  const [stageSize, setStageSize] = useState({ width: 412, height: 915 });
+
+  const bobAnim = useRef(new Animated.Value(0)).current;
+  const glowAnim = useRef(new Animated.Value(0.65)).current;
+  const mistDrift = useRef(new Animated.Value(0)).current;
+  const parallaxX = useRef(new Animated.Value(0)).current;
+  const parallaxY = useRef(new Animated.Value(0)).current;
+
+  const dragRef = useRef({ active: false, lastX: 0, offsetX: 0 });
   const anchorsCallbackRef = useRef(onAnchorsProjected);
   anchorsCallbackRef.current = onAnchorsProjected;
-
   const sceneObjectsRef = useRef(null);
-  const lastProjRef = useRef({ ts: 0, sig: '' });
+  const lastProjSigRef = useRef('');
 
-  const handleSetup = useCallback(({ THREE, scene, camera, width, height }) => {
-    // ── Monument Valley Warm Alabaster Lighting ──
-    const hemi = new THREE.HemisphereLight(0xDCE8F2, 0x627382, 1.25);
-    scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight(0xFFF3DE, 1.38);
-    sun.position.set(7, 13, 8);
-    scene.add(sun);
-
-    const rim = new THREE.DirectionalLight(0xA6C6DC, 0.55);
-    rim.position.set(-8, 5, -7);
-    scene.add(rim);
-
-    // ── Shared Sculpted Alabaster & Accent Materials ──
-    const alabasterLit = new THREE.MeshStandardMaterial({
-      color: 0xEFE8DC,
-      roughness: 0.78,
-      metalness: 0.04,
-    });
-    const alabasterMid = new THREE.MeshStandardMaterial({
-      color: 0xD7CDBE,
-      roughness: 0.84,
-      metalness: 0.04,
-    });
-    const alabasterShadow = new THREE.MeshStandardMaterial({
-      color: 0xAFA392,
-      roughness: 0.88,
-      metalness: 0.05,
-    });
-    const slateRoof = new THREE.MeshStandardMaterial({
-      color: 0x5B6E7F,
-      roughness: 0.72,
-      metalness: 0.08,
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xD9A438,
-      roughness: 0.32,
-      metalness: 0.68,
-    });
-    const amberGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xFFE699,
-      emissive: 0xF2C249,
-      emissiveIntensity: 1.5,
-      roughness: 0.18,
-    });
-    const seaGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x56C7C2,
-      emissive: 0x2F9C97,
-      emissiveIntensity: 0.45,
-      roughness: 0.16,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.88,
-    });
-    const canalCyanMat = new THREE.MeshStandardMaterial({
-      color: 0x7DF4EC,
-      emissive: 0x44E2D9,
-      emissiveIntensity: 1.15,
-      roughness: 0.18,
-    });
-    const crimsonWaxMat = new THREE.MeshStandardMaterial({
-      color: 0xB22A2A,
-      emissive: 0x6E1414,
-      emissiveIntensity: 0.35,
-      roughness: 0.36,
-      metalness: 0.08,
-    });
-    const recessMat = new THREE.MeshStandardMaterial({
-      color: 0x3D4955,
-      roughness: 0.9,
-    });
-
-    const island = new THREE.Group();
-    scene.add(island);
-
-    // ── 1. Multi-Level Floating Carved Alabaster Plinth Island ──
-    const baseMain = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.52, 4.4), alabasterMid);
-    baseMain.position.set(0, -0.26, 0);
-    island.add(baseMain);
-
-    const baseLip = new THREE.Mesh(new THREE.BoxGeometry(4.56, 0.14, 4.56), alabasterLit);
-    baseLip.position.set(0, 0.02, 0);
-    island.add(baseLip);
-
-    // Tapered sculptural underside prism (floating island silhouette)
-    const underPrism = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 1.35, 0.95, 4), alabasterShadow);
-    underPrism.rotation.y = Math.PI / 4;
-    underPrism.position.set(0, -0.96, 0);
-    island.add(underPrism);
-
-    const underTip = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.18, 0.55, 4), alabasterShadow);
-    underTip.rotation.y = Math.PI / 4;
-    underTip.position.set(0, -1.68, 0);
-    island.add(underTip);
-
-    // Soft feathered 4-ring concentric radial mist shadow (zero hard oval edge)
-    const shadowGroup = new THREE.Group();
-    shadowGroup.position.set(0, -2.4, 0);
-    const shadowMaterials = [];
-    const shadowLayers = [
-      { r: 1.55, op: 0.095 },
-      { r: 2.1, op: 0.068 },
-      { r: 2.68, op: 0.042 },
-      { r: 3.3, op: 0.02 },
-    ];
-    shadowLayers.forEach(({ r, op }, idx) => {
-      const sMat = new THREE.MeshBasicMaterial({
-        color: 0x2F4050,
-        transparent: true,
-        opacity: op,
-        depthWrite: false,
-      });
-      shadowMaterials.push(sMat);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 32), sMat);
-      disc.rotation.x = -Math.PI / 2;
-      disc.position.y = idx * 0.002;
-      shadowGroup.add(disc);
-    });
-    scene.add(shadowGroup);
-
-    // ── 2. Upper Watchtower Terrace & Carved Belfry (Anchor: Case 001) ──
-    const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.44, 2.05), alabasterLit);
-    upperDeck.position.set(-0.98, 0.3, -0.98);
-    island.add(upperDeck);
-
-    const towerShaft = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.25, 1.18), alabasterLit);
-    towerShaft.position.set(-1.02, 1.64, -1.02);
-    island.add(towerShaft);
-
-    // Carved cornice bands
-    const corniceLow = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.14, 1.32), alabasterMid);
-    corniceLow.position.set(-1.02, 1.12, -1.02);
-    island.add(corniceLow);
-    const corniceTop = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.16, 1.36), alabasterMid);
-    corniceTop.position.set(-1.02, 2.74, -1.02);
-    island.add(corniceTop);
-
-    // Tall recessed lancet windows on two visible facades
-    const winA = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.08), recessMat);
-    winA.position.set(-1.02, 1.88, -0.42);
-    island.add(winA);
-    const winB = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.24), recessMat);
-    winB.position.set(-0.42, 1.88, -1.02);
-    island.add(winB);
-
-    // Open Belfry Pavilion (4 slender alabaster corner pillars)
-    const pillarGeo = new THREE.BoxGeometry(0.14, 0.78, 0.14);
-    const pillarOffsets = [[-0.44, -0.44], [0.44, -0.44], [-0.44, 0.44], [0.44, 0.44]];
-    pillarOffsets.forEach(([ox, oz]) => {
-      const p = new THREE.Mesh(pillarGeo, alabasterLit);
-      p.position.set(-1.02 + ox, 3.21, -1.02 + oz);
-      island.add(p);
-    });
-
-    // Belfry lantern core & flickering golden PointLight
-    const lanternCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), amberGlowMat);
-    lanternCore.position.set(-1.02, 3.2, -1.02);
-    island.add(lanternCore);
-
-    const lanternRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 8, 20), brassMat);
-    lanternRing.rotation.x = Math.PI / 2;
-    lanternRing.position.set(-1.02, 3.2, -1.02);
-    island.add(lanternRing);
-
-    const lanternLight = new THREE.PointLight(0xF5C95D, 2.2, 7.5, 1.6);
-    lanternLight.position.set(-1.02, 3.25, -1.02);
-    island.add(lanternLight);
-
-    // Stepped pyramid roof + brass spire finial
-    const roofCap = new THREE.Mesh(new THREE.ConeGeometry(0.96, 0.72, 4), slateRoof);
-    roofCap.rotation.y = Math.PI / 4;
-    roofCap.position.set(-1.02, 3.96, -1.02);
-    island.add(roofCap);
-
-    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.055, 0.42, 8), brassMat);
-    finial.position.set(-1.02, 4.46, -1.02);
-    island.add(finial);
-
-    // ── 3. Carved Ceremonial Steps & Coastal Archway ──
-    for (let s = 0; s < 5; s += 1) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.1, 0.24), alabasterLit);
-      step.position.set(-0.98, 0.48 - s * 0.088, 0.12 + s * 0.2);
-      island.add(step);
+  useEffect(() => {
+    if (reducedMotion) {
+      bobAnim.setValue(0);
+      glowAnim.setValue(0.75);
+      mistDrift.setValue(0);
+      return undefined;
     }
+    const bobLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bobAnim, { toValue: -3.5, duration: 2500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(bobAnim, { toValue: 3.5, duration: 2500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowAnim, { toValue: 1, duration: 1500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(glowAnim, { toValue: 0.58, duration: 1500, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    const driftLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(mistDrift, { toValue: 10, duration: 5200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(mistDrift, { toValue: -10, duration: 5200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    bobLoop.start();
+    glowLoop.start();
+    driftLoop.start();
+    return () => {
+      bobLoop.stop();
+      glowLoop.stop();
+      driftLoop.stop();
+    };
+  }, [bobAnim, glowAnim, mistDrift, reducedMotion]);
 
-    // Minimalist sculptural coastal arch flanking the pool
-    const archLeft = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.12, 0.22), alabasterLit);
-    archLeft.position.set(0.34, 0.64, -1.45);
-    island.add(archLeft);
-    const archRight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.12, 0.22), alabasterLit);
-    archRight.position.set(1.42, 0.64, -1.45);
-    island.add(archRight);
-    const archBeam = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.22, 0.28), alabasterLit);
-    archBeam.position.set(0.88, 1.24, -1.45);
-    island.add(archBeam);
+  useEffect(() => {
+    if (typeof anchorsCallbackRef.current === 'function') {
+      const anchors = projectSpecAnchors(stageSize.width, stageSize.height, spec);
+      anchorsCallbackRef.current(anchors);
+    }
+  }, [stageSize.width, stageSize.height, spec]);
 
-    // ── 4. Sea-Glass Reflecting Courtyard Pool & Luminous Amber Canal (Anchor: Daily Map) ──
-    const poolFrame = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.16, 1.84), alabasterMid);
-    poolFrame.position.set(0.86, 0.11, 0.68);
-    island.add(poolFrame);
-
-    const poolWater = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.12, 1.6), seaGlassMat);
-    poolWater.position.set(0.86, 0.16, 0.68);
-    island.add(poolWater);
-
-    // Glowing sea-glass conduit inlay running into the courtyard
-    const canalA = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 1.45), canalCyanMat);
-    canalA.position.set(0.86, 0.13, -0.78);
-    island.add(canalA);
-
-    const canalB = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.06, 0.14), amberGlowMat);
-    canalB.position.set(-0.18, 0.13, 0.68);
-    island.add(canalB);
-
-    // Floating brass lantern beacon beside the reflecting pool
-    const poolPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.72, 8), alabasterLit);
-    poolPost.position.set(1.76, 0.48, 1.46);
-    island.add(poolPost);
-    const poolGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), canalCyanMat);
-    poolGem.position.set(1.76, 0.94, 1.46);
-    island.add(poolGem);
-
-    // ── 5. Sculpted Crimson Wax-Seal Obelisk Monument (Anchor: Archive) ──
-    const obeliskBase = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.26, 0.86), alabasterLit);
-    obeliskBase.position.set(-1.34, 0.22, 1.38);
-    island.add(obeliskBase);
-
-    const obeliskTrim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.62), brassMat);
-    obeliskTrim.position.set(-1.34, 0.39, 1.38);
-    island.add(obeliskTrim);
-
-    const crimsonObelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.24, 1.05, 4), crimsonWaxMat);
-    crimsonObelisk.rotation.y = Math.PI / 4;
-    crimsonObelisk.position.set(-1.34, 0.96, 1.38);
-    island.add(crimsonObelisk);
-
-    // 3D anchor nodes attached to island so they rotate/bob cleanly with the monument
-    const caseNode = new THREE.Object3D();
-    caseNode.position.set(-1.02, 3.65, -1.02);
-    island.add(caseNode);
-
-    const dailyNode = new THREE.Object3D();
-    dailyNode.position.set(1.15, 0.75, 0.75);
-    island.add(dailyNode);
-
-    const archiveNode = new THREE.Object3D();
-    archiveNode.position.set(-1.34, 1.55, 1.38);
-    island.add(archiveNode);
-
-    // Camera framing
-    const aspect = width / Math.max(1, height);
-    camera.fov = aspect < 0.72 ? 33 : 29;
+  // Live Three.js 3D Stage: whisper-soft airy Hub shadow (ZERO dark shadow oval on Splash!)
+  const handleSetup = useCallback(({ THREE, scene, camera, width, height }) => {
+    const tex = getAlabasterTextures(THREE);
+    const aspect = Math.max(0.35, width / Math.max(1, height));
+    camera.fov = 34;
     camera.aspect = aspect;
+    camera.near = 0.5;
+    camera.far = 100;
+    camera.position.set(0, 0, 12);
+    camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
 
-    sceneObjectsRef.current = {
-      island,
-      lanternCore,
-      lanternLight,
-      poolWater,
-      poolGem,
-      crimsonObelisk,
-      shadowGroup,
-      caseNode,
-      dailyNode,
-      archiveNode,
-      scratchVec: new THREE.Vector3(),
-    };
+    const disposables = [];
+    let shadowMesh = null;
+    const ambientWisps = [];
+
+    if (!isSplash) {
+      // Whisper-soft airy cool-slate floating drop shadow tucked gently beneath Desk Hub plinth
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x5A7288,
+        map: tex.mistShadowAlpha,
+        transparent: true,
+        opacity: 0.14,
+        alphaTest: 0.002,
+        depthWrite: false,
+      });
+      disposables.push(shadowMat);
+      const shadowGeo = new THREE.PlaneGeometry(3.0, 1.35);
+      disposables.push(shadowGeo);
+      shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowMesh.position.set(0, -1.36, -0.4);
+      scene.add(shadowMesh);
+    } else {
+      // Subtle translucent volumetric mist depth layer behind Splash painterly clouds (zero dark oval shadow!)
+      const wispDefs = [
+        { x: -1.4, y: -0.95, sx: 4.4, sy: 1.9, op: 0.22, phase: 0.4 },
+        { x: 1.45, y: -0.9, sx: 4.2, sy: 1.85, op: 0.20, phase: 2.2 },
+      ];
+      wispDefs.forEach((wd) => {
+        const wMat = new THREE.SpriteMaterial({
+          map: tex.mistCloudAlpha,
+          color: 0xFAF8F5,
+          transparent: true,
+          opacity: wd.op,
+          alphaTest: 0.002,
+          depthWrite: false,
+        });
+        disposables.push(wMat);
+        const sp = new THREE.Sprite(wMat);
+        sp.position.set(wd.x, wd.y, -0.3);
+        sp.scale.set(wd.sx, wd.sy, 1);
+        scene.add(sp);
+        ambientWisps.push({ sprite: sp, baseX: wd.x, phase: wd.phase });
+      });
+    }
+
+    sceneObjectsRef.current = { shadowMesh, ambientWisps };
 
     return () => {
       sceneObjectsRef.current = null;
-      [
-        alabasterLit, alabasterMid, alabasterShadow, slateRoof, brassMat,
-        amberGlowMat, seaGlassMat, canalCyanMat, crimsonWaxMat, recessMat,
-        ...shadowMaterials,
-      ].forEach((m) => m.dispose?.());
+      disposables.forEach((d) => d.dispose?.());
     };
-  }, []);
+  }, [isSplash]);
 
-  const handleFrame = useCallback(({ camera, width, height, elapsed, delta, gyro }) => {
+  const handleFrame = useCallback(({ camera, width, height, elapsed, gyro }) => {
     const objs = sceneObjectsRef.current;
     if (!objs) return;
 
-    const drag = dragRef.current;
-    if (!drag.active && !reducedMotion && autoRotateSpeed) {
-      drag.targetAzimuth += autoRotateSpeed * delta;
+    const aspect = Math.max(0.35, width / Math.max(1, height));
+    if (Math.abs(camera.aspect - aspect) > 0.002) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
     }
-    drag.currentAzimuth = dampValue(drag.currentAzimuth, drag.targetAzimuth, 7.5, delta);
 
     const gx = Number(gyro?.x) || 0;
     const gy = Number(gyro?.y) || 0;
-    const azimuth = drag.currentAzimuth + gx * 0.14;
-    const radius = cameraDistance;
-    const camY = cameraY + gy * 0.65;
+    const swayX = dragRef.current.offsetX * 0.35 + gx * 8;
+    const swayY = gy * 5;
 
-    camera.position.set(
-      Math.cos(azimuth) * radius,
-      camY,
-      Math.sin(azimuth) * radius,
-    );
-    camera.lookAt(0, lookAtY, 0);
-    camera.updateMatrixWorld();
-
-    // Gentle sculptural float & shimmering water / lantern breath
     if (!reducedMotion) {
-      const bob = Math.sin(elapsed * 0.95) * 0.085;
-      objs.island.position.y = bob;
-      objs.shadowGroup.scale.setScalar(1 - bob * 0.16);
-      objs.lanternCore.rotation.y = elapsed * 0.75;
-      objs.lanternLight.intensity = 2.1 + Math.sin(elapsed * 4.2) * 0.24;
-      objs.poolGem.rotation.y = -elapsed * 1.1;
-      objs.poolGem.position.y = 0.94 + Math.sin(elapsed * 1.8) * 0.04;
-      objs.poolWater.material.emissiveIntensity = 0.42 + Math.sin(elapsed * 1.6) * 0.12;
-      objs.crimsonObelisk.rotation.y = Math.PI / 4 + Math.sin(elapsed * 0.6) * 0.08;
+      parallaxX.setValue(swayX);
+      parallaxY.setValue(swayY);
+      const bob = Math.sin(elapsed * 1.1) * 0.04;
+      if (objs.shadowMesh) {
+        objs.shadowMesh.scale.set(1 - bob * 0.3, 1 - bob * 0.3, 1);
+      }
+      objs.ambientWisps.forEach((w) => {
+        w.sprite.position.x = w.baseX + Math.sin(elapsed * 0.2 + w.phase) * 0.2 + gx * 0.2;
+      });
     }
 
-    // Project 3D monument anchors to 2D screen coordinates (throttled cleanly to ~15fps or >= 2px delta)
     if (typeof anchorsCallbackRef.current === 'function') {
-      const now = Date.now();
-      if (now - lastProjRef.current.ts >= 65) {
-        objs.island.updateMatrixWorld(true);
-        const projNode = (node) => {
-          node.getWorldPosition(objs.scratchVec);
-          return projectWorldToScreen(objs.scratchVec, camera, width, height);
-        };
-        const caseAnchor = projNode(objs.caseNode);
-        const dailyAnchor = projNode(objs.dailyNode);
-        const archiveAnchor = projNode(objs.archiveNode);
-        const sig = [
-          Math.round(caseAnchor.x / 2), Math.round(caseAnchor.y / 2),
-          Math.round(dailyAnchor.x / 2), Math.round(dailyAnchor.y / 2),
-          Math.round(archiveAnchor.x / 2), Math.round(archiveAnchor.y / 2),
-        ].join(',');
-        if (sig !== lastProjRef.current.sig) {
-          lastProjRef.current = { ts: now, sig };
-          anchorsCallbackRef.current({ caseAnchor, dailyAnchor, archiveAnchor });
-        }
+      const anchors = projectSpecAnchors(width, height, spec, swayX, swayY);
+      const sig = `${Math.round(anchors.caseAnchor.x)},${Math.round(anchors.caseAnchor.y)}`;
+      if (sig !== lastProjSigRef.current) {
+        lastProjSigRef.current = sig;
+        anchorsCallbackRef.current(anchors);
       }
     }
-  }, [reducedMotion, autoRotateSpeed, cameraDistance, cameraY, lookAtY]);
+  }, [reducedMotion, spec, parallaxX, parallaxY]);
 
   const handlePointerDown = useCallback(({ x }) => {
     if (!interactive) return;
@@ -381,27 +248,163 @@ export default function AlabasterHubScene({
     if (!interactive || !dragRef.current.active) return;
     const dx = x - dragRef.current.lastX;
     dragRef.current.lastX = x;
-    dragRef.current.targetAzimuth -= dx * 0.0085;
+    dragRef.current.offsetX = Math.max(-28, Math.min(28, dragRef.current.offsetX + dx * 0.22));
   }, [interactive]);
 
   const handlePointerUp = useCallback(() => {
     dragRef.current.active = false;
   }, []);
 
+  const frame = computeDioramaFrame(stageSize.width, stageSize.height, spec);
+  const lanternLeft = frame.imgW * spec.lantern.u - 16;
+  const lanternTop = frame.imgH * spec.lantern.v - 16;
+  const cloudBackW = Math.round(stageSize.width * 1.32);
+  const cloudBackH = Math.round(cloudBackW * (506 / 900));
+  const cloudFrontW = Math.round(stageSize.width * 1.24);
+  const cloudFrontH = Math.round(cloudFrontW * (506 / 900));
+
   return (
-    <ThreeStageView
+    <View
       style={[styles.stage, style]}
-      sceneName={sceneName}
-      reducedMotion={reducedMotion}
-      enableGyro={enableGyro}
-      onSetup={handleSetup}
-      onFrame={handleFrame}
-      onPointerDown={interactive ? handlePointerDown : undefined}
-      onPointerMove={interactive ? handlePointerMove : undefined}
-      onPointerUp={interactive ? handlePointerUp : undefined}
-      testID={testID}
-      fallback={<View style={styles.fallback} />}
-    />
+      onLayout={(ev) => {
+        const { width, height } = ev?.nativeEvent?.layout || {};
+        const nw = Math.round(width || 0);
+        const nh = Math.round(height || 0);
+        if (nw > 0 && nh > 0) {
+          setStageSize((prev) => (prev.width === nw && prev.height === nh ? prev : { width: nw, height: nh }));
+        }
+      }}
+    >
+      {/* Live Real-Time Three.js 3D Atmospheric Layer */}
+      <ThreeStageView
+        style={StyleSheet.absoluteFill}
+        sceneName={sceneName}
+        reducedMotion={reducedMotion}
+        enableGyro={enableGyro}
+        onSetup={handleSetup}
+        onFrame={handleFrame}
+        onPointerDown={interactive ? handlePointerDown : undefined}
+        onPointerMove={interactive ? handlePointerMove : undefined}
+        onPointerUp={interactive ? handlePointerUp : undefined}
+        testID={testID}
+        fallback={<View style={styles.fallback} />}
+      />
+
+      {/* Splash Cloud Layer 1 (BEHIND lower monument flanks) */}
+      {isSplash ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.cloudLayer,
+            {
+              width: cloudBackW,
+              height: cloudBackH,
+              left: (stageSize.width - cloudBackW) / 2,
+              top: Math.round(frame.top + frame.imgH * 0.44),
+              opacity: 0.72,
+              transform: [{ translateX: mistDrift }],
+            },
+          ]}
+        >
+          <Image
+            source={ALABASTER_ASSETS.cloud_mist_cool}
+            style={styles.dioramaImg}
+            resizeMode="contain"
+            fadeDuration={0}
+          />
+        </Animated.View>
+      ) : null}
+
+      {/* Studio-Sculpted True-Alpha Marble Hero Diorama with Gentle Levitation & Gyro Parallax */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.dioramaLayer,
+          {
+            left: frame.left,
+            top: frame.top,
+            width: frame.imgW,
+            height: frame.imgH,
+            transform: [
+              { translateX: parallaxX },
+              { translateY: Animated.add(bobAnim, parallaxY) },
+            ],
+          },
+        ]}
+      >
+        <Image
+          source={spec.source}
+          style={styles.dioramaImg}
+          resizeMode="contain"
+          fadeDuration={0}
+        />
+
+        {/* Subtle warm golden pulsing glow nestled inside the hanging belfry brass lantern */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.lanternGlow,
+            {
+              left: lanternLeft,
+              top: lanternTop,
+              opacity: glowAnim,
+            },
+          ]}
+        >
+          <View style={styles.lanternGlowCore} />
+        </Animated.View>
+      </Animated.View>
+
+      {/* Splash Cloud Layer 2 (GENTLY OVERLAPPING lower front marble rim) */}
+      {isSplash ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.cloudLayer,
+            {
+              width: cloudFrontW,
+              height: cloudFrontH,
+              left: (stageSize.width - cloudFrontW) / 2,
+              top: Math.round(frame.top + frame.imgH * 0.56),
+              opacity: 0.62,
+              transform: [{ translateX: Animated.multiply(mistDrift, -0.7) }],
+            },
+          ]}
+        >
+          <Image
+            source={ALABASTER_ASSETS.cloud_mist_cool}
+            style={styles.dioramaImg}
+            resizeMode="contain"
+            fadeDuration={0}
+          />
+        </Animated.View>
+      ) : null}
+
+      {/* Splash Cloud Layer 3 (SOFT ATMOSPHERIC CLOUD VEIL across lower third behind CTA) */}
+      {isSplash ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.cloudLayer,
+            {
+              width: Math.round(stageSize.width * 1.44),
+              height: Math.round(stageSize.width * 1.44 * (506 / 900)),
+              left: -Math.round(stageSize.width * 0.22),
+              bottom: -Math.round(stageSize.height * 0.04),
+              opacity: 0.45,
+              transform: [{ translateX: Animated.multiply(mistDrift, 0.5) }],
+            },
+          ]}
+        >
+          <Image
+            source={ALABASTER_ASSETS.cloud_mist_cool}
+            style={styles.dioramaImg}
+            resizeMode="contain"
+            fadeDuration={0}
+          />
+        </Animated.View>
+      ) : null}
+    </View>
   );
 }
 
@@ -409,8 +412,35 @@ const styles = StyleSheet.create({
   stage: {
     flex: 1,
     width: '100%',
+    position: 'relative',
+    overflow: 'hidden',
   },
   fallback: {
     flex: 1,
+  },
+  cloudLayer: {
+    position: 'absolute',
+  },
+  dioramaLayer: {
+    position: 'absolute',
+  },
+  dioramaImg: {
+    width: '100%',
+    height: '100%',
+  },
+  lanternGlow: {
+    position: 'absolute',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 224, 138, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lanternGlowCore: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: 'rgba(255, 242, 194, 0.52)',
   },
 });

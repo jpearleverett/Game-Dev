@@ -1,11 +1,18 @@
 /**
- * AlabasterLighthouseScene - Real-time Three.js carved alabaster coastal lighthouse
- * with spiral stairs, calm sea-glass water basin, and a slowly sweeping warm golden
- * dawn lantern beam for SealedScreen.
+ * AlabasterLighthouseScene - Hybrid Live Three.js 3D Dawn Atmosphere + Ultra-Soft
+ * Circular SVG RadialGradient Dawn Halo + Painterly True-Alpha `cloud_mist_dawn.png`
+ * Wisps + +10% Scaled Unclipped Coastal Travertine Lighthouse (`diorama_sealed.png`)
+ * for SealedScreen (Wave 27 - zero hard UFO oval glow, zero bottom vertex clipping!).
  */
-import React, { useCallback, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import ThreeStageView from './ThreeStageView';
+import { getAlabasterTextures } from './alabasterTextures';
+import { ALABASTER_ASSETS } from '../../assets/alabasterAssets';
+
+const LIGHTHOUSE_ASPECT = 694 / 807;
+const CAN_RENDER_RADIAL_SVG = Boolean(Svg && Defs && RadialGradient && Stop && Circle);
 
 export default function AlabasterLighthouseScene({
   style,
@@ -14,186 +21,228 @@ export default function AlabasterLighthouseScene({
   enableGyro = true,
   testID = 'alabaster-lighthouse-3d',
 }) {
+  const [stageSize, setStageSize] = useState({ width: 380, height: 368 });
+  const bobAnim = useRef(new Animated.Value(0)).current;
+  const driftAnim = useRef(new Animated.Value(0)).current;
+  const parallaxX = useRef(new Animated.Value(0)).current;
   const objsRef = useRef(null);
 
-  const handleSetup = useCallback(({ THREE, scene, camera, width, height }) => {
-    // Soft sunlit morning dawn lighting
-    const hemi = new THREE.HemisphereLight(0xF6F2EA, 0x8BA0B0, 1.38);
-    scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight(0xFFF4DC, 1.4);
-    sun.position.set(6, 12, 7);
-    scene.add(sun);
-
-    const alabasterLit = new THREE.MeshStandardMaterial({ color: 0xF3EDE2, roughness: 0.76, metalness: 0.04 });
-    const alabasterMid = new THREE.MeshStandardMaterial({ color: 0xDDD3C4, roughness: 0.82, metalness: 0.04 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: 0x627789, roughness: 0.7, metalness: 0.08 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xD8A437, roughness: 0.28, metalness: 0.72 });
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x6FD3CE,
-      emissive: 0x39A8A3,
-      emissiveIntensity: 0.32,
-      roughness: 0.14,
-      metalness: 0.12,
-      transparent: true,
-      opacity: 0.86,
-    });
-    const lanternMat = new THREE.MeshStandardMaterial({
-      color: 0xFFF3C4,
-      emissive: 0xF2C249,
-      emissiveIntensity: 1.85,
-      roughness: 0.12,
-    });
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xF8D57E,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-
-    const monument = new THREE.Group();
-    scene.add(monument);
-
-    // Circular carved stone sea-glass basin base
-    const basinRing = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.05, 0.36, 28), alabasterMid);
-    basinRing.position.set(0, -0.18, 0);
-    monument.add(basinRing);
-
-    const waterDisc = new THREE.Mesh(new THREE.CylinderGeometry(2.12, 2.12, 0.08, 28), waterMat);
-    waterDisc.position.set(0, 0.02, 0);
-    monument.add(waterDisc);
-
-    // Soft feathered 4-ring concentric radial mist shadow melting into dawn mist
-    const shadowGroup = new THREE.Group();
-    shadowGroup.position.set(0, -0.82, 0);
-    const shadowMaterials = [];
-    [
-      { r: 1.75, op: 0.075 },
-      { r: 2.35, op: 0.052 },
-      { r: 2.95, op: 0.032 },
-      { r: 3.65, op: 0.015 },
-    ].forEach(({ r, op }, idx) => {
-      const sMat = new THREE.MeshBasicMaterial({
-        color: 0x526575,
-        transparent: true,
-        opacity: op,
-        depthWrite: false,
-      });
-      shadowMaterials.push(sMat);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 32), sMat);
-      disc.rotation.x = -Math.PI / 2;
-      disc.position.y = idx * 0.002;
-      shadowGroup.add(disc);
-    });
-    scene.add(shadowGroup);
-
-    // Stepped alabaster lighthouse pedestal
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.24, 0.42, 16), alabasterLit);
-    plinth.position.set(0, 0.24, 0);
-    monument.add(plinth);
-
-    // Tapered carved alabaster lighthouse column
-    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.86, 2.65, 16), alabasterLit);
-    column.position.set(0, 1.76, 0);
-    monument.add(column);
-
-    // Sculpted spiral staircase wrapping halfway around the lighthouse
-    const stepGeo = new THREE.BoxGeometry(0.42, 0.08, 0.22);
-    for (let i = 0; i < 14; i += 1) {
-      const ang = i * 0.36;
-      const r = 0.88 - i * 0.015;
-      const step = new THREE.Mesh(stepGeo, alabasterMid);
-      step.position.set(Math.cos(ang) * r, 0.34 + i * 0.16, Math.sin(ang) * r);
-      step.rotation.y = -ang;
-      monument.add(step);
+  useEffect(() => {
+    if (reducedMotion) {
+      bobAnim.setValue(0);
+      driftAnim.setValue(0);
+      return undefined;
     }
+    const bobLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bobAnim, { toValue: -3, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(bobAnim, { toValue: 3, duration: 2600, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    const driftLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(driftAnim, { toValue: 8, duration: 5400, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(driftAnim, { toValue: -8, duration: 5400, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    bobLoop.start();
+    driftLoop.start();
+    return () => {
+      bobLoop.stop();
+      driftLoop.stop();
+    };
+  }, [bobAnim, driftAnim, reducedMotion]);
 
-    // Upper gallery deck & brass railing ring
-    const galleryDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.64, 0.18, 16), alabasterMid);
-    galleryDeck.position.set(0, 3.12, 0);
-    monument.add(galleryDeck);
-
-    const railRing = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.028, 8, 24), brassMat);
-    railRing.rotation.x = Math.PI / 2;
-    railRing.position.set(0, 3.36, 0);
-    monument.add(railRing);
-
-    // Lantern glass chamber & glowing golden beacon
-    const lanternGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.56, 12), lanternMat);
-    lanternGlass.position.set(0, 3.48, 0);
-    monument.add(lanternGlass);
-
-    const dome = new THREE.Mesh(new THREE.ConeGeometry(0.54, 0.52, 12), slateMat);
-    dome.position.set(0, 4.02, 0);
-    monument.add(dome);
-
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 0.34, 8), brassMat);
-    spire.position.set(0, 4.42, 0);
-    monument.add(spire);
-
-    // Rotating warm golden light-beam pivot (twin opposed sweeping cones)
-    const beamPivot = new THREE.Group();
-    beamPivot.position.set(0, 3.48, 0);
-    monument.add(beamPivot);
-
-    const beamGeo = new THREE.ConeGeometry(0.92, 4.6, 18, 1, true);
-    const beam1 = new THREE.Mesh(beamGeo, beamMat);
-    beam1.rotation.z = Math.PI / 2;
-    beam1.position.set(2.3, 0, 0);
-    beamPivot.add(beam1);
-
-    const beam2 = new THREE.Mesh(beamGeo, beamMat);
-    beam2.rotation.z = -Math.PI / 2;
-    beam2.position.set(-2.3, 0, 0);
-    beamPivot.add(beam2);
-
-    const beaconLight = new THREE.PointLight(0xF8D57E, 2.0, 9.0, 1.5);
-    beaconLight.position.set(0, 3.55, 0);
-    monument.add(beaconLight);
-
-    const aspect = width / Math.max(1, height);
-    camera.fov = aspect < 0.85 ? 32 : 28;
+  // Live Three.js 3D Stage: subtle ambient dawn depth wisps (ZERO hard-edged horizontal oval glow!)
+  const handleSetup = useCallback(({ THREE, scene, camera, width, height }) => {
+    const tex = getAlabasterTextures(THREE);
+    const aspect = Math.max(0.5, width / Math.max(1, height));
+    camera.fov = 34;
     camera.aspect = aspect;
+    camera.near = 0.5;
+    camera.far = 100;
+    camera.position.set(0, 0, 10.5);
+    camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
 
-    objsRef.current = { monument, beamPivot, waterDisc, beaconLight, shadowGroup };
+    const disposables = [];
+    const cloudSprites = [];
+    [
+      { x: -2.2, y: -1.1, z: -0.4, sx: 4.0, sy: 1.7, op: 0.24, phase: 0.2, speed: 0.16 },
+      { x: 2.25, y: -1.0, z: -0.4, sx: 3.9, sy: 1.65, op: 0.22, phase: 2.0, speed: 0.14 },
+    ].forEach((cd) => {
+      const cMat = new THREE.SpriteMaterial({
+        map: tex.mistCloudAlpha,
+        color: 0xFFFBF2,
+        transparent: true,
+        opacity: cd.op,
+        alphaTest: 0.002,
+        depthWrite: false,
+      });
+      disposables.push(cMat);
+      const sp = new THREE.Sprite(cMat);
+      sp.position.set(cd.x, cd.y, cd.z);
+      sp.scale.set(cd.sx, cd.sy, 1);
+      scene.add(sp);
+      cloudSprites.push({ sprite: sp, baseX: cd.x, phase: cd.phase, speed: cd.speed });
+    });
+
+    objsRef.current = { cloudSprites };
 
     return () => {
       objsRef.current = null;
-      [alabasterLit, alabasterMid, slateMat, brassMat, waterMat, lanternMat, beamMat, ...shadowMaterials].forEach((m) => m.dispose?.());
+      disposables.forEach((d) => d.dispose?.());
     };
   }, []);
 
-  const handleFrame = useCallback(({ camera, elapsed, gyro }) => {
+  const handleFrame = useCallback(({ camera, width, height, elapsed, gyro }) => {
     const objs = objsRef.current;
     if (!objs) return;
-    const gx = Number(gyro?.x) || 0;
-    const gy = Number(gyro?.y) || 0;
-    const az = Math.PI / 4 + gx * 0.14;
-    const radius = 10.6;
-    camera.position.set(Math.cos(az) * radius, 4.9 + gy * 0.5, Math.sin(az) * radius);
-    camera.lookAt(0, 1.9, 0);
 
-    if (!reducedMotion) {
-      objs.monument.position.y = Math.sin(elapsed * 0.85) * 0.06;
-      objs.beamPivot.rotation.y = elapsed * 0.55;
-      objs.waterDisc.material.emissiveIntensity = 0.28 + Math.sin(elapsed * 1.4) * 0.08;
-      objs.beaconLight.intensity = 1.9 + Math.sin(elapsed * 2.5) * 0.2;
+    const aspect = Math.max(0.5, width / Math.max(1, height));
+    if (Math.abs(camera.aspect - aspect) > 0.002) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
     }
-  }, [reducedMotion]);
+
+    const gx = Number(gyro?.x) || 0;
+    if (!reducedMotion) {
+      parallaxX.setValue(gx * 6);
+      objs.cloudSprites.forEach((c) => {
+        c.sprite.position.x = c.baseX + Math.sin(elapsed * c.speed + c.phase) * 0.18 + gx * 0.2;
+      });
+    }
+  }, [reducedMotion, parallaxX]);
+
+  // Scale diorama_sealed.png up +10% while preserving 100% unclipped bottom diamond vertex!
+  const safeW = Math.max(260, stageSize.width || 380);
+  const safeH = Math.max(280, stageSize.height || 368);
+  const imgH = Math.min(safeH - 18, (safeW * 0.80) / LIGHTHOUSE_ASPECT);
+  const imgW = imgH * LIGHTHOUSE_ASPECT;
+  const imgLeft = (safeW - imgW) / 2;
+  const imgTop = (safeH - imgH) / 2;
+
+  const haloSize = 340;
+  const haloLeft = Math.round(imgLeft + imgW * 0.5 - haloSize / 2);
+  const haloTop = Math.round(imgTop + imgH * 0.155 - haloSize / 2);
+
+  const cloudBackW = Math.round(safeW * 1.32);
+  const cloudBackH = Math.round(cloudBackW * (506 / 900));
+  const cloudFrontW = Math.round(safeW * 1.24);
+  const cloudFrontH = Math.round(cloudFrontW * (506 / 900));
 
   return (
-    <ThreeStageView
+    <View
       style={[styles.stage, style]}
-      sceneName={sceneName}
-      reducedMotion={reducedMotion}
-      enableGyro={enableGyro}
-      onSetup={handleSetup}
-      onFrame={handleFrame}
-      testID={testID}
-      fallback={<View style={styles.fallback} />}
-    />
+      onLayout={(ev) => {
+        const { width, height } = ev?.nativeEvent?.layout || {};
+        const nw = Math.round(width || 0);
+        const nh = Math.round(height || 0);
+        if (nw > 0 && nh > 0) {
+          setStageSize((prev) => (prev.width === nw && prev.height === nh ? prev : { width: nw, height: nh }));
+        }
+      }}
+    >
+      {/* Live Real-Time Three.js 3D Stage */}
+      <ThreeStageView
+        style={StyleSheet.absoluteFill}
+        sceneName={sceneName}
+        reducedMotion={reducedMotion}
+        enableGyro={enableGyro}
+        onSetup={handleSetup}
+        onFrame={handleFrame}
+        testID={testID}
+        fallback={<View style={styles.fallback} />}
+      />
+
+      {/* Ultra-soft seamless circular SVG RadialGradient dawn glow behind cupola (ZERO oval edge!) */}
+      {CAN_RENDER_RADIAL_SVG ? (
+        <View
+          pointerEvents="none"
+          style={[styles.radialGlowWrap, { left: haloLeft, top: haloTop, width: haloSize, height: haloSize }]}
+        >
+          <Svg width={haloSize} height={haloSize} viewBox="0 0 340 340">
+            <Defs>
+              <RadialGradient id="sealedDawnHalo" cx="50%" cy="50%" r="50%">
+                <Stop offset="0%" stopColor="#FFF3D2" stopOpacity="0.26" />
+                <Stop offset="34%" stopColor="#FFF3D2" stopOpacity="0.11" />
+                <Stop offset="68%" stopColor="#FFF3D2" stopOpacity="0.03" />
+                <Stop offset="100%" stopColor="#FFF3D2" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Circle cx="170" cy="170" r="170" fill="url(#sealedDawnHalo)" />
+          </Svg>
+        </View>
+      ) : null}
+
+      {/* Painterly Sunlit Cream Dawn Cloud Layer 1 (BEHIND mid/lower lighthouse flanks) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.cloudLayer,
+          {
+            width: cloudBackW,
+            height: cloudBackH,
+            left: (safeW - cloudBackW) / 2,
+            top: Math.round(imgTop + imgH * 0.34),
+            opacity: 0.72,
+            transform: [{ translateX: driftAnim }],
+          },
+        ]}
+      >
+        <Image
+          source={ALABASTER_ASSETS.cloud_mist_dawn}
+          style={styles.lighthouseImg}
+          resizeMode="contain"
+          fadeDuration={0}
+        />
+      </Animated.View>
+
+      {/* Unclipped +10% Scaled Studio-Sculpted Coastal Travertine Lighthouse Diorama */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.lighthouseLayer,
+          {
+            left: imgLeft,
+            top: imgTop,
+            width: imgW,
+            height: imgH,
+            transform: [{ translateX: parallaxX }, { translateY: bobAnim }],
+          },
+        ]}
+      >
+        <Image
+          source={ALABASTER_ASSETS.diorama_sealed}
+          style={styles.lighthouseImg}
+          resizeMode="contain"
+          fadeDuration={0}
+        />
+      </Animated.View>
+
+      {/* Painterly Sunlit Cream Dawn Cloud Layer 2 (SOFTLY KISSING lower flanks without slicing diamond tip!) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.cloudLayer,
+          {
+            width: cloudFrontW,
+            height: cloudFrontH,
+            left: (safeW - cloudFrontW) / 2,
+            top: Math.round(imgTop + imgH * 0.56),
+            opacity: 0.48,
+            transform: [{ translateX: Animated.multiply(driftAnim, -0.7) }],
+          },
+        ]}
+      >
+        <Image
+          source={ALABASTER_ASSETS.cloud_mist_dawn}
+          style={styles.lighthouseImg}
+          resizeMode="contain"
+          fadeDuration={0}
+        />
+      </Animated.View>
+    </View>
   );
 }
 
@@ -201,8 +250,23 @@ const styles = StyleSheet.create({
   stage: {
     flex: 1,
     width: '100%',
+    position: 'relative',
+    overflow: 'visible',
   },
   fallback: {
     flex: 1,
+  },
+  radialGlowWrap: {
+    position: 'absolute',
+  },
+  cloudLayer: {
+    position: 'absolute',
+  },
+  lighthouseLayer: {
+    position: 'absolute',
+  },
+  lighthouseImg: {
+    width: '100%',
+    height: '100%',
   },
 });

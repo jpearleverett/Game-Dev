@@ -16,6 +16,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -26,12 +27,13 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LinearGradient } from 'expo-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 
-import ScreenSurface from '../components/ScreenSurface';
+import AtmosphereLayer from '../components/AtmosphereLayer';
 import UnderMapBoard from '../components/UnderMapBoard';
-import { ALABASTER_PAIR_COLORS } from '../components/three/AlabasterUnderMapScene';
+import { ALABASTER_ASSETS } from '../assets/alabasterAssets';
 import { setAchievementToastSuppressed } from '../components/AchievementToast';
 import { useGame } from '../context/GameContext';
 import { useAudio } from '../context/AudioContext';
@@ -70,7 +72,6 @@ import {
 import * as gridApi from '../utils/underMapGrid';
 import { FONTS } from '../constants/typography';
 
-const MIST_SKY = ['#394A5A', '#6D8599', '#B8C8D5'];
 const IVORY_PAPER = '#FDFBF7';
 const CHARCOAL_INK = '#1F2224';
 const SLATE_INK = '#525B63';
@@ -103,6 +104,88 @@ const TOOL_LABELS = {
   clear: { label: 'Clear', icon: 'pickaxe', color: '#C06E18', hint: 'Tap any stone tower to open a passage.' },
   purge: { label: 'Purge', icon: 'fire', color: '#7C4DBC', hint: 'Tap red ink, a breach spire, or a claimed monument to clear it.' },
 };
+
+function HairlineHeaderIcon({ kind, color = 'rgba(247,243,234,0.88)', size = 22 }) {
+  if (kind === 'back') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path d="M15 5.5L8.5 12L15 18.5" stroke={color} strokeWidth={1.35} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    );
+  }
+  if (kind === 'rotate') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path d="M19.5 10.5A7.5 7.5 0 0 0 6.8 6.8L5 8.5" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M5 4.5V8.5H9" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M4.5 13.5A7.5 7.5 0 0 0 17.2 17.2L19 15.5" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M19 19.5V15.5H15" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    );
+  }
+  if (kind === 'undo') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path d="M9.5 6.5L5.5 10.5L9.5 14.5" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M6 10.5H15.2A4.3 4.3 0 0 1 15.2 19H11.5" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="8.5" stroke={color} strokeWidth={1.25} />
+      <Path d="M9.6 9.6A2.5 2.5 0 0 1 14.4 10.3C14.4 11.9 12 12.2 12 13.8" stroke={color} strokeWidth={1.3} strokeLinecap="round" />
+      <Circle cx="12" cy="16.5" r="0.85" fill={color} />
+    </Svg>
+  );
+}
+
+/**
+ * Custom 1.55px hairline bronze architectural SVGs matching ref_alabaster_undermap_hard:
+ * Bridge (Roman stone arch), Clear (delicate sweeping broom), Freeze (6-point crystal), Purge (crossed flame).
+ */
+function HairlineToolIcon({ toolId, color = '#8E7550', size = 30 }) {
+  if (toolId === 'bridge') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 28 28" fill="none">
+        <Path d="M3.5 9H24.5" stroke={color} strokeWidth={1.55} strokeLinecap="round" />
+        <Path d="M4.5 11.8H23.5" stroke={color} strokeWidth={1.4} strokeLinecap="round" />
+        <Path d="M5 9V21.5H9.5V16.6C9.5 14 11.5 12.2 14 12.2C16.5 12.2 18.5 14 18.5 16.6V21.5H23V9" stroke={color} strokeWidth={1.55} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    );
+  }
+  if (toolId === 'clear') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 28 28" fill="none">
+        <Line x1="22" y1="6" x2="14.2" y2="14" stroke={color} strokeWidth={1.6} strokeLinecap="round" />
+        <Path d="M12 12.4L16 16.4L11.4 22C9.2 21.2 7.2 19.5 6 17.3L12 12.4Z" stroke={color} strokeWidth={1.55} strokeLinejoin="round" />
+        <Line x1="11" y1="16.8" x2="8.5" y2="19.8" stroke={color} strokeWidth={1.3} strokeLinecap="round" />
+        <Line x1="13.2" y1="18.2" x2="10.6" y2="21" stroke={color} strokeWidth={1.3} strokeLinecap="round" />
+        <Path d="M6.5 11.2C7.4 9.8 9 9.1 10.6 9.5" stroke={color} strokeWidth={1.25} strokeLinecap="round" />
+      </Svg>
+    );
+  }
+  if (toolId === 'freeze') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 28 28" fill="none">
+        <Line x1="14" y1="3.8" x2="14" y2="24.2" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
+        <Line x1="5.2" y1="8.9" x2="22.8" y2="19.1" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
+        <Line x1="22.8" y1="8.9" x2="5.2" y2="19.1" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
+        <Path d="M11.3 6.5L14 9L16.7 6.5" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M11.3 21.5L14 19L16.7 21.5" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M6.8 12.4L9.7 11.3L8.9 8.4" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M21.2 15.6L18.3 16.7L19.1 19.6" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    );
+  }
+  return (
+    <Svg width={size} height={size} viewBox="0 0 28 28" fill="none">
+      <Path d="M14 4.8C14 4.8 20.2 10 20.2 15.4C20.2 19 17.4 21.6 14 21.6C10.6 21.6 7.8 19 7.8 15.4C7.8 12.8 9.6 10.1 11.3 8.6C11.3 10.2 12.2 11.3 13 11.6C12.7 9.2 13.3 6.5 14 4.8Z" stroke={color} strokeWidth={1.55} strokeLinejoin="round" />
+      <Line x1="10.8" y1="15" x2="17.2" y2="21.4" stroke={color} strokeWidth={1.45} strokeLinecap="round" />
+      <Line x1="17.2" y1="15" x2="10.8" y2="21.4" stroke={color} strokeWidth={1.45} strokeLinecap="round" />
+    </Svg>
+  );
+}
 
 function normalizeCaseCode(caseNumber) {
   return String(caseNumber || '').replace(/[\s-]+/g, '').toUpperCase();
@@ -706,7 +789,7 @@ export default function UnderMapScreen({ navigation, route }) {
       flashFeedNotice({
         kicker: 'SYMBOL CLAIMED',
         body: hasPurgeLeft
-          ? 'Red ink claimed a symbol. Tap Purge on it to rescue, or Undo.'
+          ? 'Symbol claimed · Tap Purge to rescue, or Undo.'
           : 'Red ink reached a symbol. Tap Undo to try another route.',
         color: CRIMSON_WAX,
       }, 3400);
@@ -1214,10 +1297,10 @@ export default function UnderMapScreen({ navigation, route }) {
     return `${lockedCount} of ${totalPairs} paths linked`;
   }, [awaitingRescue, guideHint, lockedCount, puzzle.rivalFrozenTurns, puzzle.status, totalPairs]);
 
-  // Generous 3D stage sizing with coastal mist breathing room
-  const reservedChromeH = 48 + (!asPuzzle ? 44 : 0) + 42 + 90 + (hasActiveTools ? 64 : 26) + 54;
-  const stageH = Math.max(250, Math.min(Math.floor(height - reservedChromeH), 410));
-  const boardSize = Math.max(250, Math.min(Math.floor(width - 28), stageH, 384));
+  // Generous 3D stage sizing with coastal mist breathing room matching reference renders
+  const reservedChromeH = 104 + (!asPuzzle ? 66 : 0) + (hasActiveTools ? 124 : 58) + 46;
+  const stageH = Math.max(270, Math.min(Math.floor(height - reservedChromeH), 460));
+  const boardSize = Math.max(260, Math.min(Math.floor(width - 24), stageH, 392));
 
   // Concise tier-aware Field Guide rows (includes Signal Relay on Hard Tier 4!)
   const guideRows = useMemo(() => {
@@ -1273,386 +1356,337 @@ export default function UnderMapScreen({ navigation, route }) {
   const showFastSealBtn = Array.isArray(cleanupPaths) && cleanupPaths.length > 0 && puzzle.status === 'playing' && !awaitingRescue;
   const showSummaryBtn = puzzle.status !== 'playing';
   const latestTruthStr = String(latestTruth?.revelation || '').trim();
-  const latestTruthExpandable = latestTruthStr.length > 156;
+  const hasUrgentAlert = Boolean(awaitingRescue || isDeadlocked);
+  const remainingPairs = Math.max(0, totalPairs - lockedCount - rivalCount);
+
+  const isPureStory5x5 = asPuzzle && !hasActiveTools;
+  const insets = React.useContext(SafeAreaInsetsContext);
+  const safeTop = insets ? Math.max(insets.top, Platform.OS === 'web' ? 10 : 8) : (Platform.OS === 'web' ? 10 : 24);
+  const safeBottom = insets ? Math.max(insets.bottom, 8) : 12;
+  const cloudSource = ALABASTER_ASSETS?.cloud_mist_cool || null;
 
   return (
-    <ScreenSurface variant="mist" frameless rain={!reducedMotion} style={styles.surface}>
+    <View style={styles.surface}>
       <View style={styles.screenRoot}>
-        {/* 1. Whisper-Minimal Ivory Top Bar (48px) */}
-        <View style={[styles.topBar, styles.paddedRow]}>
-          <Pressable
-            testID="undermap-back-btn"
-            onPress={() => {
-              triggerSelection();
-              navigation.goBack();
-            }}
-            style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
+        {/* 100% SEAMLESS EDGE-TO-EDGE COOL SLATE-TO-MIST SKY FROM y = 0 (ZERO status-bar band!) */}
+        <AtmosphereLayer variant="undermap" reducedMotion={reducedMotion} rain={false} />
+
+        {/* FEATHERY LOWER CLOUD WISPS ON BOTH STORY 5x5 (delicate mist bed) & HARD 7x7 (soft cloud bank) */}
+        {cloudSource ? (
+          <View
+            style={[
+              styles.cloudBackdropWrap,
+              asPuzzle
+                ? { bottom: '-2%', height: '38%' }
+                : { bottom: '8%', height: '44%' },
+            ]}
+            pointerEvents="none"
           >
-            <MaterialCommunityIcons name="chevron-left" size={26} color={IVORY_PAPER} />
-          </Pressable>
-
-          <Text style={styles.screenTitle} numberOfLines={1}>The Under-Map</Text>
-
-          <View style={styles.topRightActions}>
-            <Pressable
-              testID="header-rotate-btn"
-              onPress={handleRotateBoard}
-              style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
-              accessibilityRole="button"
-              accessibilityLabel="Rotate map 90 degrees"
-            >
-              <MaterialCommunityIcons name="rotate-right" size={20} color={IVORY_PAPER} />
-            </Pressable>
-
-            <Pressable
-              testID="header-undo-btn"
-              onPress={handleUndo}
-              disabled={!canUndo}
-              style={({ pressed }) => [
-                styles.topIconBtn,
-                !canUndo && styles.iconDisabled,
-                pressed && canUndo && styles.pressedFade,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Undo last move"
-            >
-              <MaterialCommunityIcons name="undo-variant" size={20} color={IVORY_PAPER} />
-            </Pressable>
-
-            <Pressable
-              testID="undermap-legend-btn"
-              onPress={() => {
-                triggerSelection();
-                setLegendVisible(true);
-              }}
-              style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
-              accessibilityRole="button"
-              accessibilityLabel="How to play"
-            >
-              <MaterialCommunityIcons name="help-circle-outline" size={20} color={IVORY_PAPER} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Daily / Practice ONLY: Whisper-Clean Mist-Glass Standard | Hard Toggle */}
-        {!asPuzzle ? (
-          <View style={[styles.diffRow, styles.paddedRow]}>
-            <View style={styles.diffTrack}>
-              <Pressable
-                testID="difficulty-standard"
-                onPress={() => handleSelectDifficulty('standard')}
-                accessibilityRole="button"
-                accessibilityLabel="Standard map"
-                accessibilityState={{ selected: gridDifficulty === 'standard' }}
-                style={[styles.diffBtn, gridDifficulty === 'standard' && styles.diffBtnActive]}
-              >
-                <Text style={[styles.diffText, gridDifficulty === 'standard' && styles.diffTextActive]}>
-                  Standard
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="difficulty-hard"
-                onPress={() => handleSelectDifficulty('hard')}
-                accessibilityRole="button"
-                accessibilityLabel="Hard map"
-                accessibilityState={{ selected: gridDifficulty === 'hard' }}
-                style={[styles.diffBtn, gridDifficulty === 'hard' && styles.diffBtnActive]}
-              >
-                <Text style={[styles.diffText, gridDifficulty === 'hard' && styles.diffTextActive]}>
-                  Hard
-                </Text>
-              </Pressable>
-            </View>
-            {spreadPerLock > 1 ? (
-              <View testID="breach-speed-pill" style={styles.speedPill}>
-                <Text style={styles.speedPillText}>{`${spreadPerLock} tiles / turn`}</Text>
-              </View>
-            ) : null}
+            <Image
+              source={cloudSource}
+              resizeMode="cover"
+              style={[styles.cloudMistLayer, { opacity: asPuzzle ? 0.28 : 0.34 }]}
+            />
           </View>
         ) : null}
 
-        {/* 2. Quiet Contextual Whisper (Fixed 38px 2-line slot, 0px layout shift!) */}
-        <View style={[styles.whisperSlot, styles.paddedRow]}>
-          <Text testID="undermap-whisper" style={styles.whisperText} numberOfLines={2}>
-            {whisperText}
-          </Text>
-        </View>
+        {/* FULL-SCREEN 100% EDGE-TO-EDGE 3D ALABASTER SANCTUARY CANVAS (ZERO horizontal seam!) */}
+        <UnderMapBoard
+          fullScreen
+          puzzle={puzzle}
+          boardSize={boardSize}
+          stageWidth={width}
+          stageHeight={height}
+          cameraQuarterTurn={cameraQuarterTurn}
+          colorBlindMode={colorBlindMode}
+          reducedMotion={reducedMotion}
+          celebrateMastery={puzzle.status === 'mastery'}
+          previewTelegraph={previewTelegraph}
+          lockedPulsePairId={lockedPulsePairId}
+          toolImpact={toolImpact}
+          crimsonSurge={crimsonSurge}
+          blockedAnchorCells={isDeadlocked ? (deadlock?.blockedAnchorCells || []) : []}
+          blockedBumpCell={blockedBumpCell}
+          onStartDrag={handleStartDrag}
+          onDragEnter={handleDragEnter}
+          onEndDrag={handleEndDrag}
+          onCellTap={handleTapCell}
+          onInspectAnchor={handleInspectAnchor}
+        />
 
-        {/* 3. Hero Floating 3D Alabaster Diorama Stage (Full-width edge-to-edge canvas!) */}
-        <View style={styles.stageWrap}>
-          <UnderMapBoard
-            puzzle={puzzle}
-            boardSize={boardSize}
-            stageWidth={width}
-            stageHeight={stageH}
-            cameraQuarterTurn={cameraQuarterTurn}
-            colorBlindMode={colorBlindMode}
-            reducedMotion={reducedMotion}
-            celebrateMastery={puzzle.status === 'mastery'}
-            previewTelegraph={previewTelegraph}
-            lockedPulsePairId={lockedPulsePairId}
-            toolImpact={toolImpact}
-            crimsonSurge={crimsonSurge}
-            blockedAnchorCells={isDeadlocked ? (deadlock?.blockedAnchorCells || []) : []}
-            blockedBumpCell={blockedBumpCell}
-            onStartDrag={handleStartDrag}
-            onDragEnter={handleDragEnter}
-            onEndDrag={handleEndDrag}
-            onCellTap={handleTapCell}
-            onInspectAnchor={handleInspectAnchor}
-          />
-        </View>
+        {/* FLOATING TOP & BOTTOM CHROME OVERLAY (respects safe-area insets without splitting sky at y=0!) */}
+        <View
+          style={[styles.floatingOverlay, { paddingTop: safeTop, paddingBottom: safeBottom + 6 }]}
+          pointerEvents="box-none"
+        >
+          <View pointerEvents="box-none">
+            <View style={[styles.topIconRow, styles.paddedRow]}>
+              <Pressable
+                testID="undermap-back-btn"
+                onPress={() => {
+                  triggerSelection();
+                  navigation.goBack();
+                }}
+                style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+              >
+                <HairlineHeaderIcon kind="back" size={24} />
+              </Pressable>
 
-        {/* 4. Minimal Translucent Mist-Glass & Sculptural Ivory Bottom Area */}
-        <View style={[styles.bottomArea, styles.paddedRow]}>
-          {/* Tier 1: Serene Glowing Pair-Progress Dots (ZERO tool buttons!) */}
-          {!hasActiveTools ? (
-            <View testID="pair-progress-dots" style={styles.pairDotsRow}>
-              {(puzzle.pairs || []).map((pair, idx) => {
-                const locked = Boolean(puzzle.lockedPaths?.[pair.pairId]);
-                const dotColor = ALABASTER_PAIR_COLORS[idx % ALABASTER_PAIR_COLORS.length];
-                return (
-                  <View
-                    key={pair.pairId}
-                    style={[
-                      styles.pairDot,
-                      {
-                        borderColor: dotColor,
-                        backgroundColor: locked ? dotColor : 'rgba(253, 251, 247, 0.22)',
-                      },
-                    ]}
-                  />
-                );
-              })}
-            </View>
-          ) : (
-            /* Tiers 2-4: Sculptural Raised Ivory Tool Pills (strictly exact live integer count!) */
-            <View testID="undermap-tool-tray" style={[styles.toolTray, activeTools.length > 2 && styles.toolTrayCompact]}>
-              {activeTools.map((tid) => {
-                const info = TOOL_LABELS[tid] || {
-                  label: TOOL_META[tid]?.label || tid,
-                  icon: TOOL_META[tid]?.icon || 'toolbox-outline',
-                  color: AMBER_GOLD,
-                };
-                const charges = Number(puzzle.tools?.[tid] || 0);
-                const armed = puzzle.activeTool === tid;
-                const onFreezeCooldown = tid === 'freeze' && Number(puzzle.freezeCooldownLocks || 0) > 0 && puzzle.status === 'playing';
-                const disabled = (!onFreezeCooldown && charges <= 0) || puzzle.status !== 'playing';
-                const compactFour = activeTools.length > 2;
-                const iconColor = armed ? IVORY_PAPER : disabled || onFreezeCooldown ? '#8B949C' : info.color;
-                return (
+              <View style={styles.topRightActions}>
+                {!isPureStory5x5 ? (
                   <Pressable
-                    key={tid}
-                    testID={`tool-btn-${tid}`}
-                    onPress={() => handleToolPress(tid)}
-                    disabled={disabled}
+                    testID="header-rotate-btn"
+                    onPress={handleRotateBoard}
+                    style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
                     accessibilityRole="button"
-                    accessibilityLabel={`${info.label}, ${charges} left`}
-                    accessibilityState={{ disabled: disabled || onFreezeCooldown, selected: armed }}
-                    style={({ pressed }) => [
-                      styles.toolBtn,
-                      compactFour && styles.toolBtnCompact,
-                      armed && styles.toolBtnArmed,
-                      (disabled || onFreezeCooldown) && styles.toolBtnDisabled,
-                      pressed && !disabled && styles.pressedFade,
-                    ]}
+                    accessibilityLabel="Rotate map 90 degrees"
                   >
-                    {compactFour ? (
-                      <>
-                        <View style={styles.toolCompactTop}>
-                          <MaterialCommunityIcons name={info.icon} size={15} color={iconColor} />
-                          <Text
-                            style={[
-                              styles.toolCompactCount,
-                              armed && styles.toolTextArmed,
-                              (disabled || onFreezeCooldown) && styles.toolTextDisabled,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {String(charges)}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.toolCompactLabel,
-                            armed && styles.toolTextArmed,
-                            (disabled || onFreezeCooldown) && styles.toolTextDisabled,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {info.label}
-                        </Text>
-                      </>
-                    ) : (
-                      <>
-                        <MaterialCommunityIcons name={info.icon} size={17} color={iconColor} />
-                        <Text
-                          style={[
-                            styles.toolBtnLabel,
-                            armed && styles.toolTextArmed,
-                            (disabled || onFreezeCooldown) && styles.toolTextDisabled,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {`${info.label} · ${charges}`}
-                        </Text>
-                      </>
-                    )}
+                    <HairlineHeaderIcon kind="rotate" size={22} color="rgba(247,243,234,0.88)" />
                   </Pressable>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Sculptural Translucent Ivory Truth / Guidance Card (unclipped 3-line body!) */}
-          {activeToolInfo ? (
-            <View style={[styles.truthStrip, styles.truthStripActive]}>
-              <Text style={styles.truthKicker}>{activeToolInfo.label.toUpperCase()} READY</Text>
-              <Text style={styles.truthBody} numberOfLines={3}>
-                {activeToolInfo.hint || TOOL_META[puzzle.activeTool]?.shortDesc || 'Tap a highlighted stone tile.'}
-              </Text>
-            </View>
-          ) : awaitingRescue ? (
-            <View testID="undermap-rescue-window" style={[styles.truthStrip, styles.truthStripDanger]}>
-              <View style={styles.truthInlineRow}>
-                <View style={styles.truthInlineCopy}>
-                  <Text style={[styles.truthKicker, { color: CRIMSON_WAX }]}>LAST CHANCE</Text>
-                  <Text style={styles.truthBody} numberOfLines={3}>
-                    Tap Purge on a claimed symbol, or finish now.
-                  </Text>
-                </View>
-                <Pressable
-                  testID="finish-scarred-btn"
-                  onPress={handleFinishScarred}
-                  style={styles.inlineGhostBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Finish"
-                >
-                  <Text style={styles.inlineGhostText}>Finish</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : isDeadlocked ? (
-            <View testID="undermap-deadlock-card" style={[styles.truthStrip, styles.truthStripDanger]}>
-              <View style={styles.truthInlineRow}>
-                <View style={styles.truthInlineCopy}>
-                  <Text style={[styles.truthKicker, { color: CRIMSON_WAX }]}>PATH BLOCKED</Text>
-                  <Text style={styles.truthBody} numberOfLines={3}>
-                    {Array.isArray(deadlock?.usableRescueTools) && deadlock.usableRescueTools.length > 0
-                      ? `Undo a channel, or use ${deadlock.usableRescueTools.map((t) => TOOL_LABELS[t]?.label || t).join(' / ')}.`
-                      : 'A monument is cut off. Tap Undo or Reset to try another route.'}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={executeRetryBoard}
-                  style={styles.inlineGhostBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Reset board"
-                >
-                  <Text style={styles.inlineGhostText}>Reset</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : feedNotice ? (
-            <View style={styles.truthStrip}>
-              <Text style={[styles.truthKicker, { color: feedNotice.color || AMBER_GOLD }]} numberOfLines={1}>
-                {feedNotice.kicker}
-              </Text>
-              <Text style={styles.truthBody} numberOfLines={3}>{feedNotice.body}</Text>
-            </View>
-          ) : inspectedAnchor ? (
-            <View testID="inspected-anchor-card" style={styles.truthStrip}>
-              <Text style={styles.truthKicker} numberOfLines={1}>
-                {inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aLabel : inspectedAnchor.pair.bLabel}
-              </Text>
-              <Text style={styles.truthBody} numberOfLines={3}>
-                {truncateWords(
-                  (inspectedAnchor.end === 'a' ? inspectedAnchor.pair.aDetail : inspectedAnchor.pair.bDetail)
-                    || `Connect to ${inspectedAnchor.end === 'a' ? inspectedAnchor.pair.bLabel : inspectedAnchor.pair.aLabel}.`,
-                  156,
-                )}
-              </Text>
-            </View>
-          ) : latestTruth ? (
-            <Pressable
-              testID="surfaced-truth-banner"
-              onPress={() => {
-                if (latestTruthExpandable) setExpandedTruth(latestTruth);
-              }}
-              style={styles.truthStrip}
-              accessibilityRole="button"
-              accessibilityLabel="Uncovered truth"
-            >
-              <View style={styles.truthHeadRow}>
-                <Text style={styles.truthKicker} numberOfLines={1}>
-                  {latestTruth.labelA} · {latestTruth.labelB}
-                </Text>
-                {latestTruthExpandable ? (
-                  <MaterialCommunityIcons name="chevron-right" size={16} color={SLATE_INK} />
                 ) : null}
-              </View>
-              <Text style={styles.truthBody} numberOfLines={3}>
-                {truncateWords(latestTruthStr, 156)}
-              </Text>
-            </Pressable>
-          ) : (
-            <View style={styles.truthStrip}>
-              <Text style={styles.truthKicker}>MARDEN COURTYARD</Text>
-              <Text style={styles.truthBody} numberOfLines={3}>
-                Drag from any glowing monument to its twin.
-              </Text>
-            </View>
-          )}
 
-            {/* Fixed-Height Action Slot (0px vertical shift!) */}
-            <View style={styles.actionSlot}>
-              {showFastSealBtn ? (
                 <Pressable
-                  testID="fast-seal-final-btn"
-                  onPress={handleFastSeal}
-                  style={({ pressed }) => [styles.ivoryPrimaryBtn, pressed && styles.pressedFade]}
+                  testID="header-undo-btn"
+                  onPress={handleUndo}
+                  disabled={!canUndo}
+                  style={({ pressed }) => [
+                    styles.topIconBtn,
+                    !canUndo && styles.iconDisabled,
+                    pressed && canUndo && styles.pressedFade,
+                  ]}
                   accessibilityRole="button"
-                  accessibilityLabel={cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
+                  accessibilityLabel="Undo last move"
                 >
-                  <View style={styles.waxDot} />
-                  <Text style={styles.ivoryPrimaryText}>
-                    {cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
-                  </Text>
+                  <HairlineHeaderIcon kind="undo" size={23} />
                 </Pressable>
-              ) : showSummaryBtn ? (
-                <Pressable
-                  onPress={() => setSummaryVisible(true)}
-                  style={({ pressed }) => [styles.ivoryPrimaryBtn, pressed && styles.pressedFade]}
-                  accessibilityRole="button"
-                  accessibilityLabel="View uncovered truths"
-                >
-                  <View style={styles.waxDot} />
-                  <Text style={styles.ivoryPrimaryText}>View Uncovered Truths</Text>
-                </Pressable>
-              ) : (
-                <View style={styles.quietFooterRow}>
+
+                {!isPureStory5x5 ? (
                   <Pressable
-                    testID="header-retry-btn"
+                    testID="undermap-legend-btn"
                     onPress={() => {
                       triggerSelection();
-                      if (lockedCount === 0 && (puzzle.toolsUsed || 0) === 0) {
-                        executeRetryBoard();
-                      } else {
-                        setRetryConfirmVisible(true);
-                      }
+                      setLegendVisible(true);
                     }}
-                    style={styles.quietBtn}
+                    style={({ pressed }) => [styles.topIconBtn, pressed && styles.pressedFade]}
                     accessibilityRole="button"
-                    accessibilityLabel="Reset map"
+                    accessibilityLabel="How to play"
                   >
-                    <Text style={styles.quietMistLink}>Reset Map</Text>
+                    <HairlineHeaderIcon kind="help" size={22} color="rgba(247,243,234,0.88)" />
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.mastheadWrap} pointerEvents="none">
+              <Text style={styles.mastheadKicker}>DEAD LETTERS</Text>
+              <Text style={[styles.screenTitle, !asPuzzle && styles.screenTitleUpper]} numberOfLines={1}>
+                {asPuzzle ? 'The Under-Map' : 'THE UNDER-MAP'}
+              </Text>
+            </View>
+
+            {/* Daily / Practice ONLY: Soft Frosted Slate Standard | HARD Capsule + Tiny Speed Pill */}
+            {!asPuzzle ? (
+              <View style={[styles.diffCol, styles.paddedRow]}>
+                <View style={styles.diffTrack}>
+                  <Pressable
+                    testID="difficulty-standard"
+                    onPress={() => handleSelectDifficulty('standard')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Standard map"
+                    accessibilityState={{ selected: gridDifficulty === 'standard' }}
+                    style={[styles.diffBtn, gridDifficulty === 'standard' && styles.diffBtnActive]}
+                  >
+                    <Text style={[styles.diffText, gridDifficulty === 'standard' && styles.diffTextActive]}>
+                      Standard
+                    </Text>
+                  </Pressable>
+                  <View style={styles.diffDivider} />
+                  <Pressable
+                    testID="difficulty-hard"
+                    onPress={() => handleSelectDifficulty('hard')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Hard map"
+                    accessibilityState={{ selected: gridDifficulty === 'hard' }}
+                    style={[styles.diffBtn, gridDifficulty === 'hard' && styles.diffBtnActive]}
+                  >
+                    <Text style={[styles.diffText, gridDifficulty === 'hard' && styles.diffTextActive]}>
+                      HARD
+                    </Text>
                   </Pressable>
                 </View>
-              )}
-            </View>
+                {spreadPerLock > 1 ? (
+                  <View testID="breach-speed-pill" style={styles.speedPill}>
+                    <Text style={styles.speedPillText}>{`${spreadPerLock} TILES / TURN`}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
+
+          {/* FLOATING BOTTOM OVERLAY (100% pure open coastal mist on Story 5x5; Frosted Bronze Dock on Tiers 2-4!) */}
+          <View style={[styles.bottomArea, styles.paddedRow]} pointerEvents="box-none">
+            {hasActiveTools ? (
+              <View testID="undermap-tool-tray" style={styles.frostedDock}>
+                {activeTools.map((tid) => {
+                  const info = TOOL_LABELS[tid] || {
+                    label: TOOL_META[tid]?.label || tid,
+                    color: AMBER_GOLD,
+                  };
+                  const charges = Number(puzzle.tools?.[tid] || 0);
+                  const armed = puzzle.activeTool === tid;
+                  const onFreezeCooldown = tid === 'freeze' && Number(puzzle.freezeCooldownLocks || 0) > 0 && puzzle.status === 'playing';
+                  const disabled = (!onFreezeCooldown && charges <= 0) || puzzle.status !== 'playing';
+                  const isFourTools = activeTools.length > 2;
+                  const iconColor = armed ? IVORY_PAPER : disabled || onFreezeCooldown ? '#ABA08E' : '#8E7550';
+                  return (
+                    <Pressable
+                      key={tid}
+                      testID={`tool-btn-${tid}`}
+                      onPress={() => handleToolPress(tid)}
+                      disabled={disabled}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${info.label}, ${charges} left`}
+                      accessibilityState={{ disabled: disabled || onFreezeCooldown, selected: armed }}
+                      style={({ pressed }) => [
+                        styles.dockTileOuter,
+                        !isFourTools && styles.dockTileWide,
+                        armed && styles.dockTileArmed,
+                        (disabled || onFreezeCooldown) && styles.dockTileDisabled,
+                        pressed && !disabled && styles.pressedFade,
+                      ]}
+                    >
+                      <View style={[styles.dockTileInset, armed && styles.dockTileInsetArmed]}>
+                        {isFourTools ? (
+                          <>
+                            <HairlineToolIcon toolId={tid} size={30} color={iconColor} />
+                            <Text
+                              style={[
+                                styles.dockTileLabel,
+                                armed && styles.toolTextArmed,
+                                (disabled || onFreezeCooldown) && styles.toolTextDisabled,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {info.label}
+                              <Text style={[styles.dockTileCountInline, armed && styles.toolTextArmed]}>
+                                {` ${charges}`}
+                              </Text>
+                            </Text>
+                          </>
+                        ) : (
+                          <View style={styles.dockTileWideRow}>
+                            <HairlineToolIcon toolId={tid} size={24} color={iconColor} />
+                            <Text
+                              style={[
+                                styles.dockTileWideLabel,
+                                armed && styles.toolTextArmed,
+                                (disabled || onFreezeCooldown) && styles.toolTextDisabled,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {`${info.label} · ${charges}`}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {/* Only mount translucent alert card for genuine urgent alerts (deadlock / last-chance rescue) */}
+            {hasUrgentAlert ? (
+              awaitingRescue ? (
+                <View testID="undermap-rescue-window" style={[styles.truthStrip, styles.truthStripDanger]}>
+                  <View style={styles.truthInlineRow}>
+                    <View style={styles.truthInlineCopy}>
+                      <Text style={[styles.truthKicker, { color: CRIMSON_WAX }]}>LAST CHANCE</Text>
+                      <Text style={styles.truthBody} numberOfLines={2}>
+                        Tap Purge on a claimed symbol, or finish now.
+                      </Text>
+                    </View>
+                    <Pressable
+                      testID="finish-scarred-btn"
+                      onPress={handleFinishScarred}
+                      style={styles.inlineGhostBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Finish"
+                    >
+                      <Text style={styles.inlineGhostText}>Finish</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View testID="undermap-deadlock-card" style={[styles.truthStrip, styles.truthStripDanger]}>
+                  <View style={styles.truthInlineRow}>
+                    <View style={styles.truthInlineCopy}>
+                      <Text style={[styles.truthKicker, { color: CRIMSON_WAX }]}>PATH BLOCKED</Text>
+                      <Text style={styles.truthBody} numberOfLines={2}>
+                        {Array.isArray(deadlock?.usableRescueTools) && deadlock.usableRescueTools.length > 0
+                          ? `Undo a channel, or use ${deadlock.usableRescueTools.map((t) => TOOL_LABELS[t]?.label || t).join(' / ')}.`
+                          : 'A monument is cut off. Tap Undo or Reset to try another route.'}
+                      </Text>
+                    </View>
+                    <Pressable
+                      testID="header-retry-btn"
+                      onPress={executeRetryBoard}
+                      style={styles.inlineGhostBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reset board"
+                    >
+                      <Text style={styles.inlineGhostText}>Reset</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )
+            ) : null}
+
+            {/* Primary Finish CTA or Quiet Caption (100% pure open coastal mist on Story 5x5!) */}
+            {showFastSealBtn || showSummaryBtn || !isPureStory5x5 ? (
+              <View style={styles.actionSlot}>
+                {showFastSealBtn ? (
+                  <Pressable
+                    testID="fast-seal-final-btn"
+                    onPress={handleFastSeal}
+                    style={({ pressed }) => [styles.ivoryPrimaryBtn, pressed && styles.pressedFade]}
+                    accessibilityRole="button"
+                    accessibilityLabel={cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
+                  >
+                    <View style={styles.waxDot} />
+                    <Text style={styles.ivoryPrimaryText}>
+                      {cleanupPaths.length > 1 ? `Seal Remaining (${cleanupPaths.length})` : 'Seal Final Path'}
+                    </Text>
+                  </Pressable>
+                ) : showSummaryBtn ? (
+                  <Pressable
+                    onPress={() => setSummaryVisible(true)}
+                    style={({ pressed }) => [styles.ivoryPrimaryBtn, pressed && styles.pressedFade]}
+                    accessibilityRole="button"
+                    accessibilityLabel="View uncovered truths"
+                  >
+                    <View style={styles.waxDot} />
+                    <Text style={styles.ivoryPrimaryText}>View Uncovered Truths</Text>
+                  </Pressable>
+                ) : activeToolInfo ? (
+                  <Text testID="undermap-whisper" style={styles.bottomWhisperText} numberOfLines={1}>
+                    {activeToolInfo.hint || 'Tap a highlighted stone tile.'}
+                  </Text>
+                ) : feedNotice ? (
+                  <Text testID="undermap-whisper" style={styles.bottomWhisperText} numberOfLines={1}>
+                    {feedNotice.body}
+                  </Text>
+                ) : (
+                  <Text testID="undermap-whisper" style={styles.bottomWhisperText} numberOfLines={1}>
+                    {`Drag matching monuments · ${remainingPairs} ${remainingPairs === 1 ? 'path' : 'paths'} remaining`}
+                  </Text>
+                )}
+              </View>
+            ) : null}
+          </View>
+        </View>
 
           {/* Concise Tier-Aware `?` Field Guide Modal (Gallery Paper Ivory Card) */}
           <Modal
@@ -1871,7 +1905,7 @@ export default function UnderMapScreen({ navigation, route }) {
             onReturnToDesk={handleReturnToDeskFromHold}
           />
         </View>
-    </ScreenSurface>
+    </View>
   );
 }
 
@@ -1880,13 +1914,25 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 0,
     paddingVertical: 0,
-    backgroundColor: '#394A5A',
+    backgroundColor: '#32475C',
   },
   screenRoot: {
     flex: 1,
     paddingHorizontal: 0,
-    paddingTop: 4,
-    paddingBottom: 10,
+    paddingTop: 0,
+    paddingBottom: 0,
+  },
+  cloudBackdropWrap: {
+    position: 'absolute',
+    left: -24,
+    right: -24,
+    bottom: '10%',
+    height: '44%',
+    overflow: 'hidden',
+  },
+  cloudMistLayer: {
+    width: '100%',
+    height: '100%',
   },
   paddedRow: {
     paddingHorizontal: 16,
@@ -1894,197 +1940,239 @@ const styles = StyleSheet.create({
   pressedFade: {
     opacity: 0.78,
   },
-  topBar: {
-    height: 48,
+  floatingOverlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    paddingBottom: 14,
+    zIndex: 10,
+  },
+  topIconRow: {
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   topIconBtn: {
-    width: 40,
-    height: 44,
+    width: 38,
+    height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconDisabled: {
-    opacity: 0.36,
+    opacity: 0.66,
   },
   topRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 2,
   },
-  screenTitle: {
-    flex: 1,
-    textAlign: 'center',
-    fontFamily: FONTS.secondaryBold,
-    fontSize: 20,
-    color: IVORY_PAPER,
-    letterSpacing: 0.4,
-    textShadowColor: 'rgba(25, 38, 50, 0.35)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-    overflow: 'visible',
-  },
-  diffRow: {
-    flexDirection: 'row',
+  mastheadWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    marginTop: 2,
+    marginTop: 4,
     marginBottom: 4,
+    gap: 2,
+  },
+  mastheadKicker: {
+    fontFamily: FONTS.primary,
+    fontSize: 11,
+    letterSpacing: 3.6,
+    color: 'rgba(253, 251, 247, 0.8)',
+  },
+  screenTitle: {
+    textAlign: 'center',
+    fontFamily: FONTS.secondary,
+    fontSize: 34,
+    lineHeight: 40,
+    color: '#F8F4EC',
+    letterSpacing: 0.5,
+    textShadowColor: 'rgba(25, 38, 50, 0.24)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 5,
+    overflow: 'visible',
+  },
+  screenTitleUpper: {
+    fontSize: 31,
+    letterSpacing: 2.0,
+  },
+  diffCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginTop: 6,
+    marginBottom: 2,
   },
   diffTrack: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(253, 251, 247, 0.18)',
-    borderRadius: 14,
+    alignItems: 'center',
+    backgroundColor: 'rgba(154, 174, 192, 0.24)',
+    borderRadius: 999,
     padding: 3,
     borderWidth: 1,
-    borderColor: 'rgba(253, 251, 247, 0.34)',
-    gap: 4,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  diffDivider: {
+    width: 1,
+    height: 16,
+    backgroundColor: 'rgba(253, 251, 247, 0.22)',
+    marginHorizontal: 2,
   },
   diffBtn: {
-    minHeight: 34,
-    minWidth: 92,
-    borderRadius: 11,
+    minHeight: 30,
+    minWidth: 88,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
   diffBtnActive: {
-    backgroundColor: IVORY_PAPER,
+    backgroundColor: 'rgba(253, 251, 247, 0.22)',
   },
   diffText: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 13,
-    color: 'rgba(253, 251, 247, 0.88)',
-  },
-  diffTextActive: {
-    color: CHARCOAL_INK,
-  },
-  speedPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(253, 251, 247, 0.22)',
-    borderWidth: 1,
-    borderColor: 'rgba(253, 251, 247, 0.36)',
-  },
-  speedPillText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.6,
-    color: IVORY_PAPER,
-  },
-  whisperSlot: {
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  whisperText: {
     fontFamily: FONTS.primary,
     fontSize: 13.5,
-    lineHeight: 18,
-    color: 'rgba(253, 251, 247, 0.94)',
-    textAlign: 'center',
-    textShadowColor: 'rgba(25, 38, 50, 0.28)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
+    letterSpacing: 0.4,
+    color: 'rgba(253, 251, 247, 0.76)',
   },
-  stageWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  diffTextActive: {
+    fontFamily: FONTS.primarySemiBold,
+    color: '#FBF8F2',
+  },
+  speedPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    backgroundColor: 'rgba(154, 174, 192, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  speedPillText: {
+    fontFamily: FONTS.primary,
+    fontSize: 10.5,
+    letterSpacing: 1.2,
+    color: 'rgba(253, 251, 247, 0.86)',
   },
   bottomArea: {
     gap: 10,
-    paddingTop: 4,
+    paddingTop: 2,
+    paddingBottom: 6,
   },
-  pairDotsRow: {
-    height: 20,
+  frostedDock: {
+    width: '84%',
+    maxWidth: 348,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
-  },
-  pairDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    borderWidth: 2,
-  },
-  toolTray: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  toolTrayCompact: {
-    gap: 7,
-  },
-  toolBtn: {
-    flex: 1,
-    maxWidth: 164,
-    height: 46,
-    borderRadius: 15,
-    backgroundColor: 'rgba(253, 251, 247, 0.92)',
+    gap: 6,
+    padding: 6,
+    borderRadius: 20,
+    backgroundColor: 'rgba(244, 248, 252, 0.24)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
+    borderColor: 'rgba(255, 255, 255, 0.34)',
     shadowColor: '#1E2B36',
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  dockTileOuter: {
+    flex: 1,
+    height: 74,
+    borderRadius: 13,
+    backgroundColor: '#F3ECE0',
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.94)',
+    shadowColor: '#1E2B36',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
-  toolBtnCompact: {
-    maxWidth: 100,
-    height: 50,
-    flexDirection: 'column',
-    gap: 2,
-    paddingHorizontal: 4,
-    paddingVertical: 5,
+  dockTileWide: {
+    height: 52,
+    maxWidth: 166,
   },
-  toolCompactTop: {
-    flexDirection: 'row',
+  dockTileInset: {
+    flex: 1,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(180, 166, 144, 0.48)',
+    backgroundColor: '#F8F4EA',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+    paddingHorizontal: 1,
   },
-  toolCompactCount: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11.5,
+  dockTileInsetArmed: {
+    borderColor: 'rgba(242, 194, 73, 0.72)',
+    backgroundColor: '#394A5A',
+  },
+  dockTileArmed: {
+    backgroundColor: '#485C6E',
+    borderColor: '#F2C249',
+  },
+  dockTileDisabled: {
+    opacity: 0.88,
+  },
+  dockTileWideRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  dockTileWideLabel: {
+    fontFamily: FONTS.primary,
+    fontSize: 13.5,
     color: CHARCOAL_INK,
   },
-  toolCompactLabel: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 11,
-    lineHeight: 13,
+  dockTileLabel: {
+    fontFamily: FONTS.primary,
+    fontSize: 11.2,
+    lineHeight: 14,
     color: CHARCOAL_INK,
     textAlign: 'center',
   },
-  toolBtnArmed: {
-    backgroundColor: '#394A5A',
-    borderColor: '#F2C249',
-  },
-  toolBtnDisabled: {
-    backgroundColor: 'rgba(253, 251, 247, 0.48)',
-    borderColor: 'rgba(253, 251, 247, 0.3)',
-  },
-  toolBtnLabel: {
-    fontFamily: FONTS.primarySemiBold,
-    fontSize: 13.5,
-    color: CHARCOAL_INK,
+  dockTileCountInline: {
+    fontFamily: FONTS.primary,
+    fontSize: 11.2,
+    color: '#7E6A4B',
   },
   toolTextArmed: {
     color: IVORY_PAPER,
   },
   toolTextDisabled: {
-    color: '#6C757E',
+    color: '#8B8275',
+  },
+  bottomWhisperText: {
+    fontFamily: FONTS.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    color: 'rgba(31, 34, 36, 0.78)',
+    textAlign: 'center',
+  },
+  bottomWhisperSubtle: {
+    fontFamily: FONTS.primary,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: 'rgba(31, 34, 36, 0.48)',
+    textAlign: 'center',
+  },
+  whisperTruthBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomWhisperTruth: {
+    fontFamily: FONTS.secondaryItalic || FONTS.primary,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: 'rgba(31, 34, 36, 0.84)',
+    textAlign: 'center',
   },
   truthStrip: {
     minHeight: 84,

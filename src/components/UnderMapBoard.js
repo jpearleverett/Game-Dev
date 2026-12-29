@@ -199,6 +199,7 @@ export default function UnderMapBoard({
   boardSize = 340,
   stageWidth = null,
   stageHeight = null,
+  fullScreen = false,
   cameraQuarterTurn = 0,
   colorBlindMode = false,
   reducedMotion = false,
@@ -724,7 +725,10 @@ export default function UnderMapBoard({
     <View
       ref={containerRef}
       onLayout={() => setTimeout(measureContainer, 40)}
-      style={[styles.stageContainer, { width: stageW, height: stageH }]}
+      style={[
+        styles.stageContainer,
+        fullScreen ? StyleSheet.absoluteFill : { width: stageW, height: stageH },
+      ]}
       {...panResponder.panHandlers}
     >
       {/* Real-Time Three.js 3D Alabaster Diorama */}
@@ -732,6 +736,7 @@ export default function UnderMapBoard({
         <AlabasterUnderMapScene
           puzzle={puzzle}
           cameraQuarterTurn={cameraQuarterTurn}
+          colorBlindMode={colorBlindMode}
           reducedMotion={reducedMotion}
           celebrateMastery={celebrateMastery}
           previewTelegraph={previewTelegraph}
